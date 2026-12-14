@@ -1,0 +1,382 @@
+import { useState } from "react";
+import { date, yen, post } from "./api";
+
+export type Budget = {
+  ID: string;
+  Category: string;
+  Start: string;
+  End: string;
+  Limit: number;
+  Spent: number;
+  Mode: string;
+  Payment: string;
+};
+type Move = { BudgetID: string; Payment: string; Amount: number; Fee: number };
+type Due = { Date: string; Additional: number; Cumulative: number };
+type Period = {
+  Start: string;
+  End: string;
+  Closing: number;
+  FirstGap: string;
+  WorstDate: string;
+  MaxGap: number;
+  Additional: number;
+  Cumulative: number;
+};
+type Plan = {
+  Periods: Period[];
+  Deadlines: Due[] | null;
+  DebitRisks: Due[] | null;
+  Total: number;
+  BeforeAvailable: number;
+};
+export type Funding = {
+  Version: string;
+  AvailableFrom: string;
+  Moves: Move[] | null;
+  Current: Plan;
+  Proposed: Plan;
+};
+function Schedule({ plan, title }: { plan: Plan; title: string }) {
+  return (
+    <article>
+      <h2>{title}の入金期限</h2>
+      {!plan.Deadlines?.length ? (
+        <p>追加の入金は不要です。</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>期限</th>
+              <th>追加手取り</th>
+              <th>累計</th>
+            </tr>
+          </thead>
+          <tbody>
+            {plan.Deadlines.map((d) => (
+              <tr key={d.Date}>
+                <th>{date(d.Date)}</th>
+                <td>{yen(d.Additional)}</td>
+                <td>{yen(d.Cumulative)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {!!plan.DebitRisks?.length && (
+        <details>
+          <summary>入出金の順序に注意（{plan.DebitRisks.length}日）</summary>
+          {plan.DebitRisks.map((d) => (
+            <p key={d.Date}>
+              {date(d.Date)}は出金が先だと補填前に最大{yen(d.Additional)}
+              不足します。
+            </p>
+          ))}
+        </details>
+      )}
+    </article>
+  );
+}
+export function FundingCard({ data }: { data: Funding }) {
+  const a = data.Current,
+    b = data.Proposed;
+  const compare = !!data.Moves?.length;
+  return (
+    <>
+      <article>
+        <h2>追加で必要な手取り</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>対象</th>
+              <th>現行</th>
+              {compare && <th>変更後</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {data.AvailableFrom && (
+              <tr>
+                <th>{date(data.AvailableFrom)}より前</th>
+                <td>{yen(a.BeforeAvailable)}</td>
+                {compare && <td>{yen(b.BeforeAvailable)}</td>}
+              </tr>
+            )}
+            <tr>
+              <th>全期間の累計</th>
+              <td>{yen(a.Total)}</td>
+              {compare && <td>{yen(b.Total)}</td>}
+            </tr>
+          </tbody>
+        </table>
+        {data.AvailableFrom && (
+          <p>最短入金日の前に必要な額は、全期間の累計に含みます。</p>
+        )}
+        {data.Moves?.map((m) => (
+          <p key={m.BudgetID}>
+            {date(m.Payment)}に{yen(m.Amount + m.Fee)}引落（うち手数料
+            {yen(m.Fee)}）
+          </p>
+        ))}
+      </article>
+      <Schedule plan={a} title="現行" />
+      {compare && <Schedule plan={b} title="変更後" />}
+      <article>
+        <h2>期間ごとの見通し</h2>
+        <small>
+          残高と不足額は補填前です。追加手取りはそれまでの不足を補った場合の差額です。
+        </small>
+        {a.Periods.map((p, i) => {
+          const q = b.Periods[i];
+          const items = [
+            ["期末残高", yen(p.Closing), yen(q.Closing)],
+            ["最初の不足", date(p.FirstGap), date(q.FirstGap)],
+            ["最大不足額", yen(p.MaxGap), yen(q.MaxGap)],
+            ["最大不足日", date(p.WorstDate), date(q.WorstDate)],
+            ["追加手取り", yen(p.Additional), yen(q.Additional)],
+            ["必要額の累計", yen(p.Cumulative), yen(q.Cumulative)],
+          ];
+          return (
+            <details key={p.Start}>
+              <summary>
+                {date(p.Start)}〜{date(p.End)}　追加{" "}
+                {yen(compare ? q.Additional : p.Additional)}
+              </summary>
+              <table>
+                <thead>
+                  <tr>
+                    <th>項目</th>
+                    <th>現行</th>
+                    {compare && <th>変更後</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map(([title, x, y]) => (
+                    <tr key={title}>
+                      <th>{title}</th>
+                      <td>{x}</td>
+                      {compare && <td>{y}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          );
+        })}
+      </article>
+      <small>
+        日末残高で計算しています。入金が出金より遅い場合は前日までにご用意ください。試算だけで家計の登録や決済は行いません。
+      </small>
+    </>
+  );
+}
+const empty = (): Move => ({ BudgetID: "", Amount: 0, Fee: 0, Payment: "" });
+export function FundingEditor({
+  version,
+  budgets,
+  start,
+  end,
+  close,
+}: {
+  version: string;
+  budgets: Budget[];
+  start: string;
+  end: string;
+  close: () => void;
+}) {
+  const [moves, setMoves] = useState<Move[]>([]);
+  const [available, setAvailable] = useState("");
+  const [result, setResult] = useState<Funding>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const last = (b: Budget) => (b.Mode === "dated" ? b.Payment : b.End);
+  const options = budgets.filter(
+    (b) =>
+      b.Mode !== "unknown" &&
+      b.Spent < b.Limit &&
+      last(b) >= start &&
+      last(b) < end &&
+      b.End >= start,
+  );
+  function update(i: number, m: Move) {
+    setMoves(moves.map((old, j) => (j === i ? m : old)));
+    setError("");
+  }
+  async function calculate() {
+    if (busy) return;
+    setError("");
+    for (const m of moves) {
+      const b = options.find((b) => b.ID === m.BudgetID);
+      if (
+        !b ||
+        !Number.isSafeInteger(m.Amount) ||
+        m.Amount <= 0 ||
+        m.Amount > b.Limit - b.Spent ||
+        !Number.isSafeInteger(m.Fee) ||
+        m.Fee < 0 ||
+        m.Payment <= last(b) ||
+        m.Payment > end
+      ) {
+        setError(
+          "未使用額の範囲で金額を入力し、元の支払いより後の引落日を選んでください。",
+        );
+        return;
+      }
+    }
+    setBusy(true);
+    try {
+      const r = await post<Funding>("consult/funding", {
+        Version: version,
+        AvailableFrom: available,
+        Moves: moves,
+      });
+      setResult(r);
+    } catch (e) {
+      setError(
+        e instanceof Error && e.message === "409"
+          ? "家計が更新されました。相談画面から開き直してください。"
+          : "試算できませんでした。入力内容を確認してください。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="intake flow">
+      <header>
+        <div>
+          <small>KAVALAN　/　DEMO</small>
+          <h1>副業と支払いの試算</h1>
+        </div>
+        <button onClick={close}>資金繰りへ</button>
+      </header>
+      <div className="context">予算込み　・　全期間　・　架空データ専用</div>
+      <section key={result ? "result" : "edit"}>
+        {result ? (
+          <FundingCard data={result} />
+        ) : (
+          <>
+            <article>
+              <h2>副業の入金時期</h2>
+              <p>
+                空欄でも必要な手取りと期限を確認できます。副業収入は残高に加算しません。
+              </p>
+              <fieldset disabled={busy}>
+                <label>
+                  最短入金日（任意）
+                  <input
+                    type="date"
+                    value={available}
+                    onChange={(e) => setAvailable(e.target.value)}
+                  />
+                </label>
+              </fieldset>
+            </article>
+            <article>
+              <h2>カード払いに回す予算</h2>
+              <p>
+                未使用の予算の一部を、指定した引落日に移します。日割りの費目は残額を配分し直します。
+              </p>
+              {moves.map((m, i) => {
+                const b = options.find((b) => b.ID === m.BudgetID);
+                return (
+                  <fieldset key={i} disabled={busy}>
+                    <legend>変更 {i + 1}</legend>
+                    <label>
+                      費目と対象期間
+                      <select
+                        value={m.BudgetID}
+                        onChange={(e) =>
+                          update(i, { ...empty(), BudgetID: e.target.value })
+                        }
+                      >
+                        <option value="">選んでください</option>
+                        {options.map((o) => (
+                          <option
+                            key={o.ID}
+                            value={o.ID}
+                            disabled={moves.some(
+                              (v, j) => i !== j && v.BudgetID === o.ID,
+                            )}
+                          >
+                            {date(o.Start)}〜 {o.Category}　
+                            {yen(o.Limit - o.Spent)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {b && (
+                      <small>
+                        未使用 {yen(b.Limit - b.Spent)}　元の
+                        {b.Mode === "dated" ? "支払日" : "配分最終日"}{" "}
+                        {date(last(b))}
+                      </small>
+                    )}
+                    <label>
+                      カードに回す金額
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        value={m.Amount || ""}
+                        onChange={(e) =>
+                          update(i, { ...m, Amount: Number(e.target.value) })
+                        }
+                      />
+                    </label>
+                    <label>
+                      引落日
+                      <input
+                        type="date"
+                        max={end}
+                        value={m.Payment}
+                        onChange={(e) =>
+                          update(i, { ...m, Payment: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      手数料（空欄は0円）
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        value={m.Fee || ""}
+                        onChange={(e) =>
+                          update(i, { ...m, Fee: Number(e.target.value) })
+                        }
+                      />
+                    </label>
+                    <button
+                      onClick={() => {
+                        setMoves(moves.filter((_, j) => i !== j));
+                        setError("");
+                      }}
+                    >
+                      この変更を外す
+                    </button>
+                  </fieldset>
+                );
+              })}
+              <button
+                disabled={busy || moves.length >= options.length}
+                onClick={() => setMoves([...moves, empty()])}
+              >
+                ＋ 支払いを変更
+              </button>
+            </article>
+          </>
+        )}
+      </section>
+      <footer>
+        {error && <p role="alert">{error}</p>}
+        {result ? (
+          <button onClick={() => setResult(undefined)}>条件を変える</button>
+        ) : (
+          <button className="primary" disabled={busy} onClick={calculate}>
+            {moves.length ? "現行と比較する" : "必要な手取りを確認"}
+          </button>
+        )}
+      </footer>
+    </main>
+  );
+}

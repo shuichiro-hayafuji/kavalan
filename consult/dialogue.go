@@ -31,6 +31,7 @@ type Exchange struct {
 }
 
 type step struct {
+	Funding  *FundingRequest
 	Shopping *Shopping
 	Query    *Query
 	Preview  *Preview
@@ -44,6 +45,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	Funding   []FundingResult
 	Advice    []Advice
 	Revision  uint64
 	Text      string
@@ -62,6 +64,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.Funding != nil {
+		n++
+	}
 	if op.Shopping != nil {
 		n++
 	}
@@ -117,7 +122,14 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
-		if action.Shopping != nil {
+		if action.Funding != nil {
+			plan, err := s.Funding(*action.Funding)
+			if err != nil {
+				return Reply{}, err
+			}
+			reply.Funding = append(reply.Funding, plan)
+			result = plan
+		} else if action.Shopping != nil {
 			advice, err := s.Assess(*action.Shopping)
 			if err != nil {
 				return Reply{}, err

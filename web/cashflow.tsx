@@ -1,3 +1,4 @@
+import { FundingEditor, type Budget } from "./funding";
 import { useEffect, useState } from "react";
 import { date, yen } from "./api";
 import "./cashflow.css";
@@ -27,6 +28,8 @@ type Period = {
 };
 type Report = { Periods: Period[]; Days: Day[] };
 type Overview = {
+  Version: string;
+  Budgets: Budget[];
   Balance: { Yen: number; AsOf: string };
   Entries: Entry[];
   Required: Report;
@@ -66,6 +69,7 @@ export function Cashflow({
   close: () => void;
   initial: number;
 }) {
+  const [funding, setFunding] = useState(false);
   const [data, set] = useState<Overview>();
   const [error, fail] = useState(false);
   const [planned, toggle] = useState(true);
@@ -97,6 +101,16 @@ export function Cashflow({
   const start = report?.Days.findIndex((d) => d.Date === p?.Start) ?? 0;
   const opening =
     start === 0 ? data?.Balance.Yen : report!.Days[start - 1].Closing;
+  if (funding && data)
+    return (
+      <FundingEditor
+        version={data.Version}
+        budgets={data.Budgets}
+        start={data.Planned.Days[0].Date}
+        end={data.Planned.Days.at(-1)!.Date}
+        close={() => setFunding(false)}
+      />
+    );
   return (
     <main className="flow">
       <header>
@@ -164,6 +178,9 @@ export function Cashflow({
               </div>
               <small>期首残高 {yen(opening!)} ・ 補填前の見通し</small>
             </div>
+            <button className="primary" onClick={() => setFunding(true)}>
+              副業と支払いを試算
+            </button>
             {risks.length > 0 && (
               <div className="risk" role="status">
                 <b>入出金の順序に注意</b>

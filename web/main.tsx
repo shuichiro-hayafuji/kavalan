@@ -1,3 +1,4 @@
+import { FundingCard, type Funding } from "./funding";
 import { ShoppingCard, type Advice } from "./policy";
 import { Purchases } from "./purchases";
 import { Cashflow } from "./cashflow";
@@ -12,6 +13,7 @@ type Proposal = {
   Result: { Current: Report; Proposed: Report; Differences: Diff[] };
 };
 type Reply = {
+  Funding: Funding[] | null;
   Advice: Advice[] | null;
   Revision: number;
   Version: string;
@@ -283,9 +285,21 @@ function App() {
             食費で外食に1,200円使っていい？ ↗
           </button>
         )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy}
+            onClick={() => send("副業はいつまでにいくら必要？")}
+          >
+            副業はいつまでにいくら必要？ ↗
+          </button>
+        )}
         {messages.map(({ user, text, reply }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
             <p>{text}</p>
+            {reply?.Funding?.map((r, j) => (
+              <FundingCard key={j} data={r} />
+            ))}
             {reply?.Advice?.map((a, j) => (
               <ShoppingCard key={j} a={a} />
             ))}

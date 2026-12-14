@@ -72,9 +72,10 @@ type ResolveThread func(*http.Request, string) (*Thread, error)
 func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		funding := r.URL.Path == "/v1/consult/funding"
 		query := r.URL.Path == "/v1/consult/query"
 		chat := next != nil && r.URL.Path == "/v1/consult/chat"
-		if !chat && !query && r.URL.Path != "/v1/consult/preview" {
+		if !funding && !chat && !query && r.URL.Path != "/v1/consult/preview" {
 			http.NotFound(w, r)
 			return
 		}
@@ -110,10 +111,13 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 			Question, ThreadID string
 			Revision           uint64
 		}
+		var f FundingRequest
 		var q Query
 		var p Preview
 		var input any = &p
-		if chat {
+		if funding {
+			input = &f
+		} else if chat {
 			input = &message
 		} else if query {
 			input = &q
@@ -159,6 +163,16 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 				return
 			case err != nil:
 				w.WriteHeader(502)
+				return
+			}
+		} else if funding {
+			result, err = s.Funding(f)
+			if errors.Is(err, ErrStale) {
+				w.WriteHeader(409)
+				return
+			}
+			if err != nil {
+				w.WriteHeader(422)
 				return
 			}
 		} else if query {

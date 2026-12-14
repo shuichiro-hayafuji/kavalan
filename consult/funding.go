@@ -1,0 +1,118 @@
+package consult
+
+import (
+	"math"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/forecast"
+)
+
+// Deferral は未消化の生活費から指定額を取り分け、指定日にまとめて引き落とす仮定。
+type Deferral struct {
+	BudgetID, Payment string
+	Amount, Fee       int64
+}
+
+type FundingRequest struct {
+	Version, AvailableFrom string
+	Moves                  []Deferral
+}
+
+type Deadline struct {
+	Date                   string
+	Additional, Cumulative int64
+}
+type FundingPeriod struct {
+	forecast.Period
+	Closing, Cumulative int64
+}
+type FundingPlan struct {
+	Periods                []FundingPeriod
+	Deadlines              []Deadline
+	DebitRisks             []Deadline
+	Total, BeforeAvailable int64
+}
+type FundingResult struct {
+	Version, AvailableFrom string
+	Moves                  []Deferral
+	Current, Proposed      FundingPlan
+}
+
+func summarizeFunding(r forecast.Report, available string) FundingPlan {
+	plan := FundingPlan{}
+	i := 0
+	for _, p := range r.Periods {
+		period := FundingPeriod{Period: p}
+		for i < len(r.Days) && r.Days[i].Date <= p.End {
+			d := r.Days[i]
+			i++
+			if d.DebitFirstGap > 0 {
+				plan.DebitRisks = append(plan.DebitRisks, Deadline{Date: d.Date, Additional: d.DebitFirstGap})
+			}
+			if d.Additional > 0 {
+				plan.Total += d.Additional
+				plan.Deadlines = append(plan.Deadlines, Deadline{d.Date, d.Additional, plan.Total})
+				if d.Date < available {
+					plan.BeforeAvailable = plan.Total
+				}
+			}
+			period.Closing = d.Closing
+		}
+		period.Cumulative = plan.Total
+		plan.Periods = append(plan.Periods, period)
+	}
+	return plan
+}
+
+// Funding は実際の決済・収入登録や予算変更をせず、同じ基準版から両案を計算する。
+func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
+	if s.Version != q.Version {
+		return FundingResult{}, ErrStale
+	}
+	if q.AvailableFrom != "" {
+		if _, e := time.Parse(time.DateOnly, q.AvailableFrom); e != nil {
+			return FundingResult{}, ErrChange
+		}
+	}
+	if len(q.Moves) > 100 {
+		return FundingResult{}, ErrLimit
+	}
+	base, e := s.base()
+	if e != nil {
+		return FundingResult{}, e
+	}
+	before, e := s.scenario(base, nil, nil)
+	if e != nil {
+		return FundingResult{}, e
+	}
+	budgets := map[string]Budget{}
+	for _, b := range s.Budgets {
+		budgets[b.ID] = b
+	}
+	var changes []Change
+	for _, m := range q.Moves {
+		b, ok := budgets[m.BudgetID]
+		if !ok || b.End < s.Start || b.Start > s.End || m.Amount <= 0 || m.Amount > b.Limit-b.Spent || m.Fee < 0 || m.Fee > math.MaxInt64-m.Amount {
+			return FundingResult{}, ErrChange
+		}
+		delete(budgets, m.BudgetID)
+		last := b.End
+		if b.Mode == "dated" {
+			last = b.Payment
+		} else if b.Mode != "daily" {
+			return FundingResult{}, ErrChange
+		}
+		if _, e := time.Parse(time.DateOnly, m.Payment); e != nil || last < s.Start || m.Payment <= last || m.Payment > s.End {
+			return FundingResult{}, ErrChange
+		}
+		limit := b.Limit - m.Amount
+		changes = append(changes, Change{b.ID, &limit})
+		debit := -(m.Amount + m.Fee)
+		base = append(base, forecast.Event{ID: "hypothesis/" + b.ID, Date: m.Payment, Yen: &debit, Budget: true})
+	}
+	after, e := s.scenario(base, changes, nil)
+	if e != nil {
+		return FundingResult{}, ErrChange
+	}
+	return FundingResult{Version: q.Version, AvailableFrom: q.AvailableFrom, Moves: q.Moves, Current: summarizeFunding(before.Forecast, q.AvailableFrom), Proposed: summarizeFunding(after.Forecast, q.AvailableFrom)}, nil
+}
