@@ -22,7 +22,10 @@ export async function post<T>(
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    if (path === "facts/csv" && res.status === 422) {
+    if (
+      (path === "facts/csv" || path === "facts/monthly") &&
+      res.status === 422
+    ) {
       const problem = await res.json();
       if (problem.Line)
         throw new Error("CSV:" + problem.Line + "行目　" + problem.Reason);

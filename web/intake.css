@@ -116,3 +116,35 @@
   font-size: 13px;
   color: #903b25;
 }
+.monthly article {
+  border: 1px solid #d9e4df;
+  border-radius: 16px;
+  padding: 14px;
+}
+.monthly article button {
+  display: block;
+  margin-bottom: 12px;
+}
+.monthly details {
+  font-size: 14px;
+  margin: 10px 0;
+  color: #845529;
+}
+.monthly pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.monthly table {
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.monthly td,
+.monthly th {
+  text-align: right;
+  padding: 6px 1px;
+}
+.monthly td:first-child,
+.monthly th:first-child {
+  text-align: left;
+}

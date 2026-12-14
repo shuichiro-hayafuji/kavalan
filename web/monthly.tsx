@@ -1,0 +1,490 @@
+import { useRef, useState } from "react";
+import { post, final, yen, type Report } from "./api";
+import { useMatching, type Pair } from "./reconcile";
+
+type Candidate = {
+  Key: string;
+  Kind: "card" | "bank" | "wallet";
+  Source: string;
+  Merchant: string;
+  First: string;
+  Previous: string;
+  History: { Date: string; Amount: number }[];
+  Matches: string[] | null;
+};
+type Result = {
+  Version: string;
+  Start: string;
+  End: string;
+  Inspected: number;
+  Ignored: number;
+  Candidates: Candidate[] | null;
+};
+type Choice = {
+  Key: string;
+  Choice: string;
+  Category: string;
+  Amount: number;
+  First: string;
+  MonthsLater: number;
+  PaymentDay: number;
+  Distinct: boolean;
+};
+type Review = {
+  Version: string;
+  ID: string;
+  Before: Report;
+  After: Report;
+  Pairs: Pair[] | null;
+  Schedule: {
+    Lines:
+      | { Key: string; Use: string; Payment: string; Review: boolean }[]
+      | null;
+  };
+};
+const labels: Record<string, string> = {
+  once: "単発",
+  cancelled: "解約済み",
+  continue: "継続",
+};
+const sample = `kind,source,id,date,merchant,amount
+card,カードA,a1,2032-01-22,動画配信,860
+card,カードA,a2,2032-02-22,動画配信,860
+bank,銀行B,b1,2032-01-18,固定費,930
+bank,銀行B,b2,2032-02-18,固定費,970
+wallet,電子マネーC,c1,2032-01-25,学習サービス,620
+wallet,電子マネーC,c2,2032-02-25,学習サービス,620`;
+function initial(c: Candidate): Choice {
+  return {
+    Key: c.Key,
+    Choice: "",
+    Category: c.Merchant,
+    Amount: c.History.at(-1)!.Amount,
+    First: c.First,
+    MonthsLater: c.Kind === "card" ? 1 : 0,
+    PaymentDay: 0,
+    Distinct: false,
+  };
+}
+export function Monthly({ close }: { close: (changed: boolean) => void }) {
+  const [data, setData] = useState<Result>();
+  const [csv, setCSV] = useState("");
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+  const [busy, lock] = useState(false);
+  const [error, warn] = useState("");
+  const [review, setReview] = useState<Review>();
+  const [op, setOp] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+  const match = useMatching();
+  const list = data?.Candidates ?? [];
+  const selected = list.filter((c) => choices[c.Key]?.Choice);
+  const invalid = selected.some((c) => {
+    const d = choices[c.Key];
+    return (
+      d.Choice === "continue" &&
+      (!d.Category.trim() ||
+        !Number.isSafeInteger(d.Amount) ||
+        d.Amount < 1 ||
+        !d.First ||
+        d.First < data!.Start ||
+        d.First > data!.End ||
+        (!!c.Matches?.length && !d.Distinct) ||
+        (c.Kind === "card" &&
+          (!Number.isInteger(d.PaymentDay) ||
+            d.PaymentDay < 1 ||
+            d.PaymentDay > 31 ||
+            !Number.isInteger(d.MonthsLater) ||
+            d.MonthsLater < 0 ||
+            d.MonthsLater > 12)))
+    );
+  });
+  async function run(fn: () => Promise<void>) {
+    if (busy) return;
+    lock(true);
+    warn("");
+    try {
+      await fn();
+    } catch (e) {
+      const code = e instanceof Error ? e.message : "";
+      warn(
+        code.startsWith("CSV:")
+          ? code.slice(4)
+          : code === "409"
+            ? "家計が更新されました。候補を読み直してください。"
+            : code === "422"
+              ? "利用日と引落日、金額、重複の有無を確認してください。"
+              : "処理できませんでした。もう一度お試しください。",
+      );
+    } finally {
+      lock(false);
+    }
+  }
+  function analyze(source?: File | string) {
+    return run(async () => {
+      if (typeof source === "object" && source.size > 262144)
+        throw Error("CSV:256 KiB以内のファイルを選んでください。");
+      const CSV =
+        typeof source === "object"
+          ? new TextDecoder("utf-8", { fatal: true }).decode(
+              await source.arrayBuffer(),
+            )
+          : (source ?? "");
+      const res = await fetch("/v1/basis");
+      if (!res.ok) throw Error();
+      const { Version } = await res.json();
+      const result = await post<Result>("facts/monthly", { Version, CSV });
+      setData(result);
+      setCSV(CSV);
+      setChoices({});
+      match.reset();
+    });
+  }
+  function preview() {
+    return run(async () => {
+      if (!data || invalid || !selected.length) return;
+      const result = await post<Review>("facts/monthly/review", {
+        Version: data.Version,
+        CSV: csv,
+        Decisions: match.choices,
+        Choices: selected.map((c) => {
+          const d = choices[c.Key];
+          return d.Choice === "continue" ? d : { Key: c.Key, Choice: d.Choice };
+        }),
+      });
+      if (result.Pairs?.length) {
+        match.reset(result.Pairs);
+        return;
+      }
+      if (!result.ID) {
+        warn("前回から変更はありません。");
+        return;
+      }
+      setReview(result);
+    });
+  }
+  async function discard() {
+    if (review) await post("facts/discard", { ID: review.ID });
+    setReview(undefined);
+  }
+  function confirm() {
+    return run(async () => {
+      if (!review) return;
+      const id = op || crypto.randomUUID();
+      setOp(id);
+      await post("facts/confirm", {
+        ID: review.ID,
+        Version: review.Version,
+        OperationID: id,
+      });
+      close(true);
+    });
+  }
+  return (
+    <main className="intake monthly">
+      <header>
+        <div>
+          <small>KAVALAN　/　DEMO</small>
+          <h1>月額支出を探す</h1>
+        </div>
+        <button
+          disabled={busy || !!op}
+          onClick={() =>
+            run(async () => {
+              await discard();
+              close(false);
+            })
+          }
+        >
+          入力に戻る
+        </button>
+      </header>
+      <section
+        key={review?.ID || (match.active ? "match" : data ? "list" : "source")}
+      >
+        {match.view(busy || !!review)}
+        {!data ? (
+          <article>
+            <h2>過去の支払いを調べる</h2>
+            <p>
+              基準日より前の確定した銀行出金を調べます。カードや電子マネーの利用明細を加える場合は、分析用CSVを選んでください。明細は端末内で照合し、残高には加えません。
+            </p>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => analyze()}
+            >
+              登録済みの銀行出金を調べる
+            </button>
+            <button disabled={busy} onClick={() => file.current?.click()}>
+              分析用CSVを選ぶ
+            </button>
+            <input
+              type="file"
+              accept=".csv"
+              hidden
+              ref={file}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void analyze(f);
+              }}
+            />
+            <button disabled={busy} onClick={() => analyze(sample)}>
+              架空の明細で試す
+            </button>
+            <details>
+              <summary>CSVの書き方</summary>
+              <p>
+                架空の明細専用です。UTF-8、正の円整数で、カードの請求総額は除いてください。種類はbank、card、walletです。
+              </p>
+              <pre>{sample.split("\n").slice(0, 2).join("\n")}</pre>
+            </details>
+          </article>
+        ) : review ? (
+          <>
+            <h2>反映前の確認</h2>
+            {selected.map((c) => {
+              const d = choices[c.Key],
+                lines = review.Schedule.Lines?.filter((l) =>
+                  l.Key.startsWith("monthly-" + c.Key + "/"),
+                );
+              return (
+                <article key={c.Key}>
+                  <small>
+                    {c.Source} ・ {labels[d.Choice]}
+                  </small>
+                  <h2>{c.Merchant}</h2>
+                  {d.Choice === "continue" ? (
+                    <>
+                      <p>
+                        {d.Category}　毎月 {yen(d.Amount)}
+                      </p>
+                      {lines?.map((l) => (
+                        <div key={l.Key}>
+                          {l.Use} 利用 → {l.Payment} 引落
+                          {l.Review && (
+                            <p role="alert">
+                              請求内訳の確認まで残高に含めません。
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </>
+                  ) : (
+                    <p>分類だけを保存します。登録済みの予定は変更しません。</p>
+                  )}
+                </article>
+              );
+            })}
+            <table>
+              <thead>
+                <tr>
+                  <th>期末残高</th>
+                  <th>反映前</th>
+                  <th>反映後</th>
+                </tr>
+              </thead>
+              <tbody>
+                {review.After.Forecast.Periods.map((p) => (
+                  <tr key={p.End}>
+                    <td>{p.End}</td>
+                    <td>{final(review.Before, p.End)}</td>
+                    <td>{final(review.After, p.End)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        ) : (
+          <>
+            <h2>{list.length}件の月額候補</h2>
+            <p>
+              {data.Start}より前の{data.Inspected}件を照合。重複・基準日以後の
+              {data.Ignored}件を除外しました。
+            </p>
+            <small>
+              直近の利用が2か月以上連続し、間隔が24〜38日の支払いです。継続を選ぶと最新の利用額を仮置きします。同じ月に同じ利用先で同額を複数回支払った場合は、明細を個別に確認してください。
+            </small>
+            {!list.length && (
+              <p>
+                候補はありません。明細の対象期間と支払元を確認してください。
+              </p>
+            )}
+            {list.map((c) => {
+              const d = choices[c.Key] ?? initial(c);
+              const update = (patch: Partial<Choice>) => {
+                warn("");
+                match.reset();
+                setChoices({ ...choices, [c.Key]: { ...d, ...patch } });
+              };
+              return (
+                <article key={c.Key}>
+                  <small>
+                    {
+                      { bank: "銀行", card: "カード", wallet: "電子マネー" }[
+                        c.Kind
+                      ]
+                    }{" "}
+                    ・ {c.Source}
+                  </small>
+                  <h2>{c.Merchant}</h2>
+                  {c.History.map((h, i) => (
+                    <div key={i} className="payment">
+                      <span>{h.Date}</span>
+                      <b>{yen(h.Amount)}</b>
+                    </div>
+                  ))}
+                  {!!c.Matches?.length && (
+                    <details open>
+                      <summary>登録済みの予定と似ています</summary>
+                      {c.Matches.map((m, i) => (
+                        <p key={i}>{m}</p>
+                      ))}
+                    </details>
+                  )}
+                  {c.Previous && <p>前回の判断　{labels[c.Previous]}</p>}
+                  {c.Previous === "continue" ? (
+                    <p>登録済みです。変更は繰り返し予定から行えます。</p>
+                  ) : (
+                    <fieldset disabled={busy}>
+                      <label>
+                        今後の扱い
+                        <select
+                          value={d.Choice}
+                          onChange={(e) => update({ Choice: e.target.value })}
+                        >
+                          <option value="">保留する</option>
+                          {Object.entries(labels).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {d.Choice === "continue" && (
+                        <>
+                          <label>
+                            費目
+                            <input
+                              value={d.Category}
+                              onChange={(e) =>
+                                update({ Category: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label>
+                            月額（円）
+                            <input
+                              type="number"
+                              min="1"
+                              value={d.Amount || ""}
+                              onChange={(e) =>
+                                update({ Amount: Number(e.target.value) })
+                              }
+                            />
+                          </label>
+                          <label>
+                            初回利用日
+                            <input
+                              type="date"
+                              min={data.Start}
+                              max={data.End}
+                              value={d.First}
+                              onChange={(e) =>
+                                update({ First: e.target.value })
+                              }
+                            />
+                          </label>
+                          {c.Kind === "card" ? (
+                            <>
+                              <label>
+                                利用から引落までの月数
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="12"
+                                  value={d.MonthsLater}
+                                  onChange={(e) =>
+                                    update({
+                                      MonthsLater: Number(e.target.value),
+                                    })
+                                  }
+                                />
+                              </label>
+                              <label>
+                                引落日（1〜31）
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max="31"
+                                  value={d.PaymentDay || ""}
+                                  onChange={(e) =>
+                                    update({
+                                      PaymentDay: Number(e.target.value),
+                                    })
+                                  }
+                                />
+                              </label>
+                            </>
+                          ) : (
+                            <small>利用日に引き落とす予定です。</small>
+                          )}
+                          {!!c.Matches?.length && (
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={d.Distinct}
+                                onChange={(e) =>
+                                  update({ Distinct: e.target.checked })
+                                }
+                              />
+                              別の支払いとして追加する
+                            </label>
+                          )}
+                        </>
+                      )}
+                    </fieldset>
+                  )}
+                </article>
+              );
+            })}
+            <button
+              disabled={busy}
+              onClick={() => {
+                setData(undefined);
+                setCSV("");
+                match.reset();
+                warn("");
+              }}
+            >
+              明細を選び直す
+            </button>
+          </>
+        )}
+      </section>
+      <footer>
+        {error && <p role="alert">{error}</p>}
+        {review ? (
+          <>
+            <button className="primary" disabled={busy} onClick={confirm}>
+              {op ? "反映結果を確認" : "選択した内容を反映"}
+            </button>
+            <button disabled={busy || !!op} onClick={() => run(discard)}>
+              訂正する
+            </button>
+          </>
+        ) : (
+          data && (
+            <button
+              className="primary"
+              disabled={busy || invalid || match.incomplete || !selected.length}
+              onClick={preview}
+            >
+              {selected.length}件の反映結果を確認
+            </button>
+          )
+        )}
+      </footer>
+    </main>
+  );
+}

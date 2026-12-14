@@ -235,11 +235,13 @@ func BuildSchedule(start, end string, rules []Series, bills []Bill) (Schedule, e
 }
 
 type ScheduleData struct {
-	Rules []Series
-	Bills []Bill
+	Monthly map[string]string `json:",omitempty"`
+	Rules   []Series
+	Bills   []Bill
 }
 
 func (v ScheduleData) clone() ScheduleData {
+	v.Monthly = maps.Clone(v.Monthly)
 	v.Rules = slices.Clone(v.Rules)
 	v.Bills = slices.Clone(v.Bills)
 	for i, r := range v.Rules {
@@ -262,6 +264,7 @@ func (v ScheduleData) clone() ScheduleData {
 
 // ScheduleInput は指定した繰り返しと請求月だけをまとめて再計算する。
 type ScheduleInput struct {
+	monthly     map[string]string
 	Assignments []Assignment
 	Decisions   []Decision
 	Version     string
@@ -296,11 +299,20 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 	if s.Version != in.Version {
 		return ScheduleReview{}, ErrStale
 	}
-	if len(in.Rules)+len(in.Bills) == 0 || len(in.Rules)+len(in.Bills) > 1000 {
+	if len(in.Rules)+len(in.Bills)+len(in.monthly) == 0 || len(in.Rules)+len(in.Bills) > 1000 {
 		return ScheduleReview{}, ErrSchedule
 	}
 	// カードの一部の月だけ更新しても既存の請求と他のルールを保持する。
 	merged := s.Schedule
+	if len(in.monthly) > 0 {
+		if merged.Monthly == nil {
+			merged.Monthly = map[string]string{}
+		}
+		maps.Copy(merged.Monthly, in.monthly)
+		if len(merged.Monthly) > 2000 {
+			return ScheduleReview{}, ErrLimit
+		}
+	}
 	seen := map[string]bool{}
 	for _, rule := range in.Rules {
 		if seen[rule.ID] {

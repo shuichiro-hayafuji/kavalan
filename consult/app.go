@@ -19,6 +19,10 @@ func App(resolve ResolveBook, next Next) http.Handler {
 		start := r.URL.Path == "/v1/threads"
 		var intake any
 		switch r.URL.Path {
+		case "/v1/facts/monthly":
+			intake = &MonthlyInput{}
+		case "/v1/facts/monthly/review":
+			intake = &MonthlyReview{}
 		case "/v1/facts/basis":
 			intake = &Rebase{}
 		case "/v1/facts/schedule":

@@ -119,3 +119,9 @@ POST /v1/consult/funding と相談中の Funding 操作は同じ試算を使う�
 `POST /v1/facts/lines` は端末内で処理する。明示的なAI接続時に限り、本人が `POST /v1/facts/extract` を選べる。相談と同じブラウザ認証、初回確認、接続モードのヘッダーが必要。本文はどちらも `{"Text":"説明文"}`。既存の単票用 `/v1/facts/suggest` も利用できる。
 
 応答の Version と AsOf は読み取り時の版と基準残高の日時。Groups は原文の行番号 Line、選択可能な変更候補 Choices、候補がない場合の理由 Problem を返す。AIは原文の項目と操作の種類、入出金の向きだけを抽出する。ID、選択状態、確度、反映先は指定できない。原文にない数値や行数が異なる応答をそのまま使わない。選択と訂正の後は既存の確認・確定APIを通す。実モデルの抽出精度は未検証。
+
+## 月額支出の照合（E2-09）
+
+本人用の `POST /v1/facts/monthly` に Version と任意の CSV を送る。分析用の書式と抽出条件は[デモの手順](demo.md)を参照。候補ごとに照合用の Key、根拠となる History、既存予定の Matches、前回の判断 Previous を返す。
+
+`POST /v1/facts/monthly/review` は同じ入力と本人の Choices を受け取り、同じ版で候補を再検証する。保留分は送らない。once と cancelled は分類のみ。continue は開始日、費目、正の月額を指定し、カードの場合は引落月と日も指定する。既存予定に似たものがある場合は Distinct を確認する。CSV入出金との追加照合は Decisions を使う。通常の繰り返し予定と同じ確認・破棄・確定手順を通す。分析用CSVの原文は保存しない。

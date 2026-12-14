@@ -1,3 +1,4 @@
+import { Monthly } from "./monthly";
 import { Basis } from "./basis";
 import { ScheduleEditor } from "./schedule";
 import { useMatching, type Pair } from "./reconcile";
@@ -92,6 +93,7 @@ export function Intake({
   start: string;
   close: (changed: boolean) => void;
 }) {
+  const [monthly, setMonthly] = useState(false);
   const [basis, setBasis] = useState(false);
   const [schedule, setSchedule] = useState(false);
   const match = useMatching();
@@ -306,6 +308,12 @@ export function Intake({
       }
     });
   }
+  if (monthly)
+    return (
+      <Monthly
+        close={(changed) => (changed ? close(true) : setMonthly(false))}
+      />
+    );
   if (basis)
     return <Basis close={(saved) => (saved ? close(true) : setBasis(false))} />;
   if (schedule)
@@ -358,6 +366,9 @@ export function Intake({
               <h2>予定の追加・変更</h2>
               <button disabled={busy} onClick={() => setBasis(true)}>
                 基準残高を更新
+              </button>
+              <button disabled={busy} onClick={() => setMonthly(true)}>
+                月額支出を探す
               </button>
               <button disabled={busy} onClick={() => setSchedule(true)}>
                 繰り返し・カード請求を管理
