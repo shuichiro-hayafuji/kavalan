@@ -25,6 +25,7 @@ type SpendingPeriod struct {
 	Income, Purchases, Net int64
 }
 type Ledger struct {
+	Policies  map[string]string
 	BillDates []string
 	Automatic map[string]Fact
 	Version   string
@@ -171,7 +172,7 @@ func (s Snapshot) Ledger() (Ledger, error) {
 	if err != nil {
 		return Ledger{}, err
 	}
-	out := Ledger{Automatic: map[string]Fact{}, Version: s.Version, Purchases: s.Purchases, Budgets: s.Budgets}
+	out := Ledger{Policies: s.Policies, Automatic: map[string]Fact{}, Version: s.Version, Purchases: s.Purchases, Budgets: s.Budgets}
 	for _, b := range s.Schedule.Bills {
 		out.BillDates = append(out.BillDates, b.Payment)
 	}

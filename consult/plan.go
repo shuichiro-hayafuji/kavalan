@@ -10,6 +10,7 @@ import (
 )
 
 type Snapshot struct {
+	Policies            map[string]string
 	Purchases           []Purchase
 	decisions           map[string]bool
 	linked              map[string]string

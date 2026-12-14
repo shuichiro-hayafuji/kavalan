@@ -31,9 +31,10 @@ type Exchange struct {
 }
 
 type step struct {
-	Query   *Query
-	Preview *Preview
-	Answer  string
+	Shopping *Shopping
+	Query    *Query
+	Preview  *Preview
+	Answer   string
 }
 
 // Proposal の計算値はアプリが生成し、モデルの返答からは受け取らない。
@@ -43,6 +44,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	Advice    []Advice
 	Revision  uint64
 	Text      string
 	Version   string
@@ -60,6 +62,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.Shopping != nil {
+		n++
+	}
 	if op.Query != nil {
 		n++
 	}
@@ -104,7 +109,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if err != nil {
 			return Reply{}, err
 		}
-		if action.Query == nil && action.Preview == nil {
+		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
 			reply.Text = action.Answer
 			return reply, nil
 		}
@@ -112,7 +117,14 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
-		if action.Query != nil {
+		if action.Shopping != nil {
+			advice, err := s.Assess(*action.Shopping)
+			if err != nil {
+				return Reply{}, err
+			}
+			reply.Advice = append(reply.Advice, advice)
+			result = advice
+		} else if action.Query != nil {
 			selected, err := s.Select(*action.Query)
 			if err != nil {
 				return Reply{}, ErrStep

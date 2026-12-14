@@ -26,6 +26,7 @@ type Candidate struct {
 	Distinct bool
 }
 type Intake struct {
+	Policy    *PolicyChange
 	Purchase  *PurchaseChange
 	Decisions []Decision
 	Version   string
@@ -40,6 +41,7 @@ type RowReview struct {
 	Matches        []string
 }
 type Review struct {
+	BeforePolicy, AfterPolicy   string
 	BeforeLedger, AfterLedger   *Ledger
 	Pairs                       []Pair
 	ID, Version                 string
@@ -93,7 +95,7 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	if s.Version != in.Version {
 		return Review{}, Snapshot{}, 0, ErrStale
 	}
-	if len(in.Rows) > 1000 || len(in.Rows) == 0 && in.Balance == nil && in.Purchase == nil {
+	if len(in.Rows) > 1000 || len(in.Rows) == 0 && in.Balance == nil && in.Purchase == nil && in.Policy == nil {
 		return Review{}, Snapshot{}, 0, ErrCandidate
 	}
 	old, err := s.Compare(nil)
@@ -116,6 +118,15 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	seen := map[string]bool{}
 	blocked := false
 	count := 0
+	if in.Policy != nil {
+		n, e := out.policy(*in.Policy)
+		if e != nil {
+			return Review{}, Snapshot{}, 0, e
+		}
+		count += n
+		rev.BeforePolicy = s.Policies[in.Policy.BudgetID]
+		rev.AfterPolicy = out.Policies[in.Policy.BudgetID]
+	}
 	for _, row := range in.Rows {
 		f := row.Fact
 		if managedID(f.ID) || strings.TrimSpace(f.ID) == "" || seen[f.ID] || strings.TrimSpace(f.Category) == "" {

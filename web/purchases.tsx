@@ -1,3 +1,4 @@
+import { PolicyEditor } from "./policy";
 import { useMatching, type Pair } from "./reconcile";
 import { useEffect, useState } from "react";
 import { date, final, post, yen, type Report } from "./api";
@@ -34,6 +35,7 @@ type Purchase = {
   PaymentID: string;
 };
 type Ledger = {
+  Policies: Record<string, string> | null;
   BillDates: string[] | null;
   Automatic: Record<string, Fact>;
   Version: string;
@@ -91,6 +93,7 @@ function Remaining({ rows }: { rows: Budget[] }) {
 
 export function Purchases({ close }: { close: (changed: boolean) => void }) {
   const match = useMatching();
+  const [policy, setPolicy] = useState<Budget>();
   const [ledger, setLedger] = useState<Ledger>();
   const [index, setIndex] = useState(0);
   const [draft, setDraft] = useState<Purchase>();
@@ -222,6 +225,15 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
       });
       close(true);
     });
+  if (policy && ledger)
+    return (
+      <PolicyEditor
+        version={ledger.Version}
+        target={policy}
+        initial={ledger.Policies?.[policy.ID] ?? ""}
+        close={(saved) => (saved ? close(true) : setPolicy(undefined))}
+      />
+    );
   return (
     <main className="intake">
       <header>
@@ -450,6 +462,17 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
             <article>
               <h2>予算の残り</h2>
               <Remaining rows={budgets(ledger)} />
+            </article>
+            <article>
+              <h2>支出方針</h2>
+              {budgets(ledger).map((b) => (
+                <p key={b.ID}>
+                  <button onClick={() => setPolicy(b)}>
+                    {b.Category}の方針を編集
+                  </button>
+                  　{ledger.Policies?.[b.ID] || "未設定"}
+                </p>
+              ))}
             </article>
             <article>
               <h2>登録した購入と確定入金</h2>

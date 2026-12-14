@@ -1,3 +1,4 @@
+import { ShoppingCard, type Advice } from "./policy";
 import { Purchases } from "./purchases";
 import { Cashflow } from "./cashflow";
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +12,7 @@ type Proposal = {
   Result: { Current: Report; Proposed: Report; Differences: Diff[] };
 };
 type Reply = {
+  Advice: Advice[] | null;
   Revision: number;
   Version: string;
   Text: string;
@@ -259,9 +261,9 @@ function App() {
           </button>
         </div>
         <p>
-          どの予算を調整しましょうか？
+          予算の変更や買い物について相談できます。
           <br />
-          変更後の金額を教えてください。
+          支出方針は「購入実績と予算残」で編集できます。
         </p>
         {!messages.length && (
           <button
@@ -272,9 +274,21 @@ function App() {
             交際費を14,800円にしたら？ ↗
           </button>
         )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy}
+            onClick={() => send("食費で外食に1200円使っていい？")}
+          >
+            食費で外食に1,200円使っていい？ ↗
+          </button>
+        )}
         {messages.map(({ user, text, reply }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
             <p>{text}</p>
+            {reply?.Advice?.map((a, j) => (
+              <ShoppingCard key={j} a={a} />
+            ))}
             {reply?.Proposals?.map((p, j) => (
               <Card
                 key={j}
