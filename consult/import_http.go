@@ -19,6 +19,8 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 	var result any
 	var err error
 	switch req := input.(type) {
+	case *CSVInput:
+		result, err = b.Snapshot().ParseCSV(*req)
 	case *Intake:
 		result, err = b.ReviewFacts(*req)
 	case *ConfirmImport:
@@ -32,6 +34,13 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 		result = struct{}{}
 	default:
 		w.WriteHeader(400)
+		return
+	}
+	var problem CSVProblem
+	if errors.As(err, &problem) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(422)
+		_ = json.NewEncoder(w).Encode(problem)
 		return
 	}
 	switch {
