@@ -125,8 +125,12 @@ struct FactScreen: View {
       Text("デモの年は2032年です。Mac上で書式を読み取り、外部AIには送信しません。").font(.footnote)
     }
     Section("例を入力欄に入れる") {
-      ForEach(["3月27日の固定費を翌月10日に変更", "4月3日に交通費を2400円支払い", "副業で8000円入金", "固定費を4月2日に変更"], id: \.self)
-      { example in
+      ForEach(
+        [
+          "3月27日の固定費を翌月10日に変更", "4月3日に交通費を2400円支払い", "副業で8000円入金", "固定費を4月2日に変更",
+          "4月15日の給与は4月16日に82000円入金で確定",
+        ], id: \.self
+      ) { example in
         Button(example) { text += (text.isEmpty ? "" : "\n") + example }
       }
     }
@@ -388,6 +392,9 @@ struct Impact: View {
         Section(row.Status == "registered" ? "登録済み" : row.Before == nil ? "追加" : "変更") {
           if let before = row.Before { Text("変更前　" + before.label) }
           Text(row.Candidate.Fact.label)
+          if let delta = row.AmountDelta {
+            Text("入出金額の差 " + (delta > 0 ? "+" : "") + yen(delta))
+          }
           Text("根拠　" + row.Candidate.Evidence.Source).font(.footnote)
           if row.Candidate.Evidence.Included {
             Text("基準残高に反映済み")

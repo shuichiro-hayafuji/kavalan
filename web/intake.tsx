@@ -23,6 +23,7 @@ type Row = {
   Status: "new" | "updated" | "registered" | "review";
   Candidate: Candidate;
   Before: Fact | null;
+  AmountDelta?: number;
   Matches: string[] | null;
 };
 type Group = { Line: number; Choices: Row[] | null; Problem: string };
@@ -128,7 +129,18 @@ export function Intake({
     try {
       await action();
     } catch (e) {
-      setError(problem(e));
+      if (batch?.Manual && e instanceof Error && e.message === "409") {
+        setBatch(undefined);
+        setReview(undefined);
+        setExtracted(undefined);
+        setTargets({});
+        match.reset();
+        setError(
+          "家計が更新されました。説明を確認し、最新の予定から候補を作り直してください。",
+        );
+      } else if (batch?.Manual && e instanceof Error && e.message === "422") {
+        setError("予定の日付、金額、確度、根拠を確認してください。");
+      } else setError(problem(e));
     } finally {
       setBusy(false);
     }
@@ -380,6 +392,7 @@ export function Intake({
                 "4月3日に交通費を2400円支払い",
                 "4月5日に副業で8000円入金",
                 "固定費を4月2日に変更",
+                "4月15日の給与は4月16日に82000円入金で確定",
               ].map((q) => (
                 <button key={q} disabled={busy} onClick={() => suggest(q)}>
                   {q}
@@ -514,7 +527,7 @@ export function Intake({
         ) : review ? (
           <article>
             <h2>反映前の確認</h2>
-            {review.Rows.map(({ Candidate: c, Before: b }) => (
+            {review.Rows.map(({ Candidate: c, Before: b, AmountDelta }) => (
               <p key={c.Fact.ID}>
                 <b>{c.Fact.Category}</b>
                 <br />
@@ -525,7 +538,18 @@ export function Intake({
                 <br />
                 {b && b.Yen !== c.Fact.Yen ? format(b.Yen) + " → " : ""}
                 {format(c.Fact.Yen)}
-                {" ・ " + confidence(c.Fact)}
+                {" ・ " +
+                  (b && b.Confidence !== c.Fact.Confidence
+                    ? confidence(b) + " → "
+                    : "") +
+                  confidence(c.Fact)}
+                {AmountDelta !== undefined && (
+                  <>
+                    <br />
+                    入出金額の差 {AmountDelta > 0 ? "+" : ""}
+                    {yen(AmountDelta)}
+                  </>
+                )}
                 {excluded(c, start) && <small>（{excluded(c, start)}）</small>}
               </p>
             ))}
@@ -635,7 +659,8 @@ export function Intake({
                     {excluded(c, start) && <small>{excluded(c, start)}</small>}
                     {Before && status === "updated" && (
                       <p>
-                        登録内容　{Before.Date}　{format(Before.Yen)}
+                        登録内容　{Before.Date}　{format(Before.Yen)} ・{" "}
+                        {confidence(Before)}
                       </p>
                     )}
                     {!f.ID ? (

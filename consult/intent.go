@@ -9,7 +9,7 @@ import (
 type FactIntent struct {
 	Category, OriginalDate, Date string
 	Yen                          *int64
-	Update                       bool
+	Update, Confirm              bool
 }
 type Suggested struct {
 	Version string
@@ -19,7 +19,10 @@ type Suggested struct {
 
 // Suggest は検証可能な候補だけを返し、確認用のIDや保存権限を渡さない。
 func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
-	if strings.TrimSpace(intent.Category) == "" || !intent.Update && (target != "" || intent.OriginalDate != "") || intent.Update && intent.Date == "" && intent.Yen == nil {
+	if intent.Confirm && (!intent.Update || intent.OriginalDate == "") {
+		return Suggested{}, ErrCandidate
+	}
+	if strings.TrimSpace(intent.Category) == "" || !intent.Update && (target != "" || intent.OriginalDate != "") || intent.Update && !intent.Confirm && intent.Date == "" && intent.Yen == nil {
 		return Suggested{}, ErrCandidate
 	}
 	for _, d := range []string{intent.OriginalDate, intent.Date} {
@@ -33,6 +36,9 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 	var f Fact
 	if intent.Update {
 		for _, row := range s.Facts {
+			if intent.Confirm && row.Confidence != "estimated" {
+				continue
+			}
 			if managedID(row.ID) || s.Evidence[row.ID].Included || s.linked[row.ID] != "" || strings.HasPrefix(row.ID, "csv/") && row.Confidence == "confirmed" {
 				continue
 			}
@@ -66,10 +72,13 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 		f.Yen = intent.Yen
 	}
 	f.Confidence = "estimated"
+	if intent.Confirm {
+		f.Confidence = "confirmed"
+	}
 	if f.Yen == nil || f.Date == "" {
 		f.Confidence = "unknown"
 	}
-	if intent.Update {
+	if intent.Update && !intent.Confirm {
 		for _, before := range s.Facts {
 			if before.ID == f.ID && before.Date == f.Date && (before.Yen == f.Yen || before.Yen != nil && f.Yen != nil && *before.Yen == *f.Yen) {
 				return Suggested{}, ErrCandidate
@@ -77,6 +86,9 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 		}
 	}
 	c := Candidate{Fact: f, Evidence: Evidence{Source: "本人の説明"}}
+	if intent.Confirm {
+		c.Evidence.Source = "本人の説明（見込みを確定）"
+	}
 	review, _, _, err := s.inspect(Intake{Version: s.Version, Rows: []Candidate{c}})
 	if err != nil {
 		return Suggested{}, err

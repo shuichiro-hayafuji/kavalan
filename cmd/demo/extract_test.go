@@ -113,3 +113,25 @@ func TestSourceQuotes(t *testing.T) {
 		t.Fatal(v, e)
 	}
 }
+
+func TestExplicitConfirmationOverridesModelAdd(t *testing.T) {
+	b, e := consult.NewBook(sample())
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := extractHandler(b, func(context.Context, []string) (string, error) {
+		return `[{"Action":"add","Category":"給与","Date":"4月15日","Direction":"in","Amount":"82000円"},{"Action":"add","Category":"給与","Date":"4月15日","Direction":"in","Amount":"80000円"}]`, nil
+	})
+	req := httptest.NewRequest("POST", "/v1/facts/extract", strings.NewReader(`{"Text":"4月15日の給与は82000円入金で確定\n4月15日の給与は80000円入金で確定？"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	var result groups
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Groups) != 2 || len(result.Groups[0].Choices) != 1 || len(result.Groups[1].Choices) != 0 {
+		t.Fatal(w.Code, result)
+	}
+	r := result.Groups[0].Choices[0]
+	if r.Before == nil || r.Candidate.Fact.ID != "income1" || r.Candidate.Select || r.Candidate.Fact.Confidence != "confirmed" {
+		t.Fatal(r)
+	}
+}

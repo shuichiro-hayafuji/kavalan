@@ -17,6 +17,7 @@ import (
 type explanation struct{ Text, Target, Version string }
 
 var add = regexp.MustCompile(`^(?:([0-9]{1,2})月([0-9]{1,2})日[にの]?)?([ぁ-んァ-ヶ一-龠ー]{1,24}?)(?:を|が|で)?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円(?:の|を)?(入金|出金|支払い|支払う|入る|引き落とし)(?:予定|する)?[。？]?$`)
+var confirmEstimate = regexp.MustCompile(`^([0-9]{1,2})月([0-9]{1,2})日の([ぁ-んァ-ヶ一-龠ー]{1,24}?)(?:を|は|が)(?:([0-9]{1,2})月([0-9]{1,2})日に)?(?:([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円(入金|出金|支払い|引き落とし)で)?確定(?:した|する)?[。]?$`)
 var nextMonth = regexp.MustCompile(`^([0-9]{1,2})月([0-9]{1,2})日の([ぁ-んァ-ヶ一-龠ー]{1,24}?)(?:の引き落とし|の引落)?を翌月(?:([0-9]{1,2})日)?に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
 var move = regexp.MustCompile(`^(?:([0-9]{1,2})月([0-9]{1,2})日の)?([ぁ-んァ-ヶ一-龠ー]{1,24}?)を([0-9]{1,2})月([0-9]{1,2})日に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
 
@@ -30,6 +31,24 @@ func monthDay(month, day string) string {
 }
 func parse(text string) (consult.FactIntent, error) {
 	text = narrow(strings.Join(strings.Fields(text), ""))
+	if strings.Contains(text, "確定") {
+		v := confirmEstimate.FindStringSubmatch(text)
+		if v == nil {
+			return consult.FactIntent{}, consult.ErrCandidate
+		}
+		intent := consult.FactIntent{Category: v[3], OriginalDate: monthDay(v[1], v[2]), Date: monthDay(v[4], v[5]), Update: true, Confirm: true}
+		if v[6] != "" {
+			n, e := strconv.ParseInt(strings.ReplaceAll(v[6], ",", ""), 10, 64)
+			if e != nil || n < 1 || n > 999999999 {
+				return consult.FactIntent{}, consult.ErrCandidate
+			}
+			if v[7] != "入金" {
+				n = -n
+			}
+			intent.Yen = &n
+		}
+		return intent, nil
+	}
 	if v := nextMonth.FindStringSubmatch(text); v != nil {
 		original := monthDay(v[1], v[2])
 		t, e := time.Parse(time.DateOnly, original)

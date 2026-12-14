@@ -23,6 +23,7 @@ enum FactInput {
   struct Row: Decodable {
     let Status: String
     let Before: Event?
+    let AmountDelta: Int?
     let Candidate: Candidate
     let Matches: [String]?
   }

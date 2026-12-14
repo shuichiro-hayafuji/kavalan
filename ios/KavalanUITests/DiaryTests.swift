@@ -207,6 +207,27 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(save.exists)
   }
 
+  @MainActor func testConfirmEstimate() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let open = app.buttons["入出金を入力"]
+    waitForAction(open)
+    open.tap()
+    XCTAssertTrue(app.buttons["3月27日の固定費を翌月10日に変更"].waitForExistence(timeout: 10))
+    let example = app.buttons["4月15日の給与は4月16日に82000円入金で確定"]
+    if !example.exists || !example.isHittable { app.swipeUp() }
+    waitForAction(example)
+    example.tap()
+    app.buttons["候補を作る"].tap()
+    let toggle = app.buttons["includeFact"].firstMatch
+    waitForAction(toggle)
+    toggle.tap()
+    app.buttons["反映前の残高を確認"].tap()
+    XCTAssertTrue(app.staticTexts["入出金額の差 +1,000円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["2032-04-16　給与　+82,000円 ・ 確定"].exists)
+    app.buttons["破棄"].tap()
+  }
+
   @MainActor func testFactPreview() throws {
     let app = XCUIApplication()
     app.launch()

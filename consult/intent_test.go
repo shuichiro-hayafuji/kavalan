@@ -66,3 +66,27 @@ func TestSuggestionPreservesClearedTransactions(t *testing.T) {
 		}
 	}
 }
+
+func TestConfirmEstimateCollision(t *testing.T) {
+	s := fundingFixture()
+	s.Facts = append(s.Facts, Fact{"pay2", "給与", "2032-02-15", yen(7), "estimated"}, Fact{"already", "給与", "2032-02-16", yen(8), "confirmed"})
+	v := FactIntent{Update: true, Confirm: true, OriginalDate: "2032-02-15", Category: "給与", Date: "2032-02-16", Yen: yen(8)}
+	out, e := s.Suggest(v, "")
+	if e != nil || len(out.Options) != 2 || len(out.Rows) != 0 {
+		t.Fatal(out, e)
+	}
+	out, e = s.Suggest(v, "pay")
+	if e != nil || len(out.Rows) != 1 || out.Rows[0].Status != "review" {
+		t.Fatal(out, e)
+	}
+	row := out.Rows[0].Candidate
+	row.Select = true
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	rev, e := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{row}})
+	if e != nil || rev.ID != "" || !reflect.DeepEqual(b.Snapshot(), s) {
+		t.Fatal(rev.ID, e)
+	}
+}

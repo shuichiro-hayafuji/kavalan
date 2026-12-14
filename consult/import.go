@@ -35,6 +35,7 @@ type Intake struct {
 	Rows      []Candidate
 }
 type RowReview struct {
+	AmountDelta    *int64 `json:",omitempty"`
 	Status         string
 	Before         *Fact
 	BeforeEvidence Evidence
@@ -142,6 +143,11 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		if exists {
 			prior := s.Facts[i]
 			r.Before = &prior
+			// 同じ入出金方向の差額。支出が減ると正の値になる。
+			if f.Yen != nil && prior.Yen != nil && (*f.Yen < 0) == (*prior.Yen < 0) {
+				delta := *f.Yen - *prior.Yen
+				r.AmountDelta = &delta
+			}
 			r.BeforeEvidence = s.Evidence[f.ID]
 			// 同じ基準日の再取込では、直近の残高照合をファイルの古い判定で上書きしない。
 			if s.ForecastStart != "" && strings.HasPrefix(f.ID, "csv/") && prior.Date == s.ForecastStart && prior.Date == f.Date && prior.Confidence == "confirmed" && f.Confidence == "confirmed" {

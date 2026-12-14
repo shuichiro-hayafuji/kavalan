@@ -201,7 +201,8 @@ func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
 		for i, line := range lines {
 			var v consult.FactIntent
 			var e error
-			if extract == nil {
+			// 確定は本人が明記した書式に限り、モデルによる追加扱いを防ぐ。
+			if extract == nil || strings.Contains(line, "確定") {
 				v, e = parse(line)
 			} else {
 				v, e = anchored(line, items[i])

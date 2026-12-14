@@ -68,3 +68,80 @@ func TestNextMonth(t *testing.T) {
 		}
 	}
 }
+
+func TestConfirmExistingEstimate(t *testing.T) {
+	for _, tc := range []struct {
+		line, date    string
+		amount, delta int64
+	}{
+		{"4月15日の給与を確定", "2032-04-15", 81000, 0},
+		{"４月１５日の給与は４月１６日に８２，０００円入金で確定", "2032-04-16", 82000, 1000},
+		{"4月15日の給与は80000円入金で確定", "2032-04-15", 80000, -1000},
+	} {
+		b, err := consult.NewBook(sample())
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := b.Snapshot()
+		intent, err := parse(tc.line)
+		if err != nil {
+			t.Fatal(tc, err)
+		}
+		rows := choices(before, intent)
+		if len(rows) != 1 || rows[0].Status != "updated" || rows[0].Candidate.Select || rows[0].AmountDelta == nil || *rows[0].AmountDelta != tc.delta {
+			t.Fatal(tc, rows)
+		}
+		row := rows[0].Candidate
+		if row.Fact.ID != "income1" || row.Fact.Confidence != "confirmed" || row.Fact.Date != tc.date || *row.Fact.Yen != tc.amount {
+			t.Fatal(row)
+		}
+		row.Select = true
+		input := consult.Intake{Version: before.Version, Rows: []consult.Candidate{row}}
+		review, e := b.ReviewFacts(input)
+		if e != nil || review.ID == "" {
+			t.Fatal(e, review.ID)
+		}
+		for i, d := range review.Before.Forecast.Days {
+			want := int64(0)
+			if d.Date >= "2032-04-15" {
+				want -= 81000
+			}
+			if d.Date >= tc.date {
+				want += tc.amount
+			}
+			if review.After.Forecast.Days[i].Closing-d.Closing != want {
+				t.Fatal(tc, d.Date)
+			}
+		}
+		b.Discard(review.ID)
+		if b.Snapshot().Version != before.Version {
+			t.Fatal("discard changed snapshot")
+		}
+		review, e = b.ReviewFacts(input)
+		if e != nil {
+			t.Fatal(e)
+		}
+		confirm := consult.ConfirmImport{ID: review.ID, Version: before.Version, OperationID: "confirm"}
+		for range 2 {
+			result, e := b.Import(confirm)
+			if e != nil || result.Count != 1 {
+				t.Fatal(e)
+			}
+		}
+		after := b.Snapshot()
+		if len(after.Facts) != len(before.Facts) || len(choices(after, intent)) != 0 {
+			t.Fatal("duplicate")
+		}
+		overview, e := after.Cashflow()
+		if e != nil || len(overview.EstimatedIncome) != 4 || overview.BeforePaydays[0].Payday != tc.date || overview.BeforePaydays[0].Confidence != "confirmed" {
+			t.Fatal(e, overview.BeforePaydays)
+		}
+	}
+}
+func TestRejectUnclearConfirmation(t *testing.T) {
+	for _, line := range []string{"4月15日の給与は未確定", "4月15日の給与は確定？", "4月15日の給与は80000円出金で確定", "3月27日の固定費を確定", "給与を確定", "4月15日の給与は4月31日に確定", "4月15日の給与は0円入金で確定"} {
+		if v, e := parse(line); e == nil && len(choices(sample(), v)) > 0 {
+			t.Fatal(line)
+		}
+	}
+}
