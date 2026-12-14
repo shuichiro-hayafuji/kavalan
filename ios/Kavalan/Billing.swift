@@ -50,7 +50,9 @@ enum Billing {
     let Before, After: FactInput.Scenario
     struct DeskView: Decodable { let Lines: [Line]? }
   }
+  struct InvoiceSource: Encodable { let Service, Alias, Payment: String }
   struct Input: Encodable {
+    var InvoiceSource: Billing.InvoiceSource?
     let Version: String
     let Bills: [Bill]
     var Rules: [Rule] = []

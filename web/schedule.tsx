@@ -21,6 +21,8 @@ type Rule = {
   > | null;
 };
 export type Invoice = {
+  Preferred: string;
+  Targets: { Card: string; New: boolean; ExistingMonth: boolean }[];
   Service: "myjcb" | "amex";
   ScreenVerified: boolean;
   MissingUse: number;
@@ -281,11 +283,13 @@ function BillForm({
   update,
   data,
   editing,
+  importing,
 }: {
   b: Bill;
   update: (b: Bill) => void;
   data: Data;
   editing: boolean;
+  importing: boolean;
 }) {
   const change = (v: Partial<Bill>) => update({ ...b, ...v });
   const lines =
@@ -297,7 +301,7 @@ function BillForm({
       <label>
         カード名
         <input
-          disabled={editing}
+          disabled={editing || importing}
           value={b.Card}
           onChange={(e) => change({ Card: e.target.value, Included: null })}
         />
@@ -323,6 +327,7 @@ function BillForm({
         <input
           type="checkbox"
           checked={b.Confirmed}
+          disabled={importing}
           onChange={(e) => change({ Confirmed: e.target.checked })}
         />
         請求額は確定済み
@@ -389,6 +394,22 @@ export function ScheduleEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const match = useMatching();
+  const chooseCard = (data: Data, source: Invoice, card: string) => {
+    const prior = data.Bills?.find(
+      (b) => b.Card === card && month(b.Payment) === month(source.Payment),
+    );
+    setOriginal(prior);
+    setDraft({
+      Card: card,
+      Payment: source.Payment,
+      Amount: source.Amount,
+      Confirmed: true,
+      Included: prior?.Included ?? null,
+    });
+    setChoices({});
+    match.reset();
+    setError("");
+  };
   useEffect(() => {
     fetch("/v1/schedule")
       .then((r) => {
@@ -401,19 +422,7 @@ export function ScheduleEditor({
             setError("記録が更新されました。取得結果を開き直してください。");
             return;
           }
-          const prior = data.Bills?.find(
-            (b) =>
-              b.Card === invoice.Card &&
-              month(b.Payment) === month(invoice.Payment),
-          );
-          setOriginal(prior);
-          setDraft({
-            Card: invoice.Card,
-            Payment: invoice.Payment,
-            Amount: invoice.Amount,
-            Confirmed: true,
-            Included: prior?.Included ?? null,
-          });
+          chooseCard(data, invoice, invoice.Preferred);
         }
         setData(data);
       })
@@ -512,6 +521,15 @@ export function ScheduleEditor({
       const r = await post<Review>("facts/schedule", {
         Version: data.Version,
         Decisions: match.choices,
+        ...(invoice
+          ? {
+              InvoiceSource: {
+                Service: invoice.Service,
+                Alias: invoice.Card,
+                Payment: invoice.Payment,
+              },
+            }
+          : {}),
         Assignments: available
           .filter((c) => choices[c.ID])
           .map((c) => ({ PurchaseID: c.ID, Target: choices[c.ID] })),
@@ -631,6 +649,46 @@ export function ScheduleEditor({
             <small>
               請求総額を1件だけ反映します。カード名と登録済みの内訳を確認してください。
             </small>
+            {bill.Card ? (
+              <>
+                <p>
+                  {invoice.Card} → {bill.Card}
+                </p>
+                <small>同じ引落月の再取り込み先です。</small>
+                {!review &&
+                  !match.active &&
+                  invoice.Targets.length > 1 &&
+                  data && (
+                    <button
+                      disabled={busy}
+                      onClick={() => chooseCard(data, invoice, "")}
+                    >
+                      編集内容を破棄してカードを選び直す
+                    </button>
+                  )}
+              </>
+            ) : (
+              data && (
+                <>
+                  <h2>取り込み先のカード</h2>
+                  <p>同じカードを登録済みなら、そのカードを選んでください。</p>
+                  {invoice.Targets.map((t) => (
+                    <button
+                      key={t.Card}
+                      disabled={busy}
+                      onClick={() => chooseCard(data, invoice, t.Card)}
+                    >
+                      {t.Card}
+                      {t.New
+                        ? "（新規登録）"
+                        : t.ExistingMonth
+                          ? "（請求を更新）"
+                          : "（登録済み）"}
+                    </button>
+                  ))}
+                </>
+              )
+            )}
           </article>
         )}
         {match.view(busy || !!review)}
@@ -719,7 +777,7 @@ export function ScheduleEditor({
               ))}
             </article>
           </>
-        ) : draft ? (
+        ) : invoice && !bill?.Card ? null : draft ? (
           <article>
             <h2>{"ID" in draft ? "繰り返し予定" : "カード請求"}</h2>
             <fieldset disabled={busy}>
@@ -732,6 +790,7 @@ export function ScheduleEditor({
                     update={edit}
                     data={data}
                     editing={!!original}
+                    importing={!!invoice}
                   />
                   {assigned.length > 0 && (
                     <>
@@ -858,7 +917,12 @@ export function ScheduleEditor({
             <>
               <button
                 className="primary"
-                disabled={busy || match.incomplete || missing}
+                disabled={
+                  busy ||
+                  match.incomplete ||
+                  missing ||
+                  (!!invoice && !bill?.Card)
+                }
                 onClick={preview}
               >
                 反映結果を確認

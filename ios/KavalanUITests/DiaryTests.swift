@@ -526,6 +526,31 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["反映時点の見通し　2032-03-15 〜 2032-09-14"].exists)
   }
 
+  @MainActor func testInvoiceCardLink() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let b = app.buttons[label]
+      waitForAction(b)
+      if !b.isHittable { app.swipeUp() }
+      b.tap()
+    }
+    for label in [
+      "入出金を入力", "カード請求を更新", "架空の2か月分を入力", "請求の差額と残高を確認", "請求を反映", "完了", "明細CSVを取り込む", "確定請求の照合例",
+    ] { press(label) }
+    waitForAction(app.buttons["デモカード（登録済み）"])
+    XCTAssertFalse(app.buttons["請求の差額と残高を確認"].isEnabled)
+    press("デモカード（登録済み）")
+    press("請求の差額と残高を確認")
+    XCTAssertTrue(app.staticTexts["demo-card → デモカード"].waitForExistence(timeout: 10))
+    press("請求を反映")
+    press("完了")
+    press("明細CSVを取り込む")
+    press("確定請求の照合例")
+    XCTAssertTrue(app.staticTexts["demo-card → デモカード"].waitForExistence(timeout: 10))
+    press("請求の差額と残高を確認")
+    XCTAssertTrue(app.staticTexts["変更はありません。"].waitForExistence(timeout: 10))
+  }
   @MainActor func testMyJCBInvoice() throws {
     let app = XCUIApplication()
     app.launch()

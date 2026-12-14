@@ -13,7 +13,7 @@ type statementInput struct {
 type statementResult struct {
 	Report  statement.Report
 	Batch   *CSVReview
-	Invoice *statement.Invoice `json:",omitempty"`
+	Invoice *invoicePreview `json:",omitempty"`
 }
 
 func (s Snapshot) previewStatement(in statementInput) (statementResult, error) {
@@ -35,7 +35,8 @@ func (s Snapshot) previewStatement(in statementInput) (statementResult, error) {
 		if invoice.Payment < s.since() {
 			return statementResult{}, CSVProblem{1, "引落日が基準日より前のため、今後の請求には追加できません"}
 		}
-		return statementResult{Report: r, Invoice: invoice}, nil
+		targets, preferred := s.Schedule.targets(InvoiceSource{invoice.Service, invoice.Card, invoice.Payment})
+		return statementResult{Report: r, Invoice: &invoicePreview{*invoice, targets, preferred}}, nil
 	}
 	b, err := s.ParseCSV(CSVInput{s.Version, in.Transfer.CSV})
 	if err != nil {

@@ -31,6 +31,9 @@ struct BillingScreen: View {
         } else if let review {
           if finding { MonthlyImpact(selected: monthly.selected, review: review) }
           if let rule = input?.Rules.first { RuleImpact(rule: rule, review: review) }
+          if let invoice, let target = input?.Bills.first {
+            Section("同じ引落月の再取り込み先です") { Text(invoice.Card + " → " + target.Card) }
+          }
           BillingImpact(review: review, ruleID: input?.Rules.first?.ID)
         } else if !pairs.isEmpty {
           PaymentMatching(pairs: pairs, choices: $choices)
@@ -133,28 +136,54 @@ struct BillingScreen: View {
         }
         Text("請求総額を1件だけ反映します。カード名と登録済みの内訳を確認してください。").font(.footnote)
       }
-    }
-    Section("更新する請求を選択") {
-      Text("カード別に、引落月ごとの総額を入力します。複数月をまとめて反映できます。").font(.footnote)
-      Button("請求を追加") { drafts.append(.init(nil, date: basis.Start)) }
-      if drafts.isEmpty && (desk.Bills ?? []).isEmpty && basis.Start == "2032-03-15" {
-        Button("架空の2か月分を入力") {
-          drafts = ["2032-06-18", "2032-07-18"].enumerated().map { i, day in
-            var d = Billing.Draft(nil, date: day)
-            d.name = "デモカード"
-            d.amount = i == 0 ? "6100" : "4321"
-            d.confirmed = i == 0
-            return d
+      Section("取り込み先のカード") {
+        if let card = drafts.first?.name {
+          Text(invoice.Card + " → " + card)
+          if invoice.Targets.count > 1 {
+            Button("編集内容を破棄してカードを選び直す") {
+              reset()
+              drafts = []
+            }
+          }
+        } else {
+          Text("同じカードを登録済みなら、そのカードを選んでください。反映後は次回も同じ名前を使います。").font(.footnote)
+          ForEach(invoice.Targets, id: \.Card) { target in
+            Button(
+              target.Card + (target.New ? "（新規登録）" : target.ExistingMonth ? "（請求を更新）" : "（登録済み）")
+            ) {
+              drafts = [
+                Billing.Draft(
+                  card: target.Card, payment: invoice.Payment, total: invoice.Amount, desk: desk)
+              ]
+            }
           }
         }
       }
-      ForEach((desk.Bills ?? []).sorted { $0.Payment < $1.Payment }) { bill in
-        Button(bill.label) { drafts.append(.init(bill, date: bill.Payment)) }
-          .disabled(drafts.contains { $0.original == bill.id })
+    } else {
+      Section("更新する請求を選択") {
+        Text("カード別に、引落月ごとの総額を入力します。複数月をまとめて反映できます。").font(.footnote)
+        Button("請求を追加") { drafts.append(.init(nil, date: basis.Start)) }
+        if drafts.isEmpty && (desk.Bills ?? []).isEmpty && basis.Start == "2032-03-15" {
+          Button("架空の2か月分を入力") {
+            drafts = ["2032-06-18", "2032-07-18"].enumerated().map { i, day in
+              var d = Billing.Draft(nil, date: day)
+              d.name = "デモカード"
+              d.amount = i == 0 ? "6100" : "4321"
+              d.confirmed = i == 0
+              return d
+            }
+          }
+        }
+        ForEach((desk.Bills ?? []).sorted { $0.Payment < $1.Payment }) { bill in
+          Button(bill.label) { drafts.append(.init(bill, date: bill.Payment)) }
+            .disabled(drafts.contains { $0.original == bill.id })
+        }
       }
     }
     ForEach($drafts) { $draft in
-      BillEditor(draft: $draft, desk: desk) { drafts.removeAll { $0.id == draft.id } }
+      BillEditor(draft: $draft, desk: desk, importing: invoice != nil) {
+        drafts.removeAll { $0.id == draft.id }
+      }
     }
   }
   @ViewBuilder private var assignments: some View {
@@ -199,10 +228,10 @@ struct BillingScreen: View {
     run {
       let data: Billing.Desk = try await API.request("schedule")
       guard data.Version == basis.Version else { throw API.Issue("記録が更新されました。", conflict: true) }
-      if let invoice {
+      if let invoice, !invoice.Preferred.isEmpty {
         drafts = [
           Billing.Draft(
-            card: invoice.Card, payment: invoice.Payment, total: invoice.Amount, desk: data)
+            card: invoice.Preferred, payment: invoice.Payment, total: invoice.Amount, desk: data)
         ]
       }
       desk = data
@@ -236,6 +265,10 @@ struct BillingScreen: View {
   private func preview(_ desk: Billing.Desk) {
     run {
       var request = try input ?? series?.input(desk) ?? Billing.input(desk, drafts)
+      if let invoice {
+        request.InvoiceSource = .init(
+          Service: invoice.Service, Alias: invoice.Card, Payment: invoice.Payment)
+      }
       if !unresolved.isEmpty {
         request.Assignments = unresolved.map {
           Billing.Assignment(PurchaseID: $0.ID, Target: targets[$0.ID] ?? "")
@@ -281,15 +314,16 @@ struct BillingScreen: View {
 private struct BillEditor: View {
   @Binding var draft: Billing.Draft
   let desk: Billing.Desk
+  let importing: Bool
   let remove: () -> Void
   var body: some View {
     Section(draft.original == nil ? "追加" : "更新") {
-      TextField("カード名", text: $draft.name).disabled(draft.original != nil)
+      TextField("カード名", text: $draft.name).disabled(importing || draft.original != nil)
       LabeledContent("引落日") {
         TextField("YYYY-MM-DD", text: $draft.date).keyboardType(.numbersAndPunctuation)
       }
       LabeledContent("請求総額") { TextField("円", text: $draft.amount).keyboardType(.numberPad) }
-      Toggle("確定済み", isOn: $draft.confirmed)
+      Toggle("確定済み", isOn: $draft.confirmed).disabled(importing)
       let lines = (desk.Lines ?? []).filter {
         !$0.Card.isEmpty && $0.Card == draft.name
           && ($0.Use <= draft.date || draft.included[$0.Key] != nil)
@@ -310,7 +344,7 @@ private struct BillEditor: View {
           }
         }
       }
-      Button("更新対象から外す", role: .destructive, action: remove)
+      if !importing { Button("更新対象から外す", role: .destructive, action: remove) }
     }.onChange(of: draft.name) { _, _ in draft.included = [:] }
   }
 }

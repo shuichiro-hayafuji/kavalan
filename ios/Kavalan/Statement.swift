@@ -125,6 +125,12 @@ struct WeeklyStatement: Decodable {
   }
   let Report: Acquisition
   struct CardInvoice: Decodable {
+    struct Target: Decodable {
+      let Card: String
+      let New, ExistingMonth: Bool
+    }
+    let Targets: [Target]
+    let Preferred: String
     let Service: String
     let ScreenVerified: Bool
     let SkipCount, SkipYen, MissingUse, MissingAmount, Changed: Int
