@@ -63,6 +63,13 @@ func Handler(load Load) http.Handler {
 
 // WithDialogue はモデル接続を設定した場合だけ会話の経路も開く。
 func WithDialogue(load Load, next Next) http.Handler {
+	return WithThreads(load, next, nil)
+}
+
+// ResolveThread は認証情報と会話IDから本人の相談だけを取得する。
+type ResolveThread func(*http.Request, string) (*Thread, error)
+
+func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		query := r.URL.Path == "/v1/consult/query"
@@ -99,7 +106,10 @@ func WithDialogue(load Load, next Next) http.Handler {
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
 		dec.DisallowUnknownFields()
-		var message struct{ Question string }
+		var message struct {
+			Question, ThreadID string
+			Revision           uint64
+		}
 		var q Query
 		var p Preview
 		var input any = &p
@@ -120,7 +130,24 @@ func WithDialogue(load Load, next Next) http.Handler {
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 			defer cancel()
-			result, err = s.Discuss(ctx, message.Question, next)
+			if message.ThreadID == "" {
+				if message.Revision != 0 {
+					w.WriteHeader(400)
+					return
+				}
+				result, err = s.Discuss(ctx, message.Question, next)
+			} else {
+				if resolve == nil || len(message.ThreadID) > 128 {
+					w.WriteHeader(400)
+					return
+				}
+				thread, e := resolve(r, message.ThreadID)
+				if e != nil || thread == nil {
+					w.WriteHeader(404)
+					return
+				}
+				result, err = thread.Discuss(ctx, s, message.Revision, message.Question, next)
+			}
 			switch {
 			case errors.Is(err, context.Canceled):
 				return

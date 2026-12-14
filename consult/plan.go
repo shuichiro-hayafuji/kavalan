@@ -42,6 +42,7 @@ type Scenario struct {
 }
 
 type Comparison struct {
+	Differences       []Difference
 	Version           string
 	Required          forecast.Report
 	Current, Proposed Scenario
@@ -189,5 +190,5 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 	s.explain(required)
 	s.explain(current.Forecast)
 	s.explain(proposed.Forecast)
-	return Comparison{Version: s.Version, Required: required, Current: current, Proposed: proposed}, nil
+	return Comparison{Differences: s.differences(changes), Version: s.Version, Required: required, Current: current, Proposed: proposed}, nil
 }

@@ -20,6 +20,7 @@ var (
 type Next func(context.Context, Turn) (string, error)
 
 type Turn struct {
+	Previous                      []string
 	Question, Version, Start, End string
 	History                       []Exchange
 }
@@ -42,6 +43,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	Revision  uint64
 	Text      string
 	Version   string
 	Proposals []Proposal
@@ -75,6 +77,10 @@ func parseStep(raw string) (step, error) {
 
 // Discuss は一つの版を使い、最大6回の照会・試算と最後の返答を処理する。
 func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Reply, error) {
+	return s.discuss(ctx, question, next, nil)
+}
+
+func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string) (Reply, error) {
 	if next == nil || s.Version == "" || strings.TrimSpace(question) == "" || len(question) > 16384 {
 		return Reply{}, ErrStep
 	}
@@ -85,6 +91,7 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 			return Reply{}, err
 		}
 		input := turn
+		input.Previous = append([]string(nil), previous...)
 		input.History = append([]Exchange(nil), turn.History...)
 		raw, err := next(ctx, input)
 		if ctx.Err() != nil {
