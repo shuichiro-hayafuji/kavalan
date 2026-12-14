@@ -195,7 +195,11 @@ export function Meals({
     </p>
   );
   const used = new Set(lots.map((l) => l.PurchaseID));
-  const [attachment, setAttachment] = useState<{ lot: Lot; label: string }>();
+  const [attachment, setAttachment] = useState<{
+    lot: Lot;
+    before?: string;
+    after?: string;
+  }>();
   const eatenItems = new Set(day?.Meals.map((m) => m.ItemID));
   const savedLots = lots.filter(
     (lot) =>
@@ -303,17 +307,31 @@ export function Meals({
       lock(false);
     }
   }
-  async function attach(lot: Lot, purchase: { id: string; label: string }) {
+  async function attach(
+    lot: Lot,
+    purchase: { id: string; label: string } | null,
+  ) {
     if (!week || match.active) return;
     const result = await post<Review>("facts/review", {
       Version: week.Version,
-      Food: { Link: { LotID: lot.ID, PurchaseID: purchase.id } },
+      Food: {
+        Link: {
+          LotID: lot.ID,
+          PreviousID: lot.PurchaseID,
+          PurchaseID: purchase?.id ?? "",
+          Unlink: purchase === null,
+        },
+      },
     });
     if (!result.ID) {
       warn("購入を確認できません。最新の候補を確認してください。");
       return;
     }
-    setAttachment({ lot, label: purchase.label });
+    setAttachment({
+      lot,
+      before: choices(lot.Bought).find((p) => p.id === lot.PurchaseID)?.label,
+      after: purchase?.label,
+    });
     setReview(result);
   }
   async function preview(remove?: Meal) {
@@ -451,9 +469,20 @@ export function Meals({
                   {attachment.lot.Bought}　{attachment.lot.Clock}　
                   {attachment.lot.Items.map((i) => i.Name).join("・")}
                 </p>
-                <p className="receipt-choice">{attachment.label}</p>
+                {attachment.before && (
+                  <p className="receipt-choice">
+                    変更前
+                    <br />
+                    {attachment.before}
+                  </p>
+                )}
+                <p className="receipt-choice">
+                  変更後
+                  <br />
+                  {attachment.after ?? "関連付けなし"}
+                </p>
                 <p>
-                  この購入と食品を関連付けます。支出の追加はありません。食事の記録と写真はそのまま残ります。
+                  食品と購入の関連付けだけを変更します。支出、明細の照合結果、食事の記録、写真はそのまま残ります。
                 </p>
               </>
             ) : removal ? (
@@ -556,6 +585,9 @@ export function Meals({
                 {savedLots.map((lot) => {
                   const options = choices(lot.Bought);
                   const selected = options.find((p) => p.id === lot.PurchaseID);
+                  const alternatives = options.filter(
+                    (p) => p.id !== lot.PurchaseID,
+                  );
                   return (
                     <details key={lot.ID}>
                       <summary>
@@ -571,18 +603,30 @@ export function Meals({
                           />
                         </details>
                       )}
-                      {lot.PurchaseID ? (
-                        <p className="receipt-choice">
-                          関連付け済み
-                          <br />
-                          {selected?.label ?? "購入情報を確認できません。"}
-                        </p>
-                      ) : options.length ? (
+                      {lot.PurchaseID && (
+                        <>
+                          <p className="receipt-choice">
+                            関連付け済み
+                            <br />
+                            {selected?.label ?? "購入情報を確認できません。"}
+                          </p>
+                          <button
+                            disabled={busy || match.active}
+                            onClick={() => run(() => attach(lot, null))}
+                          >
+                            関連付けを解除する
+                          </button>
+                        </>
+                      )}
+                      {!options.length && <p>この日の購入は未登録です。</p>}
+                      {alternatives.length > 0 && (
                         <fieldset disabled={busy || match.active}>
                           <legend>
-                            購入日が同じ候補です。金額と支払元を確認して選んでください。
+                            {lot.PurchaseID
+                              ? "別の購入に訂正する場合は、変更先を選んでください。"
+                              : "購入日が同じ候補です。金額と支払元を確認して選んでください。"}
                           </legend>
-                          {options.map((p) => (
+                          {alternatives.map((p) => (
                             <button
                               className="receipt-choice"
                               key={p.id}
@@ -594,8 +638,6 @@ export function Meals({
                             </button>
                           ))}
                         </fieldset>
-                      ) : (
-                        <p>この日の購入は未登録です。</p>
                       )}
                     </details>
                   );
@@ -1077,7 +1119,11 @@ export function Meals({
               disabled={busy}
               onClick={() => run(confirm)}
             >
-              {op ? "反映結果を確認" : "記録を保存"}
+              {op
+                ? "反映結果を確認"
+                : attachment && !attachment.after
+                  ? "関連付けを解除して保存"
+                  : "記録を保存"}
             </button>
             <button disabled={busy || !!op} onClick={() => run(discard)}>
               訂正する

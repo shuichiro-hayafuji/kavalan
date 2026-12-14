@@ -219,6 +219,21 @@ struct ReceiptCheck {
     precondition(
       attached.Kcal == waiting.Kcal && result.Purchases?.count == updated.Purchases?.count)
     precondition(result.Budgets.map(\.Spent) == updated.Budgets.map(\.Spent))
+    try await commit(.unlink(attached.lot(for: item)!, version: attached.Version))
+    let released: MealWeek = try await API.request(path)
+    precondition(released.lot(for: item)?.PurchaseID == "")
+    let replacement = result.choices(use: date, amount: nil, week: released).first {
+      $0.id == separate.id && !$0.used
+    }!
+    try await commit(.link(released.lot(for: id)!, replacement, version: released.Version))
+    let corrected: MealWeek = try await API.request(path)
+    let unchanged: Basket = try await API.request("purchases")
+    precondition(corrected.lot(for: id)?.PurchaseID == separate.id)
+    precondition(
+      corrected.lot(for: id)?.PhotoID == photo && corrected.lot(for: id)?.Prices?[id] == 180)
+    precondition(attached.Remaining == corrected.Remaining && attached.Kcal == corrected.Kcal)
+    precondition(unchanged.Purchases?.map(\.ID) == result.Purchases?.map(\.ID))
+    precondition(unchanged.Budgets.map(\.Spent) == result.Budgets.map(\.Spent))
     print("demo OK")
   }
 }

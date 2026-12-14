@@ -30,7 +30,10 @@ type Meal struct {
 type PaymentRef struct{ Kind, Source, ID string }
 
 // FoodLink は保存済みの食品と購入だけを参照する。写真や食べた量は再送しない。
-type FoodLink struct{ LotID, PurchaseID string }
+type FoodLink struct {
+	LotID, PreviousID, PurchaseID string
+	Unlink                        bool
+}
 type FoodChange struct {
 	Link      *FoodLink
 	Reference *PaymentRef
@@ -156,11 +159,16 @@ func (s Snapshot) stock() (map[string]Food, map[string]int64, error) {
 func (s *Snapshot) linkFood(in Intake) error {
 	f := in.Food
 	link := f.Link
-	if link.LotID == "" || link.PurchaseID == "" || f.Lot != nil || f.Reference != nil || len(f.Meals)+len(f.Remove) > 0 || in.Balance != nil || in.Policy != nil || in.Purchase != nil || len(in.Decisions)+len(in.Rows) > 0 {
+	// 変更前の購入と解除の意思を照合し、指定漏れによる解除を防ぐ。
+	if link.LotID == "" || link.PreviousID == link.PurchaseID || link.Unlink != (link.PurchaseID == "") {
+		return ErrCandidate
+	}
+	if f.Lot != nil || f.Reference != nil || len(f.Meals)+len(f.Remove) > 0 ||
+		in.Balance != nil || in.Policy != nil || in.Purchase != nil || len(in.Decisions)+len(in.Rows) > 0 {
 		return ErrCandidate
 	}
 	i := slices.IndexFunc(s.Food.Lots, func(l Lot) bool { return l.ID == link.LotID })
-	if i < 0 || s.Food.Lots[i].PurchaseID != "" {
+	if i < 0 || s.Food.Lots[i].PurchaseID != link.PreviousID {
 		return ErrCandidate
 	}
 	s.Food.Lots[i].PurchaseID = link.PurchaseID

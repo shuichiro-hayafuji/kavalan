@@ -103,14 +103,22 @@ struct Basket: Decodable {
   }
 }
 struct MealRequest: Encodable {
-  struct Link: Encodable { let LotID, PurchaseID: String }
+  struct Link: Encodable {
+    let LotID, PreviousID, PurchaseID: String
+    let Unlink: Bool
+  }
   struct Change: Encodable {
     var Link: MealRequest.Link? = nil
     let Lot: FoodLot?
     let Meals: [Serving]
   }
   static func link(_ lot: FoodLot, _ choice: Basket.Choice, version: String) -> MealRequest {
-    let ref = Link(LotID: lot.ID, PurchaseID: choice.id)
+    let ref = Link(LotID: lot.ID, PreviousID: lot.PurchaseID, PurchaseID: choice.id, Unlink: false)
+    return MealRequest(
+      Version: version, Food: Change(Link: ref, Lot: nil, Meals: []), Purchase: nil)
+  }
+  static func unlink(_ lot: FoodLot, version: String) -> MealRequest {
+    let ref = Link(LotID: lot.ID, PreviousID: lot.PurchaseID, PurchaseID: "", Unlink: true)
     return MealRequest(
       Version: version, Food: Change(Link: ref, Lot: nil, Meals: []), Purchase: nil)
   }

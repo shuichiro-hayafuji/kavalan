@@ -272,7 +272,7 @@ func TestLatePurchaseLink(t *testing.T) {
 	mealCommit(t, b, Intake{Purchase: &PurchaseChange{Purchase: other, PaymentDate: "2032-02-16"}})
 	before := b.Snapshot()
 	link := func(lot, purchase string) Intake {
-		return Intake{Version: before.Version, Food: &FoodChange{Link: &FoodLink{lot, purchase}}}
+		return Intake{Version: before.Version, Food: &FoodChange{Link: &FoodLink{LotID: lot, PurchaseID: purchase}}}
 	}
 	in := link("lot", "lunch")
 	mixed := link("lot", "lunch")
@@ -308,4 +308,67 @@ func TestLatePurchaseLink(t *testing.T) {
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("only the purchase reference may change")
 	}
+}
+
+func TestCorrectFoodLink(t *testing.T) {
+	b := spendingBook(t)
+	photo := receiptImage(t)
+	if _, err := b.SaveDay(DayChange{Date: "2032-02-13", OperationID: "photo", Photo: photo}); err != nil {
+		t.Fatal(err)
+	}
+	in := lunch(sum(photo))
+	in.Food.Lot.Prices = map[string]int64{"bread": 9}
+	in.Food.Reference = &PaymentRef{"card_payment", "sample", "a"}
+	mealCommit(t, b, in)
+	csvID := sourceID("card_payment", "sample", "a")
+	mealCommit(t, b, Intake{Rows: []Candidate{{Fact: Fact{csvID, "card", "2032-02-15", yen(-12), "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}})
+	for _, id := range []string{"other", "taken", "later"} {
+		use := "2032-02-13"
+		if id == "later" {
+			use = "2032-02-14"
+		}
+		p := Purchase{ID: id, Use: use, Amount: 2, BudgetID: "f", PaymentID: "purchase/" + id, Method: "card", Label: "テスト"}
+		mealCommit(t, b, Intake{Purchase: &PurchaseChange{Purchase: p, PaymentDate: "2032-02-16", Distinct: true}})
+	}
+	mealCommit(t, b, Intake{Food: &FoodChange{Lot: &Lot{ID: "busy", PurchaseID: "taken", Bought: "2032-02-13", Items: []Food{{"drink", "お茶", "本", 1000, nil}}}}})
+	before := b.Snapshot()
+	if before.linked["purchase/lunch"] != csvID {
+		t.Fatal("missing bank link")
+	}
+	change := func(from, to string, unlink bool) Intake {
+		return Intake{Version: b.Snapshot().Version, Food: &FoodChange{Link: &FoodLink{LotID: "lot", PreviousID: from, PurchaseID: to, Unlink: unlink}}}
+	}
+	for _, bad := range []Intake{
+		change("", "other", false), change("lunch", "", false), change("other", "", true),
+		change("lunch", "lunch", false), change("lunch", "other", true), change("lunch", "taken", false),
+		change("lunch", "later", false), change("lunch", "missing", false),
+	} {
+		if _, e := b.ReviewFacts(bad); !errors.Is(e, ErrCandidate) {
+			t.Fatal(*bad.Food.Link, e)
+		}
+	}
+	check := func(id string) {
+		t.Helper()
+		after := b.Snapshot()
+		before.Version = after.Version
+		before.Food.Lots[0].PurchaseID = id
+		if !reflect.DeepEqual(before, after) {
+			t.Fatal("unexpected change", id)
+		}
+	}
+	review, err := b.ReviewFacts(change("lunch", "", true))
+	if err != nil || review.ID == "" {
+		t.Fatal(err)
+	}
+	check("lunch")
+	mealCommit(t, b, change("lunch", "other", false))
+	check("other")
+	if _, e := b.Import(ConfirmImport{review.ID, review.Version, "stale"}); e == nil {
+		t.Fatal("stale unlink")
+	}
+	check("other")
+	mealCommit(t, b, change("other", "", true))
+	check("")
+	mealCommit(t, b, change("", "lunch", false))
+	check("lunch")
 }

@@ -45,6 +45,7 @@ struct MealScreen: View {
             }
           }
           if !saved || linked != nil { purchaseLinks(week, basket) }
+          if saved && route.photo.isEmpty && !note.isEmpty { Text(note).font(.footnote) }
           if let linked {
             Section(linked.Bought + " " + linked.Clock) {
               ForEach(linked.Items, id: \.ID) { item in
@@ -72,13 +73,14 @@ struct MealScreen: View {
           }.padding().background(.regularMaterial)
         }
         .navigationTitle(
-          linked != nil ? "登録済み" : saved ? "保存しました" : review == nil ? "食事と購入" : "反映前の確認"
+          review != nil ? "反映前の確認" : linked != nil ? "登録済み" : saved ? "保存しました" : "食事と購入"
         )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button(saved ? "完了" : "閉じる") { Task { await discard(close: true) } }.disabled(
-              busy || pending != nil)
+            Button(saved && review == nil ? "完了" : "閉じる") { Task { await discard(close: true) } }
+              .disabled(
+                busy || pending != nil)
           }
         }
         .interactiveDismissDisabled(busy || review != nil)
@@ -153,10 +155,18 @@ struct MealScreen: View {
             if !lot.PurchaseID.isEmpty {
               Text("関連付け済み")
               Text(choices.first { $0.id == lot.PurchaseID }?.label ?? "購入情報を確認できません。")
-            } else {
-              Text("購入日が同じ候補です。金額と支払元を確認して選んでください。").font(.footnote)
-              if choices.isEmpty { Text("この日の購入は未登録です。") }
-              ForEach(choices) { choice in
+              Button("関連付けを解除する") {
+                Task { await submit(.unlink(lot, version: week.Version)) }
+              }.buttonStyle(.borderless)
+            }
+            let alternatives = choices.filter { $0.id != lot.PurchaseID }
+            if choices.isEmpty { Text("この日の購入は未登録です。") }
+            if !alternatives.isEmpty {
+              Text(
+                lot.PurchaseID.isEmpty
+                  ? "購入日が同じ候補です。金額と支払元を確認して選んでください。" : "別の購入に訂正する場合は、変更先を選んでください。"
+              ).font(.footnote)
+              ForEach(alternatives) { choice in
                 if choice.used {
                   Text(choice.label + "\n食事に関連付け済み").foregroundStyle(.secondary)
                 } else {
@@ -321,11 +331,18 @@ struct MealScreen: View {
       Section("購入との関連付け") {
         Text(lot.Bought + " " + lot.Clock)
         Text(lot.Items.map(\.Name).joined(separator: "・"))
-        Text(
-          basket.choices(use: lot.Bought, amount: nil, week: week).first {
-            $0.id == link.PurchaseID
-          }?.label ?? "")
-        Text("この購入と食品を関連付けます。支出の追加はありません。食事の記録と写真はそのまま残ります。")
+        let options = basket.choices(use: lot.Bought, amount: nil, week: week)
+        if !link.PreviousID.isEmpty {
+          Text("変更前").font(.headline)
+          Text(options.first { $0.id == link.PreviousID }?.label ?? "購入情報を確認できません。")
+        }
+        Text("変更後").font(.headline)
+        if link.Unlink {
+          Text("関連付けなし")
+        } else {
+          Text(options.first { $0.id == link.PurchaseID }?.label ?? "購入情報を確認できません。")
+        }
+        Text("食品と購入の関連付けだけを変更します。支出、明細の照合結果、食事の記録、写真はそのまま残ります。")
       }
     } else if let pairs = review.Pairs, !pairs.isEmpty {
       Section("同じ支払いですか？") {
@@ -447,16 +464,22 @@ struct MealScreen: View {
           ?? Confirmation(ID: review.ID, Version: review.Version, OperationID: UUID().uuidString)
         pending = token
         let _: Ack = try await API.request("facts/confirm", body: JSONEncoder().encode(token))
-        let attached = request?.Food.Link != nil
+        let linkChange = request?.Food.Link
         pending = nil
         self.review = nil
         request = nil
         saved = true
-        note = attached ? "購入に関連付けました。支出の追加はありません。" : "記録を保存しました。"
-        if attached { draft.eaten = route.date }
+        note = "記録を保存しました。"
+        if let linkChange {
+          note = linkChange.Unlink ? "関連付けを解除しました。購入と食事は残っています。" : "購入に関連付けました。支出の追加はありません。"
+          draft.eaten = route.date
+        }
         do {
           self.week = try await API.request("meals?date=" + stamp(draft.eaten))
-          if attached {
+          if linkChange != nil {
+            let refreshed: Basket = try await API.request("purchases")
+            guard self.week?.Version == refreshed.Version else { throw API.Issue("記録が更新されました。") }
+            self.basket = refreshed
             self.linked = self.week?.Lots?.first {
               !$0.PhotoID.isEmpty && $0.PhotoID == route.photo
             }
