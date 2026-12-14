@@ -1,3 +1,4 @@
+import { Purchases } from "./purchases";
 import { Cashflow } from "./cashflow";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,7 +17,7 @@ type Reply = {
   Proposals: Proposal[] | null;
 };
 type Message = { user?: boolean; text: string; reply?: Reply };
-type Budget = { Category: string; Limit: number };
+type Budget = { Category: string; Limit: number; Spent: number };
 type Token = {
   ThreadID: string;
   Revision: number;
@@ -73,6 +74,7 @@ function App() {
   const [warning, setWarning] = useState("");
   const [flow, setFlow] = useState<number | null>(null);
   const [warningIndex, setWarningIndex] = useState(0);
+  const [purchases, setPurchases] = useState(false);
   const [importing, setImporting] = useState(false);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -195,6 +197,15 @@ function App() {
   }
   if (flow !== null)
     return <Cashflow initial={flow} close={() => setFlow(null)} />;
+  if (purchases)
+    return (
+      <Purchases
+        close={(changed) => {
+          setPurchases(false);
+          if (changed) reset();
+        }}
+      />
+    );
   if (importing)
     return (
       <Intake
@@ -240,8 +251,12 @@ function App() {
             <div key={b.Category}>
               {b.Category}
               <b>{yen(b.Limit)}</b>
+              <small>残り {yen(b.Limit - b.Spent)}</small>
             </div>
           ))}
+          <button disabled={busy || !!retry} onClick={() => setPurchases(true)}>
+            購入実績と予算残
+          </button>
         </div>
         <p>
           どの予算を調整しましょうか？

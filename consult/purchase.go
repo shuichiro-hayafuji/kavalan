@@ -1,0 +1,247 @@
+package consult
+
+import (
+	"math"
+	"strings"
+	"time"
+)
+
+// Purchase は利用実績。口座の入出金は PaymentID で参照するだけで再計上しない。
+type Purchase struct {
+	ID, BudgetID, Use, Method, PaymentID, Label string
+	Amount                                      int64
+}
+
+type PurchaseChange struct {
+	PaymentDate string
+	Purchase    Purchase
+	Distinct    bool
+	Remove      bool
+}
+
+type SpendingPeriod struct {
+	Start, End             string
+	Income, Purchases, Net int64
+}
+type Ledger struct {
+	Automatic map[string]Fact
+	Version   string
+	Purchases []Purchase
+	Payments  []Fact
+	Budgets   []Budget
+	Periods   []SpendingPeriod
+}
+
+func (s Snapshot) paymentID(id string) string {
+	if linked := s.linked[id]; linked != "" {
+		return linked
+	}
+	return id
+}
+
+func (s Snapshot) validatePurchases() error {
+	if len(s.Purchases) == 0 {
+		return nil
+	}
+	payments := map[string]Fact{}
+	for _, f := range s.Facts {
+		payments[f.ID] = f
+	}
+	budgets := map[string]Budget{}
+	for _, b := range s.Budgets {
+		budgets[b.ID] = b
+	}
+	used, spent := map[string]int64{}, map[string]int64{}
+	seen := map[string]bool{}
+	methods := map[string]string{}
+	for _, p := range s.Purchases {
+		b, ok := budgets[p.BudgetID]
+		if strings.HasPrefix(p.PaymentID, "purchase/") && p.PaymentID != "purchase/"+p.ID {
+			return ErrCandidate
+		}
+		if !ok || strings.TrimSpace(p.ID) == "" || seen[p.ID] || strings.TrimSpace(p.Label) == "" || p.Amount <= 0 || p.Use < b.Start || p.Use > b.End || p.Use < s.Start || p.Use > s.End || p.Amount > b.Spent-spent[b.ID] {
+			return ErrCandidate
+		}
+		if _, err := time.Parse(time.DateOnly, p.Use); err != nil {
+			return ErrCandidate
+		}
+		seen[p.ID] = true
+		spent[b.ID] += p.Amount
+		id := s.paymentID(p.PaymentID)
+		f, ok := payments[id]
+		if !ok || f.Yen == nil || *f.Yen >= 0 || *f.Yen == math.MinInt64 || f.Confidence == "unknown" || p.Amount > -*f.Yen-used[id] {
+			return ErrCandidate
+		}
+		if method := methods[id]; method != "" && method != p.Method {
+			return ErrCandidate
+		}
+		methods[id] = p.Method
+		used[id] += p.Amount
+		switch p.Method {
+		case "debit":
+			if f.Date != p.Use {
+				return ErrCandidate
+			}
+		case "card":
+			if f.Date < p.Use {
+				return ErrCandidate
+			}
+		case "charge", "atm":
+			if f.Date > p.Use {
+				return ErrCandidate
+			}
+		default:
+			return ErrCandidate
+		}
+	}
+	return nil
+}
+
+func (s *Snapshot) applyPurchase(c PurchaseChange) (int, error) {
+	p := c.Purchase
+	pos := -1
+	for i, old := range s.Purchases {
+		if old.ID == p.ID {
+			pos = i
+			continue
+		}
+		if !c.Remove && !c.Distinct && old.Use == p.Use && old.Amount == p.Amount {
+			return 0, ErrCandidate
+		}
+	}
+	if pos < 0 && c.Remove {
+		return 0, ErrCandidate
+	}
+	if pos >= 0 {
+		old := s.Purchases[pos]
+		if !c.Remove && old == p {
+			return 0, nil
+		}
+		if c.Remove && old != p {
+			return 0, ErrCandidate
+		}
+		for i, b := range s.Budgets {
+			if b.ID == old.BudgetID {
+				s.Budgets[i].Spent -= old.Amount
+			}
+		}
+		if c.Remove {
+			s.Purchases = append(s.Purchases[:pos], s.Purchases[pos+1:]...)
+			return 1, nil
+		}
+	}
+	if p.Amount <= 0 {
+		return 0, ErrCandidate
+	}
+	for i, b := range s.Budgets {
+		if b.ID == p.BudgetID {
+			if b.Spent > math.MaxInt64-p.Amount {
+				return 0, ErrCandidate
+			}
+			s.Budgets[i].Spent += p.Amount
+			if pos >= 0 {
+				s.Purchases[pos] = p
+			} else {
+				s.Purchases = append(s.Purchases, p)
+			}
+			return 1, nil
+		}
+	}
+	return 0, ErrCandidate
+}
+
+// Ledger の収支は確定入金と登録した購入だけ。支払いや資金移動は口座残高にのみ反映する。
+func (s Snapshot) Ledger() (Ledger, error) {
+	result, err := s.Compare(nil)
+	if err != nil {
+		return Ledger{}, err
+	}
+	out := Ledger{Automatic: map[string]Fact{}, Version: s.Version, Purchases: s.Purchases, Budgets: s.Budgets}
+	for _, f := range s.Facts {
+		if strings.HasPrefix(f.ID, "purchase/") {
+			out.Automatic[f.ID] = f
+			continue
+		}
+		if f.Yen != nil && *f.Yen < 0 && f.Confidence != "unknown" && s.linked[f.ID] == "" {
+			out.Payments = append(out.Payments, f)
+		}
+	}
+	for _, period := range result.Current.Forecast.Periods {
+		row := SpendingPeriod{Start: period.Start, End: period.End}
+		for _, f := range s.Facts {
+			if f.Date >= row.Start && f.Date <= row.End && f.Confidence == "confirmed" && f.Yen != nil && *f.Yen > 0 {
+				if row.Income > math.MaxInt64-*f.Yen {
+					return Ledger{}, ErrCandidate
+				}
+				row.Income += *f.Yen
+			}
+		}
+		for _, p := range s.Purchases {
+			if p.Use >= row.Start && p.Use <= row.End {
+				if row.Purchases > math.MaxInt64-p.Amount {
+					return Ledger{}, ErrCandidate
+				}
+				row.Purchases += p.Amount
+			}
+		}
+		row.Net = row.Income - row.Purchases
+		out.Periods = append(out.Periods, row)
+	}
+	return out, nil
+}
+
+// preparePayment は購入専用の出金のみを作成・訂正・削除する。
+// CSVや請求から参照した出金には触れない。
+func (s *Snapshot) preparePayment(c PurchaseChange) (int, error) {
+	p := c.Purchase
+	id := "purchase/" + p.ID
+	pos := -1
+	for i, f := range s.Facts {
+		if f.ID == id {
+			pos = i
+			break
+		}
+	}
+	if c.Remove || p.PaymentID != id {
+		if pos < 0 {
+			return 0, nil
+		}
+		s.Facts = append(s.Facts[:pos], s.Facts[pos+1:]...)
+		delete(s.Evidence, id)
+		return 1, nil
+	}
+	if p.Amount <= 0 {
+		return 0, ErrCandidate
+	}
+	date, confidence := p.Use, "confirmed"
+	switch p.Method {
+	case "card":
+		date, confidence = c.PaymentDate, "estimated"
+	case "debit":
+	default:
+		return 0, ErrCandidate
+	}
+	value := -p.Amount
+	f := Fact{ID: id, Date: date, Category: p.Label, Yen: &value, Confidence: confidence}
+	if pos >= 0 {
+		old := s.Facts[pos]
+		if samePayment(old, f) && old.Category == f.Category && old.Confidence == f.Confidence {
+			return 0, nil
+		}
+	}
+	for _, other := range s.Facts {
+		if other.ID != id && samePayment(other, f) && !potentialCSV(other) && !c.Distinct {
+			return 0, ErrCandidate
+		}
+	}
+	if pos < 0 {
+		s.Facts = append(s.Facts, f)
+	} else {
+		s.Facts[pos] = f
+	}
+	if s.Evidence == nil {
+		s.Evidence = map[string]Evidence{}
+	}
+	s.Evidence[id] = Evidence{Source: "購入時の手入力"}
+	return 1, nil
+}

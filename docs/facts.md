@@ -83,3 +83,31 @@ POST /v1/facts/schedule は、指定したルールIDとカード別の支払月
 - same はCSV側だけを計算に使い、予定側には除外理由を残す。CSVが基準残高に反映済みなら両方とも重ねて引かない。リンクは1対1。distinct は別の出金として扱う。
 - CanLink が false の場合は、確定した請求を見込みのCSVで上書きしたり、未確認の行とまとめたりできない。誤記なら訂正する。別の支払いであれば distinct を選べる。
 - 照合後に一方の支払日や金額を修正して不一致になった場合も再確認する。初回から異なる日付・金額の組、CSV同士の自動統合、保存済みの判定だけの取り消しは対象外。CSV同士は各行の選択と別取引の確認を使う。
+
+### 購入と支払元
+
+本人用の GET /v1/purchases は版、費目別予算、購入履歴、紐づけ可能な出金、購入専用の出金、対象期間ごとの確定入金・購入・差額を返す。購入の品名や支払元の一覧は相談モデルの照会対象外。相談では budgets の Spent に反映される。
+
+POST /v1/facts/review で次の形の購入を指定できる。購入IDは訂正時も共通。確認後は通常の facts/confirm を使う。
+
+```json
+{
+  "Version": "demo",
+  "Purchase": {
+    "Purchase": {
+      "ID": "lunch-a",
+      "BudgetID": "food",
+      "Use": "2032-04-14",
+      "Label": "昼食",
+      "Amount": 840,
+      "Method": "card",
+      "PaymentID": "purchase/lunch-a"
+    },
+    "PaymentDate": "2032-05-10",
+    "Distinct": false,
+    "Remove": false
+  }
+}
+```
+
+PaymentID は登録済み出金のID、または購入専用の purchase/ と購入IDをつないだ値。debit は同日、card は利用日以降、charge と atm は利用日以前の出金に限る。購入専用の出金を作れるのは debit と card のみ。CSVとの照合は Pairs と Decisions を使う。購入の取消では現在の購入と同じ内容を指定し Remove を true にする。購入額が予算を超えた際は残りを負で表示し、残予算からの追加配分をゼロにする。

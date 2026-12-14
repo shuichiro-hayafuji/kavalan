@@ -41,6 +41,7 @@ type receipt struct {
 func clone(s Snapshot) Snapshot {
 	s.decisions = maps.Clone(s.decisions)
 	s.linked = maps.Clone(s.linked)
+	s.Purchases = append([]Purchase(nil), s.Purchases...)
 	s.Schedule = s.Schedule.clone()
 	s.Evidence = maps.Clone(s.Evidence)
 	s.Facts = append([]Fact(nil), s.Facts...)

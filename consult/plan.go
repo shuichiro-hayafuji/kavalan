@@ -10,6 +10,7 @@ import (
 )
 
 type Snapshot struct {
+	Purchases           []Purchase
 	decisions           map[string]bool
 	linked              map[string]string
 	Schedule            ScheduleData
@@ -67,6 +68,9 @@ func dates(start, end string) (time.Time, time.Time, error) {
 func (s Snapshot) base() ([]forecast.Event, error) {
 	if s.Version == "" {
 		return nil, errors.New("版がありません")
+	}
+	if err := s.validatePurchases(); err != nil {
+		return nil, err
 	}
 	if err := s.validateBasis(); err != nil {
 		return nil, err

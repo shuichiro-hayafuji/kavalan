@@ -1,0 +1,510 @@
+import { useMatching, type Pair } from "./reconcile";
+import { useEffect, useState } from "react";
+import { date, final, post, yen, type Report } from "./api";
+
+type Budget = {
+  ID: string;
+  Category: string;
+  Start: string;
+  End: string;
+  Spent: number;
+  Limit: number;
+};
+type Fact = {
+  ID: string;
+  Date: string;
+  Category: string;
+  Yen: number;
+  Confidence: string;
+};
+type Period = {
+  Start: string;
+  End: string;
+  Income: number;
+  Purchases: number;
+  Net: number;
+};
+type Purchase = {
+  ID: string;
+  Use: string;
+  BudgetID: string;
+  Label: string;
+  Amount: number;
+  Method: string;
+  PaymentID: string;
+};
+type Ledger = {
+  Automatic: Record<string, Fact>;
+  Version: string;
+  Periods: Period[];
+  Payments: Fact[] | null;
+  Budgets: Budget[];
+  Purchases: Purchase[] | null;
+};
+type Review = {
+  Pairs: Pair[] | null;
+  ID: string;
+  Version: string;
+  Before: Report;
+  After: Report;
+  AfterLedger: Ledger;
+  Rows: { Status: string }[] | null;
+};
+const methods: Record<string, string> = {
+  debit: "口座から即時払い",
+  card: "カード引落",
+  charge: "チャージ残高から",
+  atm: "ATMで引き出した現金から",
+};
+const payment = (f: Fact) =>
+  [
+    f.Date,
+    f.Category,
+    yen(-f.Yen),
+    f.Confidence === "confirmed" ? "確定" : "見込み",
+  ].join("　");
+function Remaining({ rows }: { rows: Budget[] }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>費目</th>
+          <th>予算</th>
+          <th>利用済み</th>
+          <th>残り</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((b) => (
+          <tr key={b.ID}>
+            <th>{b.Category}</th>
+            <td>{yen(b.Limit)}</td>
+            <td>{yen(b.Spent)}</td>
+            <td>{yen(b.Limit - b.Spent)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function Purchases({ close }: { close: (changed: boolean) => void }) {
+  const match = useMatching();
+  const [ledger, setLedger] = useState<Ledger>();
+  const [index, setIndex] = useState(0);
+  const [draft, setDraft] = useState<Purchase>();
+  const [payDate, setPayDate] = useState("");
+  const [distinct, setDistinct] = useState(false);
+  const [remove, setRemove] = useState(false);
+  const [review, setReview] = useState<Review>();
+  const [pending, setPending] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    fetch("/v1/purchases")
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then(setLedger)
+      .catch(() =>
+        setError("実績を読み込めません。画面を開き直してください。"),
+      );
+  }, []);
+  const period = ledger?.Periods[index];
+  const budgets = (l: Ledger) =>
+    l.Budgets.filter(
+      (b) => period && b.Start <= period.End && b.End >= period.Start,
+    );
+  const editing = ledger?.Purchases?.some((p) => p.ID === draft?.ID);
+  const edit = (p?: Purchase) => {
+    match.reset();
+    setDraft(p);
+    setDistinct(false);
+    setError("");
+    setRemove(false);
+  };
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      const status = e instanceof Error ? e.message : "";
+      if (["409", "422"].includes(status)) setPending("");
+      setError(
+        status === "409"
+          ? "別の操作で更新されました。画面を開き直してください。"
+          : status === "422"
+            ? "支払日と利用日の順序、出金額、同日同額の購入を確認してください。"
+            : "通信に失敗しました。もう一度お試しください。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const preview = (cancel: boolean) =>
+    run(async () => {
+      if (!ledger || !draft) return;
+      if (
+        !draft.Label.trim() ||
+        !draft.BudgetID ||
+        !Number.isSafeInteger(draft.Amount) ||
+        draft.Amount <= 0 ||
+        !draft.Use
+      ) {
+        setError("品名、利用日、費目、正の整数の金額を入力してください。");
+        return;
+      }
+      const fresh =
+        !draft.PaymentID || draft.PaymentID === "purchase/" + draft.ID;
+      const card = draft.Method === "card";
+      if (fresh && draft.Method !== "debit" && !card) {
+        setError(
+          "先にチャージまたはATM出金を登録し、該当する明細を選んでください。",
+        );
+        return;
+      }
+      if (fresh && card && (!payDate || payDate < draft.Use)) {
+        setError("利用日以降の引落日を指定してください。");
+        return;
+      }
+      const PaymentID = draft.PaymentID || "purchase/" + draft.ID;
+      const response = await post<Review>("facts/review", {
+        Version: ledger.Version,
+        Purchase: {
+          PaymentDate: payDate,
+          Purchase: { ...draft, PaymentID },
+          Distinct: distinct,
+          Remove: cancel,
+        },
+        Decisions: match.choices,
+      });
+      if (response.Pairs?.length) {
+        match.reset(response.Pairs);
+        return;
+      }
+      if (!response.ID) {
+        setError(
+          response.Rows?.some((r) => r.Status === "review")
+            ? "同日同額の出金があります。登録済みの明細を選ぶか、別の取引か確認してください。"
+            : "変更はありません。",
+        );
+        return;
+      }
+      setRemove(cancel);
+      setReview(response);
+    });
+  const discard = async () => {
+    if (review) await post("facts/discard", { ID: review.ID });
+    setReview(undefined);
+  };
+  const confirm = () =>
+    run(async () => {
+      if (!review) return;
+      const op = pending || crypto.randomUUID();
+      setPending(op);
+      await post("facts/confirm", {
+        ID: review.ID,
+        Version: review.Version,
+        OperationID: op,
+      });
+      close(true);
+    });
+  return (
+    <main className="intake">
+      <header>
+        <div>
+          <small>KAVALAN　/　DEMO</small>
+          <h1>購入実績と予算残</h1>
+        </div>
+        <button
+          disabled={busy || !!pending}
+          onClick={() =>
+            run(async () => {
+              await discard();
+              close(false);
+            })
+          }
+        >
+          戻る
+        </button>
+      </header>
+      <div className="context">毎月15日〜翌月14日　・　架空データ専用</div>
+      <section
+        key={review?.ID || (match.active ? "match" : draft?.ID) || index}
+      >
+        {match.view(busy || !!review)}
+        {!ledger || !period ? (
+          <p>{error ? "読み込み失敗" : "読み込み中…"}</p>
+        ) : review && draft ? (
+          <>
+            <article>
+              <h2>{remove ? "購入の取消" : "反映前の確認"}</h2>
+              <p>
+                {draft.Use}　{draft.Label}　{yen(draft.Amount)}
+                <br />
+                {methods[draft.Method]}
+              </p>
+              <p>
+                {remove
+                  ? "購入専用の出金は取り消します。登録済みの明細・請求は残ります。"
+                  : draft.PaymentID.startsWith("purchase/")
+                    ? "購入専用の出金も更新します。"
+                    : draft.PaymentID
+                      ? "登録済みの出金を使います。"
+                      : "新しい出金を同時に登録します。"}
+              </p>
+              <Remaining rows={budgets(review.AfterLedger)} />
+            </article>
+            <article>
+              <h2>残高見込み</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>期末</th>
+                    <th>反映前</th>
+                    <th>反映後</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ledger.Periods.map((p) => (
+                    <tr key={p.Start}>
+                      <th>{date(p.End)}</th>
+                      <td>{final(review.Before, p.End)}</td>
+                      <td>{final(review.After, p.End)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </article>
+          </>
+        ) : draft ? (
+          <article>
+            <h2>{editing ? "購入を訂正" : "購入を登録"}</h2>
+            <fieldset disabled={busy}>
+              <label>
+                品名
+                <input
+                  value={draft.Label}
+                  onChange={(e) => edit({ ...draft, Label: e.target.value })}
+                />
+              </label>
+              <label>
+                利用日
+                <input
+                  type="date"
+                  min={period.Start}
+                  max={period.End}
+                  value={draft.Use}
+                  onChange={(e) => edit({ ...draft, Use: e.target.value })}
+                />
+              </label>
+              <label>
+                費目
+                <select
+                  value={draft.BudgetID}
+                  onChange={(e) => edit({ ...draft, BudgetID: e.target.value })}
+                >
+                  <option value="">選択してください</option>
+                  {budgets(ledger).map((b) => (
+                    <option key={b.ID} value={b.ID}>
+                      {b.Category}　残り{yen(b.Limit - b.Spent)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                購入額
+                <input
+                  type="number"
+                  min="1"
+                  inputMode="numeric"
+                  value={draft.Amount || ""}
+                  onChange={(e) =>
+                    edit({ ...draft, Amount: Number(e.target.value) })
+                  }
+                />
+              </label>
+              <label>
+                支払方法
+                <select
+                  value={draft.Method}
+                  onChange={(e) =>
+                    edit({ ...draft, Method: e.target.value, PaymentID: "" })
+                  }
+                >
+                  {Object.entries(methods).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                対応する出金
+                <select
+                  value={
+                    draft.PaymentID.startsWith("purchase/")
+                      ? ""
+                      : draft.PaymentID
+                  }
+                  onChange={(e) =>
+                    edit({ ...draft, PaymentID: e.target.value })
+                  }
+                >
+                  <option value="">
+                    {["charge", "atm"].includes(draft.Method)
+                      ? "既存の明細を選択"
+                      : "購入額と同額の出金を連動"}
+                  </option>
+                  {ledger.Payments?.map((f) => (
+                    <option key={f.ID} value={f.ID}>
+                      {payment(f)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(!draft.PaymentID || draft.PaymentID.startsWith("purchase/")) &&
+                draft.Method === "card" && (
+                  <label>
+                    引落予定日
+                    <input
+                      type="date"
+                      value={payDate}
+                      onChange={(e) => {
+                        match.reset();
+                        setPayDate(e.target.value);
+                        setDistinct(false);
+                      }}
+                    />
+                  </label>
+                )}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={distinct}
+                  onChange={(e) => {
+                    match.reset();
+                    setDistinct(e.target.checked);
+                  }}
+                />
+                同日同額の購入・出金とは別の取引です
+              </label>
+            </fieldset>
+            {editing && (
+              <p>
+                購入専用の出金は購入と一緒に変更・取消します。登録済みの明細や請求は残ります。
+              </p>
+            )}
+            {editing &&
+              ledger.Purchases?.some(
+                (p) => JSON.stringify(p) === JSON.stringify(draft),
+              ) && (
+                <button disabled={busy} onClick={() => preview(true)}>
+                  購入の取消を確認
+                </button>
+              )}
+          </article>
+        ) : (
+          <>
+            <div className="summary">
+              <button disabled={!index} onClick={() => setIndex(index - 1)}>
+                前へ
+              </button>
+              <b>
+                {date(period.Start)}〜{date(period.End)}
+              </b>
+              <button
+                disabled={index === ledger.Periods.length - 1}
+                onClick={() => setIndex(index + 1)}
+              >
+                次へ
+              </button>
+            </div>
+            <article>
+              <h2>予算の残り</h2>
+              <Remaining rows={budgets(ledger)} />
+            </article>
+            <article>
+              <h2>登録した購入と確定入金</h2>
+              <p>
+                入金 {yen(period.Income)}　購入 {yen(period.Purchases)}
+                <br />
+                差額　<b>{yen(period.Net)}</b>
+              </p>
+              <p>
+                未分類の出金と見込み入金は含みません。引落やチャージは購入と重ねて計上しません。
+              </p>
+              {ledger.Purchases?.filter(
+                (p) => p.Use >= period.Start && p.Use <= period.End,
+              ).map((p) => (
+                <p key={p.ID}>
+                  <button
+                    onClick={() => {
+                      setPayDate(ledger.Automatic[p.PaymentID]?.Date ?? "");
+                      edit(p);
+                    }}
+                  >
+                    {date(p.Use)}　{p.Label}　{yen(p.Amount)}
+                  </button>
+                </p>
+              ))}
+            </article>
+          </>
+        )}
+      </section>
+      <footer>
+        {error && <p role="alert">{error}</p>}
+        {review ? (
+          <>
+            <button className="primary" disabled={busy} onClick={confirm}>
+              {pending
+                ? "反映結果を確認"
+                : remove
+                  ? "購入を取り消す"
+                  : "購入を反映"}
+            </button>
+            <button disabled={busy || !!pending} onClick={() => run(discard)}>
+              訂正する
+            </button>
+          </>
+        ) : draft ? (
+          <>
+            <button
+              className="primary"
+              disabled={busy || match.incomplete}
+              onClick={() => preview(false)}
+            >
+              反映結果を確認
+            </button>
+            <button disabled={busy} onClick={() => edit()}>
+              一覧へ
+            </button>
+          </>
+        ) : (
+          period && (
+            <button
+              className="primary"
+              onClick={() => {
+                setPayDate("");
+                edit({
+                  ID: crypto.randomUUID(),
+                  Use: period.Start,
+                  BudgetID: "",
+                  Label: "",
+                  Amount: 0,
+                  Method: "debit",
+                  PaymentID: "",
+                });
+              }}
+            >
+              購入を追加
+            </button>
+          )
+        )}
+      </footer>
+    </main>
+  );
+}

@@ -432,5 +432,5 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 }
 
 func managedID(id string) bool {
-	return strings.HasPrefix(id, "series/") || strings.HasPrefix(id, "bill/")
+	return strings.HasPrefix(id, "purchase/") || strings.HasPrefix(id, "series/") || strings.HasPrefix(id, "bill/")
 }

@@ -26,6 +26,7 @@ type Candidate struct {
 	Distinct bool
 }
 type Intake struct {
+	Purchase  *PurchaseChange
 	Decisions []Decision
 	Version   string
 	Balance   *Balance
@@ -39,6 +40,7 @@ type RowReview struct {
 	Matches        []string
 }
 type Review struct {
+	BeforeLedger, AfterLedger   *Ledger
 	Pairs                       []Pair
 	ID, Version                 string
 	BeforeBalance, AfterBalance Balance
@@ -91,7 +93,7 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	if s.Version != in.Version {
 		return Review{}, Snapshot{}, 0, ErrStale
 	}
-	if len(in.Rows) > 1000 || len(in.Rows) == 0 && in.Balance == nil {
+	if len(in.Rows) > 1000 || len(in.Rows) == 0 && in.Balance == nil && in.Purchase == nil {
 		return Review{}, Snapshot{}, 0, ErrCandidate
 	}
 	old, err := s.Compare(nil)
@@ -166,12 +168,36 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	if blocked {
 		return rev, Snapshot{}, 0, nil
 	}
+	if in.Purchase != nil {
+		n, e := out.preparePayment(*in.Purchase)
+		if e != nil {
+			return Review{}, Snapshot{}, 0, e
+		}
+		count += n
+	}
 	rev.Pairs, err = out.reconcile(in.Decisions)
 	if err != nil {
 		return Review{}, Snapshot{}, 0, err
 	}
 	if len(rev.Pairs) > 0 {
 		return rev, Snapshot{}, 0, nil
+	}
+	if in.Purchase != nil {
+		n, e := out.applyPurchase(*in.Purchase)
+		if e != nil {
+			return Review{}, Snapshot{}, 0, e
+		}
+		count += n
+		prev, e := s.Ledger()
+		if e != nil {
+			return Review{}, Snapshot{}, 0, e
+		}
+		updated, e := out.Ledger()
+		if e != nil {
+			return Review{}, Snapshot{}, 0, ErrCandidate
+		}
+		rev.BeforeLedger = &prev
+		rev.AfterLedger = &updated
 	}
 	result, err := out.Compare(nil)
 	if err != nil {

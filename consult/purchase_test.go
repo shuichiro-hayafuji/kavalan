@@ -1,0 +1,173 @@
+package consult
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"testing"
+)
+
+func spendingBook(t *testing.T) *Book {
+	t.Helper()
+	s := fixture()
+	s.Facts = []Fact{
+		{"card", "請求", "2032-02-16", yen(-20), "estimated"},
+		{"atm", "ATM", "2032-02-13", yen(-10), "confirmed"},
+		{"charge", "チャージ", "2032-02-13", yen(-15), "confirmed"},
+		{"salary", "給与", "2032-02-14", yen(30), "confirmed"},
+		{"extra", "臨時収入", "2032-02-15", yen(12), "estimated"},
+	}
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return b
+}
+func TestPurchaseLedger(t *testing.T) {
+	b := spendingBook(t)
+	h := App(func(*http.Request, bool) (*Book, error) { return b, nil }, nil)
+	start, _ := b.Snapshot().Compare(nil)
+	submit := func(c PurchaseChange) Review {
+		t.Helper()
+		v := b.Snapshot().Version
+		data, _ := json.Marshal(Intake{Version: v, Purchase: &c})
+		response := request(h, "facts/review", string(data))
+		var r Review
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &r) != nil || r.ID == "" || b.Snapshot().Version != v {
+			t.Fatal("review", response.Code)
+		}
+		if _, e := b.Import(ConfirmImport{r.ID, v, "op" + v}); e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	buy := Purchase{ID: "a", BudgetID: "s", Use: "2032-02-14", Label: "本", Method: "card", PaymentID: "card", Amount: 11}
+	r := submit(PurchaseChange{Purchase: buy})
+	if r.AfterLedger.Periods[0].Net != 19 || r.AfterLedger.Periods[1].Purchases != 0 || r.AfterLedger.Budgets[1].Spent != 11 {
+		t.Fatal("利用日基準")
+	}
+	for i, method := range []string{"card", "atm", "charge"} {
+		p := Purchase{ID: method, BudgetID: "f", Use: buy.Use, Label: "食品", Method: method, PaymentID: method, Amount: int64(i + 5)}
+		submit(PurchaseChange{Purchase: p})
+	}
+	s := b.Snapshot()
+	after, _ := s.Compare(nil)
+	if !reflect.DeepEqual(start.Required, after.Required) {
+		t.Fatal("二重出金")
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/v1/purchases", nil))
+	var ledger Ledger
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &ledger) != nil || ledger.Periods[0].Purchases != 29 || ledger.Periods[0].Net != 1 || ledger.Periods[1].Net != 0 || ledger.Budgets[0].Spent != 23 {
+		t.Fatal("集計", w.Code)
+	}
+	if r, e := b.ReviewFacts(Intake{Version: s.Version, Purchase: &PurchaseChange{Purchase: buy}}); e != nil || r.ID != "" {
+		t.Fatal("重複", e)
+	}
+	buy.Amount = 13
+	buy.BudgetID = "f"
+	r = submit(PurchaseChange{Purchase: buy})
+	if r.AfterLedger.Budgets[1].Spent != 0 || r.AfterLedger.Budgets[0].Spent != 36 {
+		t.Fatal("訂正")
+	}
+	r = submit(PurchaseChange{Purchase: buy, Remove: true})
+	if r.AfterLedger.Budgets[0].Spent != 23 || r.AfterLedger.Periods[0].Purchases != 18 {
+		t.Fatal("取消")
+	}
+}
+func TestPurchaseBounds(t *testing.T) {
+	b := spendingBook(t)
+	p := Purchase{"a", "s", "2032-02-14", "card", "card", "本", 12}
+	review := func(p Purchase) (Review, error) {
+		return b.ReviewFacts(Intake{Version: b.Snapshot().Version, Purchase: &PurchaseChange{Purchase: p}})
+	}
+	r, e := review(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.Import(ConfirmImport{r.ID, r.Version, "one"}); e != nil {
+		t.Fatal(e)
+	}
+	for _, change := range []func(*Purchase){
+		func(x *Purchase) { x.ID = "dup" },
+		func(x *Purchase) { x.ID = "excess"; x.Amount = 9 },
+		func(x *Purchase) { x.PaymentID = "salary" },
+		func(x *Purchase) { x.Method = "charge" },
+		func(x *Purchase) { x.Amount = 0 },
+		func(x *Purchase) { x.Use = "2032-02-15" },
+		func(x *Purchase) { x.PaymentID = "missing" },
+	} {
+		x := p
+		change(&x)
+		if _, e := review(x); !errors.Is(e, ErrCandidate) {
+			t.Fatal(x, e)
+		}
+	}
+	s := b.Snapshot()
+	f := s.Facts[0]
+	f.Yen = yen(-8)
+	if _, e := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{{Fact: f, Evidence: Evidence{Source: "訂正"}, Select: true}}}); !errors.Is(e, ErrCandidate) {
+		t.Fatal("支払額を下回る訂正", e)
+	}
+}
+func TestPurchaseSingleCommit(t *testing.T) {
+	z := privateDir(t)
+	b := openTest(t, privateDir(t), z)
+	p := Purchase{"a", "f", "2032-02-14", "debit", "receipt", "昼食", 12}
+	r, e := b.ReviewFacts(Intake{Version: "v1", Purchase: &PurchaseChange{Purchase: p}, Rows: []Candidate{{Fact: Fact{"receipt", "昼食", p.Use, yen(-12), "confirmed"}, Evidence: Evidence{Source: "手入力"}, Select: true}}})
+	if e != nil || r.ID == "" {
+		t.Fatal(e)
+	}
+	if _, e = b.Import(ConfirmImport{r.ID, r.Version, "one"}); e != nil {
+		t.Fatal(e)
+	}
+	restored := openTest(t, privateDir(t), z)
+	if !reflect.DeepEqual(b.Snapshot(), restored.Snapshot()) {
+		t.Fatal("復元")
+	}
+}
+
+func TestPurchaseOwnedPayment(t *testing.T) {
+	b := spendingBook(t)
+	p := Purchase{"a", "f", "2032-02-14", "card", "purchase/a", "昼食", 12}
+	save := func(remove bool) {
+		t.Helper()
+		r, e := b.ReviewFacts(Intake{Version: b.Snapshot().Version, Purchase: &PurchaseChange{Purchase: p, PaymentDate: "2032-02-16", Remove: remove}})
+		if e != nil || r.ID == "" {
+			t.Fatal(e)
+		}
+		if _, e := b.Import(ConfirmImport{r.ID, r.Version, "op" + r.Version}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	save(false)
+	p.Amount = 13
+	save(false)
+	l, e := b.Snapshot().Ledger()
+	if e != nil || len(l.Automatic) != 1 || *l.Automatic[p.PaymentID].Yen != -13 {
+		t.Fatal(e)
+	}
+	row := Candidate{Fact: Fact{"csv/b", "カード", "2032-02-16", yen(-13), "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}
+	in := Intake{Version: l.Version, Rows: []Candidate{row}}
+	r, e := b.ReviewFacts(in)
+	if e != nil || len(r.Pairs) != 1 || r.ID != "" {
+		t.Fatal(e)
+	}
+	in.Decisions = []Decision{{"csv/b", p.PaymentID, "same"}}
+	r, e = b.ReviewFacts(in)
+	if e != nil || r.ID == "" {
+		t.Fatal(e)
+	}
+	if _, e = b.Import(ConfirmImport{r.ID, r.Version, "link"}); e != nil {
+		t.Fatal(e)
+	}
+	before, _ := b.Snapshot().Compare(nil)
+	save(true)
+	after, _ := b.Snapshot().Compare(nil)
+	s := b.Snapshot()
+	if len(s.Purchases) != 0 || len(s.Facts) != 6 || len(s.linked) != 0 || !reflect.DeepEqual(before.Required.Days, after.Required.Days) {
+		t.Fatal("照合後の取消")
+	}
+}
