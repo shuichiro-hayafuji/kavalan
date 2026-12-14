@@ -3,6 +3,11 @@ import Foundation
 func yen(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "ja_JP"))) + "円" }
 
 struct Cash: Decodable {
+  struct Income: Decodable {
+    let ID, Category, Date: String
+    let Yen: Int
+  }
+  let EstimatedIncome: [Income]?
   struct BalanceLine: Decodable {
     let AsOf, Source: String
     let Yen: Int
@@ -100,19 +105,40 @@ struct TransferDraft: Identifiable {
     return f.date(from: text)
   }
 }
+struct IncomeDraft: Identifiable {
+  let income: Cash.Income
+  var id: String { income.ID }
+  var exclude = false
+  var date: Date
+}
 struct FundingPreview: Decodable {
+  struct Delay: Codable {
+    let FactID, Date: String
+    let Exclude: Bool
+  }
+  struct Change: Decodable {
+    let Original, Category, Date: String
+    let Exclude: Bool
+    var description: String {
+      Category + " " + Original + " → " + (Exclude ? "期間内の入金なし" : Date)
+    }
+  }
+  let Delays: [Change]?
   struct Move: Codable {
     let BudgetID, Payment: String
     let Amount, Fee: Int
   }
   struct Input: Encodable {
     let Version, AvailableFrom: String
+    let Delays: [Delay]
     let Moves: [Move]
   }
   let Version, AvailableFrom: String
   let Current, Proposed: Cash.Plan
   let Moves: [Move]?
-  static func preview(_ cash: Cash, _ available: Date?, _ drafts: [TransferDraft]) async throws
+  static func preview(
+    _ cash: Cash, _ available: Date?, _ drafts: [TransferDraft], _ income: [IncomeDraft]
+  ) async throws
     -> FundingPreview
   {
     var used = Set<String>()
@@ -126,7 +152,17 @@ struct FundingPreview: Decodable {
       else { throw API.Issue("各予算は一度だけ選び、残額以内の金額と元の支払いより後の引落日を指定してください。") }
       moves.append(Move(BudgetID: b.ID, Payment: stamp(draft.payment), Amount: amount, Fee: fee))
     }
-    let req = Input(Version: cash.Version, AvailableFrom: available.map(stamp) ?? "", Moves: moves)
+    var delays = [Delay]()
+    for item in income {
+      let date = item.exclude ? "" : stamp(item.date)
+      guard item.exclude || (date > item.income.Date && date <= cash.end) else {
+        throw API.Issue("元の入金予定より後で、予測期間内の日を選んでください。")
+      }
+      delays.append(Delay(FactID: item.id, Date: date, Exclude: item.exclude))
+    }
+    let req = Input(
+      Version: cash.Version, AvailableFrom: available.map(stamp) ?? "", Delays: delays, Moves: moves
+    )
     let result: FundingPreview = try await API.request(
       "consult/funding", body: JSONEncoder().encode(req))
     guard result.Version == cash.Version else { throw API.Issue("資金繰りを再読み込みしてください。") }

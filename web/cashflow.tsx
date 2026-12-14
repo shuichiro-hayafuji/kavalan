@@ -1,4 +1,4 @@
-import { FundingEditor, type Budget } from "./funding";
+import { FundingEditor, type Budget, type Income } from "./funding";
 import { useEffect, useState } from "react";
 import { date, yen } from "./api";
 import "./cashflow.css";
@@ -38,6 +38,7 @@ type BalanceDay = {
 };
 type Overview = {
   Anchor: number;
+  EstimatedIncome: Income[] | null;
   MonthEnds: BalanceDay[] | null;
   PeriodEnds: BalanceDay[] | null;
   BeforePaydays: BalanceDay[] | null;
@@ -119,6 +120,7 @@ export function Cashflow({
       <FundingEditor
         version={data.Version}
         budgets={data.Budgets}
+        incomes={data.EstimatedIncome ?? []}
         start={data.Planned.Days[0].Date}
         end={data.Planned.Days.at(-1)!.Date}
         close={() => setFunding(false)}

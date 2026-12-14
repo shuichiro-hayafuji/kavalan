@@ -145,11 +145,15 @@ struct ChatScreen: View {
       ForEach(plans.indices, id: \.self) { i in
         let result = plans[i]
         funding(result.Current, "現在の予算")
-        if let moves = result.Moves, !moves.isEmpty {
+        if !(result.Delays ?? []).isEmpty || !(result.Moves ?? []).isEmpty {
+          ForEach((result.Delays ?? []).indices, id: \.self) { j in
+            if let delay = result.Delays?[j] { Text(delay.description) }
+          }
+          let moves = result.Moves ?? []
           ForEach(moves, id: \.BudgetID) { m in
             Text(m.Payment + " 引落　" + yen(m.Amount) + " ＋ 手数料" + yen(m.Fee))
           }
-          funding(result.Proposed, "支払日を変更した場合")
+          funding(result.Proposed, "変更後")
         }
       }
     }

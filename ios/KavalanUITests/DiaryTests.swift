@@ -77,6 +77,30 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["推定消費 2150 ／ 摂取目標 2050 kcal"].exists)
   }
 
+  @MainActor func testIncomeDelay() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let notice = app.buttons["cashNotice"]
+    let loaded = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label CONTAINS %@", "2032-04-10"), object: notice)
+    XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 12), .completed)
+    notice.tap()
+    let trial = app.buttons["副業と支払いを試算"]
+    waitForAction(trial)
+    if !trial.isHittable { app.swipeUp() }
+    trial.tap()
+    let pick = app.buttons["見込み入金を選ぶ"]
+    waitForAction(pick)
+    pick.tap()
+    let salary = app.buttons["estimate-income1"].firstMatch
+    waitForAction(salary)
+    salary.tap()
+    let submit = app.buttons["追加手取りを試算"]
+    if !submit.isHittable { app.swipeUp() }
+    submit.tap()
+    XCTAssertTrue(app.staticTexts["給与 2032-04-15 → 2032-04-16"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testBalanceDates() throws {
     let app = XCUIApplication()
     app.launch()

@@ -139,7 +139,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, err
 			}
 			reply.Funding = append(reply.Funding, plan)
-			reply.Sources = append(reply.Sources, Source{"補填の試算", period, fmt.Sprintf("支払いの繰り延べ%d件を仮定し、必要額と入金期限を確認。", len(plan.Moves))})
+			reply.Sources = append(reply.Sources, Source{"補填の試算", period, fmt.Sprintf("見込み入金の変更%d件、支払いの繰り延べ%d件で必要額と入金期限を確認。", len(plan.Delays), len(plan.Moves))})
 			result = plan
 		} else if action.Shopping != nil {
 			advice, err := s.Assess(*action.Shopping)

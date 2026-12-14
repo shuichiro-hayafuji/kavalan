@@ -2,6 +2,7 @@ package consult
 
 import (
 	"math"
+	"sort"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
@@ -13,9 +14,30 @@ type Deferral struct {
 	Amount, Fee       int64
 }
 
+type IncomeDelay struct {
+	FactID, Date string
+	Exclude      bool
+}
+type DelayedIncome struct {
+	IncomeDelay
+	Category, Original string
+}
+
 type FundingRequest struct {
+	Delays                 []IncomeDelay
 	Version, AvailableFrom string
 	Moves                  []Deferral
+}
+
+func (s Snapshot) estimatedIncome(start, end, category string) []Fact {
+	var out []Fact
+	for _, f := range s.Facts {
+		if f.Confidence == "estimated" && f.Yen != nil && *f.Yen > 0 && f.Date >= start && f.Date >= s.since() && f.Date <= end && s.linked[f.ID] == "" && !s.Evidence[f.ID].Included && (category == "" || f.Category == category) {
+			out = append(out, f)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
+	return out
 }
 
 type Deadline struct {
@@ -33,6 +55,7 @@ type FundingPlan struct {
 	Total, BeforeAvailable int64
 }
 type FundingResult struct {
+	Delays                 []DelayedIncome
 	Version, AvailableFrom string
 	Moves                  []Deferral
 	Current, Proposed      FundingPlan
@@ -74,7 +97,7 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 			return FundingResult{}, ErrChange
 		}
 	}
-	if len(q.Moves) > 100 {
+	if len(q.Moves)+len(q.Delays) > 100 {
 		return FundingResult{}, ErrLimit
 	}
 	base, e := s.base()
@@ -84,6 +107,37 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 	before, e := s.scenario(base, nil, nil)
 	if e != nil {
 		return FundingResult{}, e
+	}
+	var delays []DelayedIncome
+	if len(q.Delays) > 0 {
+		candidates := map[string]Fact{}
+		for _, f := range s.estimatedIncome(s.since(), s.End, "") {
+			candidates[f.ID] = f
+		}
+		indices := map[string]int{}
+		for i, e := range base {
+			indices[e.ID] = i
+		}
+		for _, delay := range q.Delays {
+			f, ok := candidates[delay.FactID]
+			idx, inBase := indices["fact/"+delay.FactID]
+			if !ok || !inBase {
+				return FundingResult{}, ErrChange
+			}
+			delete(candidates, delay.FactID)
+			if delay.Exclude {
+				if delay.Date != "" {
+					return FundingResult{}, ErrChange
+				}
+				base[idx].Yen = nil
+			} else {
+				if _, err := time.Parse(time.DateOnly, delay.Date); err != nil || delay.Date <= f.Date || delay.Date > s.End {
+					return FundingResult{}, ErrChange
+				}
+				base[idx].Date = delay.Date
+			}
+			delays = append(delays, DelayedIncome{delay, f.Category, f.Date})
+		}
 	}
 	budgets := map[string]Budget{}
 	for _, b := range s.Budgets {
@@ -117,5 +171,5 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 	if e != nil {
 		return FundingResult{}, ErrChange
 	}
-	return FundingResult{Version: q.Version, AvailableFrom: q.AvailableFrom, Moves: q.Moves, Current: summarizeFunding(before.Forecast, q.AvailableFrom), Proposed: summarizeFunding(after.Forecast, q.AvailableFrom)}, nil
+	return FundingResult{Delays: delays, Version: q.Version, AvailableFrom: q.AvailableFrom, Moves: q.Moves, Current: summarizeFunding(before.Forecast, q.AvailableFrom), Proposed: summarizeFunding(after.Forecast, q.AvailableFrom)}, nil
 }

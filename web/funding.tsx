@@ -11,6 +11,13 @@ export type Budget = {
   Mode: string;
   Payment: string;
 };
+export type Income = {
+  ID: string;
+  Category: string;
+  Date: string;
+  Yen: number;
+};
+type Delay = { FactID: string; Date: string; Exclude: boolean };
 type Move = { BudgetID: string; Payment: string; Amount: number; Fee: number };
 type Due = { Date: string; Additional: number; Cumulative: number };
 type Period = {
@@ -31,6 +38,7 @@ type Plan = {
   BeforeAvailable: number;
 };
 export type Funding = {
+  Delays: (Delay & { Original: string; Category: string })[] | null;
   Version: string;
   AvailableFrom: string;
   Moves: Move[] | null;
@@ -80,7 +88,7 @@ function Schedule({ plan, title }: { plan: Plan; title: string }) {
 export function FundingCard({ data }: { data: Funding }) {
   const a = data.Current,
     b = data.Proposed;
-  const compare = !!data.Moves?.length;
+  const compare = !!data.Moves?.length || !!data.Delays?.length;
   return (
     <>
       <article>
@@ -94,6 +102,11 @@ export function FundingCard({ data }: { data: Funding }) {
             </tr>
           </thead>
           <tbody>
+            <tr>
+              <th>最初の不足日</th>
+              <td>{date(a.Deadlines?.[0]?.Date ?? "")}</td>
+              {compare && <td>{date(b.Deadlines?.[0]?.Date ?? "")}</td>}
+            </tr>
             {data.AvailableFrom && (
               <tr>
                 <th>{date(data.AvailableFrom)}より前</th>
@@ -111,6 +124,12 @@ export function FundingCard({ data }: { data: Funding }) {
         {data.AvailableFrom && (
           <p>最短入金日の前に必要な額は、全期間の累計に含みます。</p>
         )}
+        {data.Delays?.map((d) => (
+          <p key={d.FactID}>
+            {d.Category} {d.Original} →{" "}
+            {d.Exclude ? "期間内の入金なし" : d.Date}
+          </p>
+        ))}
         {data.Moves?.map((m) => (
           <p key={m.BudgetID}>
             {date(m.Payment)}に{yen(m.Amount + m.Fee)}引落（うち手数料
@@ -173,16 +192,26 @@ const empty = (): Move => ({ BudgetID: "", Amount: 0, Fee: 0, Payment: "" });
 export function FundingEditor({
   version,
   budgets,
+  incomes,
   start,
   end,
   close,
 }: {
   version: string;
   budgets: Budget[];
+  incomes: Income[];
   start: string;
   end: string;
   close: () => void;
 }) {
+  const [delays, setDelays] = useState<Delay[]>([]);
+  const remaining = incomes.filter(
+    (f) => !delays.some((d) => d.FactID === f.ID),
+  );
+  const updateDelay = (value: Delay) => {
+    setDelays(delays.map((d) => (d.FactID === value.FactID ? value : d)));
+    setError("");
+  };
   const [moves, setMoves] = useState<Move[]>([]);
   const [available, setAvailable] = useState("");
   const [result, setResult] = useState<Funding>();
@@ -205,6 +234,13 @@ export function FundingEditor({
   async function calculate() {
     if (busy) return;
     setError("");
+    for (const d of delays) {
+      const f = incomes.find((f) => f.ID === d.FactID);
+      if (!f || (!d.Exclude && (d.Date <= f.Date || d.Date > end))) {
+        setError("元の入金予定より後で、予測期間内の日を選んでください。");
+        return;
+      }
+    }
     for (const m of moves) {
       const b = options.find((b) => b.ID === m.BudgetID);
       if (
@@ -229,6 +265,7 @@ export function FundingEditor({
         Version: version,
         AvailableFrom: available,
         Moves: moves,
+        Delays: delays,
       });
       setResult(r);
     } catch (e) {
@@ -272,6 +309,90 @@ export function FundingEditor({
                 </label>
               </fieldset>
             </article>
+            {!!incomes.length && (
+              <article>
+                <h2>見込み入金の遅れ</h2>
+                <p>遅れる入金だけを選んでください。元の予定は変わりません。</p>
+                {delays.map((d) => {
+                  const f = incomes.find((f) => f.ID === d.FactID)!;
+                  return (
+                    <fieldset key={d.FactID} disabled={busy}>
+                      <legend>
+                        {f.Date} {f.Category} {yen(f.Yen)}
+                      </legend>
+                      <label>
+                        入金の扱い
+                        <select
+                          value={d.Exclude ? "skip" : "date"}
+                          onChange={(e) =>
+                            updateDelay({
+                              ...d,
+                              Exclude: e.target.value === "skip",
+                              Date: "",
+                            })
+                          }
+                        >
+                          {f.Date < end && (
+                            <option value="date">入金日を遅らせる</option>
+                          )}
+                          <option value="skip">期間内の入金なし</option>
+                        </select>
+                      </label>
+                      {!d.Exclude && (
+                        <label>
+                          変更後の入金日
+                          <input
+                            type="date"
+                            min={f.Date}
+                            max={end}
+                            value={d.Date}
+                            onChange={(e) =>
+                              updateDelay({ ...d, Date: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
+                      <button
+                        onClick={() => {
+                          setDelays(
+                            delays.filter((x) => x.FactID !== d.FactID),
+                          );
+                          setError("");
+                        }}
+                      >
+                        この仮定を外す
+                      </button>
+                    </fieldset>
+                  );
+                })}
+                {!!remaining.length && (
+                  <label>
+                    見込み入金を選ぶ
+                    <select
+                      disabled={busy}
+                      value=""
+                      onChange={(e) => {
+                        const f = remaining.find(
+                          (f) => f.ID === e.target.value,
+                        );
+                        if (f)
+                          setDelays([
+                            ...delays,
+                            { FactID: f.ID, Date: "", Exclude: f.Date === end },
+                          ]);
+                      }}
+                    >
+                      <option value="">選んでください</option>
+                      {remaining.map((f) => (
+                        <option key={f.ID} value={f.ID}>
+                          {f.Date} {f.Category} {yen(f.Yen)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </article>
+            )}
             <article>
               <h2>カード払いに回す予算</h2>
               <p>
@@ -374,7 +495,9 @@ export function FundingEditor({
           <button onClick={() => setResult(undefined)}>条件を変える</button>
         ) : (
           <button className="primary" disabled={busy} onClick={calculate}>
-            {moves.length ? "現行と比較する" : "必要な手取りを確認"}
+            {moves.length || delays.length
+              ? "現行と比較する"
+              : "必要な手取りを確認"}
           </button>
         )}
       </footer>

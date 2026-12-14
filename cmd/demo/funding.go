@@ -15,6 +15,12 @@ var moveQuestion = regexp.MustCompile(`^(食費|日用品|交際費)(の|を)([0
 
 func fundingStep(t consult.Turn) (string, error) {
 	q := strings.ReplaceAll(strings.TrimSpace(t.Question), ",", "")
+	if m := delayQuestion.FindStringSubmatch(q); m != nil {
+		return incomeStep(t, m)
+	}
+	if strings.Contains(q, "遅れ") || strings.Contains(q, "入らな") {
+		return operation("Answer", "どの見込み入金ですか？ 例「4月15日の給与が4月18日に遅れたら副業はいくら必要？」")
+	}
 	if len(t.History) == 0 {
 		switch strings.TrimRight(q, "？?。") {
 		case "副業はいつまでにいくら必要", "副業はいくら必要", "副業はいつ必要", "副業はいつから必要":
@@ -61,4 +67,44 @@ func fundingStep(t consult.Turn) (string, error) {
 		}
 	}
 	return operation("Answer", "未使用の予算額と、元の支払日または日割り最終日より後の引落日を確認してください。")
+}
+
+var delayQuestion = regexp.MustCompile(`^([0-9]{1,2}月[0-9]{1,2}日)の(給与|賞与|業務委託報酬)が(?:([0-9]{1,2}月[0-9]{1,2}日)に遅れたら|入らなかったら)、?副業はいくら必要[？?]?[。]?$`)
+
+func incomeStep(t consult.Turn, m []string) (string, error) {
+	parse := func(md string) string {
+		d, e := time.Parse("2006年1月2日", "2032年"+md)
+		if e != nil {
+			return ""
+		}
+		return d.Format(time.DateOnly)
+	}
+	original, after := parse(m[1]), parse(m[3])
+	if original < t.Start || original > t.End || m[3] != "" && (after <= original || after > t.End) {
+		return operation("Answer", "元の入金日と、それより後の入金日を予測期間内で指定してください。")
+	}
+	if len(t.History) == 0 {
+		return operation("Query", consult.Query{Kind: "estimated_income", Category: m[2], Start: original, End: original})
+	}
+	if len(t.History) == 1 {
+		var selection consult.Selection
+		if err := json.Unmarshal([]byte(t.History[0].Result), &selection); err != nil {
+			return "", err
+		}
+		if len(selection.Facts) != 1 {
+			return operation("Answer", "該当する見込み入金を一つに特定できません。「副業と支払いを試算」から入金を選んでください。")
+		}
+		return operation("Funding", consult.FundingRequest{Version: t.Version, Delays: []consult.IncomeDelay{{FactID: selection.Facts[0].ID, Date: after, Exclude: m[3] == ""}}})
+	}
+	var r consult.FundingResult
+	if err := json.Unmarshal([]byte(t.History[1].Result), &r); err != nil {
+		return "", err
+	}
+	msg := fmt.Sprintf("予算込みで必要な手取りは、現行の%d円から試算では%d円になります。", r.Current.Total, r.Proposed.Total)
+	if len(r.Proposed.Deadlines) > 0 {
+		msg += "試算後の最初の不足日は" + r.Proposed.Deadlines[0].Date + "です。"
+	} else {
+		msg += "試算後の日末残高に不足はありません。"
+	}
+	return operation("Answer", msg+"元の入金予定は変更していません。")
 }

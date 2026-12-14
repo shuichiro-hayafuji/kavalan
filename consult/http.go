@@ -42,6 +42,8 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End}
 	match := func(category string) bool { return q.Category == "" || category == q.Category }
 	switch q.Kind {
+	case "estimated_income":
+		r.Facts = s.estimatedIncome(q.Start, q.End, q.Category)
 	case "facts":
 		r.Facts = []Fact{}
 		r.Excluded = map[string]string{}

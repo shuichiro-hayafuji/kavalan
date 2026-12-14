@@ -18,7 +18,7 @@ func fundingFixture() Snapshot {
 func TestFundingMovesOnlyUnspent(t *testing.T) {
 	s := fundingFixture()
 	initial := clone(s)
-	q := FundingRequest{"v", "2032-02-16", []Deferral{{"home", "2032-02-16", 12, 2}}}
+	q := FundingRequest{Version: "v", AvailableFrom: "2032-02-16", Moves: []Deferral{{"home", "2032-02-16", 12, 2}}}
 	r, e := s.Funding(q)
 	if e != nil {
 		t.Fatal(e)
@@ -38,7 +38,7 @@ func TestFundingMovesOnlyUnspent(t *testing.T) {
 func TestFundingDailyMultiple(t *testing.T) {
 	s := fundingFixture()
 	s.Budgets = append(s.Budgets, Budget{"food", "食費", "2032-02-13", "2032-02-14", 9, 0, "daily", ""})
-	q := FundingRequest{"v", "", []Deferral{{"food", "2032-03-01", 9, 0}, {"home", "2032-02-15", 20, 0}}}
+	q := FundingRequest{Version: "v", Moves: []Deferral{{"food", "2032-03-01", 9, 0}, {"home", "2032-02-15", 20, 0}}}
 	r, e := s.Funding(q)
 	if e != nil || r.Current.Periods[0].Closing != -19 || r.Proposed.Periods[0].Closing != 10 || r.Proposed.Periods[2].Closing != r.Current.Periods[2].Closing || len(r.Proposed.DebitRisks) != 1 || r.Proposed.DebitRisks[0].Additional != 10 {
 		t.Fatal(r, e)
@@ -54,12 +54,12 @@ func TestFundingReject(t *testing.T) {
 	for _, m := range []Deferral{
 		{"home", "2032-03-18", 5, 0}, {"home", "2032-02-13", 1, 0}, {"home", "2032-02-30", 1, 0}, {"home", "2032-02-14", 21, 0}, {"home", "2032-02-14", 1, -2}, {"home", "2032-02-14", 0, 0}, {"missing", "2032-02-14", 1, 0},
 	} {
-		if _, e := s.Funding(FundingRequest{"v", "", []Deferral{m}}); !errors.Is(e, ErrChange) {
+		if _, e := s.Funding(FundingRequest{Version: "v", Moves: []Deferral{m}}); !errors.Is(e, ErrChange) {
 			t.Fatal(m, e)
 		}
 	}
 	m := Deferral{"home", "2032-02-14", 1, 0}
-	if _, e := s.Funding(FundingRequest{"v", "", []Deferral{m, m}}); !errors.Is(e, ErrChange) {
+	if _, e := s.Funding(FundingRequest{Version: "v", Moves: []Deferral{m, m}}); !errors.Is(e, ErrChange) {
 		t.Fatal(e)
 	}
 }
@@ -93,5 +93,65 @@ func TestFundingTransport(t *testing.T) {
 	})
 	if e != nil || len(reply.Funding) != 1 || len(reply.Proposals) != 0 || !reflect.DeepEqual(b.Snapshot(), fundingFixture()) {
 		t.Fatal(e)
+	}
+}
+
+func TestDelayedIncome(t *testing.T) {
+	s := fundingFixture()
+	s.Opening = 21
+	s.Facts = append(s.Facts, Fact{"due", "固定費", "2032-02-15", yen(-7), "confirmed"}, Fact{"unknown", "給与", "2032-02-15", yen(99), "unknown"}, Fact{"cost", "費用", "2032-02-15", yen(-1), "estimated"})
+	initial := clone(s)
+	q := FundingRequest{Version: "v", AvailableFrom: "2032-02-16", Delays: []IncomeDelay{{FactID: "pay", Date: "2032-02-16"}}}
+	r, e := s.Funding(q)
+	if e != nil || r.Current.Total != 6 || r.Proposed.Total != 7 || r.Proposed.BeforeAvailable != 7 || r.Proposed.Deadlines[0].Date != "2032-02-15" || r.Proposed.Periods[1].Closing != r.Current.Periods[1].Closing || r.Delays[0].Original != "2032-02-15" {
+		t.Fatal(e, r)
+	}
+	q.Delays = []IncomeDelay{{FactID: "pay", Exclude: true}}
+	q.Moves = []Deferral{{BudgetID: "home", Payment: "2032-02-17", Amount: 10, Fee: 1}}
+	r, e = s.Funding(q)
+	if e != nil || r.Proposed.Total != 13 || r.Proposed.BeforeAvailable != 0 || r.Proposed.Deadlines[0].Date != "2032-02-17" || !reflect.DeepEqual(initial, s) {
+		t.Fatal(e, r)
+	}
+	for _, d := range []IncomeDelay{{"unknown", "", true}, {"cost", "", true}, {"due", "", true}, {"pay", "", false}, {"pay", "2032-02-15", false}, {"pay", "2032-02-30", false}, {"pay", "2032-03-18", false}, {"pay", "2032-02-16", true}} {
+		if _, err := s.Funding(FundingRequest{Version: "v", Delays: []IncomeDelay{d}}); !errors.Is(err, ErrChange) {
+			t.Fatal(d, err)
+		}
+	}
+	q.Delays = append(q.Delays, q.Delays[0])
+	if _, err := s.Funding(q); !errors.Is(err, ErrChange) {
+		t.Fatal(err)
+	}
+}
+
+func TestDelayEligibleIncome(t *testing.T) {
+	s := fundingFixture()
+	s.AsOf = s.Start + "T00:00:00+09:00"
+	s.BalanceSource = "fixture"
+	s.Facts = append(s.Facts,
+		Fact{"bank", "給与", s.Start, yen(200), "confirmed"},
+		Fact{"matched", "給与", s.Start, yen(200), "estimated"},
+		Fact{"cleared", "給与", s.Start, yen(5), "confirmed"},
+		Fact{"bonus", "賞与", s.Start, yen(20), "estimated"},
+		Fact{"later-pay", "給与", "2032-03-15", yen(50), "confirmed"},
+		Fact{"past", "給与", "2032-02-12", yen(50), "estimated"},
+		Fact{"undated", "給与", "", yen(50), "unknown"})
+	s.Evidence = map[string]Evidence{"cleared": {Included: true}}
+	s.linked = map[string]string{"matched": "bank"}
+	o, e := s.Cashflow()
+	if e != nil || len(o.EstimatedIncome) != 2 || o.EstimatedIncome[0].ID != "bonus" || o.EstimatedIncome[1].ID != "pay" {
+		t.Fatal(o.EstimatedIncome, e)
+	}
+	data, e := s.Select(Query{"estimated_income", s.Start, s.End, "給与"})
+	if e != nil || len(data.Facts) != 1 || data.Facts[0].ID != "pay" {
+		t.Fatal(data, e)
+	}
+	for _, id := range []string{"bank", "matched", "cleared", "later-pay", "past", "undated"} {
+		if _, e := s.Funding(FundingRequest{Version: "v", Delays: []IncomeDelay{{FactID: id, Exclude: true}}}); !errors.Is(e, ErrChange) {
+			t.Fatal(id, e)
+		}
+	}
+	r, e := s.Funding(FundingRequest{Version: "v", Delays: []IncomeDelay{{FactID: "bonus", Exclude: true}, {FactID: "pay", Date: "2032-03-01"}}})
+	if e != nil || len(r.Delays) != 2 || r.Current.Periods[0].Closing-r.Proposed.Periods[0].Closing != 20 {
+		t.Fatal(r, e)
 	}
 }

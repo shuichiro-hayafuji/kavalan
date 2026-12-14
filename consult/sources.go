@@ -21,6 +21,8 @@ func selectionSource(q Query, r Selection) Source {
 	}
 	scope := category + " ・ " + sourcePeriod(q.Start, q.End)
 	switch q.Kind {
+	case "estimated_income":
+		return Source{"見込み入金", scope, fmt.Sprintf("計算対象の見込み入金%d件。", len(r.Facts))}
 	case "facts":
 		var confirmed, estimated, undated int
 		for _, f := range r.Facts {
