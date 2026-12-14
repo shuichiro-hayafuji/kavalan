@@ -1,3 +1,4 @@
+import { useMatching, type Pair } from "./reconcile";
 import { useState, useRef } from "react";
 import { post, final, date, type Report, yen } from "./api";
 import "./intake.css";
@@ -28,6 +29,7 @@ type Batch = {
   Lines: number[];
 };
 type Review = {
+  Pairs: Pair[] | null;
   ID: string;
   Before: Report;
   After: Report;
@@ -74,6 +76,7 @@ const problem = (e: unknown) => {
 };
 
 export function Intake({ close }: { close: (changed: boolean) => void }) {
+  const match = useMatching();
   const [text, setText] = useState("");
   const [options, setOptions] = useState<{
     Options: Fact[];
@@ -172,6 +175,7 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
     fact: Partial<Fact> = {},
   ) {
     if (!batch) return;
+    match.reset();
     setBatch({
       ...batch,
       Rows: batch.Rows.map((r, i) =>
@@ -199,8 +203,13 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
       if (!batch) return;
       const data = await post<Review>("facts/review", {
         Version: batch.Version,
+        Decisions: match.choices,
         Rows: selected.map((r) => r.Candidate),
       });
+      if (data.Pairs?.length) {
+        match.reset(data.Pairs);
+        return;
+      }
       if (!data.ID) {
         const matches = data.Rows.filter((r) => r.Status === "review");
         if (matches.length) {
@@ -243,12 +252,14 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
             "です。",
         );
         setReview(undefined);
+        match.reset();
         setBatch(undefined);
         setPending(undefined);
       } catch (e) {
         if (e instanceof Error && ["409", "422"].includes(e.message)) {
           setPending(undefined);
           setReview(undefined);
+          match.reset();
           setBatch(undefined);
         }
         throw e;
@@ -275,7 +286,14 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
         </button>
       </header>
       <div className="context">2032年3月15日〜9月14日　・　架空データ専用</div>
-      <section key={review?.ID || done || (batch ? "rows" : "choose")}>
+      <section
+        key={
+          review?.ID ||
+          done ||
+          (match.active ? "pairs" : batch ? "rows" : "choose")
+        }
+      >
+        {match.view(busy || !!review)}
         {done ? (
           <article>
             <h2>取り込み完了</h2>
@@ -577,7 +595,9 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
           batch && (
             <>
               <button
-                disabled={busy || invalid || !selected.length}
+                disabled={
+                  busy || match.incomplete || invalid || !selected.length
+                }
                 className="primary"
                 onClick={preview}
               >
@@ -586,6 +606,7 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
               <button
                 disabled={busy}
                 onClick={() => {
+                  match.reset();
                   setBatch(undefined);
                   setError("");
                 }}

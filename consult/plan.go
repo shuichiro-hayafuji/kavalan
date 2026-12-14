@@ -10,6 +10,8 @@ import (
 )
 
 type Snapshot struct {
+	decisions           map[string]bool
+	linked              map[string]string
 	Schedule            ScheduleData
 	AsOf, BalanceSource string
 	Evidence            map[string]Evidence
@@ -89,7 +91,7 @@ func (s Snapshot) base() ([]forecast.Event, error) {
 		default:
 			return nil, errors.New("確度が不正です")
 		}
-		if s.Evidence[f.ID].Included {
+		if s.Evidence[f.ID].Included || s.linked[f.ID] != "" {
 			continue
 		}
 		events = append(events, forecast.Event{ID: "fact/" + f.ID, Date: f.Date, Yen: f.Yen})
@@ -177,6 +179,10 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(
 
 func (s Snapshot) explain(r forecast.Report) {
 	for _, f := range s.Facts {
+		if s.linked[f.ID] != "" {
+			r.Excluded["fact/"+f.ID] = "CSVの入出金と照合済み"
+			continue
+		}
 		if s.Evidence[f.ID].Included {
 			r.Excluded["fact/"+f.ID] = "基準残高に反映済み"
 			continue

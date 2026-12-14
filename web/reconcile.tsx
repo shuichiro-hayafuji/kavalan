@@ -1,0 +1,102 @@
+import { useState } from "react";
+import { yen } from "./api";
+type Payment = {
+  ID: string;
+  Category: string;
+  Date: string;
+  Yen: number | null;
+  Confidence: string;
+};
+export type Pair = {
+  CSV: Payment;
+  Scheduled: Payment;
+  CSVSource: string;
+  CanLink: boolean;
+};
+export type Decision = {
+  CSV: string;
+  Scheduled: string;
+  Choice: "same" | "distinct";
+};
+export function useMatching() {
+  const [pairs, setPairs] = useState<Pair[]>([]);
+  const [choices, setChoices] = useState<Decision[]>([]);
+  function reset(list: Pair[] = []) {
+    setPairs(list);
+    setChoices([]);
+  }
+  function view(locked: boolean) {
+    if (!pairs.length) return null;
+    return (
+      <article>
+        <h2>同じ支払いですか？</h2>
+        <p>
+          同じ場合はCSVの明細だけを残高に反映します。別の場合はそれぞれの確度に従って計算します。
+        </p>
+        {pairs.map(({ CSV: a, Scheduled: b, CSVSource, CanLink }, i) => {
+          const current = choices.find(
+            (d) => d.CSV === a.ID && d.Scheduled === b.ID,
+          );
+          const used = choices.some(
+            (d) =>
+              d !== current &&
+              d.Choice === "same" &&
+              (d.CSV === a.ID || d.Scheduled === b.ID),
+          );
+          const label = (p: Payment) =>
+            [
+              p.Category,
+              p.Date || "日付未定",
+              p.Yen === null ? "金額未定" : yen(p.Yen),
+              p.Confidence === "confirmed"
+                ? "確定"
+                : p.Confidence === "estimated"
+                  ? "見込み"
+                  : "未確認",
+            ].join("　");
+          return (
+            <fieldset key={i} disabled={locked}>
+              <legend>
+                照合 {i + 1} / {pairs.length}
+              </legend>
+              <span>
+                {CSVSource}　{label(a)}
+              </span>
+              <span>予定　{label(b)}</span>
+              {!CanLink && (
+                <small>
+                  日付・金額・確度を確認してください。同じ支払いなら入力を訂正してください。
+                </small>
+              )}
+              {used && <small>一方の明細は別の組で選択済みです。</small>}
+              <select
+                aria-label={"照合結果 " + (i + 1)}
+                value={current?.Choice ?? ""}
+                onChange={(e) => {
+                  const next = choices.filter((d) => d !== current);
+                  const Choice = e.target.value;
+                  if (Choice === "same" || Choice === "distinct")
+                    next.push({ CSV: a.ID, Scheduled: b.ID, Choice });
+                  setChoices(next);
+                }}
+              >
+                <option value="">選択してください</option>
+                <option disabled={!CanLink || used} value="same">
+                  同じ支払い
+                </option>
+                <option value="distinct">別の支払い</option>
+              </select>
+            </fieldset>
+          );
+        })}
+      </article>
+    );
+  }
+  return {
+    reset,
+    view,
+    choices,
+    incomplete: pairs.length !== choices.length,
+    active: pairs.length > 0,
+  };
+}

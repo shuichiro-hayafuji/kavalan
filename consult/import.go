@@ -26,9 +26,10 @@ type Candidate struct {
 	Distinct bool
 }
 type Intake struct {
-	Version string
-	Balance *Balance
-	Rows    []Candidate
+	Decisions []Decision
+	Version   string
+	Balance   *Balance
+	Rows      []Candidate
 }
 type RowReview struct {
 	Status         string
@@ -38,6 +39,7 @@ type RowReview struct {
 	Matches        []string
 }
 type Review struct {
+	Pairs                       []Pair
 	ID, Version                 string
 	BeforeBalance, AfterBalance Balance
 	Rows                        []RowReview
@@ -131,6 +133,9 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		}
 		if r.Status != "registered" {
 			for _, other := range out.Facts {
+				if potentialCSV(f) && managedID(other.ID) {
+					continue
+				}
 				if f.ID != other.ID && samePayment(other, f) {
 					r.Matches = append(r.Matches, other.ID)
 				}
@@ -159,6 +164,13 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		count++
 	}
 	if blocked {
+		return rev, Snapshot{}, 0, nil
+	}
+	rev.Pairs, err = out.reconcile(in.Decisions)
+	if err != nil {
+		return Review{}, Snapshot{}, 0, err
+	}
+	if len(rev.Pairs) > 0 {
 		return rev, Snapshot{}, 0, nil
 	}
 	result, err := out.Compare(nil)
