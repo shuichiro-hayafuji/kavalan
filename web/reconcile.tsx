@@ -72,7 +72,7 @@ export function useMatching() {
               )}
               {!CanLink && (
                 <small>
-                  日付・金額・確度を確認してください。同じ取引なら入力を訂正してください。
+                  別の明細との照合状況や日付・金額・確度を確認してください。同じ取引なら入力を訂正してください。
                 </small>
               )}
               {used && <small>一方の明細は別の組で選択済みです。</small>}
@@ -110,17 +110,18 @@ export function useMatching() {
   };
 }
 
-export function MatchedIncome({ pairs }: { pairs?: Pair[] }) {
+export function MatchedPayments({ pairs }: { pairs?: Pair[] }) {
   const format = (v: number | null) => (v === null ? "未確認" : yen(v));
   return (
     pairs?.map((p) => (
       <p key={p.CSV.ID}>
-        入金は明細だけを計上します。
+        {(p.CSV.Yen ?? 0) > 0 ? "入金" : "出金"}は明細だけを計上します。
         <br />
         計算から外す予定　{p.Scheduled.Date} {p.Scheduled.Category}{" "}
         {format(p.Scheduled.Yen)}
         <br />
-        銀行明細　{p.CSV.Date} {p.CSV.Category} {format(p.CSV.Yen)}
+        {(p.CSV.Yen ?? 0) > 0 ? "銀行明細" : "取引明細"}　{p.CSV.Date}{" "}
+        {p.CSV.Category} {format(p.CSV.Yen)}
       </p>
     )) ?? null
   );

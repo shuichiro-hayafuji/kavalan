@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { post, final, date, yen, type Report } from "./api";
-import { MatchedIncome, useMatching, type Pair } from "./reconcile";
+import { MatchedPayments, useMatching, type Pair } from "./reconcile";
 
 type Rule = {
   ID: string;
@@ -59,6 +59,7 @@ type Review = {
   Version: string;
   Pairs: Pair[] | null;
   MatchedIncome?: Pair[];
+  MatchedDebits?: Pair[];
   Schedule: { Lines: Line[] | null };
   Before: Report;
   After: Report;
@@ -552,7 +553,12 @@ export function ScheduleEditor({
                     {draft.Confirmed ? "確定" : "見込み"}）
                   </p>
                 ))}
-              <MatchedIncome pairs={review.MatchedIncome} />
+              <MatchedPayments
+                pairs={[
+                  ...(review.MatchedIncome ?? []),
+                  ...(review.MatchedDebits ?? []),
+                ]}
+              />
               {review.Assigned?.map((c) => (
                 <p key={c.ID}>
                   {c.Use}　{c.Label}　{yen(c.Amount)}

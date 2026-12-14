@@ -313,3 +313,142 @@ func TestRecurringIncomeReconciliation(t *testing.T) {
 		}
 	}
 }
+
+func TestManualDebitRoundTrip(t *testing.T) {
+	for _, csvFirst := range []bool{true, false} {
+		for _, same := range []bool{true, false} {
+			seed := Snapshot{Version: "initial", Opening: 100, Start: "2032-04-01", End: "2032-04-30", Anchor: 15}
+			primary, backup := privateDir(t), privateDir(t)
+			b, e := OpenLocalBook(primary, backup, seed)
+			if e != nil {
+				t.Fatal(e)
+			}
+			csv, e := seed.ParseCSV(CSVInput{"initial", header + "bank,demo,one,2032-04-10,-24,振替,confirmed,false\n"})
+			if e != nil {
+				t.Fatal(e)
+			}
+			actual := csv.Rows[0].Candidate
+			actual.Select = true
+			manual := Candidate{Fact: Fact{"manual/bill", "固定費", "2032-04-10", yen(-24), "estimated"}, Evidence: Evidence{Source: "本人"}, Select: true}
+			first, second := manual, actual
+			if csvFirst {
+				first, second = second, first
+			}
+			preview := func(c Candidate, d ...Decision) Review {
+				t.Helper()
+				r, e := b.ReviewFacts(Intake{Version: b.Snapshot().Version, Rows: []Candidate{c}, Decisions: d})
+				if e != nil {
+					t.Fatal(e)
+				}
+				return r
+			}
+			save := func(r Review) {
+				t.Helper()
+				if r.ID == "" {
+					t.Fatal("missing preview", r.Rows, r.Pairs)
+				}
+				for range 2 {
+					if _, e := b.Import(ConfirmImport{r.ID, r.Version, r.ID}); e != nil {
+						t.Fatal(e)
+					}
+				}
+			}
+			save(preview(first))
+			if r := preview(second); r.ID != "" || len(r.Pairs) != 1 || !r.Pairs[0].CanLink || len(r.Rows[0].Matches) != 0 {
+				t.Fatal("review", r)
+			}
+			d := Decision{actual.Fact.ID, manual.Fact.ID, "distinct"}
+			if same {
+				d.Choice = "same"
+			}
+			r := preview(second, d)
+			if (len(r.MatchedDebits) == 1) != same || len(r.MatchedIncome) != 0 {
+				t.Fatal(r.MatchedDebits)
+			}
+			b.Discard(r.ID)
+			if len(b.Snapshot().Facts) != 1 {
+				t.Fatal("discard")
+			}
+			save(preview(second, d))
+			b, e = OpenLocalBook(primary, backup, seed)
+			if e != nil {
+				t.Fatal(e)
+			}
+			s := b.Snapshot()
+			flow, e := s.Cashflow()
+			if e != nil {
+				t.Fatal(e)
+			}
+			ledger, e := s.Ledger()
+			if e != nil {
+				t.Fatal(e)
+			}
+			count := 2
+			if same {
+				count = 1
+			}
+			if len(ledger.Payments) != count || flow.Planned.Days[9].Closing != 100-int64(count)*24 || flow.Required.Days[9].Closing != 100-int64(count)*24 {
+				t.Fatal(ledger.Payments, flow.Planned.Days[9])
+			}
+			if r := preview(actual); r.ID != "" || len(r.Pairs) > 0 {
+				t.Fatal("repeat")
+			}
+			if !same {
+				continue
+			}
+			manual.Fact.Confidence = "confirmed"
+			if r := preview(manual); len(r.Pairs) != 1 || !r.Pairs[0].CanLink {
+				t.Fatal("changed confidence", r.Pairs)
+			}
+			actual.Fact.Yen = yen(-25)
+			if r := preview(actual); r.ID != "" || len(r.Pairs) != 1 || r.Pairs[0].CanLink {
+				t.Fatal("correction", r.Pairs)
+			}
+			d.Choice = "distinct"
+			save(preview(actual, d))
+			if len(b.Snapshot().linked) != 0 {
+				t.Fatal("link survived")
+			}
+		}
+	}
+}
+
+func TestManualDebitBoundaries(t *testing.T) {
+	a := Fact{"csv/first", "振替", "2032-04-10", yen(-24), "confirmed"}
+	b := Fact{"manual/one", "固定費", a.Date, a.Yen, "confirmed"}
+	s := Snapshot{Facts: []Fact{a, b}}
+	if p, e := s.reconcile(nil); e != nil || len(p) > 0 {
+		t.Fatal("unrelated update", p, e)
+	}
+	d := Decision{a.ID, b.ID, "same"}
+	if p, e := s.reconcileRows([]Decision{d}, map[string]bool{b.ID: true}); e != nil || len(p) > 0 {
+		t.Fatal(p, e)
+	}
+	c := a
+	c.ID = "csv/other"
+	s.Facts = append(s.Facts, c)
+	if p, e := s.reconcileRows(nil, map[string]bool{c.ID: true}); e != nil || len(p) != 1 || p[0].CanLink {
+		t.Fatal("double assignment", p, e)
+	}
+	c.Confidence = "estimated"
+	if debitMatch(c, b) || debitMatch(a, a) {
+		t.Fatal("unconfirmed or CSV pair")
+	}
+	b.Date = "2032-04-11"
+	if debitMatch(a, b) {
+		t.Fatal("date mismatch")
+	}
+}
+
+func TestManualDebitIncludedInBalance(t *testing.T) {
+	for _, included := range []bool{false, true} {
+		manual := Fact{"manual/one", "固定費", "2032-04-01", yen(-24), "confirmed"}
+		actual := Fact{"csv/one", "振替", manual.Date, manual.Yen, "confirmed"}
+		s := Snapshot{Version: "v", Opening: 100, Start: manual.Date, End: "2032-04-30", Anchor: 15, AsOf: "2032-04-01T09:00:00+09:00", BalanceSource: "test", Facts: []Fact{manual}, Evidence: map[string]Evidence{manual.ID: {Source: "test", Included: included}}}
+		in := Intake{Version: "v", Rows: []Candidate{{Fact: actual, Select: true, Evidence: Evidence{Source: "bank/test", Included: !included}}}, Decisions: []Decision{{actual.ID, manual.ID, "same"}}}
+		r, updated, _, err := s.inspect(in)
+		if err != nil || !updated.Evidence[actual.ID].Included || r.After.Forecast.Days[0].Closing != 100 {
+			t.Fatal("already reflected", err, updated.Evidence)
+		}
+	}
+}

@@ -408,7 +408,7 @@ struct Impact: View {
           value: item.Evidence.Included ? "反映済み" : "これから")
       }
     } else {
-      MatchedIncome(pairs: review.MatchedIncome)
+      MatchedPayments(pairs: (review.MatchedIncome ?? []) + (review.MatchedDebits ?? []))
       ForEach(review.Rows ?? [], id: \.Candidate.Fact.ID) { row in
         Section(row.Status == "registered" ? "登録済み" : row.Before == nil ? "追加" : "変更") {
           if let before = row.Before { Text("変更前　" + before.label) }

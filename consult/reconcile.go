@@ -22,6 +22,14 @@ func potentialCSV(f Fact) bool {
 	return strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen < 0
 }
 
+func manualDebit(f Fact) bool {
+	return !managedID(f.ID) && !strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen < 0 && (f.Confidence == "estimated" || f.Confidence == "confirmed")
+}
+
+func debitMatch(csv, plan Fact) bool {
+	return potentialCSV(csv) && samePayment(csv, plan) && (managedID(plan.ID) || csv.Confidence == "confirmed" && manualDebit(plan))
+}
+
 // 銀行の確定入金と、単発・繰り返しの予定を照合する。近い日付でも自動統合しない。
 func bankIncome(f Fact) bool {
 	return strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen > 0 && f.Confidence == "confirmed"
@@ -42,6 +50,9 @@ func incomeMatch(a, b Fact) bool {
 func pairKey(a, b Fact) string {
 	if bankIncome(a) {
 		return fmt.Sprintf("income/%q/%q/%s/%d/%q/%s/%d/%q/%s", a.ID, b.ID, a.Date, *a.Yen, a.Category, b.Date, *b.Yen, b.Category, b.Confidence)
+	}
+	if manualDebit(b) {
+		return fmt.Sprintf("debit/%q/%q/%s/%d/%q/%q/%s", a.ID, b.ID, a.Date, *a.Yen, a.Category, b.Category, b.Confidence)
 	}
 	return fmt.Sprintf("%d:%s%s/%s/%d", len(a.ID), a.ID, b.ID, a.Date, *a.Yen)
 }
@@ -84,7 +95,7 @@ func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([
 		if plannedIncome(f) {
 			incomes[f.Date] = append(incomes[f.Date], f)
 		}
-		if managedID(f.ID) && f.Date != "" && f.Yen != nil && *f.Yen < 0 {
+		if manualDebit(f) || managedID(f.ID) && f.Date != "" && f.Yen != nil && *f.Yen < 0 {
 			k := payment{f.Date, *f.Yen}
 			indexed[k] = append(indexed[k], f)
 		}
@@ -95,7 +106,7 @@ func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([
 	var unresolved []Pair
 	for _, f := range s.Facts {
 		for _, bill := range prior[f.ID] {
-			if potentialCSV(f) && managedID(bill.ID) && samePayment(f, bill) || incomeMatch(f, bill) {
+			if debitMatch(f, bill) || incomeMatch(f, bill) {
 				continue
 			}
 			k := key{f.ID, bill.ID}
@@ -113,7 +124,11 @@ func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([
 		}
 		var candidates []Fact
 		if potentialCSV(f) {
-			candidates = indexed[payment{f.Date, *f.Yen}]
+			for _, b := range indexed[payment{f.Date, *f.Yen}] {
+				if debitMatch(f, b) {
+					candidates = append(candidates, b)
+				}
+			}
 		} else if bankIncome(f) {
 			d, err := time.Parse(time.DateOnly, f.Date)
 			if err != nil {
@@ -124,17 +139,17 @@ func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([
 					if !incomeMatch(f, b) {
 						continue
 					}
-					// 既存データを無関係な操作で再審査しない。
-					_, known := s.decisions[pairKey(f, b)]
-					if known || touched[f.ID] || touched[b.ID] || s.linked[b.ID] == f.ID {
-						candidates = append(candidates, b)
-					}
+					candidates = append(candidates, b)
 				}
 			}
 		}
 		for _, bill := range candidates {
 			k := key{f.ID, bill.ID}
 			id := pairKey(f, bill)
+			// 新たに対応した単発の出金と入金は、無関係な操作で過去の取引まで再審査しない。
+			if _, known := s.decisions[id]; !known && (bankIncome(f) || manualDebit(bill)) && !touched[f.ID] && !touched[bill.ID] && s.linked[bill.ID] != f.ID {
+				continue
+			}
 			same, ok := input[k]
 			if ok {
 				delete(input, k)
@@ -142,15 +157,13 @@ func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([
 				same, ok = s.decisions[id]
 			}
 			canLink := f.Confidence != "unknown" && bill.Confidence != "unknown" && (bill.Confidence != "confirmed" || f.Confidence == "confirmed")
-			if bankIncome(f) {
-				// 前回照合した別の入金には重ねて紐づけない。
-				if existing := s.linked[bill.ID]; existing != "" && existing != f.ID {
+			// 前回照合した別の取引には重ねて紐づけない。
+			if existing := s.linked[bill.ID]; existing != "" && existing != f.ID {
+				canLink = false
+			}
+			for _, prev := range prior[f.ID] {
+				if prev.ID != bill.ID {
 					canLink = false
-				}
-				for _, prev := range prior[f.ID] {
-					if prev.ID != bill.ID {
-						canLink = false
-					}
 				}
 			}
 			if !ok && potentialCSV(f) && canLink && f.Confidence == "confirmed" && refs[f.ID] == bill.ID {
@@ -191,21 +204,25 @@ func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([
 	return unresolved, nil
 }
 
-func (s *Snapshot) matchedIncome(touched map[string]bool) []Pair {
-	var pairs []Pair
+func (s *Snapshot) matchedPayments(touched map[string]bool) (income, debits []Pair) {
 	if len(touched) > 0 {
 		actual := map[string]Fact{}
 		for _, f := range s.Facts {
-			if bankIncome(f) {
+			if bankIncome(f) || potentialCSV(f) {
 				actual[f.ID] = f
 			}
 		}
 		for _, f := range s.Facts {
 			id := s.linked[f.ID]
 			if csv, ok := actual[id]; ok && (touched[id] || touched[f.ID]) {
-				pairs = append(pairs, Pair{csv, f, s.Evidence[id].Source, true})
+				pair := Pair{csv, f, s.Evidence[id].Source, true}
+				if bankIncome(csv) {
+					income = append(income, pair)
+				} else {
+					debits = append(debits, pair)
+				}
 			}
 		}
 	}
-	return pairs
+	return income, debits
 }

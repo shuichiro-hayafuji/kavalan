@@ -282,14 +282,14 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
-	MatchedIncome        []Pair `json:",omitempty"`
-	Assigned, Unresolved []CardPurchase
-	Pairs                []Pair
-	BillDifferences      []BillDifference
-	ID, Version          string
-	Schedule             Schedule
-	Changes              []ScheduleChange
-	Before, After        Scenario
+	MatchedIncome, MatchedDebits []Pair `json:",omitempty"`
+	Assigned, Unresolved         []CardPurchase
+	Pairs                        []Pair
+	BillDifferences              []BillDifference
+	ID, Version                  string
+	Schedule                     Schedule
+	Changes                      []ScheduleChange
+	Before, After                Scenario
 }
 
 // ReviewSchedule は対象の利用月を再展開し、請求と内訳の片側だけを反映しない。
@@ -451,7 +451,7 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 	if len(review.Pairs) > 0 {
 		return review, nil
 	}
-	review.MatchedIncome = s.matchedIncome(touched)
+	review.MatchedIncome, review.MatchedDebits = s.matchedPayments(touched)
 	after, err := s.Compare(nil)
 	if err != nil {
 		return ScheduleReview{}, err

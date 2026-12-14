@@ -40,6 +40,14 @@ struct StatementScreen: View {
                 )
               }
             }
+            Button("固定費の照合を試す") {
+              run {
+                statement = try await Statement.parse(
+                  basis.Version,
+                  "kind,source,id,date,yen,category,confidence,included\nbank,sample,debit,2032-05-27,-13800,口座振替,confirmed,false"
+                )
+              }
+            }
             Text("UTF-8、256 KiB・1,000件まで。銀行入出金とカード引落が対象です。各社の元データは次の列に変換してください。購入明細は対象外です。").font(
               .footnote)
             Text(Statement.example).font(.caption.monospaced()).textSelection(.enabled)
@@ -212,7 +220,7 @@ struct PaymentMatching: View {
           j != i && choices[j] == "same"
             && (pairs[j].CSV.ID == p.CSV.ID || pairs[j].Scheduled.ID == p.Scheduled.ID)
         }
-        if !p.CanLink { Text("日付か金額が変わりました。別々に計上するか、入力に戻ってください。") }
+        if !p.CanLink { Text("別の明細との照合状況や日付・金額・確度を確認してください。別々に計上するか、入力に戻ってください。") }
         Picker(
           "計上方法",
           selection: Binding(get: { choices[i] ?? "" }, set: { choices[i] = $0.isEmpty ? nil : $0 })
@@ -226,13 +234,14 @@ struct PaymentMatching: View {
   }
 }
 
-struct MatchedIncome: View {
+struct MatchedPayments: View {
   let pairs: [FactInput.Pair]?
   var body: some View {
     ForEach(pairs ?? [], id: \.CSV.ID) { pair in
-      Section("入金は明細だけを計上") {
+      let income = (pair.CSV.Yen ?? 0) > 0
+      Section(income ? "入金は明細だけを計上" : "出金は明細だけを計上") {
         Text("計算から外す予定　" + pair.Scheduled.label)
-        Text("銀行明細　" + pair.CSV.label)
+        Text((income ? "銀行明細　" : "取引明細　") + pair.CSV.label)
       }
     }
   }

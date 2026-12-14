@@ -45,7 +45,7 @@ enum Billing {
     let BillDifferences: [Difference]?
     let Assigned, Unresolved: [Purchase]?
     let Pairs: [FactInput.Pair]?
-    let MatchedIncome: [FactInput.Pair]?
+    let MatchedIncome, MatchedDebits: [FactInput.Pair]?
     let Schedule: DeskView
     let Before, After: FactInput.Scenario
     struct DeskView: Decodable { let Lines: [Line]? }

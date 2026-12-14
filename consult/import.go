@@ -43,14 +43,14 @@ type RowReview struct {
 	Matches        []string
 }
 type Review struct {
-	MatchedIncome               []Pair `json:",omitempty"`
-	BeforePolicy, AfterPolicy   string
-	BeforeLedger, AfterLedger   *Ledger
-	Pairs                       []Pair
-	ID, Version                 string
-	BeforeBalance, AfterBalance Balance
-	Rows                        []RowReview
-	Before, After               Scenario
+	MatchedIncome, MatchedDebits []Pair `json:",omitempty"`
+	BeforePolicy, AfterPolicy    string
+	BeforeLedger, AfterLedger    *Ledger
+	Pairs                        []Pair
+	ID, Version                  string
+	BeforeBalance, AfterBalance  Balance
+	Rows                         []RowReview
+	Before, After                Scenario
 }
 type ConfirmImport struct{ ID, Version, OperationID string }
 type Imported struct {
@@ -163,12 +163,16 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		}
 		if r.Status != "registered" {
 			for _, other := range out.Facts {
-				if potentialCSV(f) && managedID(other.ID) || incomeMatch(f, other) || incomeMatch(other, f) {
+				if f.ID == other.ID || !samePayment(other, f) {
 					continue
 				}
-				if f.ID != other.ID && samePayment(other, f) {
-					r.Matches = append(r.Matches, other.ID)
+				// 照合画面で一組ずつ判断する取引には、一括の別取引確認を求めない。
+				if s.linked[f.ID] == other.ID || s.linked[other.ID] == f.ID ||
+					debitMatch(f, other) || debitMatch(other, f) ||
+					incomeMatch(f, other) || incomeMatch(other, f) {
+					continue
 				}
+				r.Matches = append(r.Matches, other.ID)
 			}
 			if len(r.Matches) > 0 && !row.Distinct || strings.TrimSpace(row.Evidence.Source) == "" || f.Confidence != "unknown" && (f.Yen == nil || f.Date == "") {
 				r.Status = "review"
@@ -228,7 +232,7 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	if len(rev.Pairs) > 0 {
 		return rev, Snapshot{}, 0, nil
 	}
-	rev.MatchedIncome = out.matchedIncome(touched)
+	rev.MatchedIncome, rev.MatchedDebits = out.matchedPayments(touched)
 	for i, row := range rev.Rows {
 		if row.Candidate.Select {
 			rev.Rows[i].Candidate.Evidence = out.Evidence[row.Candidate.Fact.ID]

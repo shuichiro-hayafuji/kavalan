@@ -1,7 +1,7 @@
 import { Monthly } from "./monthly";
 import { Basis } from "./basis";
 import { ScheduleEditor } from "./schedule";
-import { MatchedIncome, useMatching, type Pair } from "./reconcile";
+import { MatchedPayments, useMatching, type Pair } from "./reconcile";
 import { useState, useRef } from "react";
 import { post, final, date, type Report, yen } from "./api";
 import "./intake.css";
@@ -38,6 +38,7 @@ type Batch = {
 };
 type Review = {
   MatchedIncome?: Pair[];
+  MatchedDebits?: Pair[];
   Pairs: Pair[] | null;
   ID: string;
   Before: Report;
@@ -534,12 +535,28 @@ export function Intake({
               >
                 給与の照合を試す
               </button>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  read(
+                    undefined,
+                    "kind,source,id,date,yen,category,confidence,included\nbank,sample,debit,2032-05-27,-13800,口座振替,confirmed,false",
+                  )
+                }
+              >
+                固定費の照合を試す
+              </button>
             </article>
           </>
         ) : review ? (
           <article>
             <h2>反映前の確認</h2>
-            <MatchedIncome pairs={review.MatchedIncome} />
+            <MatchedPayments
+              pairs={[
+                ...(review.MatchedIncome ?? []),
+                ...(review.MatchedDebits ?? []),
+              ]}
+            />
             {review.Rows.map(({ Candidate: c, Before: b, AmountDelta }) => (
               <p key={c.Fact.ID}>
                 <b>{c.Fact.Category}</b>
@@ -583,6 +600,7 @@ export function Intake({
                           r.Candidate.Fact.Date,
                         ])
                       : []),
+                    ...(review.MatchedDebits ?? []).map((p) => p.CSV.Date),
                     ...(review.MatchedIncome ?? []).flatMap((p) => [
                       p.Scheduled.Date,
                       p.CSV.Date,

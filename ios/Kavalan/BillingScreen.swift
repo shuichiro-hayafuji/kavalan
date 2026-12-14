@@ -286,7 +286,7 @@ struct BillingImpact: View {
   let review: Billing.Review
   var ruleID: String? = nil
   var body: some View {
-    MatchedIncome(pairs: review.MatchedIncome)
+    MatchedPayments(pairs: (review.MatchedIncome ?? []) + (review.MatchedDebits ?? []))
     ForEach(review.BillDifferences ?? [], id: \.After.id) { delta in
       Section(delta.After.Card + "　請求額の差額 " + (delta.Delta > 0 ? "+" : "") + yen(delta.Delta)) {
         Text("前　" + (delta.Before?.label ?? "未登録"))
