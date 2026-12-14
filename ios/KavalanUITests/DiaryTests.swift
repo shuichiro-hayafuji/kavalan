@@ -183,4 +183,27 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 8))
     app.buttons["完了"].tap()
   }
+
+  @MainActor func testStatementImport() throws {
+    let app = XCUIApplication()
+    app.launch()
+    waitForAction(app.buttons["入出金を入力"])
+    app.buttons["入出金を入力"].tap()
+    waitForAction(app.buttons["明細CSVを取り込む"])
+    app.buttons["明細CSVを取り込む"].tap()
+    waitForAction(app.buttons["架空のCSVで試す"])
+    app.buttons["架空のCSVで試す"].tap()
+    let select = app.buttons["csvSelect2"]
+    waitForAction(select)
+    XCTAssertFalse(app.buttons["csvPreview"].isEnabled)
+    select.tap()
+    app.buttons["csvPreview"].tap()
+    waitForAction(app.buttons["選び直す"])
+    app.buttons["選び直す"].tap()
+    waitForAction(app.buttons["csvPreview"])
+    app.buttons["csvPreview"].tap()
+    waitForAction(app.buttons["選んだ明細を反映"])
+    app.buttons["選んだ明細を反映"].tap()
+    XCTAssertTrue(app.staticTexts["1件を反映しました"].waitForExistence(timeout: 8))
+  }
 }

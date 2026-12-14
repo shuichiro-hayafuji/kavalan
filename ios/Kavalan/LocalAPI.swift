@@ -56,6 +56,11 @@ func stamp(_ date: Date) -> String {
 }
 
 extension API {
+  struct Problem: Decodable {
+    let Line: Int
+    let Reason: String
+  }
+
   static func request<T: Decodable>(_ path: String, body: Data? = nil) async throws -> T {
     guard let url = URL(string: origin + "/v1/" + path), url.host == "127.0.0.1" else {
       throw Issue("接続先を確認してください。")
@@ -75,6 +80,12 @@ extension API {
     case 429: throw Issue("利用上限に達しました。時間をおいてお試しください。")
     case 409: throw Issue("記録が更新されました。最新の内容を確認してください。", conflict: true)
     case 422:
+      if path == "facts/csv" {
+        if let problem = try? JSONDecoder().decode(Problem.self, from: data) {
+          throw Issue(String(problem.Line) + "行目　" + problem.Reason)
+        }
+        throw Issue("明細の内容を確認してください。")
+      }
       if path == "facts/lines" { throw Issue("空行を除き、1行300文字、合計10行・1500文字以内で入力してください。") }
       if path == "facts/basis" { throw Issue("基準日時と残高への反映状況を確認してください。") }
       if path == "facts/confirm" { throw Issue("候補を反映できません。最新の記録を確認してください。") }

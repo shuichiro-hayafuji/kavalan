@@ -90,9 +90,19 @@ enum FactInput {
     let Balance: Balance
     let Status: [String: String]
   }
+  struct Pair: Decodable {
+    let CSV, Scheduled: Event
+    let CSVSource: String
+    let CanLink: Bool
+    func decision(_ choice: String) -> Decision {
+      Decision(CSV: CSV.ID, Scheduled: Scheduled.ID, Choice: choice)
+    }
+  }
+  struct Decision: Encodable { let CSV, Scheduled, Choice: String }
   struct Intake: Encodable {
     let Version: String
     let Rows: [Candidate]
+    var Decisions: [Decision] = []
   }
   struct Scenario: Decodable {
     struct ForecastView: Decodable {
@@ -110,6 +120,7 @@ enum FactInput {
     let BeforeBalance: Balance
     let AfterBalance: Balance?
     let Rows: [Row]?
+    let Pairs: [Pair]?
     let Items, PastPending: [Item]?
     var dates: [String] {
       let changed = (Rows ?? []).flatMap { [$0.Before?.Date ?? "", $0.Candidate.Fact.Date] }

@@ -228,3 +228,20 @@ xcrun swiftc ios/Kavalan/LocalAPI.swift ios/Kavalan/Cash.swift ios/Kavalan/Budge
 xcrun swiftc ios/Kavalan/LocalAPI.swift ios/Kavalan/Cash.swift ios/Kavalan/BudgetChat.swift ios/Kavalan/FactInput.swift ios/Checks/FactCheck.swift -o /private/tmp/kavalan-check-facts
 /private/tmp/kavalan-check-facts --demo
 ```
+
+## iPhoneで明細を取り込む
+
+「入出金を入力」→「明細CSVを取り込む」→「架空のCSVで試す」を選ぶ。ファイルを選ぶ場合は、架空の銀行入出金とカード引落を[共通形式](facts.md)にそろえる。UTF-8で256 KiB以内、最大1,000件。金融機関の元ファイルや個々のカード利用明細には対応していない。
+
+1. 合計は登録済みの行を含む。新規・更新・登録済み・要確認の件数と変更前の内容を確認する。初期状態では何も選ばない。
+2. 取引IDがない場合はファイルを直す。同日同額の別取引を追加するには、別の取引であることを確認してから選ぶ。重複分は選ばない。
+3. 「残高の変化を確認」を押す。請求予定に対応する引落がある場合は、同じ支払いか別の支払いかを選び、再度試算する。同じ支払いなら明細だけを計上する。
+4. 日末残高と期末の不足額を確認する。「選び直す」や「破棄」で家計は変わらない。「選んだ明細を反映」で確定する。通信が途切れたら「反映結果を確認」を押す。
+5. 同じファイルを開き直し、登録済みの行を選べないことを確認する。
+
+自動検証は保存先を指定せずに起動した新しいデモを使う。架空データの初期状態からのみ実行する。UIテストは別途デモを起動し直して実行する。
+
+```sh
+xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement}.swift ios/Checks/StatementCheck.swift -o /private/tmp/kavalan-check-csv
+/private/tmp/kavalan-check-csv --demo
+```

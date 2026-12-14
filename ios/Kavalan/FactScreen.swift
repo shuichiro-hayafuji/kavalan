@@ -3,6 +3,7 @@ import SwiftUI
 struct FactScreen: View {
   @Environment(\.dismiss) private var dismiss
   @State private var basis: FactInput.Basis?
+  @State private var showCSV = false
   @State private var balanceMode = false
   @State private var date = Date()
   @State private var balance = ""
@@ -95,10 +96,14 @@ struct FactScreen: View {
           }
         }
         .interactiveDismissDisabled(busy || pending != nil || review != nil)
+        .sheet(isPresented: $showCSV, onDismiss: { Task { await load(clear: false) } }) {
+          if let basis { StatementScreen(basis: basis) }
+        }
         .task { if basis == nil { await load(clear: false) } }
     }
   }
   @ViewBuilder private var input: some View {
+    Section { Button("明細CSVを取り込む") { showCSV = true } }
     Section("1行に1件、最大10件") {
       TextField("例　4月3日に交通費を2400円支払い", text: $text, axis: .vertical).lineLimit(3...10)
         .accessibilityIdentifier("explanation")
@@ -338,7 +343,7 @@ private struct FactEditor: View {
   }
 }
 
-private struct Impact: View {
+struct Impact: View {
   let review: FactInput.Review
   let balanceMode: Bool
   let date: String
