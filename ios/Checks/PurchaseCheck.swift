@@ -1,0 +1,110 @@
+import Foundation
+
+@main struct PurchaseCheck {
+  static func ledger() async throws -> PurchaseBook { try await API.request("purchases") }
+  static func save(_ review: PurchaseBook.Review) async throws -> PurchaseBook {
+    precondition(!review.ID.isEmpty)
+    let token = FactInput.Token(
+      ID: review.ID, Version: review.Version, OperationID: UUID().uuidString)
+    let one = try await FactInput.confirm(token)
+    let two = try await FactInput.confirm(token)
+    precondition(one.Version == two.Version)
+    let book = try await ledger()
+    precondition(book.Version == one.Version)
+    return book
+  }
+  static func main() async throws {
+    guard CommandLine.arguments.contains("--demo") else { return }
+    let initial = try await ledger()
+    precondition(initial.Version == "demo" && initial.Periods.count == 6)
+    let p = initial.Periods[0]
+    precondition(p.End == "2032-04-14")
+    var item = PurchaseBook.Draft(initial, period: p)
+    item.use = p.End
+    item.label = "見本の購入"
+    item.amount = "8700"
+    item.budget = "home"
+    item.method = "card"
+    item.date = "2032-05-08"
+    let preview = try await item.request(initial).preview()
+    let b = preview.AfterLedger!.budget("home")!
+    precondition(b.Limit - b.Spent == -200 && preview.AfterLedger!.Periods[1].Purchases == 0)
+    try await FactInput.discard(id: preview.ID)
+    let same = try await ledger()
+    precondition(same.Version == initial.Version)
+    let saved = try await save(item.request(initial).preview())
+    precondition(saved.Periods[0].Net == -8700 && saved.Periods[0].Purchases == 8700)
+    let record = saved.Purchases![0]
+    precondition(saved.source(record.PaymentID)?.Date == item.date)
+    var duplicate = PurchaseBook.Draft(saved, period: p)
+    duplicate.use = item.use
+    duplicate.amount = item.amount
+    duplicate.label = "見本の購入"
+    precondition(duplicate.same(saved))
+    do {
+      _ = try duplicate.request(saved)
+      preconditionFailure()
+    } catch is API.Issue {}
+    var correction = PurchaseBook.Draft(saved, period: p, record: record)
+    correction.use = "2032-04-15"
+    correction.budget = "home1"
+    correction.amount = "3300"
+    let moved = try await save(correction.request(saved).preview())
+    precondition(moved.Periods[0].Purchases == 0 && moved.Periods[1].Purchases == 3300)
+    precondition(moved.budget("home")?.Spent == 0 && moved.budget("home1")?.Spent == 3300)
+    let csv =
+      Statement.example
+      + "\nbank,見本銀行,a,2032-05-08,-3300,引落,confirmed,false\nbank,見本銀行,b,2032-03-15,-5000,チャージ,confirmed,false\nbank,見本銀行,c,2032-03-16,-8000,ATM,confirmed,false"
+    let file = try await Statement.parse(moved.Version, csv)
+    let match = try await file.preview([3, 4, 5], distinct: [])
+    let r = try await file.preview(
+      [3, 4, 5], distinct: [], decisions: [match.Pairs![0].decision("same")])
+    _ = try await FactInput.confirm(
+      .init(ID: r.ID, Version: r.Version, OperationID: UUID().uuidString))
+    let linked = try await ledger()
+    precondition(linked.source(record.PaymentID)?.Category == "引落")
+    let cancel = PurchaseBook.Draft(linked, period: linked.Periods[1], record: linked.Purchases![0])
+    var current = try await save(cancel.request(linked, remove: true).preview())
+    precondition(current.Linked == nil && current.Payments!.contains { $0.Category == "引落" })
+    for (index, method) in ["charge", "atm"].enumerated() {
+      var d = PurchaseBook.Draft(current, period: p)
+      d.use = "2032-03-22"
+      d.label = "見本"
+      d.amount = String(1030 + index)
+      d.method = method
+      do {
+        _ = try d.request(current)
+        preconditionFailure()
+      } catch is API.Issue {}
+      d.payment = d.eligible(current).first { $0.Category == (index == 0 ? "チャージ" : "ATM") }!.ID
+      current = try await save(d.request(current).preview())
+    }
+    precondition(current.Periods[0].Purchases == 2061 && current.Automatic!.isEmpty)
+    let change = PurchaseBook.Intake(
+      Version: current.Version, Policy: .init(BudgetID: "food", Text: "菓子は控える"))
+    let check = try await change.preview()
+    precondition(check.BeforePolicy == "" && check.AfterPolicy == "菓子は控える")
+    let final = try await save(check)
+    precondition(final.Policies?["food"] == "菓子は控える" && final.Policies?["food1"] == nil)
+    do {
+      _ = try await change.preview()
+      preconditionFailure()
+    } catch let e as API.Issue { precondition(e.conflict) }
+    let question = "3月25日に食費で菓子を870円買う"
+    let chat = try await BudgetChat().ask(question)
+    precondition(
+      chat.last?.Text.contains("見送り") == true && chat.last?.Advice?.first?.Remaining == 34100 - 2061
+    )
+    let exception = try await chat.ask("今回だけ例外")
+    precondition(exception.last?.Text.contains("今回だけ") == true)
+    let resumed = try await exception.ask(question)
+    precondition(resumed.last?.Text.contains("見送り") == true)
+    let update = PurchaseBook.Intake(
+      Version: final.Version, Policy: .init(BudgetID: "food", Text: "外食は控える"))
+    _ = try await save(update.preview())
+    let after = try await BudgetChat().ask(question)
+    precondition(
+      after.last?.Advice?.first?.Policy == "外食は控える" && after.last?.Text.contains("見送り") == false)
+    print("Purchase checks passed")
+  }
+}

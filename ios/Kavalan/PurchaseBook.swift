@@ -1,0 +1,135 @@
+import Foundation
+
+struct PurchaseBook: Decodable {
+  typealias Record = Basket.Purchase
+  typealias Budget = Basket.Budget
+  struct Period: Decodable {
+    let Start, End: String
+    let Income, Purchases, Net: Int
+    var label: String { Start + " 〜 " + End }
+    func contains(_ date: String) -> Bool { Start <= date && date <= End }
+  }
+  let Linked: [String: String]?
+  let Version: String
+  let Periods: [Period]
+  let Budgets: [Budget]?
+  let Purchases: [Record]?
+  let BillDates: [String]?
+  let Payments: [FactInput.Event]?
+  let Automatic: [String: FactInput.Event]?
+  let Policies: [String: String]?
+  static let methods = ["debit": "即時払い", "card": "カード", "charge": "チャージ残高", "atm": "現金（ATM）"]
+  func budgets(_ period: Period) -> [Budget] {
+    (Budgets ?? []).filter { $0.Start <= period.End && $0.End >= period.Start }
+  }
+  func source(_ id: String) -> FactInput.Event? {
+    if let csv = Linked?[id] { return Payments?.first { $0.ID == csv } }
+    return Automatic?[id] ?? Payments?.first { $0.ID == id }
+  }
+  func budget(_ id: String) -> Budget? { Budgets?.first { $0.ID == id } }
+  struct Change: Encodable {
+    let Purchase: Record
+    var PaymentDate = ""
+    var SeparateBill = false
+    var Distinct = false
+    var Remove = false
+  }
+  struct Policy: Encodable {
+    let BudgetID, Text: String
+  }
+  struct Intake: Encodable {
+    let Version: String
+    var Purchase: Change?
+    var Policy: PurchaseBook.Policy?
+    var Decisions: [FactInput.Decision] = []
+    func preview() async throws -> Review {
+      try await API.request("facts/review", body: JSONEncoder().encode(self))
+    }
+  }
+  struct Review: Decodable {
+    let ID, Version, BeforePolicy, AfterPolicy: String
+    let Before, After: FactInput.Scenario
+    let Pairs: [FactInput.Pair]?
+    let BeforeLedger, AfterLedger: PurchaseBook?
+  }
+  struct Draft {
+    let original: Record?
+    let id: String
+    var use, label, amount, budget, method, payment, date: String
+    var separate = false
+    var distinct = false
+    init(_ book: PurchaseBook, period: Period, record: Record? = nil) {
+      original = record
+      id = record?.ID ?? UUID().uuidString
+      use = record?.Use ?? period.Start
+      label = record?.Label ?? ""
+      amount = record.map { String($0.Amount) } ?? ""
+      budget = record?.BudgetID ?? book.budgets(period).first?.ID ?? ""
+      method = record?.Method ?? "debit"
+      let key = record?.PaymentID ?? ""
+      payment = key.hasPrefix("purchase/") ? "" : key
+      date = book.source(key)?.Date ?? ""
+    }
+    func eligible(_ book: PurchaseBook) -> [FactInput.Event] {
+      (book.Payments ?? []).filter { f in
+        if f.ID.hasPrefix("bill/") && method != "card" { return false }
+        switch method {
+        case "debit": return f.Date == use
+        case "card": return f.Date >= use
+        default: return f.Date <= use
+        }
+      }
+    }
+    func hasBill(_ book: PurchaseBook) -> Bool {
+      payment.isEmpty && method == "card" && date.count == 10
+        && (book.BillDates ?? []).contains { $0 >= use && $0.prefix(7) == date.prefix(7) }
+    }
+    func same(_ book: PurchaseBook) -> Bool {
+      guard let value = Int(amount), value > 0 else { return false }
+      if (book.Purchases ?? []).contains(where: {
+        $0.ID != id && $0.Use == use && $0.Amount == value
+      }) {
+        return true
+      }
+      let day = method == "card" ? date : use
+      return payment.isEmpty
+        && ((book.Payments ?? []) + Array((book.Automatic ?? [:]).values)).contains {
+          !$0.ID.hasPrefix("csv/") && $0.ID != "purchase/" + id && $0.Date == day
+            && $0.Yen == -value
+        }
+    }
+    func request(_ book: PurchaseBook, remove: Bool = false) throws -> Intake {
+      if remove, let original {
+        return Intake(Version: book.Version, Purchase: Change(Purchase: original, Remove: true))
+      }
+      guard let b = book.budget(budget), b.Start <= use, use <= b.End, use.count == 10 else {
+        throw API.Issue("購入日に合う費目を選んでください。")
+      }
+      guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let n = Int(amount),
+        (1...999_999_999).contains(n)
+      else { throw API.Issue("品名と1〜999999999円の整数を入力してください。") }
+      if payment.isEmpty {
+        guard method == "card" || method == "debit" else {
+          throw API.Issue("購入日以前のチャージまたはATM出金を選んでください。")
+        }
+        if method == "card" && (date.count != 10 || date < use) {
+          throw API.Issue("購入日以降の引落日を入力してください。")
+        }
+      } else if !eligible(book).contains(where: { $0.ID == payment })
+        && payment != original?.PaymentID
+      {
+        throw API.Issue("支払方法と日付に合う出金を選んでください。")
+      }
+      if hasBill(book) && !separate { throw API.Issue("同月の請求に含まれていないか確認してください。") }
+      if same(book) && !distinct { throw API.Issue("同日同額の購入・出金を確認してください。") }
+      let item = Record(
+        ID: id, Use: use, Label: label, BudgetID: budget, Method: method,
+        PaymentID: payment.isEmpty ? "purchase/" + id : payment, Amount: n)
+      return Intake(
+        Version: book.Version,
+        Purchase: Change(
+          Purchase: item, PaymentDate: method == "card" && payment.isEmpty ? date : "",
+          SeparateBill: hasBill(book) && separate, Distinct: same(book) && distinct))
+    }
+  }
+}

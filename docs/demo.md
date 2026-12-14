@@ -298,3 +298,20 @@ xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Billing}.swift ios/
 xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement,Billing,Monthly}.swift ios/Checks/MonthlyCheck.swift -o /private/tmp/kavalan-check-monthly
 /private/tmp/kavalan-check-monthly --demo
 ```
+
+## iPhoneで購入実績と予算残を見る
+
+「日々の記録」から「購入実績と予算残」を開き、利用期間を選ぶ。最初は基準残高の日付を含む期間を表示する。デモでは毎月15日から翌月14日が1期間となる。
+
+- 差引は確定入金の合計から、その期間に登録した購入額を引いた値。口座残高とは集計範囲が異なる。費目別の予算残には超過分をマイナスで表示する。
+- 「購入を記録する」から、品名、購入日、金額、費目と支払方法を入力する。購入日に合う費目を選ぶ。最初の期間では「架空のカード購入を入力」で次の期間に引き落とす例を試せる。
+- 即時払いは購入日、カードは購入日以降の出金を選ぶ。どちらも購入専用の出金を作成できる。同月のカード請求や同日同額の記録がある場合は重複を確認する。チャージ残高や現金で支払う場合は、先に対応するチャージ・ATM出金を登録し、購入日以前の出金を選ぶ。
+- 「変更内容を確認」で費目別の残額と日末・期末残高を見てから「変更を反映」を押す。購入履歴を選ぶと訂正や取り消しができる。購入を取り消したときは購入専用の出金も消える。銀行明細やカード請求、チャージ・ATM出金は残る。
+- 「方針を編集」から選んだ期間と費目に適用する支出方針を書き込む。空欄で解除できる。「予算を相談」で購入日・費目・使い道・金額を伝え、反映した方針と残額を確認する。デモの模擬モデルは「菓子は控える」のような限られた表現に対応する。
+
+新しいデモを使い、購入日の期間変更、予算超過、明細との照合、取消、チャージ・ATMの参照、方針を今回だけ例外にした後の相談を検証する。
+
+```sh
+xcrun swiftc -enable-bare-slash-regex ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement,Receipt,Meals,PurchaseBook}.swift ios/Checks/PurchaseCheck.swift -o /private/tmp/kavalan-check-purchases
+/private/tmp/kavalan-check-purchases --demo
+```

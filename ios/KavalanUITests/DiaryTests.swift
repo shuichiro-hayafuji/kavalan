@@ -277,4 +277,33 @@ final class DiaryTests: XCTestCase {
     press("継続予定を管理")
     XCTAssertTrue(app.buttons["会費B　-915円 ・ 1か月ごと"].waitForExistence(timeout: 10))
   }
+
+  @MainActor func testPurchaseBook() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let button = app.buttons[label]
+      waitForAction(button)
+      button.tap()
+    }
+    press("購入実績と予算残")
+    press("購入を記録する")
+    press("一覧へ")
+    press("購入を記録する")
+    press("架空のカード購入を入力")
+    press("変更内容を確認")
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "6,730円")).firstMatch
+        .waitForExistence(timeout: 8))
+    press("入力を訂正")
+    press("変更内容を確認")
+    press("変更を反映")
+    XCTAssertTrue(app.staticTexts["反映しました。"].waitForExistence(timeout: 8))
+    app.swipeUp()
+    press("purchaseEntry")
+    press("購入の取消を確認")
+    press("変更を反映")
+    XCTAssertTrue(app.staticTexts["反映しました。"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["purchaseEntry"].exists)
+  }
 }

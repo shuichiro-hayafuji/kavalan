@@ -1,0 +1,362 @@
+import SwiftUI
+
+struct PurchaseScreen: View {
+  @Environment(\.dismiss) private var dismiss
+  @State private var book: PurchaseBook?
+  @State private var periodKey = ""
+  @State private var draft: PurchaseBook.Draft?
+  @State private var policy: Basket.Budget?
+  @State private var note = ""
+  @State private var intake: PurchaseBook.Intake?
+  @State private var review: PurchaseBook.Review?
+  @State private var pairs = [FactInput.Pair]()
+  @State private var choices = [Int: String]()
+  @State private var pending: FactInput.Token?
+  @State private var busy = false
+  @State private var message = ""
+  @State private var refresh = false
+  private var editing: Bool { draft != nil || policy != nil }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        if let book {
+          if let review, let intake {
+            PurchaseImpact(review: review, intake: intake, book: book)
+          } else if !pairs.isEmpty {
+            PaymentMatching(pairs: pairs, choices: $choices)
+          } else if let value = draft {
+            PurchaseForm(
+              book: book,
+              draft: Binding(
+                get: { draft ?? value },
+                set: { if draft?.id == value.id { draft = $0 } }
+              ))
+          } else if let policy {
+            Section(policy.Category + " ・ " + policy.Start + " 〜 " + policy.End) {
+              TextField("今期の支出方針", text: $note, axis: .vertical).lineLimit(3...8)
+              Text("この期間と費目の相談に使います。500文字まで。空欄で解除します。").font(.footnote)
+            }
+          } else {
+            overview(book)
+          }
+        }
+      }.disabled(busy || pending != nil || refresh).scrollDismissesKeyboard(.interactively)
+        .navigationTitle("購入実績と予算残").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(review != nil ? "破棄" : editing ? "一覧へ" : "閉じる") {
+              if let review {
+                discard(review, leave: true)
+              } else if editing {
+                clear()
+              } else {
+                dismiss()
+              }
+            }.disabled(busy || pending != nil)
+          }
+        }
+        .interactiveDismissDisabled(busy || pending != nil || review != nil)
+        .safeAreaInset(edge: .bottom) { actions }
+        .task { if book == nil { load() } }
+    }
+  }
+  @ViewBuilder private func overview(_ book: PurchaseBook) -> some View {
+    Section {
+      Picker("利用期間", selection: $periodKey) {
+        ForEach(book.Periods, id: \.Start) { p in Text(p.label).tag(p.Start) }
+      }.accessibilityIdentifier("purchasePeriod")
+      if let p = book.Periods.first(where: { $0.Start == periodKey }) {
+        LabeledContent("確定入金", value: yen(p.Income))
+        LabeledContent("購入実績", value: yen(p.Purchases))
+        LabeledContent("差引", value: yen(p.Net))
+        Text("確定入金から購入実績を引いた金額です。引落・チャージ・ATM出金は購入に重ねません。").font(.footnote)
+        Button("購入を記録する") {
+          message = ""
+          draft = PurchaseBook.Draft(book, period: p)
+        }
+      }
+    }
+    if let p = book.Periods.first(where: { $0.Start == periodKey }) {
+      Section("費目別の予算残") {
+        ForEach(book.budgets(p), id: \.ID) { b in
+          VStack(alignment: .leading, spacing: 6) {
+            LabeledContent(b.Category, value: yen(b.Limit - b.Spent)).foregroundStyle(
+              b.Spent > b.Limit ? Color.red : .primary)
+            Text("利用 " + yen(b.Spent) + " ／ 予算 " + yen(b.Limit)).font(.footnote)
+            if let text = book.Policies?[b.ID] { Text(text).font(.callout) }
+            Button(b.Category + "の方針を編集") {
+              message = ""
+              policy = b
+              note = book.Policies?[b.ID] ?? ""
+            }.buttonStyle(.borderless)
+          }
+        }
+      }
+      Section("購入履歴 ・ 選んで訂正") {
+        let records = (book.Purchases ?? []).filter { p.contains($0.Use) }.sorted {
+          $0.Use > $1.Use
+        }
+        if records.isEmpty { Text("購入はまだありません。") }
+        ForEach(records, id: \.ID) { item in
+          Button {
+            message = ""
+            draft = PurchaseBook.Draft(book, period: p, record: item)
+          } label: {
+            VStack(alignment: .leading) {
+              Text(item.Use + "　" + item.Label + "　" + yen(item.Amount))
+              Text(
+                (book.budget(item.BudgetID)?.Category ?? "") + " ・ "
+                  + (PurchaseBook.methods[item.Method] ?? "")
+              ).font(.footnote)
+              if let f = book.source(item.PaymentID) { Text("出金　" + f.label).font(.caption) }
+            }
+          }.accessibilityIdentifier("purchaseEntry")
+        }
+      }
+    }
+  }
+  private var actions: some View {
+    VStack {
+      if busy { ProgressView() }
+      if !message.isEmpty { Text(message).font(.footnote) }
+      if !busy {
+        if refresh || book == nil {
+          Button("最新の記録を取得") { load() }
+        } else if let review {
+          if pending == nil { Button("入力を訂正") { discard(review, leave: false) } }
+          Button(pending == nil ? "変更を反映" : "反映結果を確認") { confirm(review) }.buttonStyle(
+            .borderedProminent)
+        } else if editing {
+          if !pairs.isEmpty {
+            Button("入力に戻る") { resetTrial() }
+          } else if draft?.original != nil {
+            Button("購入の取消を確認", role: .destructive) { preview(remove: true) }
+          }
+          Button("変更内容を確認") { preview(remove: false) }.buttonStyle(.borderedProminent).disabled(
+            pairs.count != choices.count)
+        }
+      }
+    }.frame(maxWidth: .infinity).padding(10).background(.regularMaterial)
+  }
+  private func run(_ action: @escaping @MainActor () async throws -> Void) {
+    guard !busy else { return }
+    busy = true
+    message = ""
+    Task {
+      defer { busy = false }
+      do { try await action() } catch let e as API.Issue {
+        pending = nil
+        message = e.localizedDescription
+        refresh = e.conflict
+      } catch { message = pending == nil ? "取得できません。接続を確認してください。" : "結果を確認できません。同じ操作を再試行してください。" }
+    }
+  }
+  private func resetTrial() {
+    intake = nil
+    review = nil
+    pairs = []
+    choices = [:]
+    message = ""
+  }
+  private func clear() {
+    resetTrial()
+    draft = nil
+    policy = nil
+    note = ""
+  }
+  private func load() {
+    run {
+      let data: PurchaseBook = try await API.request("purchases")
+      if periodKey.isEmpty {
+        let basis: FactInput.Basis = try await API.request("basis")
+        periodKey =
+          data.Periods.first { $0.contains(String(basis.Balance.AsOf.prefix(10))) }?.Start ?? ""
+      }
+      if !data.Periods.contains(where: { $0.Start == periodKey }) {
+        periodKey = data.Periods.first?.Start ?? ""
+      }
+      book = data
+      refresh = false
+      clear()
+    }
+  }
+  private func preview(remove: Bool) {
+    guard let book else { return }
+    run {
+      var request: PurchaseBook.Intake
+      if let intake, !pairs.isEmpty {
+        request = intake
+      } else if let policy {
+        guard note.unicodeScalars.count <= 500 else { throw API.Issue("方針は500文字以内で入力してください。") }
+        request = PurchaseBook.Intake(
+          Version: book.Version, Policy: .init(BudgetID: policy.ID, Text: note))
+      } else if let draft {
+        request = try draft.request(book, remove: remove)
+      } else {
+        return
+      }
+      request.Decisions = pairs.indices.map { pairs[$0].decision(choices[$0] ?? "") }
+      let r = try await request.preview()
+      if let matches = r.Pairs, !matches.isEmpty {
+        intake = request
+        pairs = matches
+        choices = [:]
+      } else if r.ID.isEmpty {
+        message = "変更はありません。"
+      } else {
+        intake = request
+        review = r
+      }
+    }
+  }
+  private func discard(_ r: PurchaseBook.Review, leave: Bool) {
+    run {
+      try await FactInput.discard(id: r.ID)
+      if leave { clear() } else { resetTrial() }
+    }
+  }
+  private func confirm(_ r: PurchaseBook.Review) {
+    run {
+      let token =
+        pending ?? FactInput.Token(ID: r.ID, Version: r.Version, OperationID: UUID().uuidString)
+      pending = token
+      _ = try await FactInput.confirm(token)
+      pending = nil
+      if let item = intake?.Purchase?.Purchase {
+        periodKey = book?.Periods.first { $0.contains(item.Use) }?.Start ?? periodKey
+      }
+      clear()
+      refresh = true
+      do {
+        let data: PurchaseBook = try await API.request("purchases")
+        book = data
+        refresh = false
+        message = "反映しました。"
+      } catch { message = "保存済みです。最新の記録を取得してください。" }
+    }
+  }
+}
+
+private struct PurchaseForm: View {
+  let book: PurchaseBook
+  @Binding var draft: PurchaseBook.Draft
+  var body: some View {
+    Section(draft.original == nil ? "購入を追加" : "購入を訂正") {
+      TextField("品名", text: $draft.label)
+      LabeledContent("購入日") {
+        TextField("YYYY-MM-DD", text: $draft.use).keyboardType(.numbersAndPunctuation)
+      }
+      LabeledContent("金額") { TextField("円", text: $draft.amount).keyboardType(.numberPad) }
+      Picker("費目", selection: $draft.budget) {
+        Text("選択してください").tag("")
+        ForEach(
+          (book.Budgets ?? []).filter { $0.Start <= draft.use && draft.use <= $0.End }, id: \.ID
+        ) { b in
+          Text(b.Category + " ・ 残り " + yen(b.Limit - b.Spent)).tag(b.ID)
+        }
+      }
+      if draft.original == nil && draft.use == "2032-03-15" {
+        Button("架空のカード購入を入力") {
+          draft.label = "見本のタオル"
+          draft.amount = "1770"
+          draft.budget = "home"
+          draft.method = "card"
+          draft.payment = ""
+          draft.date = "2032-04-21"
+        }
+      }
+    }
+    Section("口座の出金") {
+      Picker("支払方法", selection: $draft.method) {
+        ForEach(["debit", "card", "charge", "atm"], id: \.self) { key in
+          Text(PurchaseBook.methods[key] ?? key).tag(key)
+        }
+      }
+      let eligible = draft.eligible(book)
+      let canAdd = draft.method == "debit" || draft.method == "card"
+      Picker("対応する出金", selection: $draft.payment) {
+        Text(canAdd ? "購入専用に作成" : "登録済みから選択").tag("")
+        if !draft.payment.isEmpty && !eligible.contains(where: { $0.ID == draft.payment }) {
+          Text("登録時の出金").tag(draft.payment)
+        }
+        ForEach(eligible, id: \.ID) { f in Text(f.label).tag(f.ID) }
+      }
+      if let source = book.source(draft.payment) { Text(source.label).font(.footnote) }
+      if !canAdd { Text("チャージまたはATMの出金を先に入出金として登録し、ここで選んでください。").font(.footnote) }
+      if draft.payment.isEmpty && draft.method == "card" {
+        LabeledContent("引落日") {
+          TextField("YYYY-MM-DD", text: $draft.date).keyboardType(.numbersAndPunctuation)
+        }
+        if draft.hasBill(book) { Toggle("同月の請求には含まない", isOn: $draft.separate) }
+      }
+      if draft.same(book) { Toggle("同日同額の記録とは別の購入", isOn: $draft.distinct) }
+    }
+    .onChange(of: draft.use) { _, value in
+      if let b = book.budget(draft.budget), value < b.Start || value > b.End { draft.budget = "" }
+      draft.payment = ""
+      reset()
+    }
+    .onChange(of: draft.method) { _, _ in
+      draft.payment = ""
+      reset()
+    }
+    .onChange(of: draft.payment) { _, _ in reset() }
+    .onChange(of: draft.date) { _, _ in reset() }
+    .onChange(of: draft.amount) { _, _ in reset() }
+  }
+  private func reset() {
+    draft.separate = false
+    draft.distinct = false
+  }
+}
+
+private struct PurchaseImpact: View {
+  let review: PurchaseBook.Review
+  let intake: PurchaseBook.Intake
+  let book: PurchaseBook
+  var body: some View {
+    if let policy = intake.Policy {
+      Section((book.budget(policy.BudgetID)?.Category ?? "") + "の方針") {
+        Text("変更前　" + (review.BeforePolicy.isEmpty ? "未設定" : review.BeforePolicy))
+        Text("変更後　" + (review.AfterPolicy.isEmpty ? "解除" : review.AfterPolicy))
+      }
+    }
+    if let change = intake.Purchase, let before = review.BeforeLedger,
+      let after = review.AfterLedger
+    {
+      let item = change.Purchase
+      let old = before.Purchases?.first { $0.ID == item.ID }
+      Section(change.Remove ? "購入を取り消します" : old == nil ? "購入を追加します" : "購入を訂正します") {
+        if let old { detail("前", old, before) }
+        if !change.Remove { detail("後", item, after) }
+        if change.Remove { Text("購入専用の出金も取り消します。明細や請求から選んだ出金は残ります。").font(.footnote) }
+      }
+      Section("利用期間の予算残") {
+        ForEach(
+          (after.Budgets ?? []).filter { $0.ID == item.BudgetID || $0.ID == old?.BudgetID },
+          id: \.ID
+        ) { b in
+          if let prior = before.budget(b.ID) {
+            Text(
+              b.Start + "　" + b.Category + "　" + yen(prior.Limit - prior.Spent) + " → "
+                + yen(b.Limit - b.Spent))
+          }
+        }
+      }
+      let dates = [
+        old.flatMap { before.source($0.PaymentID)?.Date }, after.source(item.PaymentID)?.Date,
+        item.Use, old?.Use,
+      ].compactMap { $0 }
+      ForecastImpact(dates: Set(dates).sorted(), before: review.Before, after: review.After)
+    }
+  }
+  @ViewBuilder private func detail(_ prefix: String, _ p: Basket.Purchase, _ ledger: PurchaseBook)
+    -> some View
+  {
+    Text(prefix + "　" + p.Use + "　" + p.Label + "　" + yen(p.Amount))
+    Text(
+      (ledger.budget(p.BudgetID)?.Category ?? "") + " ・ " + (PurchaseBook.methods[p.Method] ?? ""))
+    if let event = ledger.source(p.PaymentID) { Text("出金　" + event.label).font(.footnote) }
+  }
+}

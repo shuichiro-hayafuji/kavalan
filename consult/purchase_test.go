@@ -163,8 +163,16 @@ func TestPurchaseOwnedPayment(t *testing.T) {
 	if _, e = b.Import(ConfirmImport{r.ID, r.Version, "link"}); e != nil {
 		t.Fatal(e)
 	}
+	linked, err := b.Snapshot().Ledger()
+	if err != nil || linked.Linked[p.PaymentID] != "csv/b" || linked.Periods[0].Purchases != 13 {
+		t.Fatal("購入と明細の参照", err)
+	}
 	before, _ := b.Snapshot().Compare(nil)
 	save(true)
+	cleared, err := b.Snapshot().Ledger()
+	if err != nil || len(cleared.Linked) != 0 {
+		t.Fatal("取消後の明細参照", err)
+	}
 	after, _ := b.Snapshot().Compare(nil)
 	s := b.Snapshot()
 	if len(s.Purchases) != 0 || len(s.Facts) != 6 || len(s.linked) != 0 || !reflect.DeepEqual(before.Required.Days, after.Required.Days) {

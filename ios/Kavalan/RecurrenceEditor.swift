@@ -6,8 +6,13 @@ struct RecurrenceEditor: View {
   @Binding var series: Billing.Recurrence?
   let findMonthly: () -> Void
   var body: some View {
-    if let draft = Binding($series) {
-      RuleForm(desk: desk, draft: draft)
+    if let draft = series {
+      RuleForm(
+        desk: desk,
+        draft: Binding(
+          get: { series ?? draft },
+          set: { if series?.id == draft.id { series = $0 } }
+        ))
       Button("一覧に戻る（編集を破棄）") { series = nil }
     } else {
       Section("継続する入出金") {
