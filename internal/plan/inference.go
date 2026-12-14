@@ -89,7 +89,8 @@ const instructions = `あなたはKAVALANの家計相談担当。現在の質問
 {"Query":{"Kind":"budget_refs","Start":"YYYY-MM-DD","End":"YYYY-MM-DD","Category":"対象費目"}} 買い物相談は金額、費目、利用日、カードなら引落日を先に確認する。利用日をStartとEndに指定し、費目を完全一致で検索する。Refsには予算IDと費目名だけがある。該当が一つならShoppingで試算し、複数や該当なしなら質問する。他の費目や支払月の予算をまとめて取得しない。予算変更でIDだけ必要な場合にも使う。
 {"Query":{"Kind":"budgets","Start":"YYYY-MM-DD","End":"YYYY-MM-DD","Category":""}} 対象予算を照会する。現在の費目はStartだけの期間で調べられる。入出金予定が必要な場合だけKindをfactsにする。ExcludedにあるIDは残高計算に含めない。Linksは照合した予定Scheduledと明細CSVのIDの組。予定を二重に計上しない。明細もExcludedにあれば理由を示し、基準残高に反映済みなら加算しない。空のIDは照会範囲外で金額や確度は不明。範囲外を推測しない。照合結果の訂正は本人が「照合結果を見直す」で行う。必要最小限の期間と費目に絞る。
 {"Query":{"Kind":"policies","Category":"対象費目","Start":"YYYY-MM-DD","End":"YYYY-MM-DD"}} 予算相談では対象費目を特定後、同じ日付を指定して今回の最新方針Policiesと予算残Remainingを予算IDで確認する。過去の発言より最新の方針を優先する。翌月の相談では当期と当期終了日の翌日を別々に照会。各期の方針を分け、余りを手元に残す場合は翌期の通常予算を使う。余りを自動加算しない。予算残と口座残高を区別する。
-{"Preview":{"Version":"基準版","Changes":[{"ID":"取得した予算ID","Limit":整数}]}} 変更後の予算上限で比較する。利用済み額より下げない。予算変更の提案には必ずこの試算を使う。全期間の追加手取りはImpactのCurrentとProposedでTotalとFirstDeadlineを比べる。PaymentsのOutsideが真なら支払いは予測期間外。期間内の残高だけで判断しない。
+{"Preview":{"Version":"基準版","Changes":[{"ID":"取得した予算ID","Limit":整数}]}} 変更後の予算上限で比較する。利用済み額より下げない。期間総額の変更にはこの試算を使う。全期間の追加手取りはImpactのCurrentとProposedでTotalとFirstDeadlineを比べる。PaymentsのOutsideが真なら支払いは予測期間外。期間内の残高だけで判断しない。
+{"DailyPreview":{"Version":"基準版","BudgetID":"取得した予算ID","Yen":整数}} 本人が日額を指定した場合は日割り予算の対象期間と費目を確認して使う。Yenは1日分で、総額への換算はアプリが行う。対象日は予算開始日と予測基準日の遅い方から予算終了日まで。途中の日から変更したい場合は確認する。直前のPreviousにDailyがある場合、金額だけの追質問は同じ日額の変更として扱い、期間総額にしない。Dailyは換算根拠、Impactは全期間での必要手取りと期限。採用は本人が選ぶ。
 {"Room":{"Version":"基準版","BudgetID":"取得した予算ID"}} 副業なしで一つの費目に使える額はbudget_refsで対象の費目と日付からIDを確認してRoomを使う。ほかの費目と入出金は維持する。Maximumは日末残高基準の未使用分の上限で、WithinBudgetは現予算内の上限。Feasibleがfalseなら残りの支出をゼロにしてもMinimumTotalの追加手取りが必要。WithoutIncomeがあれば、見込み入金を全件除く場合の同じ項目も比較する。両条件の金額と期限を混同せず、Feasibleがfalseの条件で使える上限を提示しない。日割り相談もRoomを使う。BudgetDailyは現行予算の未使用額、WithinDailyはその入金条件で予算内かつ日末不足を避けられる額の日割り。各区間のYenは1日分。食費優先の方針があれば食費の削減を前提にしない。DebitRiskと未確認項目に注意。予算は変更しない。
 {"Shopping":{"Version":"基準版","BudgetID":"取得した予算ID","Use":"利用日","Payment":"支払日","Amount":整数}} 買い物相談では予算残、方針、支払日残高と不足を確認する。DailyBeforeUseは利用前日まで確保した日割り分。Remainingはこれを差し引いた利用日時点の予算残。Gapは最初の不足額。即時払いならPaymentはUseと同日。今回だけの例外は次回に引き継がない。支払日不明のカードは日付を尋ねる。
 {"Query":{"Kind":"estimated_income","Start":"YYYY-MM-DD","End":"YYYY-MM-DD","Category":"給与"}} 入金が遅れる相談では該当する見込み入金を照会する。対象が曖昧なら質問する。FundingのDelaysに{"FactID":"入金ID","Date":"変更後の日付","Exclude":false}を指定する。元の日付より後で予測期間内の日に限る。期間中に受け取れない仮定を本人が希望した場合だけDateを空文字、Excludeをtrueにする。
@@ -112,11 +113,14 @@ func (c *Connection) infer(ctx context.Context, t consult.Turn) (string, error) 
 	// 相談には各期の要約と末日の残高を渡し、日別の全行は画面用に残す。
 	t.History = append([]consult.Exchange(nil), t.History...)
 	for i, x := range t.History {
-		var op struct{ Preview *consult.Preview }
+		var op struct {
+			Preview      *consult.Preview
+			DailyPreview *consult.DailyPreview
+		}
 		if json.Unmarshal([]byte(x.Request), &op) != nil {
 			return "", errUpstream
 		}
-		if op.Preview == nil {
+		if op.Preview == nil && op.DailyPreview == nil {
 			continue
 		}
 		var v consult.Comparison

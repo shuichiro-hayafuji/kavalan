@@ -105,7 +105,8 @@ struct ChatScreen: View {
     Text("変更したい費目と金額を入力してください。試算しただけでは予算は変わりません。").font(.subheadline)
     ForEach(
       [
-        "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "翌月の交際費の予算と方針は？", "食費は維持して、交際費を14800円に",
+        "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "食費を1日1,200円にしたい", "翌月の交際費の予算と方針は？",
+        "食費は維持して、交際費を14800円に",
         "4月15日からの交際費を14800円に",
         "副業はいつ必要？",
         "食費で外食に1200円使っていい？", "4月14日に食費で1200円買う。カード引落は5月10日", "4月15日から4月16日までの給与の照合結果は？",
@@ -278,6 +279,10 @@ private struct BudgetCard<Actions: View>: View {
   var body: some View {
     GroupBox("予算案の比較") {
       VStack(alignment: .leading, spacing: 10) {
+        if let daily = diff.Daily {
+          Text("日割りの対象　" + daily.Start + " 〜 " + daily.End).font(.caption)
+          Text(daily.formula).monospacedDigit()
+        }
         ForEach(diff.Differences, id: \.ID) { d in
           Text(d.Start + " 〜 " + d.End).font(.caption)
           Text(d.Category + "　" + yen(d.Before) + " → " + yen(d.After)).font(.headline)
@@ -450,6 +455,12 @@ private struct BudgetImpact: View {
     Divider()
     Text(impact.Through + " までに必要な追加手取り").bold()
     Text(yen(impact.Current.Total) + " → " + yen(impact.Proposed.Total)).font(.headline)
+    if diff.Daily != nil {
+      let change = impact.Proposed.Total - impact.Current.Total
+      Text(
+        change == 0
+          ? "必要な手取りは変わりません" : "必要な手取りは" + yen(abs(change)) + (change > 0 ? "増えます" : "減ります"))
+    }
     Text("最初の期限　" + impact.Current.deadline + " → " + impact.Proposed.deadline)
     Text("見込み入金 " + String(impact.EstimatedIncomes) + "件を含みます。補填前の日末残高で計算しています。").font(.caption)
     if !(diff.Proposed.Undated ?? [:]).isEmpty || !(diff.Current.Undated ?? [:]).isEmpty {

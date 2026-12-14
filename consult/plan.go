@@ -57,6 +57,7 @@ type Scenario struct {
 }
 
 type Comparison struct {
+	Daily             *DailyConversion `json:",omitempty"`
 	Impact            Impact
 	Differences       []Difference
 	Version           string

@@ -46,7 +46,15 @@ struct BudgetChat {
     let Current, Proposed: Coverage
     let Payments: [Payment]?
   }
+  struct DailyConversion: Decodable {
+    let Start, End: String
+    let Days, Yen, Spent, Limit: Int
+    var formula: String {
+      "利用済み" + yen(Spent) + " ＋ " + yen(Yen) + " × " + String(Days) + "日 ＝ " + yen(Limit)
+    }
+  }
   struct Comparison: Decodable {
+    let Daily: DailyConversion?
     let Impact: BudgetChat.Impact
     let Version: String
     let Current, Proposed: Scenario

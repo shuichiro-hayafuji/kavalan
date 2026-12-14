@@ -25,10 +25,13 @@ func budgetContext(t consult.Turn) (day, question, prior string, ok bool) {
 	} else {
 		day = t.Start
 		if len(t.Previous) > 0 {
-			var prev struct{ Alternatives [][]consult.Difference }
+			var prev struct {
+				Alternatives [][]consult.Difference
+				Daily        *consult.DailyConversion
+			}
 			cleaned := strings.Trim(strings.TrimSpace(q), "。？?")
 			cleaned = strings.TrimSuffix(strings.TrimSuffix(cleaned, "なら"), "円")
-			if cleaned != "" && amount.FindString(cleaned) == cleaned && json.Unmarshal([]byte(t.Previous[len(t.Previous)-1]), &prev) == nil && len(prev.Alternatives) == 1 && len(prev.Alternatives[0]) == 1 {
+			if cleaned != "" && amount.FindString(cleaned) == cleaned && json.Unmarshal([]byte(t.Previous[len(t.Previous)-1]), &prev) == nil && prev.Daily == nil && len(prev.Alternatives) == 1 && len(prev.Alternatives[0]) == 1 {
 				diff := prev.Alternatives[0][0]
 				prior = diff.ID
 				day = max(diff.Start, t.Start)

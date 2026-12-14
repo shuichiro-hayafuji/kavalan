@@ -33,12 +33,13 @@ type Exchange struct {
 }
 
 type step struct {
-	Room     *RoomRequest
-	Funding  *FundingRequest
-	Shopping *Shopping
-	Query    *Query
-	Preview  *Preview
-	Answer   string
+	DailyPreview *DailyPreview
+	Room         *RoomRequest
+	Funding      *FundingRequest
+	Shopping     *Shopping
+	Query        *Query
+	Preview      *Preview
+	Answer       string
 }
 
 // Proposal の計算値はアプリが生成し、モデルの返答からは受け取らない。
@@ -72,6 +73,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.DailyPreview != nil {
+		n++
+	}
 	if op.Room != nil {
 		n++
 	}
@@ -140,7 +144,16 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
-		if action.Room != nil {
+		if action.DailyPreview != nil {
+			proposal, err := s.dailyPreview(*action.DailyPreview)
+			if err != nil {
+				return Reply{}, err
+			}
+			d := proposal.Result.Daily
+			reply.Proposals = append(reply.Proposals, proposal)
+			reply.Sources = append(reply.Sources, source("日額から予算を試算", d.Category+" ・ "+sourcePeriod(d.Start, d.End), fmt.Sprintf("利用済み%d円に1日%d円の%d日分を加算。ほかの予算と入出金は維持。", d.Spent, d.Yen, d.Days)))
+			result = proposal.Result
+		} else if action.Room != nil {
 			room, err := s.SpendingLimit(*action.Room)
 			if err != nil {
 				return Reply{}, err

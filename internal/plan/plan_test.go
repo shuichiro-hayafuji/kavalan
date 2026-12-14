@@ -472,3 +472,28 @@ func TestYearEndDelay(t *testing.T) {
 		t.Fatal(w.Code, calls)
 	}
 }
+
+func TestDailyPreviewSummary(t *testing.T) {
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	s := consult.Snapshot{Version: "v", Start: "2031-03-15", End: "2031-04-14", Anchor: 15, Opening: 400, Budgets: []consult.Budget{{ID: "a", Start: "2031-03-15", End: "2031-04-14", Category: "demo", Mode: "daily", Limit: 123, Spent: 12}}}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		if calls == 1 {
+			return response(200, delta(`{"DailyPreview":{"Version":"v","BudgetID":"a","Yen":9}}`)+done)
+		}
+		buf, _ := io.ReadAll(r.Body)
+		raw := string(buf)
+		if strings.Contains(raw, "2031-03-22") || !strings.Contains(raw, "2031-04-14") || !strings.Contains(raw, "291") || !strings.Contains(raw, "Differences") {
+			t.Error("missing conversion or unexpected daily rows")
+		}
+		return response(200, delta(`{"Answer":"ok"}`)+done)
+	})
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return consult.NewBook(s) }, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"demo"}`)
+	if w.Code != 200 || calls != 2 || !strings.Contains(w.Body.String(), "2031-03-22") {
+		t.Fatal(w.Code, calls)
+	}
+}

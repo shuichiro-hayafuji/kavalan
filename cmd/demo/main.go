@@ -72,6 +72,12 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 	if m := dailyQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
 		return roomStep(t, m)
 	}
+	if target, ok := dailyInput(t); ok {
+		return dailyBudgetStep(t, target)
+	}
+	if dailyMarker.MatchString(calendar.ReplaceAllString(t.Question, "")) {
+		return operation("Answer", "日割り予算の費目と1日分の金額を指定してください。例「食費を1日1200円にしたい」")
+	}
 	if m := roomQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
 		return roomStep(t, m)
 	}

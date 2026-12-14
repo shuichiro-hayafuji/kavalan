@@ -39,6 +39,14 @@ type Diff = {
 };
 type Proposal = {
   Result: {
+    Daily?: {
+      Start: string;
+      End: string;
+      Days: number;
+      Yen: number;
+      Spent: number;
+      Limit: number;
+    };
     Impact: Impact;
     Current: Report;
     Proposed: Report;
@@ -88,6 +96,8 @@ function Card({
 }) {
   const { Current: a, Proposed: b, Differences: diffs } = proposal.Result;
   if (!diffs.length) return null;
+  const { Daily: daily, Impact: impact } = proposal.Result;
+  const delta = impact.Proposed.Total - impact.Current.Total;
   const rows = diffs.map((d) => [
     d.Category + "（" + calendarRange(d.Start, d.End) + "）",
     yen(d.Before),
@@ -105,6 +115,23 @@ function Card({
   return (
     <article>
       <h2>予算案の比較</h2>
+      {daily && (
+        <>
+          <p>
+            日割りの対象　{calendarRange(daily.Start, daily.End)}
+            <br />
+            利用済み{yen(daily.Spent)} ＋ {yen(daily.Yen)} × {daily.Days}日 ＝{" "}
+            {yen(daily.Limit)}
+          </p>
+          <strong>
+            {delta === 0
+              ? "必要な手取りは変わりません"
+              : "必要な手取りは" +
+                yen(Math.abs(delta)) +
+                (delta > 0 ? "増えます" : "減ります")}
+          </strong>
+        </>
+      )}
       <table>
         <thead>
           <tr>
@@ -546,6 +573,15 @@ function App() {
             onClick={() => send("食費は1日いくら使える？")}
           >
             食費は1日いくら使える？ ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("食費を1日1,200円にしたい")}
+          >
+            食費を1日1,200円にしたい ↗
           </button>
         )}
         {!messages.length && (
