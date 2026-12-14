@@ -282,3 +282,19 @@ xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement,Billing}.
 xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Billing}.swift ios/Checks/RecurrenceCheck.swift -o /private/tmp/kavalan-check-repeat
 /private/tmp/kavalan-check-repeat --demo
 ```
+
+## iPhoneで月額支出の候補を確認する
+
+「入出金を入力」→「継続予定を管理」→「月額支出を探す」を開く。初期デモでは「架空の月額明細で試す」を選ぶ。
+
+1. 登録済みの銀行出金だけを使うか、[分析用CSV](#月額支出の見落としを調べる)を加えるか選ぶ。分析用CSVは利用先と利用額を持つ6列の形式。入出金の登録に使う8列のCSVとは用途が異なる。候補の抽出条件と仮定はWebと共通。
+2. 支払元・利用日・金額・前回の判断を確認する。「保留」は反映対象から外れる。「単発」と「解約済み」は判断だけを記録する。すでに登録した継続予定を終了する場合は一覧で終了日を指定する。
+3. 「継続」を選んだ場合は仮置きした月額、次の利用日、費目を確認する。カードは利用から決済までの月数と引落日を指定する。既存予定と重なる候補は別の支払いだと確認した場合だけ追加する。
+4. 「判断と残高を確認」で対象と残高の変化を確認する。必要に応じてCSVの引落との対応を選ぶ。「判断を訂正」で選び直し、「判断を保存」で確定する。再度同じ明細を開き、継続とした候補を重ねて登録できないことを確認する。
+
+新しく起動したデモに対し、以下のコマンドで架空の3種類の支払元を使った結合検証を実行できる。
+
+```sh
+xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement,Billing,Monthly}.swift ios/Checks/MonthlyCheck.swift -o /private/tmp/kavalan-check-monthly
+/private/tmp/kavalan-check-monthly --demo
+```

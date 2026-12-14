@@ -1,0 +1,108 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct MonthlyEditor: View {
+  @Binding var session: Monthly.Session
+  let analyze: (URL?, String) -> Void
+  let leave: () -> Void
+  @State private var picking = false
+  @State private var error = ""
+  var body: some View {
+    if let report = session.report {
+      Section("基準日 " + report.Start + " より前の利用") {
+        Text(
+          "確認 " + String(report.Inspected) + "件 ・ 除外 " + String(report.Ignored) + "件 ・ 候補 "
+            + String(session.drafts.count) + "件")
+        Text("継続だけを見込みに加えます。単発・解約済みは判断を記録します。契約の解約や既存予定の停止は行いません。").font(.footnote)
+        if session.drafts.isEmpty { Text("条件に合う月額支出は見つかりませんでした。") }
+        Button("選択を破棄して明細を選び直す") { session = Monthly.Session() }
+      }
+      ForEach($session.drafts) { $draft in MonthlyRow(draft: $draft) }
+    } else {
+      Section("月額支出を探す") {
+        Button("登録済みの銀行出金を調べる") { analyze(nil, "") }
+        Button("利用明細CSVを追加して調べる") { picking = true }
+        Button("架空の月額明細で試す") { analyze(nil, Monthly.sample) }
+        if !error.isEmpty { Text(error).foregroundStyle(.red) }
+        Text("基準日より前の履歴から、同じ支払元・利用先で直近2か月以上、24〜38日間隔で続く支出を探します。合算請求のサービス名は推測しません。").font(.footnote)
+      }.fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText]) { result in
+        switch result {
+        case .success(let url):
+          error = ""
+          analyze(url, "")
+        case .failure: error = "ファイルを読み込めませんでした。"
+        }
+      }
+      Section("分析用CSVの例") {
+        Text(
+          "銀行・カード・電子マネーの個別利用を正の円整数で入力します。UTF-8、256 KiB・1,000件まで。ファイルはMacで分析し、外部AIには送りません。各行は入出金に登録されません。"
+        ).font(.footnote)
+        Text(Monthly.sample).font(.caption.monospaced()).textSelection(.enabled)
+      }
+    }
+    Button("継続予定の一覧に戻る", action: leave)
+  }
+}
+private struct MonthlyRow: View {
+  @Binding var draft: Monthly.Draft
+  var body: some View {
+    let c = draft.candidate
+    Section(c.Source + " ・ " + c.Merchant) {
+      ForEach(c.History, id: \.Date) { item in LabeledContent(item.Date, value: yen(item.Amount)) }
+      if !c.Previous.isEmpty { Text("前回の判断　" + (Monthly.labels[c.Previous] ?? c.Previous)) }
+      if let matches = c.Matches, !matches.isEmpty {
+        Text("登録済みの予定と重なる可能性があります。").foregroundStyle(.orange)
+        ForEach(matches.indices, id: \.self) { i in Text(matches[i]).font(.caption) }
+      }
+      if c.Previous == "continue" {
+        Text("登録済みです。変更は継続予定の一覧で行えます。").font(.footnote)
+      } else {
+        Picker("判断", selection: $draft.selection) {
+          ForEach(["", "continue", "once", "cancelled"], id: \.self) { k in
+            Text(Monthly.labels[k] ?? k).tag(k)
+          }
+        }.pickerStyle(.segmented).accessibilityIdentifier("monthly-" + c.Merchant)
+        if draft.selection == "continue" {
+          LabeledContent("費目") { TextField("費目名", text: $draft.category) }
+          LabeledContent("次の利用日") {
+            TextField("YYYY-MM-DD", text: $draft.first).keyboardType(.numbersAndPunctuation)
+          }
+          LabeledContent("月額") { TextField("円", text: $draft.amount).keyboardType(.numberPad) }
+          Text("次の利用日と直近の金額は仮置きです。").font(.caption)
+          if c.Kind == "card" {
+            Stepper(
+              draft.later == 0 ? "利用月に引落" : String(draft.later) + "か月後に引落", value: $draft.later,
+              in: 0...12)
+            LabeledContent("引落日") { TextField("1〜31", text: $draft.day).keyboardType(.numberPad) }
+          }
+          if !(c.Matches ?? []).isEmpty { Toggle("既存の予定とは別に計上する", isOn: $draft.distinct) }
+        }
+      }
+    }
+  }
+}
+
+struct MonthlyImpact: View {
+  let selected: [Monthly.Draft]
+  let review: Billing.Review
+  var body: some View {
+    Section("今回の判断") {
+      ForEach(selected) { d in
+        Text(
+          d.candidate.Source + " ・ " + d.candidate.Merchant + "　"
+            + (Monthly.labels[d.selection] ?? ""))
+        if d.selection == "continue" {
+          Text(d.category + "　月額 " + d.amount + "円（見込み）").font(.footnote)
+          let key = "monthly-" + d.id + "/"
+          ForEach((review.Schedule.Lines ?? []).filter { $0.Key.hasPrefix(key) }, id: \.Key) {
+            line in
+            Text("利用 " + line.Use + " → 決済 " + line.Payment).font(.caption)
+          }
+        }
+      }
+    }
+    if !selected.contains(where: { $0.selection == "continue" }) {
+      Text("判断だけを記録します。入出金の変更はありません。")
+    }
+  }
+}

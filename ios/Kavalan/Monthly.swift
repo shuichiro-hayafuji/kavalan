@@ -1,0 +1,101 @@
+import Foundation
+
+enum Monthly {
+  static let labels = ["continue": "継続", "once": "単発", "cancelled": "解約済み", "": "保留"]
+  struct Session {
+    var csv = ""
+    var report: Report?
+    var drafts = [Draft]()
+    var selected: [Draft] { drafts.filter { !$0.selection.isEmpty } }
+  }
+  static let sample = """
+    kind,source,id,date,merchant,amount
+    card,見本カード,c1,2032-01-31,配信A,945
+    card,見本カード,c2,2032-02-29,配信A,945
+    bank,見本銀行,b1,2032-01-22,会費B,805
+    bank,見本銀行,b2,2032-02-22,会費B,915
+    wallet,見本ウォレット,w1,2032-01-21,通信C,1080
+    wallet,見本ウォレット,w2,2032-02-21,通信C,1080
+    """
+  struct Evidence: Decodable {
+    let Date: String
+    let Amount: Int
+  }
+  struct Candidate: Decodable {
+    let Key, Kind, Source, Merchant, First, Previous: String
+    let History: [Evidence]
+    let Matches: [String]?
+  }
+  struct Report: Decodable {
+    let Version, Start, End: String
+    let Candidates: [Candidate]?
+    let Inspected, Ignored: Int
+  }
+  struct Choice: Encodable {
+    let Key, Choice: String
+    var First = "", Category = ""
+    var Amount = 0, MonthsLater = 0, PaymentDay = 0
+    var Distinct = false
+  }
+  struct Draft: Identifiable {
+    let candidate: Candidate
+    var id: String { candidate.Key }
+    var selection = ""
+    var category, first, amount: String
+    var day = ""
+    var later = 1
+    var distinct = false
+    init(_ c: Candidate) {
+      candidate = c
+      category = c.Merchant
+      first = c.First
+      amount = c.History.last.map { String($0.Amount) } ?? ""
+    }
+    func checked(_ report: Report) throws -> Choice? {
+      guard !selection.isEmpty else { return nil }
+      guard candidate.Previous != "continue" else { throw API.Issue("登録済みの予定は継続予定の一覧で変更してください。") }
+      var choice = Choice(Key: id, Choice: selection)
+      if selection == "once" || selection == "cancelled" { return choice }
+      guard selection == "continue", let n = Int(amount), (1...999_999_999).contains(n),
+        !category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        first.count == 10, first >= report.Start, first <= report.End
+      else {
+        throw API.Issue(candidate.Merchant + "の初回日、費目、金額を確認してください。")
+      }
+      if !(candidate.Matches ?? []).isEmpty && !distinct {
+        throw API.Issue(candidate.Merchant + "と登録済みの予定の重複を確認してください。")
+      }
+      choice.Category = category
+      choice.Amount = n
+      choice.First = first
+      choice.Distinct = distinct
+      if candidate.Kind == "card" {
+        guard let v = Int(day), (1...31).contains(v) else {
+          throw API.Issue(candidate.Source + "の引落日を1〜31で入力してください。")
+        }
+        choice.PaymentDay = v
+        choice.MonthsLater = later
+      }
+      return choice
+    }
+  }
+  struct Request: Encodable {
+    let Version, CSV: String
+    let Choices: [Choice]
+    var Decisions: [FactInput.Decision] = []
+    func preview() async throws -> Billing.Review {
+      let body = try JSONEncoder().encode(self)
+      guard body.count <= 512 * 1024 else { throw API.Issue("対象ファイルを小さくしてください。") }
+      return try await API.request("facts/monthly/review", body: body)
+    }
+  }
+  static func analyze(_ version: String, _ csv: String) async throws -> Report {
+    try await API.request(
+      "facts/monthly", body: JSONEncoder().encode(["Version": version, "CSV": csv]))
+  }
+  static func request(_ report: Report, _ csv: String, _ drafts: [Draft]) throws -> Request {
+    let picks = try drafts.compactMap { try $0.checked(report) }
+    guard (1...100).contains(picks.count) else { throw API.Issue("反映する候補を1〜100件選んでください。") }
+    return Request(Version: report.Version, CSV: csv, Choices: picks)
+  }
+}

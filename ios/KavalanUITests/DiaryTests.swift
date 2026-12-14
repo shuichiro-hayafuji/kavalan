@@ -251,4 +251,30 @@ final class DiaryTests: XCTestCase {
     press("見本定期券　-5,678円 ・ 3か月ごと")
     XCTAssertTrue(app.textFields["費目"].waitForExistence(timeout: 8))
   }
+
+  @MainActor func testReviewMonthly() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let button = app.buttons[label]
+      waitForAction(button)
+      button.tap()
+    }
+    press("入出金を入力")
+    press("継続予定を管理")
+    press("月額支出を探す")
+    press("架空の月額明細で試す")
+    let choice = app.segmentedControls["monthly-会費B"].buttons["継続"]
+    waitForAction(choice)
+    XCTAssertFalse(app.buttons["判断と残高を確認"].isEnabled)
+    choice.tap()
+    press("判断と残高を確認")
+    XCTAssertTrue(app.staticTexts["会費B　月額 915円（見込み）"].waitForExistence(timeout: 8))
+    press("判断を訂正")
+    press("判断と残高を確認")
+    press("判断を保存")
+    press("完了")
+    press("継続予定を管理")
+    XCTAssertTrue(app.buttons["会費B　-915円 ・ 1か月ごと"].waitForExistence(timeout: 10))
+  }
 }

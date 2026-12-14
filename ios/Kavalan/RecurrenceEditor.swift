@@ -4,12 +4,14 @@ struct RecurrenceEditor: View {
   let desk: Billing.Desk
   let start: String
   @Binding var series: Billing.Recurrence?
+  let findMonthly: () -> Void
   var body: some View {
     if let draft = Binding($series) {
       RuleForm(desk: desk, draft: draft)
       Button("一覧に戻る（編集を破棄）") { series = nil }
     } else {
       Section("継続する入出金") {
+        Button("月額支出を探す", action: findMonthly)
         Button("継続予定を追加") { series = Billing.Recurrence(nil, start: start) }
         if start == "2032-03-15" && (desk.Rules ?? []).isEmpty {
           Button("架空の定期券で試す") {

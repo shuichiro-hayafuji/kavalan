@@ -3,6 +3,8 @@ import SwiftUI
 struct BillingScreen: View {
   let basis: FactInput.Basis
   var recurring = false
+  @State private var finding = false
+  @State private var monthly = Monthly.Session()
   @State private var series: Billing.Recurrence?
   @Environment(\.dismiss) private var dismiss
   @State private var desk: Billing.Desk?
@@ -22,12 +24,13 @@ struct BillingScreen: View {
     NavigationStack {
       Form {
         if let saved {
-          Section(recurring ? "継続予定を反映しました" : "カード請求を反映しました") {
+          Section(finding ? "月額支出の判断を保存しました" : recurring ? "継続予定を反映しました" : "カード請求を反映しました") {
             ForEach(saved.Current.Forecast.Periods ?? [], id: \.End) { p in
               LabeledContent(p.End, value: saved.Current.closing(p.End))
             }
           }
         } else if let review {
+          if finding { MonthlyImpact(selected: monthly.selected, review: review) }
           if let rule = input?.Rules.first { RuleImpact(rule: rule, review: review) }
           BillingImpact(review: review, ruleID: input?.Rules.first?.ID)
         } else if !pairs.isEmpty {
@@ -35,14 +38,24 @@ struct BillingScreen: View {
         } else if !unresolved.isEmpty {
           assignments
         } else if let desk {
-          if recurring {
-            RecurrenceEditor(desk: desk, start: basis.Start, series: $series)
+          if finding {
+            MonthlyEditor(session: $monthly, analyze: analyze) {
+              monthly = Monthly.Session()
+              finding = false
+              reset()
+            }
+          } else if recurring {
+            RecurrenceEditor(desk: desk, start: basis.Start, series: $series) {
+              finding = true
+              warning = ""
+            }
           } else {
             editor(desk)
           }
         }
       }.scrollDismissesKeyboard(.interactively).disabled(busy || pending != nil || stale)
-        .navigationTitle(recurring ? "継続予定" : "カード請求").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(finding ? "月額支出" : recurring ? "継続予定" : "カード請求")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             Button(saved != nil ? "完了" : review == nil ? "閉じる" : "破棄") {
@@ -64,11 +77,21 @@ struct BillingScreen: View {
           Button("閉じて最新の記録を取得") { dismiss() }
         } else if let review {
           if pending == nil {
-            Button(recurring ? "予定を訂正" : "請求を訂正") { discard(review, close: false) }
+            Button(finding ? "判断を訂正" : recurring ? "予定を訂正" : "請求を訂正") {
+              discard(review, close: false)
+            }
           }
-          Button(pending == nil ? (recurring ? "予定を反映" : "請求を反映") : "反映結果を確認") { confirm(review) }
-            .buttonStyle(
-              .borderedProminent)
+          Button(pending == nil ? (finding ? "判断を保存" : recurring ? "予定を反映" : "請求を反映") : "反映結果を確認") {
+            confirm(review)
+          }
+          .buttonStyle(
+            .borderedProminent)
+        } else if finding {
+          if !pairs.isEmpty { Button("判断に戻る") { reset() } }
+          if monthly.report != nil {
+            Button("判断と残高を確認") { previewMonthly() }.buttonStyle(.borderedProminent)
+              .disabled(monthly.selected.isEmpty || choices.count != pairs.count)
+          }
         } else if let desk {
           if input != nil { Button("入力に戻る") { reset() } }
           Button(recurring ? "予定と残高を確認" : "請求の差額と残高を確認") { preview(desk) }.buttonStyle(
@@ -150,6 +173,31 @@ struct BillingScreen: View {
       let data: Billing.Desk = try await API.request("schedule")
       guard data.Version == basis.Version else { throw API.Issue("記録が更新されました。", conflict: true) }
       desk = data
+    }
+  }
+  private func analyze(_ url: URL?, _ sample: String) {
+    run {
+      let csv: String
+      if let url { csv = try await Statement.read(url) } else { csv = sample }
+      let result = try await Monthly.analyze(basis.Version, csv)
+      monthly = Monthly.Session(
+        csv: csv, report: result, drafts: (result.Candidates ?? []).map(Monthly.Draft.init))
+    }
+  }
+  private func previewMonthly() {
+    guard let report = monthly.report else { return }
+    run {
+      var request = try Monthly.request(report, monthly.csv, monthly.drafts)
+      request.Decisions = pairs.indices.map { pairs[$0].decision(choices[$0] ?? "") }
+      let r = try await request.preview()
+      if let matches = r.Pairs, !matches.isEmpty {
+        pairs = matches
+        choices = [:]
+      } else if r.ID.isEmpty {
+        warning = "変更はありません。"
+      } else {
+        review = r
+      }
     }
   }
   private func preview(_ desk: Billing.Desk) {

@@ -80,10 +80,11 @@ extension API {
     case 429: throw Issue("利用上限に達しました。時間をおいてお試しください。")
     case 409: throw Issue("記録が更新されました。最新の内容を確認してください。", conflict: true)
     case 422:
-      if path == "facts/csv" {
+      if path == "facts/csv" || path == "facts/monthly" || path == "facts/monthly/review" {
         if let problem = try? JSONDecoder().decode(Problem.self, from: data) {
           throw Issue(String(problem.Line) + "行目　" + problem.Reason)
         }
+        if path == "facts/monthly/review" { throw Issue("次の利用日、金額、カードの引落日と重複を確認してください。") }
         throw Issue("明細の内容を確認してください。")
       }
       if path == "facts/lines" { throw Issue("空行を除き、1行300文字、合計10行・1500文字以内で入力してください。") }
