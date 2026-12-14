@@ -182,3 +182,16 @@ func TestSourceKinds(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewWarnsAboutOtherPeriods(t *testing.T) {
+	s := sample()
+	r, e := s.Discuss(t.Context(), "5月15日からの交際費を14800円に", simulate)
+	if e != nil || !strings.Contains(r.Text, "最初の期限は2032-04-10") || !strings.Contains(r.Text, "5200円必要") {
+		t.Fatal(e, r.Text)
+	}
+	s.Budgets[2].Payment = "2032-09-15"
+	r, e = s.Discuss(t.Context(), "3月15日からの交際費を21000円に", simulate)
+	if e != nil || !strings.Contains(r.Text, "予測期間外") {
+		t.Fatal(e, r.Text)
+	}
+}

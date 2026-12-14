@@ -1,6 +1,17 @@
-type Period = { Start: string; End: string; FirstGap: string; MaxGap: number };
+type Period = {
+  WorstDate: string;
+  Additional: number;
+  Start: string;
+  End: string;
+  FirstGap: string;
+  MaxGap: number;
+};
 export type Report = {
-  Forecast: { Days: { Date: string; Closing: number }[]; Periods: Period[] };
+  Undated?: Record<string, number>;
+  Forecast: {
+    Days: { Date: string; Closing: number; Additional: number }[];
+    Periods: Period[];
+  };
 };
 export const yen = (n: number) => n.toLocaleString("ja-JP") + "円";
 export const date = (s: string) =>

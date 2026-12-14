@@ -1,3 +1,4 @@
+import { BudgetImpact, type Impact } from "./impact";
 import { RoomCard, type SpendingRoom } from "./room";
 import { FactEvidence, type FactQuery } from "./fact-evidence";
 import type { Handoff } from "./weekchoice";
@@ -16,6 +17,7 @@ import "./style.css";
 import { Intake } from "./intake";
 import { type Report, post, final, date, yen } from "./api";
 type Diff = {
+  ID: string;
   Start: string;
   End: string;
   Category: string;
@@ -24,7 +26,12 @@ type Diff = {
   Delta: number;
 };
 type Proposal = {
-  Result: { Current: Report; Proposed: Report; Differences: Diff[] };
+  Result: {
+    Impact: Impact;
+    Current: Report;
+    Proposed: Report;
+    Differences: Diff[];
+  };
 };
 type Reply = {
   LocalPreview?: boolean;
@@ -94,8 +101,8 @@ function Card({
           </tr>
         </thead>
         <tbody>
-          {rows.map(([name, x, y]) => (
-            <tr key={name}>
+          {rows.map(([name, x, y], index) => (
+            <tr key={index}>
               <th>{name}</th>
               <td>{x}</td>
               <td>{y}</td>
@@ -103,6 +110,13 @@ function Card({
           ))}
         </tbody>
       </table>
+      {proposal.Result.Impact.Payments?.map((p) => (
+        <p key={p.ID}>
+          {diffs.find((d) => d.ID === p.ID)?.Category}の一括支払日　{p.Date}
+          {p.Outside && "（予測期間外のため対象外）"}
+        </p>
+      ))}
+      <BudgetImpact impact={proposal.Result.Impact} current={a} proposed={b} />
       <button className="primary" disabled={disabled} onClick={apply}>
         予算に反映
       </button>

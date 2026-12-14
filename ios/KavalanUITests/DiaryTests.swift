@@ -247,6 +247,13 @@ final class DiaryTests: XCTestCase {
     compare.tap()
     XCTAssertTrue(app.buttons["予算に反映"].waitForExistence(timeout: 10))
     XCTAssertFalse(compare.exists)
+    XCTAssertTrue(app.staticTexts["5,200円 → 0円"].exists)
+    XCTAssertTrue(app.staticTexts["最初の期限　2032-04-10 → なし"].exists)
+    let detail = app.buttons["全期間の残高と補填期限"]
+    if !detail.isHittable { app.swipeUp() }
+    detail.tap()
+    XCTAssertTrue(app.staticTexts["現行　2032-04-10 までに追加 800円"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["2032-08-15 〜 2032-09-14"].exists)
   }
 
   @MainActor func testBudgetPolicy() throws {

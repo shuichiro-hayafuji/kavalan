@@ -31,7 +31,23 @@ struct BudgetChat {
     let Forecast: Timeline
     let Undated: [String: Int]?
   }
+  struct Impact: Decodable {
+    struct Coverage: Decodable {
+      let FirstDeadline: String
+      let Total: Int
+      var deadline: String { FirstDeadline.isEmpty ? "なし" : FirstDeadline }
+    }
+    struct Payment: Decodable {
+      let ID, Date: String
+      let Outside: Bool
+    }
+    let Through: String
+    let EstimatedIncomes: Int
+    let Current, Proposed: Coverage
+    let Payments: [Payment]?
+  }
   struct Comparison: Decodable {
+    let Impact: BudgetChat.Impact
     let Version: String
     let Current, Proposed: Scenario
     let Differences: [Difference]

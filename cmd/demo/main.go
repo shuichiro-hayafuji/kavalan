@@ -110,6 +110,14 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 		} else {
 			msg += "期間中に残高がマイナスになる日があります。"
 		}
+		for _, p := range report.Impact.Payments {
+			if p.Outside {
+				msg += "一括支払日は予測期間外のため、この変更による出金は計算に含まれません。"
+			}
+		}
+		if plan := report.Impact.Proposed; plan.Total > 0 {
+			msg += fmt.Sprintf("変更案では%sまでの全期間で追加の手取りが%d円必要です。最初の期限は%sです。", report.Impact.Through, plan.Total, plan.FirstDeadline)
+		}
 		return operation("Answer", msg)
 	}
 	var selected consult.Selection

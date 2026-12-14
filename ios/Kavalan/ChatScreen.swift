@@ -279,6 +279,9 @@ private struct BudgetCard<Actions: View>: View {
           Text(d.Start + " 〜 " + d.End).font(.caption)
           Text(d.Category + "　" + yen(d.Before) + " → " + yen(d.After)).font(.headline)
           Text("差額 " + (d.Delta > 0 ? "+" : "") + yen(d.Delta))
+          if let p = diff.Impact.Payments?.first(where: { $0.ID == d.ID }) {
+            Text("一括支払日　" + p.Date + (p.Outside ? "（予測期間外のため対象外）" : ""))
+          }
         }
         Text("現行 → 変更案").font(.caption.bold())
         ForEach(diff.affected, id: \.Start) { period in
@@ -293,14 +296,7 @@ private struct BudgetCard<Actions: View>: View {
             Text("最大不足額　" + yen(period.MaxGap) + " → " + yen(after.MaxGap))
           }
         }
-        if !(diff.Proposed.Undated ?? [:]).isEmpty { Text("支払日未定の予算は日末残高に含みません。") }
-        DisclosureGroup("全期間の期末残高") {
-          ForEach(diff.Current.Forecast.Periods, id: \.Start) { p in
-            Text(
-              p.End + "　" + diff.Current.Forecast.closing(p.End) + " → "
-                + diff.Proposed.Forecast.closing(p.End))
-          }
-        }
+        BudgetImpact(diff: diff)
         actions()
       }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -397,6 +393,48 @@ private struct SpendingRoomCard: View {
             + "件、支払日未定の予算 " + String(room.UndatedBudgets) + "件は対象外です。"
         ).font(.footnote).foregroundStyle(.secondary)
       }.frame(maxWidth: .infinity, alignment: .leading).font(.subheadline)
+    }
+  }
+}
+
+private struct BudgetImpact: View {
+  let diff: BudgetChat.Comparison
+  var body: some View {
+    let impact = diff.Impact
+    Divider()
+    Text(impact.Through + " までに必要な追加手取り").bold()
+    Text(yen(impact.Current.Total) + " → " + yen(impact.Proposed.Total)).font(.headline)
+    Text("最初の期限　" + impact.Current.deadline + " → " + impact.Proposed.deadline)
+    Text("見込み入金 " + String(impact.EstimatedIncomes) + "件を含みます。補填前の日末残高で計算しています。").font(.caption)
+    if !(diff.Proposed.Undated ?? [:]).isEmpty || !(diff.Current.Undated ?? [:]).isEmpty {
+      Text("支払日未定の予算は日末残高に含みません。")
+    }
+    DisclosureGroup("全期間の残高と補填期限") {
+      ForEach(diff.Current.Forecast.Periods, id: \.Start) { p in
+        if let q = diff.Proposed.Forecast.Periods.first(where: { $0.Start == p.Start }) {
+          VStack(alignment: .leading, spacing: 5) {
+            Text(p.Start + " 〜 " + p.End).bold()
+            Text(
+              "期末残高　" + diff.Current.Forecast.closing(p.End) + " → "
+                + diff.Proposed.Forecast.closing(p.End))
+            Text("追加手取り　" + yen(p.Additional) + " → " + yen(q.Additional))
+            dues("現行", diff.Current.Forecast, p)
+            dues("変更案", diff.Proposed.Forecast, q)
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
+        }
+      }
+    }
+  }
+  @ViewBuilder private func dues(
+    _ label: String, _ timeline: BudgetChat.Timeline, _ period: BudgetChat.Period
+  ) -> some View {
+    if period.MaxGap > 0 { Text(label + "の最大不足　" + period.WorstDate + " に" + yen(period.MaxGap)) }
+    ForEach(
+      timeline.Days.filter {
+        $0.Date >= period.Start && $0.Date <= period.End && $0.Additional > 0
+      }, id: \.Date
+    ) { d in
+      Text(label + "　" + d.Date + " までに追加 " + yen(d.Additional))
     }
   }
 }
