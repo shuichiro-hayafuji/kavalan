@@ -20,4 +20,25 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["63.75 kg"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["写真を選ぶ"].exists)
   }
+
+  @MainActor func testMeal() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let open = app.buttons["食事と購入を記録"]
+    XCTAssertTrue(open.waitForExistence(timeout: 10))
+    open.tap()
+    let name = app.textFields["foodName"]
+    XCTAssertTrue(app.buttons["反映結果を確認"].waitForExistence(timeout: 10))
+    if !name.isHittable { app.swipeUp() }
+    name.tap()
+    name.typeText("demo")
+    app.buttons["反映結果を確認"].tap()
+    let save = app.buttons["記録を保存"]
+    XCTAssertTrue(save.waitForExistence(timeout: 5))
+    save.tap()
+    XCTAssertTrue(app.buttons["完了"].waitForExistence(timeout: 5))
+    app.buttons["完了"].tap()
+    open.tap()
+    XCTAssertTrue(app.staticTexts["昼 ・ demo"].waitForExistence(timeout: 5))
+  }
 }

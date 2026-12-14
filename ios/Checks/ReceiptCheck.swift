@@ -1,0 +1,123 @@
+import AppKit
+import Foundation
+
+@main
+struct ReceiptCheck {
+  static func fixture(_ rows: [String], size: CGFloat) -> Data {
+    let width = 900
+    let height = rows.count * 90 + 100
+    let image = NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+      bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+    NSColor.white.setFill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
+    for (i, line) in rows.enumerated() {
+      let attr: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.black,
+      ]
+      let segments = line.components(separatedBy: "|")
+      for (j, part) in segments.enumerated() {
+        (part as NSString).draw(
+          at: NSPoint(x: j == 0 ? 35 : 615, y: height - 100 - i * 90), withAttributes: attr)
+      }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    return image.representation(using: .png, properties: [:])!
+  }
+  static func main() async throws {
+    let missing = ReceiptReading.parse(["合計 ¥12,34", "おにぎり ¥159", "内税 ¥11", "お釣り ¥500"])
+    precondition(missing.total == nil && missing.items.isEmpty)
+    let r = ReceiptReading.parse([
+      "2032年4月3日 12:31", "おにぎり　￥１８０", "食パン 220円", "小計 400", "消費税 32", "合 計 ￥４３２", "お預り 500",
+      "お釣り 68",
+    ])
+    precondition(
+      r.date == "2032-04-03" && r.clock == "12:31" && r.total == 432
+        && r.items.map(\.name) == ["おにぎり", "食パン"])
+    precondition(ReceiptReading.parse(["合計 490", "合計 500"]).total == nil)
+    precondition(ReceiptReading.parse(["2032/02/30"]).date == nil)
+    let cases: [([String], Int, [String], [Int], CGFloat)] = [
+      (
+        ["サンプル商店", "2032/04/03 12:31", "おにぎり|¥180", "食パン|¥220", "合計|¥400"], 400, ["おにぎり", "食パン"],
+        [180, 220], 44
+      ),
+      (
+        ["テストストア", "2032/04/03 12:31", "バナナ|¥198", "牛乳|¥235", "小計|¥433", "合計|¥433", "お釣り|¥67"], 433,
+        ["バナナ", "牛乳"], [198, 235], 36
+      ),
+      (
+        ["架空スーパー", "2032/04/03 12:31", "サンドイッチ|¥320", "ゆで卵|¥110", "合計|¥430"], 430,
+        ["サンドイッチ", "ゆで卵"], [320, 110], 30
+      ),
+    ]
+    for (lines, total, names, prices, font) in cases {
+      let result = try ReceiptReading.recognize(fixture(lines, size: font))
+      precondition(
+        result.total == total && result.items.map(\.name) == names
+          && result.items.map(\.price) == prices && result.date == "2032-04-03"
+          && result.clock == "12:31")
+      print(
+        "font", font, "total", result.total == total, "items", result.items.map(\.name) == names,
+        "amounts", result.items.map(\.price) == prices, "date", result.date == "2032-04-03", "time",
+        result.clock == "12:31", "seen", result.items.map(\.name), result.total as Any)
+    }
+
+    if CommandLine.arguments.contains("--demo") {
+      try await verify(fixture(cases[0].0, size: cases[0].4))
+    }
+  }
+
+  static func verify(_ image: Data) async throws {
+    let date = "2032-04-03"
+    let day = try await API.read(date)
+    precondition(day.Photos.isEmpty && day.Grams == 0)
+    try await API.save(
+      Change(Date: date, OriginalDate: "", Revision: day.Revision, Grams: 0, Photo: image))
+    let photo = try await API.read(date).Photos[0].ID
+    let path = "meals?date=" + date
+    let before: MealWeek = try await API.mealRequest(path)
+    let initial: Basket = try await API.mealRequest("purchases")
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    var draft = MealDraft(date: f.date(from: date)!, photoID: photo)
+    draft.fill(try ReceiptReading.recognize(image), estimates: before.Estimates)
+    precondition(draft.items.allSatisfy { $0.eat == "0" })
+    draft.items[0].eat = "0.5"
+    draft.items[0].kcal = "202"
+    draft.card = true
+    draft.payment = f.date(from: "2032-05-10")
+    let id = draft.items[0].id
+    func commit(_ payload: MealRequest) async throws {
+      let result: MealReview = try await API.mealRequest(
+        "facts/review", body: JSONEncoder().encode(payload))
+      precondition(!result.ID.isEmpty)
+      let token = Confirmation(
+        ID: result.ID, Version: result.Version, OperationID: UUID().uuidString)
+      for _ in 0..<2 {
+        let _: Ack = try await API.mealRequest("facts/confirm", body: JSONEncoder().encode(token))
+      }
+    }
+    try await commit(draft.build(before, initial))
+    let half: MealWeek = try await API.mealRequest(path)
+    precondition(
+      half.Remaining[id] == 500 && half.lot(for: id)?.Prices?[id] == 180
+        && half.lot(for: id)?.PhotoID == photo)
+    var next = MealDraft(date: f.date(from: "2032-04-04")!)
+    next.source = .stock
+    next.stockID = id
+    next.portion = "0.5"
+    let midway: Basket = try await API.mealRequest("purchases")
+    try await commit(next.build(half, midway))
+    let done: MealWeek = try await API.mealRequest(path)
+    let final: Basket = try await API.mealRequest("purchases")
+    precondition(done.Remaining[id] == 0 && done.Kcal == before.Kcal + 202)
+    precondition(
+      final.Purchases?.count == (initial.Purchases?.count ?? 0) + 1
+        && final.Purchases?.first { $0.ID == draft.id }?.Amount == 400)
+    print("demo OK")
+  }
+}

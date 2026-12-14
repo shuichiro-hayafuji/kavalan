@@ -8,57 +8,6 @@ struct KavalanApp: App {
   }
 }
 
-struct Day: Decodable {
-  struct Photo: Decodable { let ID: String }
-  let Date: String
-  let Revision, Grams: Int
-  let Photos: [Photo]
-}
-
-struct Change: Encodable {
-  let OperationID = UUID().uuidString
-  let Date, OriginalDate: String
-  let Revision, Grams: Int
-  let Photo: Data?
-}
-
-enum API {
-  static let origin = "http://127.0.0.1:18471"
-  static let endpoint = origin + "/v1/day"
-  struct Issue: LocalizedError {
-    let errorDescription: String?
-    init(_ text: String) { errorDescription = text }
-  }
-  static func read(_ date: String) async throws -> Day {
-    let (data, response) = try await URLSession.shared.data(
-      from: URL(string: endpoint + "?date=" + date)!)
-    guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Issue("記録を読み込めませんでした。") }
-    return try JSONDecoder().decode(Day.self, from: data)
-  }
-  static func save(_ change: Change) async throws {
-    var req = URLRequest(url: URL(string: endpoint)!)
-    req.httpMethod = "POST"
-    req.setValue(origin, forHTTPHeaderField: "Origin")
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.httpBody = try JSONEncoder().encode(change)
-    let (_, response) = try await URLSession.shared.data(for: req)
-    switch (response as? HTTPURLResponse)?.statusCode {
-    case 200: return
-    case 409: throw Issue("記録が更新されたか、登録済みです。最新の記録を確認してください。")
-    case 422: throw Issue("入力値または写真の形式を確認してください。")
-    default: throw URLError(.badServerResponse)
-    }
-  }
-}
-
-func stamp(_ date: Date) -> String {
-  let f = DateFormatter()
-  f.locale = Locale(identifier: "en_US_POSIX")
-  f.timeZone = .current
-  f.dateFormat = "yyyy-MM-dd"
-  return f.string(from: date)
-}
-
 struct Diary: View {
   @State private var date = Date()
   @State private var day: Day?
@@ -69,6 +18,7 @@ struct Diary: View {
   @State private var camera = false
   @State private var picker: PhotosPickerItem?
   @State private var photo: Data?
+  @State private var mealRoute: MealRoute?
   @State private var viewing: URL?
   @State private var saving = false
   @State private var retry: Change?
@@ -168,6 +118,9 @@ struct Diary: View {
                   ) { Label("写真を選ぶ", systemImage: "photo") }
                   if d.Photos.isEmpty { Text("写真はありません").foregroundStyle(.secondary) }
                   ForEach(Array(d.Photos.enumerated()), id: \.element.ID) { i, item in
+                    Button("写真 " + String(i + 1) + " から食事を入力") {
+                      mealRoute = MealRoute(date: date, photo: item.ID)
+                    }
                     Button("レシート " + String(i + 1) + " を開く") {
                       viewing = URL(string: API.endpoint + "?photo=" + item.ID)
                     }
@@ -177,6 +130,11 @@ struct Diary: View {
             } label: {
               Label("レシート", systemImage: "receipt")
             }.disabled(editing)
+            Button {
+              mealRoute = MealRoute(date: date, photo: "")
+            } label: {
+              Label("食事と購入を記録", systemImage: "fork.knife").frame(maxWidth: .infinity)
+            }.buttonStyle(.borderedProminent).disabled(editing || photo != nil)
             Text("ローカルデモ ・ 架空の記録専用").font(.footnote).foregroundStyle(.secondary)
           } else if loading {
             ProgressView()
@@ -204,6 +162,7 @@ struct Diary: View {
             } catch { self.error = "写真を読み込めませんでした。" }
           }
         }
+        .sheet(item: $mealRoute) { route in MealScreen(route: route) }
         .fullScreenCover(isPresented: $camera) {
           Camera { data in
             camera = false

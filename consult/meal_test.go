@@ -141,3 +141,28 @@ func TestMealWithoutOriginalAndDuplicate(t *testing.T) {
 		t.Fatal("reused photo")
 	}
 }
+
+func TestItemPricesAreEvidenceOnly(t *testing.T) {
+	b := spendingBook(t)
+	in := lunch("")
+	in.Version = b.Snapshot().Version
+	for _, prices := range []map[string]int64{{"bread": -1}, {"bread": 1000000000}, {"unknown": 1}} {
+		in.Food.Lot.Prices = prices
+		if _, err := b.ReviewFacts(in); !errors.Is(err, ErrCandidate) {
+			t.Fatal("invalid price", err)
+		}
+	}
+	in.Food.Lot.Prices = map[string]int64{"bread": 8, "cake": 5}
+	mealCommit(t, b, in)
+	in.Food.Lot.Prices["bread"] = 10
+	s := b.Snapshot()
+	w, err := s.MealWeek("2032-02-13")
+	if err != nil || w.Lots[0].Prices["bread"] != 8 || len(s.Purchases) != 1 || s.Budgets[0].Spent != 17 {
+		t.Fatal("price changed purchase or receipt", err)
+	}
+	w.Lots[0].Prices["bread"] = 11
+	again, _ := b.Snapshot().MealWeek("2032-02-13")
+	if again.Lots[0].Prices["bread"] != 8 {
+		t.Fatal("shared prices")
+	}
+}

@@ -8,8 +8,12 @@
 
 /* Begin PBXBuildFile section */
 		0E02EB02442A06C19A642BF1 /* Kavalan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14CF1ABE8234ED4DC9F455F5 /* Kavalan.swift */; };
+		1D0CEA787E7A0F1D09A5C350 /* LocalAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7823BA70EB717AEB39A03F55 /* LocalAPI.swift */; };
+		32B7FF566C13986BF5462A5C /* Meals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8242C99939D9DECECAF51FE9 /* Meals.swift */; };
+		4A4A2494E3EAECDF79A3C5A4 /* Receipt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 421388122124F44B2A22C920 /* Receipt.swift */; };
 		6D149D60F90BF6FF8BFC28F9 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B95A5FDA55E1383BA8D527CB /* Foundation.framework */; };
 		BEA2CBB0FF3747206F4D892D /* DiaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0EA38D839690579CB7F4E2 /* DiaryTests.swift */; };
+		E90D596E118CBC9B36D8E297 /* MealScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88E890DE9A131F354EF3A58D /* MealScreen.swift */; };
 		F8F4382580239F2B363B62F2 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B95A5FDA55E1383BA8D527CB /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -26,8 +30,12 @@
 /* Begin PBXFileReference section */
 		14CF1ABE8234ED4DC9F455F5 /* Kavalan.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Kavalan.swift; sourceTree = "<group>"; };
 		1C0EA38D839690579CB7F4E2 /* DiaryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DiaryTests.swift; sourceTree = "<group>"; };
+		421388122124F44B2A22C920 /* Receipt.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Receipt.swift; sourceTree = "<group>"; };
 		45FCA1A8A5EA22E7D5E3C5B8 /* Kavalan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kavalan.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D253FA5A1118E17344DCCF1 /* KavalanUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KavalanUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7823BA70EB717AEB39A03F55 /* LocalAPI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocalAPI.swift; sourceTree = "<group>"; };
+		8242C99939D9DECECAF51FE9 /* Meals.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Meals.swift; sourceTree = "<group>"; };
+		88E890DE9A131F354EF3A58D /* MealScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MealScreen.swift; sourceTree = "<group>"; };
 		B95A5FDA55E1383BA8D527CB /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS14.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 /* End PBXFileReference section */
 
@@ -55,6 +63,10 @@
 			isa = PBXGroup;
 			children = (
 				14CF1ABE8234ED4DC9F455F5 /* Kavalan.swift */,
+				421388122124F44B2A22C920 /* Receipt.swift */,
+				8242C99939D9DECECAF51FE9 /* Meals.swift */,
+				88E890DE9A131F354EF3A58D /* MealScreen.swift */,
+				7823BA70EB717AEB39A03F55 /* LocalAPI.swift */,
 			);
 			name = Kavalan;
 			path = Kavalan;
@@ -193,6 +205,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				0E02EB02442A06C19A642BF1 /* Kavalan.swift in Sources */,
+				4A4A2494E3EAECDF79A3C5A4 /* Receipt.swift in Sources */,
+				32B7FF566C13986BF5462A5C /* Meals.swift in Sources */,
+				E90D596E118CBC9B36D8E297 /* MealScreen.swift in Sources */,
+				1D0CEA787E7A0F1D09A5C350 /* LocalAPI.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

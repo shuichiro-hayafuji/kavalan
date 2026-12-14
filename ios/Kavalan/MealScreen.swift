@@ -1,0 +1,397 @@
+import SwiftUI
+
+struct MealRoute: Identifiable {
+  let id = UUID()
+  let date: Date
+  let photo: String
+}
+
+struct MealScreen: View {
+  @Environment(\.dismiss) private var dismiss
+  let route: MealRoute
+  @State private var draft: MealDraft
+  @State private var week: MealWeek?
+  @State private var basket: Basket?
+  @State private var image: Data?
+  @State private var note = ""
+  @State private var warning = ""
+  @State private var busy = false
+  @State private var request: MealRequest?
+  @State private var review: MealReview?
+  @State private var decisions = [Int: String]()
+  @State private var pending: Confirmation?
+  @State private var viewing: URL?
+  @State private var saved = false
+  @State private var linked: FoodLot?
+
+  init(route: MealRoute) {
+    self.route = route
+    _draft = State(initialValue: MealDraft(date: route.date, photoID: route.photo))
+  }
+  var body: some View {
+    NavigationStack {
+      Form {
+        if let review, let request {
+          confirmation(request, review)
+        } else if let week, let basket {
+          if route.photo.isEmpty {
+            summary(week)
+          } else {
+            Section("保存したレシート") {
+              if let image, let ui = UIImage(data: image) {
+                Image(uiImage: ui).resizable().scaledToFit().frame(maxHeight: 240)
+              }
+              Text(note).font(.footnote)
+            }
+          }
+          if let linked {
+            Section(linked.Bought + " " + linked.Clock) {
+              ForEach(linked.Items, id: \.ID) { item in
+                Text(
+                  item.Name + "　" + (linked.Prices?[item.ID].map { String($0) + "円" } ?? "金額未確認"))
+              }
+            }
+          } else if !saved {
+            entry(week, basket)
+          }
+        } else if !busy && !saved {
+          Button("読み込み直す") { Task { await load() } }
+        }
+      }.disabled(busy).scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+          VStack(spacing: 6) {
+            if busy { ProgressView() }
+            if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
+            if !busy && !saved && week != nil {
+              Button(action: { Task { await submit() } }) {
+                Text(pending != nil ? "保存結果を確認" : review?.ID.isEmpty == false ? "記録を保存" : "反映結果を確認")
+                  .frame(maxWidth: .infinity)
+              }.buttonStyle(.borderedProminent)
+            }
+          }.padding().background(.regularMaterial)
+        }
+        .navigationTitle(
+          linked != nil ? "登録済み" : saved ? "保存しました" : review == nil ? "食事と購入" : "反映前の確認"
+        )
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(saved ? "完了" : "閉じる") { Task { await discard(close: true) } }.disabled(
+              busy || pending != nil)
+          }
+        }
+        .interactiveDismissDisabled(busy || review != nil)
+        .task { await load() }
+        .sheet(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
+          NavigationStack {
+            AsyncImage(url: viewing) { phase in
+              switch phase {
+              case .success(let image): image.resizable().scaledToFit()
+              case .failure: Text("原本を開けませんでした。")
+              default: ProgressView()
+              }
+            }.toolbar { Button("閉じる") { viewing = nil } }
+          }
+        }
+    }
+  }
+  @ViewBuilder func summary(_ week: MealWeek) -> some View {
+    if let day = week.Days.first(where: { $0.Date == stamp(saved ? draft.eaten : route.date) }) {
+      Section(day.Date) {
+        Text(day.label).font(.headline)
+        if let missing = day.Missing {
+          Text("未記録　" + missing.joined(separator: "・")).font(.caption)
+        }
+        Text(week.Start + "〜" + week.End).font(.caption)
+        Text(
+          week.Known
+            ? "週合計　" + String(week.Kcal) + " kcal" + (week.Partial ? "（記録した分のみ）" : "") : "週の摂取量は未確認"
+        ).font(.footnote)
+        ForEach(day.Meals, id: \.ID) { meal in
+          if meal.Skipped {
+            Text(meal.Slot + " ・ 食べなかった")
+          } else if let lot = week.lot(for: meal.ItemID),
+            let item = lot.Items.first(where: { $0.ID == meal.ItemID })
+          {
+            VStack(alignment: .leading) {
+              Text(meal.Slot + " ・ " + item.Name)
+              Text(
+                String(Double(meal.Units) / 1000) + item.Unit + "　"
+                  + (item.Kcal.map { String(($0 * meal.Units + 500) / 1000) + " kcal（概算）" } ?? "未確認")
+              ).font(.footnote)
+              if let price = lot.Prices?[item.ID] {
+                Text("品目金額　" + String(price) + "円").font(.caption)
+              }
+              if !lot.PhotoID.isEmpty {
+                Button("元のレシートを開く") {
+                  viewing = URL(string: API.endpoint + "?photo=" + lot.PhotoID)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  @ViewBuilder func entry(_ week: MealWeek, _ basket: Basket) -> some View {
+    Section("食べた日と区分") {
+      if route.photo.isEmpty {
+        Picker("入力方法", selection: $draft.source) {
+          ForEach(MealSource.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+      }
+      DatePicker("食べた日", selection: $draft.eaten, displayedComponents: .date)
+      Picker("区分", selection: $draft.slot) {
+        ForEach(["朝", "昼", "夜", "間食"], id: \.self) { Text($0) }
+      }.pickerStyle(.segmented)
+    }
+    switch draft.source {
+    case .skip: Text("食べなかった記録は0 kcalとして集計します。")
+    case .stock:
+      Section("購入済みの食品") {
+        Picker("品目", selection: $draft.stockID) {
+          Text("選んでください").tag("")
+          ForEach(week.stock, id: \.ID) { item in
+            Text(
+              (week.lot(for: item.ID)?.Bought ?? "") + " " + item.Name + "　残り"
+                + String(Double(week.Remaining[item.ID] ?? 0) / 1000) + item.Unit
+            ).tag(item.ID)
+          }
+        }
+        TextField("食べた量", text: $draft.portion).keyboardType(.decimalPad)
+        if let lot = week.lot(for: draft.stockID), !lot.PhotoID.isEmpty {
+          Button("元のレシートを開く") { viewing = URL(string: API.endpoint + "?photo=" + lot.PhotoID) }
+        }
+      }
+    case .new:
+      Section("購入・用意した日") {
+        DatePicker("購入日", selection: $draft.bought, displayedComponents: .date).onChange(
+          of: draft.bought
+        ) { _, _ in
+          draft.existing = ""
+          draft.distinct = false
+        }
+        TextField("購入時刻（未確認・例 12:30）", text: $draft.clock)
+      }
+      ForEach($draft.items) { $item in
+        Section("品目") {
+          TextField("料理・食品名", text: $item.name).accessibilityIdentifier("foodName")
+            .onChange(of: item.name) { _, v in item.kcal = week.Estimates[v].map(String.init) ?? ""
+            }
+          TextField("品目金額（未確認）", text: $item.price).keyboardType(.numberPad)
+          LabeledContent("単位") {
+            TextField("個・食など", text: $item.unit).multilineTextAlignment(.trailing).onChange(
+              of: item.unit
+            ) { _, _ in item.kcal = "" }
+          }
+          LabeledContent("用意した量") {
+            TextField("用意した量", text: $item.quantity).keyboardType(.decimalPad)
+              .multilineTextAlignment(.trailing)
+          }
+          LabeledContent("今回食べた量") {
+            TextField("食べた量", text: $item.eat).keyboardType(.decimalPad).multilineTextAlignment(
+              .trailing)
+          }
+          LabeledContent("1" + item.unit + "の概算kcal") {
+            TextField("未確認", text: $item.kcal).keyboardType(.numberPad).multilineTextAlignment(
+              .trailing
+            ).accessibilityIdentifier("kcal")
+          }
+          if let n = FoodDraft.amount(item.eat), n == 0 {
+            Text("後で食べた日に記録できます。").font(.footnote)
+          } else if let kcal = item.item?.Kcal, let n = FoodDraft.amount(item.eat) {
+            Text("今回の概算　" + String((kcal * n + 500) / 1000) + " kcal").font(.footnote)
+          }
+          if draft.items.count > 1 {
+            Button("この品目を外す") {
+              let target = item.id
+              draft.items.removeAll { $0.id == target }
+            }
+          }
+        }
+      }
+      Button("品目を追加") { draft.items.append(FoodDraft()) }
+      payment(week, basket)
+    }
+  }
+  @ViewBuilder func payment(_ week: MealWeek, _ basket: Basket) -> some View {
+    Section("支払い") {
+      TextField("支払合計（円・空欄なら食事のみ）", text: $draft.total).keyboardType(.numberPad)
+        .onChange(of: draft.total) { _, _ in
+          draft.existing = ""
+          draft.distinct = false
+        }
+      if !draft.total.isEmpty {
+        let matches = draft.matches(basket, week)
+        if !matches.isEmpty {
+          Picker("同日同額の購入", selection: $draft.existing) {
+            Text("新しく登録").tag("")
+            ForEach(matches, id: \.ID) { p in Text(p.Label + " " + String(p.Amount) + "円").tag(p.ID)
+            }
+          }
+          if draft.existing.isEmpty { Toggle("別の購入と確認しました", isOn: $draft.distinct) }
+        }
+        if draft.existing.isEmpty {
+          Toggle("カード払い", isOn: $draft.card)
+          if draft.card {
+            if let payment = draft.payment {
+              DatePicker(
+                "引落日", selection: Binding(get: { payment }, set: { draft.payment = $0 }),
+                displayedComponents: .date)
+            } else {
+              Button("引落日を指定") { draft.payment = draft.bought }
+            }
+          }
+        }
+        Text("デモの支出は2032年3月15日〜9月14日の購入が対象です。").font(.caption)
+      }
+    }
+  }
+  @ViewBuilder func confirmation(_ request: MealRequest, _ review: MealReview) -> some View {
+    if let pairs = review.Pairs, !pairs.isEmpty {
+      Section("同じ支払いですか？") {
+        ForEach(pairs.indices, id: \.self) { i in
+          let pair = pairs[i]
+          Text(pair.CSV.Date + " " + pair.CSV.Category + " " + String(pair.CSV.Yen ?? 0) + "円")
+          Text(pair.Scheduled.Date + " " + pair.Scheduled.Category)
+          Picker("照合", selection: Binding(get: { decisions[i] ?? "" }, set: { decisions[i] = $0 }))
+          {
+            Text("未確認").tag("")
+            if pair.CanLink { Text("同じ支払い").tag("same") }
+            Text("別の支払い").tag("distinct")
+          }
+        }
+      }
+    } else {
+      Section("食事") {
+        if request.Food.Meals.isEmpty { Text("食品だけ登録し、食事は後で記録します。") }
+        ForEach(request.Food.Meals, id: \.ID) { m in
+          Text(m.Date + "　" + m.Slot)
+          if m.Skipped {
+            Text("食べなかった")
+          } else if let item = (request.Food.Lot ?? week?.lot(for: m.ItemID))?.Items.first(where: {
+            $0.ID == m.ItemID
+          }) {
+            Text(item.Name + "　" + String(Double(m.Units) / 1000) + item.Unit)
+            Text(item.Kcal.map { String(($0 * m.Units + 500) / 1000) + " kcal（概算）" } ?? "未確認")
+          }
+        }
+      }
+      if let lot = request.Food.Lot {
+        Section("購入・用意した食品") {
+          Text(lot.Bought + " " + lot.Clock)
+          ForEach(lot.Items, id: \.ID) { i in
+            Text(
+              i.Name + "　" + String(Double(i.Units) / 1000) + i.Unit + "　"
+                + (lot.Prices?[i.ID].map { String($0) + "円" } ?? "金額未確認"))
+          }
+          if let p = request.Purchase {
+            Text("支出合計　" + String(p.Purchase.Amount) + "円")
+            if !p.PaymentDate.isEmpty { Text("引落日　" + p.PaymentDate) }
+          } else {
+            Text(lot.PurchaseID.isEmpty ? "支出の追加なし" : "既存の購入に関連付けます")
+          }
+        }
+      }
+    }
+    if pending == nil { Button("訂正する") { Task { await discard(close: false) } } }
+  }
+  func load() async {
+    busy = true
+    defer { busy = false }
+    do {
+      let w: MealWeek = try await API.mealRequest("meals?date=" + stamp(route.date))
+      let b: Basket = try await API.mealRequest("purchases")
+      guard b.Version == w.Version else { throw API.Issue("記録が更新されました。読み込み直してください。") }
+      basket = b
+      week = w
+      if !route.photo.isEmpty {
+        linked = w.Lots?.first { $0.PhotoID == route.photo }
+        saved = linked != nil
+        do {
+          let (data, response) = try await URLSession.shared.data(
+            from: URL(string: API.endpoint + "?photo=" + route.photo)!)
+          guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+          }
+          image = data
+          if saved {
+            note = "残っている食品は購入済みの一覧から選べます。"
+            return
+          }
+          let read = try await Task.detached(priority: .userInitiated) {
+            try ReceiptReading.recognize(data)
+          }.value
+          draft.fill(read, estimates: w.Estimates)
+          note = "端末内で読み取りました。食品と金額を原本と照合し、食べた量を入力してください。"
+          if read.date == nil { note += " 購入日は未確認のため記録日を仮置きしました。" }
+          if read.total == nil { note += " 支払合計は未確認です。" }
+          if read.items.isEmpty || read.uncertain > 0 { note += " 未確認の行は手入力で補ってください。" }
+        } catch { note = saved ? "原本を開けませんでした。" : "文字を読み取れませんでした。写真は外部AIに送信しません。手入力で補ってください。" }
+      }
+    } catch { warning = error.localizedDescription }
+  }
+  func discard(close: Bool) async {
+    busy = true
+    defer { busy = false }
+    do {
+      if let review, !review.ID.isEmpty {
+        let _: Ack = try await API.mealRequest(
+          "facts/discard", body: JSONEncoder().encode(["ID": review.ID]))
+      }
+      review = nil
+      request = nil
+      decisions = [:]
+      warning = ""
+      if close { dismiss() }
+    } catch { warning = error.localizedDescription }
+  }
+  func submit() async {
+    guard let week, let basket, !busy else { return }
+    busy = true
+    defer { busy = false }
+    warning = ""
+    do {
+      if let review, !review.ID.isEmpty {
+        let token =
+          pending
+          ?? Confirmation(ID: review.ID, Version: review.Version, OperationID: UUID().uuidString)
+        pending = token
+        let _: Ack = try await API.mealRequest("facts/confirm", body: JSONEncoder().encode(token))
+        pending = nil
+        self.review = nil
+        request = nil
+        saved = true
+        note = "記録を保存しました。"
+        do {
+          self.week = try await API.mealRequest("meals?date=" + stamp(draft.eaten))
+        } catch {
+          self.week = nil
+          warning = "保存済みです。最新の集計を取得できませんでした。"
+        }
+        return
+      }
+      var payload = try request ?? draft.build(week, basket)
+      if let pairs = review?.Pairs {
+        guard pairs.indices.allSatisfy({ !(decisions[$0] ?? "").isEmpty }) else {
+          throw API.Issue("すべての照合結果を選んでください。")
+        }
+        payload.Decisions = pairs.enumerated().map {
+          MealRequest.Answer(
+            CSV: $0.element.CSV.ID, Scheduled: $0.element.Scheduled.ID,
+            Choice: decisions[$0.offset]!)
+        }
+      }
+      let result: MealReview = try await API.mealRequest(
+        "facts/review", body: JSONEncoder().encode(payload))
+      guard !result.ID.isEmpty || !(result.Pairs ?? []).isEmpty else {
+        throw API.Issue("変更がありません。")
+      }
+      request = payload
+      review = result
+    } catch let e as API.Issue {
+      pending = nil
+      warning = e.localizedDescription
+    } catch { warning = pending == nil ? "通信できませんでした。再試行してください。" : "保存結果が不明です。同じ操作を再送してください。" }
+  }
+}

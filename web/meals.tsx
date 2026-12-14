@@ -9,6 +9,7 @@ type Item = {
   Kcal: number | null;
 };
 type Lot = {
+  Prices?: Record<string, number>;
   ID: string;
   PhotoID: string;
   PurchaseID: string;
@@ -455,6 +456,9 @@ export function Meals({
                         : Math.round((item.Kcal * m.Units) / 1000) +
                           " kcal（概算）"}
                     </p>
+                  )}
+                  {item && item.lot.Prices?.[item.ID] != null && (
+                    <small>品目金額 {yen(item.lot.Prices[item.ID])}</small>
                   )}
                   {item?.lot.PhotoID && (
                     <details>

@@ -18,6 +18,7 @@ type Food struct {
 	Kcal           *int64
 }
 type Lot struct {
+	Prices                                 map[string]int64 `json:",omitempty"`
 	ID, PhotoID, PurchaseID, Bought, Clock string
 	Items                                  []Food
 }
@@ -44,6 +45,7 @@ func (p Pantry) clone() Pantry {
 	p.Lots = slices.Clone(p.Lots)
 	p.Meals = slices.Clone(p.Meals)
 	for i, l := range p.Lots {
+		p.Lots[i].Prices = maps.Clone(l.Prices)
 		p.Lots[i].Items = slices.Clone(l.Items)
 		for j, item := range l.Items {
 			if item.Kcal != nil {
@@ -106,6 +108,11 @@ func (s Snapshot) stock() (map[string]Food, map[string]int64, error) {
 				return nil, nil, ErrCandidate
 			}
 			linked[l.PurchaseID] = true
+		}
+		for key, price := range l.Prices {
+			if price < 0 || price > 999999999 || !slices.ContainsFunc(l.Items, func(item Food) bool { return item.ID == key }) {
+				return nil, nil, ErrCandidate
+			}
 		}
 		for _, item := range l.Items {
 			if item.ID == "" || items[item.ID].ID != "" || strings.TrimSpace(item.Name) == "" || strings.TrimSpace(item.Unit) == "" || item.Units <= 0 || item.Units > 100000000 || item.Kcal != nil && (*item.Kcal < 0 || *item.Kcal > 100000) {
