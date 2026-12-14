@@ -211,3 +211,36 @@ div[role="alert"] {
     padding: 12px;
   }
 }
+.plan {
+  background: #f3f7f5;
+  border-radius: 14px;
+  padding: 12px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.plan a {
+  color: #155d4c;
+}
+.plan .signin {
+  background: black;
+  color: white;
+  border: 0;
+  margin-top: 10px;
+  font-size: 15px;
+  min-height: 44px;
+  width: 100%;
+}
+.plan dialog {
+  max-width: min(92%, 420px);
+  border: 0;
+  border-radius: 18px;
+  padding: 22px;
+  line-height: 1.7;
+}
+.plan dialog::backdrop {
+  background: #122d2a80;
+}
+.plan dialog p,
+.plan dialog button {
+  margin-top: 12px;
+}

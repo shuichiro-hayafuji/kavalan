@@ -1,3 +1,4 @@
+import { usePlan } from "./plan";
 import { FundingCard, type Funding } from "./funding";
 import { ShoppingCard, type Advice } from "./policy";
 import { Purchases } from "./purchases";
@@ -88,6 +89,7 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const plan = usePlan(busy);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState<Token | null>(null);
   const [thread, setThread] = useState({ ThreadID: "", Revision: 0 });
@@ -147,7 +149,7 @@ function App() {
     refresh().catch(() => setError("予算を取得できませんでした。"));
   }
   async function send(q: string) {
-    if (busy || !q.trim() || retry || error) return;
+    if (!plan.ready || busy || !q.trim() || retry || error) return;
     setBusy(true);
     setInput("");
     setMessages((m) => [...m, { text: q, user: true }]);
@@ -155,15 +157,32 @@ function App() {
       const id =
         thread.ThreadID ||
         (await post<{ ThreadID: string }>("threads", {})).ThreadID;
-      const reply = await post<Reply>("consult/chat", {
-        ThreadID: id,
-        Revision: thread.Revision,
-        Question: q,
-      });
+      const reply = await post<Reply>(
+        "consult/chat",
+        {
+          ThreadID: id,
+          Revision: thread.Revision,
+          Question: q,
+        },
+        plan.enabled,
+      );
       setThread({ ThreadID: id, Revision: reply.Revision });
       setMessages((m) => [...m, { text: reply.Text, reply }]);
-    } catch {
-      setError("回答を取得できませんでした。新しい相談を始めてください。");
+    } catch (e) {
+      if (
+        plan.enabled &&
+        e instanceof Error &&
+        ["401", "429", "409"].includes(e.message)
+      ) {
+        await plan.refresh();
+        setInput(q);
+        setError(
+          e.message === "429"
+            ? "ChatGPTの利用上限に達しました。時間をおいて新しい相談を始めてください。"
+            : "接続状態または予算が変わりました。新しい相談を始めてください。",
+        );
+      } else
+        setError("回答を取得できませんでした。新しい相談を始めてください。");
     } finally {
       setBusy(false);
     }
@@ -242,7 +261,13 @@ function App() {
         <strong>
           {date(period.Start)}〜{date(period.End)}
         </strong>
-        <span>架空データ・模擬応答</span>
+        <span>
+          {plan.enabled === undefined
+            ? "接続を確認中"
+            : plan.enabled
+              ? "架空データ・ChatGPT"
+              : "架空データ・模擬応答"}
+        </span>
         <button disabled={busy || !!retry} onClick={() => setFlow(0)}>
           資金繰り
         </button>
@@ -251,6 +276,7 @@ function App() {
         </button>
       </div>
       <section aria-live="polite">
+        {plan.controls}
         {warning && (
           <button
             className="home-warning"
@@ -280,7 +306,7 @@ function App() {
         {!messages.length && (
           <button
             className="example"
-            disabled={busy}
+            disabled={busy || !plan.ready}
             onClick={() => send("交際費を14,800円にしたら？")}
           >
             交際費を14,800円にしたら？ ↗
@@ -289,7 +315,7 @@ function App() {
         {!messages.length && (
           <button
             className="example"
-            disabled={busy}
+            disabled={busy || !plan.ready}
             onClick={() => send("食費で外食に1200円使っていい？")}
           >
             食費で外食に1,200円使っていい？ ↗
@@ -298,7 +324,7 @@ function App() {
         {!messages.length && (
           <button
             className="example"
-            disabled={busy}
+            disabled={busy || !plan.ready}
             onClick={() => send("副業はいつまでにいくら必要？")}
           >
             副業はいつまでにいくら必要？ ↗
@@ -352,17 +378,25 @@ function App() {
           }}
         >
           <input
+            disabled={!plan.ready}
             aria-label="予算を相談"
             maxLength={500}
             placeholder="費目と金額を入力"
             value={input}
             onChange={(e) => setInput(e.target.value)}
           />
-          <button aria-label="送信" disabled={busy || !!error || !input.trim()}>
+          <button
+            aria-label="送信"
+            disabled={!plan.ready || busy || !!error || !input.trim()}
+          >
             ↑
           </button>
         </form>
-        <small>デモ用の数字を入力してください。外部AIには送信しません。</small>
+        <small>
+          {plan.enabled === false
+            ? "デモ用の数字を入力してください。外部AIには送信しません。"
+            : "相談時に質問・会話と関連する家計情報をOpenAIに送ります。架空データ専用です。"}
+        </small>
       </footer>
     </main>
   );

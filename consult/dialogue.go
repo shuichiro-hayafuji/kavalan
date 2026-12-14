@@ -12,6 +12,7 @@ var (
 	ErrStep  = errors.New("応答の操作を確認できません")
 	ErrLimit = errors.New("追加照会の上限に達しました")
 	ErrStale = errors.New("基準版が更新されました")
+	ErrQuota = errors.New("利用上限に達しました")
 	ErrModel = errors.New("相談への応答を取得できません")
 )
 
@@ -108,6 +109,12 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ctx.Err()
 		}
 		if err != nil {
+			if errors.Is(err, ErrUnauthorized) {
+				return Reply{}, ErrUnauthorized
+			}
+			if errors.Is(err, ErrQuota) {
+				return Reply{}, ErrQuota
+			}
 			return Reply{}, ErrModel
 		}
 		action, err := parseStep(raw)

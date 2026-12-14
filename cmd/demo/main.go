@@ -1,4 +1,4 @@
-// Command demo は架空データとルールによる応答を使うローカル専用デモ。
+// Command demo は架空データを使うローカル専用デモ。
 package main
 
 import (
@@ -8,12 +8,14 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/plan"
 )
 
 const addr = "127.0.0.1:18471"
@@ -128,13 +130,19 @@ func server() http.Handler {
 	}
 	return handler(b)
 }
-func handler(b *consult.Book) http.Handler {
+func handler(b *consult.Book) http.Handler { return localHandler(b, nil) }
+func localHandler(b *consult.Book, c *plan.Connection) http.Handler {
+	next := consult.Next(simulate)
+	if c != nil {
+		next = c.Next
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/facts/suggest", suggest(b))
-	mux.Handle("/v1/", consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, simulate))
+	mux.Handle("/v1/", consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, next))
 	for path, file := range map[string]string{"/{$}": "web/index.html", "/app-icon.svg": "web/app-icon.svg", "/app.js": "web/dist/app.js", "/app.css": "web/dist/app.css"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, file) })
 	}
+	api := c.Wrap(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != addr || (r.Method == "POST" && r.Header.Get("Origin") != "http://"+addr) {
 			w.WriteHeader(403)
@@ -142,25 +150,42 @@ func handler(b *consult.Book) http.Handler {
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("Cache-Control", "no-store")
-		mux.ServeHTTP(w, r)
+		api.ServeHTTP(w, r)
 	})
 }
 func main() {
-	var h http.Handler
+	var book *consult.Book
+	var e error
 	primary, backup := os.Getenv("KAVALAN_DEMO_PRIMARY"), os.Getenv("KAVALAN_DEMO_BACKUP")
 	if primary == "" && backup == "" {
-		h = server()
+		book, e = consult.NewBook(sample())
 	} else {
 		if primary == "" || backup == "" {
 			log.Fatal("主系と復元用の両方の保存先を設定してください")
 		}
-		b, e := consult.OpenLocalBook(primary, backup, sample())
+		book, e = consult.OpenLocalBook(primary, backup, sample())
 		if e != nil {
 			log.Fatal("家計の復元に失敗しました。保存先と記録を確認してください")
 		}
-		h = handler(b)
+
 		fmt.Println("架空データの保存を有効にしました")
 	}
+	if e != nil {
+		log.Fatal("家計の初期化に失敗しました")
+	}
+	var c *plan.Connection
+	if os.Getenv("KAVALAN_CHATGPT") == "1" {
+		home, e := os.UserConfigDir()
+		if e != nil {
+			log.Fatal("設定先を確認できません")
+		}
+		c, e = plan.Open(filepath.Join(home, "KAVALAN", "local-plan"))
+		if e != nil {
+			log.Fatal("ChatGPTの接続設定を確認してください")
+		}
+		fmt.Println("ChatGPT契約枠の接続モードです。ブラウザでサインインしてください。")
+	}
+	h := localHandler(book, c)
 	fmt.Printf("http://%s\n", addr)
 	s := http.Server{Addr: addr, Handler: h, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: time.Minute}
 	log.Fatal(s.ListenAndServe())

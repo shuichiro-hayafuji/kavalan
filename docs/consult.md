@@ -101,3 +101,15 @@ POST /v1/consult/funding と相談中の Funding 操作は同じ試算を使う�
 - 同じ版の予算込みの現行案 Current と変更案 Proposed を返す。指定した予算の未使用額から Amount を取り分け、Payment に Amount と Fee の合計を出金する。日割り予算では残額を再配分する。消化済みの支出、支払日未定の予算、確定した請求は移さない。
 - 各費目・対象期間につき変更は1件。まとめて100件まで。引落日は元の支払日または日割り最終日より後で試算期間内。手数料は入力した定額を仮定する。日付は日本の暦日で扱う。
 - Deadlines は日末不足が過去最大を上回った日ごとの追加手取りと累計。全期間で必要な Total に、最短入金日より前の BeforeAvailable が含まれる。各期間の Closing と MaxGap は補填前の値。追加必要額を実際の入金として登録しない。DebitRisks は同日出金が先の場合の一時的な不足で、日末の累計には足さない。
+
+## ローカルのChatGPT接続（E1-03、E2-10、E2-11）
+
+[起動手順](demo.md)に従って明示的に有効化する。本人のMacで動かす公開ソース版の試作に限定する。AWSホストやTestFlight配布への適用条件、実際の認可とモデルの応答品質は未検証。
+
+- `GET /v1/plan` でモード、接続状態、初回案内の要否、モデル表示名を取得する。仮に一覧の表示対象の先頭を使う。初回は `POST /v1/plan/start` で認可先を受け取り、同じブラウザで移動する。
+- 戻り先は `http://127.0.0.1:18471/auth/callback` に固定する。ブラウザ、state、PKCE、IDトークンの署名・発行者・宛先・期限・nonce、契約枠の権限を検証する。本人と登録済みアカウントが異なる場合は接続しない。
+- `POST /v1/plan/ack` で初回案内を確認する。接続モードで相談するときだけ `X-Kavalan-Plan: chatgpt` が必要。モードの不一致は409、未認可は401、利用制限は429を返す。終了は `POST /v1/plan/stop`。
+- モデルへの送信先は固定し、保存指定を無効にしてストリームを読む。完了イベントとJSONの両方を確認してから操作を解釈する。予算比較の日別行は各期末だけを送り、画面には全日を返す。入出金照会の Excluded は予測に含めない行のIDと理由を示す。照会先や保存操作をモデルから直接指定できない。
+- `go test -race ./internal/plan` はテスト用の署名とHTTP応答を使う。実アカウントへの通信は行わない。
+
+参照先はOpenAIの[認可フロー](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)、[モデル一覧と推論](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)、[表示ガイド](https://developers.openai.com/siwc/ui-ux-guidelines)。

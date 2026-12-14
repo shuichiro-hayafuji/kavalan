@@ -8,10 +8,17 @@ export const date = (s: string) =>
 export const final = (r: Report, end = r.Forecast.Periods[0].End) =>
   yen(r.Forecast.Days.find((d) => d.Date === end)!.Closing);
 export const gap = (r: Report) => r.Forecast.Periods[0];
-export async function post<T>(path: string, body: unknown): Promise<T> {
+export async function post<T>(
+  path: string,
+  body: unknown,
+  plan = false,
+): Promise<T> {
   const res = await fetch("/v1/" + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(plan ? { "X-Kavalan-Plan": "chatgpt" } : {}),
+    },
     body: JSON.stringify(body),
   });
   if (!res.ok) {

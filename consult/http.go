@@ -21,6 +21,7 @@ type Query struct {
 }
 type Selection struct {
 	Version, Start, End string
+	Excluded            map[string]string `json:",omitempty"`
 	Facts               []Fact
 	Budgets             []Budget
 }
@@ -38,9 +39,20 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 	switch q.Kind {
 	case "facts":
 		r.Facts = []Fact{}
+		r.Excluded = map[string]string{}
 		for _, f := range s.Facts {
 			if match(f.Category) && (f.Date == "" || (f.Date >= q.Start && f.Date <= q.End)) {
 				r.Facts = append(r.Facts, f)
+				switch {
+				case s.linked[f.ID] != "":
+					r.Excluded[f.ID] = "CSVの入出金と照合済み"
+				case s.Evidence[f.ID].Included:
+					r.Excluded[f.ID] = "基準残高に反映済み"
+				case f.Confidence == "unknown" || f.Date == "" || f.Yen == nil:
+					r.Excluded[f.ID] = "確認待ち"
+				case f.Date < s.since():
+					r.Excluded[f.ID] = "予測期間外"
+				}
 			}
 		}
 	case "budgets":
@@ -153,6 +165,12 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 				result, err = thread.Discuss(ctx, s, message.Revision, message.Question, next)
 			}
 			switch {
+			case errors.Is(err, ErrUnauthorized):
+				w.WriteHeader(401)
+				return
+			case errors.Is(err, ErrQuota):
+				w.WriteHeader(429)
+				return
 			case errors.Is(err, context.Canceled):
 				return
 			case errors.Is(err, context.DeadlineExceeded):

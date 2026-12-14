@@ -1,0 +1,277 @@
+package plan
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/consult"
+)
+
+type transport func(*http.Request) *http.Response
+
+func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+func response(code int, s string) *http.Response {
+	return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(s))}
+}
+func fresh(t *testing.T) *Connection {
+	t.Helper()
+	c, e := Open(filepath.Join(t.TempDir(), "plan"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	c.http.Transport = transport(func(*http.Request) *http.Response { t.Error("unexpected request"); return response(500, "") })
+	return c
+}
+func visit(h http.Handler, path, browser, body string) *httptest.ResponseRecorder {
+	method := "GET"
+	if body != "" {
+		method = "POST"
+	}
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Kavalan-Plan", "chatgpt")
+	if browser != "" {
+		r.AddCookie(&http.Cookie{Name: cookie, Value: browser})
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+func signed(t *testing.T, k *rsa.PrivateKey, claims map[string]any) string {
+	enc := base64.RawURLEncoding.EncodeToString
+	b, _ := json.Marshal(claims)
+	data := enc([]byte(`{"alg":"RS256","kid":"demo"}`)) + "." + enc(b)
+	hash := sha256.Sum256([]byte(data))
+	sig, e := rsa.SignPKCS1v15(rand.Reader, k, crypto.SHA256, hash[:])
+	if e != nil {
+		t.Fatal(e)
+	}
+	return data + "." + enc(sig)
+}
+
+const scopes = "resource.invoke chatgpt.tokens.use.direct"
+
+func TestSignIn(t *testing.T) {
+	k, e := rsa.GenerateKey(rand.Reader, 2048)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, mode := range []string{"ok", "nonce", "aud", "iss", "exp", "scope", "account", "signature"} {
+		t.Run(mode, func(t *testing.T) {
+			c := fresh(t)
+			if mode == "account" {
+				c.Client = "issued"
+				c.SubjectHash = digest("original")
+			}
+			h := c.Wrap(http.NotFoundHandler())
+			start := visit(h, "/v1/plan/start", "", "{}")
+			var a struct{ URL string }
+			if json.Unmarshal(start.Body.Bytes(), &a) != nil {
+				t.Fatal("start")
+			}
+			u, _ := url.Parse(a.URL)
+			q := u.Query()
+			b := start.Result().Cookies()[0]
+			if !b.HttpOnly || b.SameSite != http.SameSiteLaxMode || u.Host != "auth.openai.com" || q.Get("nonce") == "" || q.Get("state") == "" || q.Get("redirect_uri") != callback || q.Get("code_challenge_method") != "S256" {
+				t.Fatal("start parameters")
+			}
+			claims := map[string]any{"aud": "issued", "iss": issuer, "nonce": q.Get("nonce"), "exp": time.Now().Add(time.Hour).Unix(), "sub": "fictional-user"}
+			scope := scopes
+			switch mode {
+			case "nonce", "aud", "iss":
+				claims[mode] = "invalid"
+			case "exp":
+				claims["exp"] = 1
+			case "scope":
+				scope = "openid"
+			}
+			id := signed(t, k, claims)
+			if mode == "signature" {
+				id += "bad"
+			}
+			c.http.Transport = transport(func(r *http.Request) *http.Response {
+				switch r.URL.String() {
+				case auth + "/oauth/token":
+					if r.FormValue("client_id") != "issued" || digest(r.FormValue("code_verifier")) != q.Get("code_challenge") || r.FormValue("resource") != resource {
+						t.Error("grant")
+					}
+					return response(200, fmt.Sprintf(`{"id_token":%q,"access_token":"test-access","refresh_token":"test-refresh","token_type":"Bearer","expires_in":3600,"scope":%q}`, id, scope))
+				case issuer + "/.well-known/jwks.json":
+					return response(200, fmt.Sprintf(`{"keys":[{"kty":"RSA","kid":"demo","alg":"RS256","e":"AQAB","n":%q}]}`, base64.RawURLEncoding.EncodeToString(k.N.Bytes())))
+				case resource + "/models":
+					return response(200, `{"models":[{"slug":"hidden","visibility":"hide","display_name":"Hide"},{"slug":"test","visibility":"list","display_name":"Demo"}]}`)
+				case auth + "/oauth/revoke":
+					if r.FormValue("token") != "test-refresh" {
+						t.Error("revoke")
+					}
+					return response(200, "")
+				default:
+					t.Error("unexpected destination")
+					return response(500, "")
+				}
+			})
+			path := "/auth/callback?client_id=issued&code=fake&state=" + q.Get("state")
+			for _, attempt := range [][2]string{{path, "bad"}, {path + "bad", b.Value}, {path + "&state=second", b.Value}} {
+				if visit(h, attempt[0], attempt[1], "").Header().Get("Location") != "/?plan=failed" {
+					t.Fatal("state or browser")
+				}
+			}
+			w := visit(h, path, b.Value, "")
+			if mode != "ok" {
+				if c.active != nil || w.Header().Get("Location") != "/?plan=failed" {
+					t.Fatal("invalid credential accepted")
+				}
+				return
+			}
+			if w.Header().Get("Location") != "/" || c.active == nil {
+				t.Fatal("callback")
+			}
+			sessionID := w.Result().Cookies()[0].Value
+			if sessionID == b.Value || visit(h, path, b.Value, "").Header().Get("Location") == "/" {
+				t.Fatal("replay")
+			}
+			status := visit(h, "/v1/plan", sessionID, "").Body.String()
+			if !strings.Contains(status, `"Welcome":true`) || !strings.Contains(status, `"Model":"Demo"`) {
+				t.Fatal("welcome")
+			}
+			if visit(h, "/v1/consult/chat", sessionID, "{}").Code != 401 || visit(h, "/v1/plan/ack", "bad", "{}").Code != 401 || visit(h, "/v1/plan/ack", sessionID, "{}").Code != 200 {
+				t.Fatal("welcome gate")
+			}
+			file, _ := os.ReadFile(c.path)
+			for _, s := range []string{sessionID, "fictional-user", "test-access", "test-refresh", id} {
+				if strings.Contains(string(file), s) {
+					t.Fatal("secret on disk")
+				}
+			}
+			if visit(h, "/v1/plan/stop", sessionID, "{}").Code != 200 || c.active != nil {
+				t.Fatal("logout")
+			}
+			reopened, e := Open(filepath.Dir(c.path))
+			if e != nil || reopened.active != nil || !reopened.Welcomed || reopened.Host != c.Host || reopened.Client != "issued" {
+				t.Fatal("registration")
+			}
+		})
+	}
+}
+func TestConcurrentRefresh(t *testing.T) {
+	c := fresh(t)
+	c.active = &session{browser: "one", refresh: "old"}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		if r.FormValue("refresh_token") != "old" {
+			t.Error("wrong refresh token")
+		}
+		return response(200, `{"access_token":"new","refresh_token":"rotated","token_type":"Bearer","expires_in":3600}`)
+	})
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			s, e := c.authorize(context.Background(), "one")
+			if e != nil || s.refresh != "rotated" {
+				t.Error("refresh")
+			}
+		})
+	}
+	wg.Wait()
+	if calls != 1 {
+		t.Fatal(calls)
+	}
+}
+func delta(s string) string {
+	b, _ := json.Marshal(s)
+	return "data: {\"type\":\"response.output_text.delta\",\"delta\":" + string(b) + "}\n\n"
+}
+
+const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n"
+
+func TestPartial(t *testing.T) {
+	d := delta(`{"Answer":"test"}`)
+	for _, body := range []string{d, delta("{") + done, d + "data: {\"type\":\"response.failed\"}\n\n" + done, delta(strings.Repeat("a", 33000)) + done, d + strings.Replace(done, `"completed"`, `"incomplete"`, 1)} {
+		if s, e := consume(strings.NewReader(body)); e == nil || s != "" {
+			t.Fatal("partial output")
+		}
+	}
+}
+func TestConsult(t *testing.T) {
+	const day = "2031-03-15"
+	b, e := consult.NewBook(consult.Snapshot{Version: "v", Start: day, End: "2031-04-14", Anchor: 15, Opening: 900, Budgets: []consult.Budget{{ID: "a", Start: day, End: "2031-04-14", Category: "test", Mode: "daily", Limit: 123}}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, c.Next))
+	const path = "/v1/consult/chat"
+	const question = `{"Question":"test"}`
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(question)))
+	if w.Code != 409 {
+		t.Fatal("stale demo")
+	}
+	for _, code := range []int{200, 401, 429, 502, 403, 400} {
+		c.active = &session{browser: "local", token: "mock-access", model: "test", expires: time.Now().Add(time.Hour)}
+		calls := 0
+		c.http.Transport = transport(func(r *http.Request) *http.Response {
+			calls++
+			if r.URL.String() != resource+"/responses" || r.Header.Get("Authorization") != "Bearer mock-access" {
+				t.Error("destination")
+			}
+			buf, _ := io.ReadAll(r.Body)
+			s := string(buf)
+			if strings.Contains(s, "mock-access") || !strings.Contains(s, `"store":false`) || !strings.Contains(s, `"stream":true`) || !strings.Contains(s, `"model":"test"`) {
+				t.Error("payload")
+			}
+			if code == 400 {
+				return response(200, delta(`{"URL":"https://invalid.example"}`)+done)
+			}
+			if code != 200 {
+				return response(code, "provider-private-detail")
+			}
+			switch calls {
+			case 1:
+				return response(200, delta(`{"Query":{"Kind":"budgets","Start":"2031-03-15","End":"2031-03-15"}}`)+done)
+			case 2:
+				return response(200, delta(`{"Preview":{"Version":"v","Changes":[{"ID":"a","Limit":420}]}}`)+done)
+			default:
+				if strings.Contains(s, "2031-03-22") || !strings.Contains(s, "Differences") {
+					t.Error("summary")
+				}
+				return response(200, delta(`{"Answer":"ok"}`)+done)
+			}
+		})
+		if visit(h, path, "wrong", question).Code != 401 || visit(h, path, "local", "{").Code != 400 || calls != 0 {
+			t.Fatal("unvalidated data")
+		}
+		w := visit(h, path, "local", question)
+		want := code
+		if code == 403 {
+			want = 401
+		}
+		if code == 400 {
+			want = 502
+		}
+		if w.Code != want || strings.Contains(w.Body.String(), "provider-private-detail") {
+			t.Fatalf("code %d got %d", code, w.Code)
+		}
+		if code == 200 && (calls != 3 || !strings.Contains(w.Body.String(), "2031-03-22") || b.Snapshot().Budgets[0].Limit != 123) {
+			t.Fatal("preview")
+		}
+	}
+}
