@@ -67,3 +67,54 @@ func TestPlanDayDemo(t *testing.T) {
 	day.Activities[0].Title = "打合せ"
 	send("preview", dayInput{Day: day}, 422, nil)
 }
+
+func TestDayOptIn(t *testing.T) {
+	reads := 0
+	h := newDayHandler(func(date string) map[string]int64 {
+		reads++
+		if date != "2032-03-15" {
+			t.Fatal(date)
+		}
+		return map[string]int64{"demo": 12345}
+	})
+	call := func(route string, in dayInput, status int) string {
+		t.Helper()
+		b, _ := json.Marshal(in)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/day/"+route, bytes.NewReader(b)))
+		if w.Code != status {
+			t.Fatal(route, w.Code)
+		}
+		return w.Body.String()
+	}
+	var d struct {
+		Key     string
+		Preview msgraph.Preview
+	}
+	raw := call("preview", dayInput{Day: dayplan.Day{Date: "2032-03-15", Free: []dayplan.Slot{{Start: 540, End: 600}}, Activities: []dayplan.Activity{{Title: "fixture", Priority: dayplan.Low}}}}, 200)
+	if json.Unmarshal([]byte(raw), &d) != nil {
+		t.Fatal("preview")
+	}
+	in := dayInput{Key: d.Key, Digest: d.Preview.Digest}
+	call("history", dayInput{}, 200)
+	call("compare", dayInput{Key: d.Key, Digest: "old"}, 409)
+	if reads != 0 {
+		t.Fatal("implicit read")
+	}
+	if s := call("categories", in, 200); s != "[\"demo\"]\n" {
+		t.Fatal(s)
+	}
+	n := int64(13579)
+	in.Costs = []dayplan.Cost{{ID: d.Preview.Review.Events[0].ID, Category: "demo", Yen: &n}}
+	if s := call("compare", in, 200); bytes.Contains([]byte(s), []byte("Amounts")) || !bytes.Contains([]byte(s), []byte(`"Exceeds":true`)) {
+		t.Fatal(s)
+	}
+	in.Details = true
+	if s := call("compare", in, 200); !bytes.Contains([]byte(s), []byte(`"Over":1234`)) {
+		t.Fatal(s)
+	}
+	call("confirm", in, 200)
+	if reads != 3 {
+		t.Fatal("unexpected read")
+	}
+}

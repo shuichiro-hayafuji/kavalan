@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 
@@ -20,9 +21,11 @@ type dayInput struct {
 	Missed          bool
 	Edits           *[]dayplan.Placement
 	Keep            map[string]bool
+	Costs           []dayplan.Cost
+	Details         bool
 }
 
-func newDayHandler() http.Handler {
+func newDayHandler(balances func(string) map[string]int64) http.Handler {
 	q, c, targets := msgraph.NewDemo()
 	var mu sync.Mutex
 	drafts := map[string]msgraph.DayDraft{}
@@ -94,6 +97,33 @@ func newDayHandler() http.Handler {
 				Key     string
 				Preview msgraph.Preview
 			}{d.Key, p}
+		case "categories", "compare":
+			d, ok := drafts[in.Key]
+			if !ok {
+				w.WriteHeader(409)
+				return
+			}
+			p, err := d.Preview()
+			if err != nil || p.Digest != in.Digest {
+				w.WriteHeader(409)
+				return
+			}
+			remaining := balances(p.Date)
+			if r.URL.Path == "/v1/day/categories" {
+				names := []string{}
+				for cat := range remaining {
+					names = append(names, cat)
+				}
+				sort.Strings(names)
+				response = names
+			} else {
+				a, err := dayplan.Assess(p.Review.Events, in.Costs, remaining, in.Details)
+				if err != nil {
+					w.WriteHeader(422)
+					return
+				}
+				response = a
+			}
 		case "confirm":
 			d, ok := drafts[in.Key]
 			if !ok || q.ConfirmDay(d, in.Digest) != nil {

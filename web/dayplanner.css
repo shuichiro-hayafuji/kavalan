@@ -80,3 +80,10 @@
   font-size: 13px;
   color: #953f21;
 }
+.day-planner .activity-budget button {
+  margin: 6px 5px 6px 0;
+}
+.day-planner .activity-budget strong {
+  display: block;
+  margin-top: 12px;
+}

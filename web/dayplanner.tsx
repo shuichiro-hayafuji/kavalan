@@ -1,3 +1,4 @@
+import { ActivityBudget } from "./activitybudget";
 import { useState, useEffect } from "react";
 import { post } from "./api";
 import "./dayplanner.css";
@@ -405,6 +406,19 @@ export function DayPlanner({ close }: { close: () => void }) {
               })}
               {!editing && (
                 <>
+                  <ActivityBudget
+                    key={draft.Preview.Digest}
+                    draftKey={draft.Key}
+                    digest={draft.Preview.Digest}
+                    events={draft.Preview.Review.Events}
+                    adjust={(ids) => {
+                      const next = { ...edits };
+                      for (const id of ids)
+                        next[id] = { ...next[id], active: false };
+                      setEdits(next);
+                      setEditing(true);
+                    }}
+                  />
                   <h2>To Do に残す活動</h2>
                   <p>
                     {draft.Preview.Review.Create?.map((v) => v.Title).join(
