@@ -52,3 +52,80 @@ func protected(q, category string) bool {
 	}
 	return false
 }
+
+func policyQuestion(q string) bool {
+	return !amount.MatchString(q) && (strings.Contains(q, "方針") || strings.Contains(q, "予算") || strings.Contains(q, "いくら使える"))
+}
+
+func policyStep(t consult.Turn) (string, error) {
+	ask := func(msg string) (string, error) { return operation("Answer", msg) }
+	query := func(kind, day, category string) (string, error) {
+		return operation("Query", consult.Query{Kind: kind, Start: day, End: day, Category: category})
+	}
+	q := t.Question
+	next := strings.Contains(q, "翌月") || strings.Contains(q, "来月")
+	if strings.Count(q, "月") > 1 || strings.Contains(q, "再来月") || strings.Contains(q, "月") && !next && !strings.Contains(q, "今月") {
+		return ask("今月か翌月のどちらかを指定してください。")
+	}
+	if len(t.History) == 0 {
+		return query("budgets", t.Start, "")
+	}
+	var first consult.Selection
+	if err := json.Unmarshal([]byte(t.History[0].Result), &first); err != nil {
+		return "", err
+	}
+	category := ""
+	for _, b := range first.Budgets {
+		if strings.Contains(q, b.Category) {
+			if category != "" {
+				return ask("確認したい費目を一つ指定してください。")
+			}
+			category = b.Category
+		}
+	}
+	if category == "" {
+		return ask("今月の予算に登録された費目を一つ指定してください。")
+	}
+	if len(t.History) == 1 {
+		return query("policies", t.Start, category)
+	}
+	var notes []string
+	for i, x := range t.History[1:] {
+		var s consult.Selection
+		if err := json.Unmarshal([]byte(x.Result), &s); err != nil {
+			return "", err
+		}
+		if len(s.Budgets) != 1 {
+			return ask("対象期間の予算を一つに特定できません。期間と費目を確認してください。")
+		}
+		b := s.Budgets[0]
+		label := "今月"
+		if i == 1 {
+			label = "翌月"
+		}
+		note := s.Policies[b.ID]
+		if note == "" {
+			note = "未設定"
+		}
+		notes = append(notes, label+"の方針「"+note+"」")
+		if next && i == 0 {
+			if b.End >= t.End {
+				return ask("翌月は見通しの対象外です。")
+			}
+			if len(t.History) == 2 {
+				end, err := time.Parse(time.DateOnly, b.End)
+				if err != nil {
+					return "", err
+				}
+				return query("policies", end.AddDate(0, 0, 1).Format(time.DateOnly), category)
+			}
+			continue
+		}
+		msg := fmt.Sprintf("%s〜%s の%sは予算%d円、予算残は%d円です。", b.Start, b.End, category, b.Limit, s.Remaining[b.ID])
+		if next {
+			msg += "今月の余りは加算していません。"
+		}
+		return ask(msg + "\n" + strings.Join(notes, "\n"))
+	}
+	return ask("対象期間の予算を確認できません。")
+}

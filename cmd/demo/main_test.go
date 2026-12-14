@@ -125,3 +125,42 @@ func TestBudgetPreviewRespectsPeriod(t *testing.T) {
 		}
 	}
 }
+
+func TestMonthlyPolicy(t *testing.T) {
+	s := sample()
+	for i, b := range s.Budgets {
+		if b.Category == "交際費" {
+			s.Budgets[i].Category = "自由費"
+		}
+	}
+	s.Budgets[5].Spent = 300
+	s.Policies = map[string]string{"food": "別の費目", "social1": "旅行を優先", "social2": "別の期間"}
+	book, err := consult.NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, note := range []string{"余った自由費は手元に残す", "余りは貯金する", ""} {
+		v := book.Snapshot().Version
+		review, e := book.ReviewFacts(consult.Intake{Version: v, Policy: &consult.PolicyChange{BudgetID: "social", Text: note}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = book.Import(consult.ConfirmImport{ID: review.ID, Version: v, OperationID: v}); e != nil {
+			t.Fatal(e)
+		}
+		snap := book.Snapshot()
+		r, e := snap.Discuss(t.Context(), "翌月の自由費はいくら使える？", simulate)
+		if note == "" {
+			note = "未設定"
+		}
+		if e != nil || len(r.Proposals) != 0 || !strings.Contains(r.Text, "予算21700円、予算残は21400円") || !strings.Contains(r.Text, "今月の方針「"+note+"」") || !strings.Contains(r.Text, "翌月の方針「旅行を優先」") || strings.Contains(r.Text, "別の") {
+			t.Fatal(i, r.Text, e)
+		}
+		for _, q := range []string{"食費と自由費の予算は？", "翌月の交際費の方針は？", "再来月の自由費の予算は？", "今月の自由費の方針は？"} {
+			r, e = snap.Discuss(t.Context(), q, simulate)
+			if e != nil || strings.Contains(r.Text, "旅行を優先") || strings.Contains(r.Text, "今月の方針") != (q == "今月の自由費の方針は？") {
+				t.Fatal(q, r.Text, e)
+			}
+		}
+	}
+}

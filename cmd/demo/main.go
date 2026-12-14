@@ -63,6 +63,9 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 	if strings.Contains(t.Question, "副業") {
 		return fundingStep(t)
 	}
+	if policyQuestion(t.Question) {
+		return policyStep(t)
+	}
 	if followup(t.Question) {
 		var last struct{ Question string }
 		if len(t.Previous) == 0 || json.Unmarshal([]byte(t.Previous[len(t.Previous)-1]), &last) != nil || !shoppingQuestion(last.Question) {

@@ -397,6 +397,15 @@ function App() {
           <button
             className="example"
             disabled={busy || !plan.ready}
+            onClick={() => send("翌月の交際費の予算と方針は？")}
+          >
+            翌月の交際費の予算と方針は？ ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
             onClick={() => send("食費で外食に1200円使っていい？")}
           >
             食費で外食に1,200円使っていい？ ↗

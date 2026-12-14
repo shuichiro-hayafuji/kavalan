@@ -24,6 +24,8 @@ type Selection struct {
 	Excluded            map[string]string `json:",omitempty"`
 	Facts               []Fact
 	Budgets             []Budget
+	Policies            map[string]string `json:",omitempty"`
+	Remaining           map[string]int64  `json:",omitempty"`
 }
 type Preview struct {
 	Version string
@@ -55,11 +57,24 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 				}
 			}
 		}
-	case "budgets":
+	case "budgets", "policies":
+		if q.Kind == "policies" {
+			if strings.TrimSpace(q.Category) == "" || q.Start != q.End {
+				return Selection{}, errors.New("方針は費目と対象日を一つずつ指定してください")
+			}
+			r.Policies = map[string]string{}
+			r.Remaining = map[string]int64{}
+		}
 		r.Budgets = []Budget{}
 		for _, b := range s.Budgets {
 			if match(b.Category) && b.Start <= q.End && b.End >= q.Start {
 				r.Budgets = append(r.Budgets, b)
+				if q.Kind == "policies" {
+					r.Remaining[b.ID] = b.Limit - b.Spent
+					if note := s.Policies[b.ID]; note != "" {
+						r.Policies[b.ID] = note
+					}
+				}
 			}
 		}
 	default:

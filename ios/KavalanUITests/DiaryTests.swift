@@ -102,6 +102,22 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.buttons["条件を変更"].waitForExistence(timeout: 8))
   }
 
+  @MainActor func testBudgetPolicy() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    let example = app.buttons["翌月の交際費の予算と方針は？"]
+    waitForAction(example)
+    example.tap()
+    XCTAssertTrue(
+      app.staticTexts.matching(
+        NSPredicate(format: "label CONTAINS %@", "2032-04-15〜2032-05-14 の交際費")
+      ).firstMatch.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testBudgetChat() throws {
     let app = XCUIApplication()
     app.launch()

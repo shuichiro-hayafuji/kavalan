@@ -94,3 +94,26 @@ func TestShoppingIsReadOnly(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestPolicySelection(t *testing.T) {
+	s := Snapshot{Start: "2032-02-01", End: "2032-03-31", Budgets: []Budget{
+		{ID: "a", Category: "x", Start: "2032-02-01", End: "2032-02-29", Limit: 8, Spent: 6},
+		{ID: "b", Category: "y", Start: "2032-02-01", End: "2032-02-29"},
+		{ID: "c", Category: "x", Start: "2032-03-01", End: "2032-03-31"},
+	}, Policies: map[string]string{"a": "対象", "b": "他費目", "c": "他期間"}}
+	for _, kind := range []string{"facts", "budgets"} {
+		r, e := s.Select(Query{kind, s.Start, s.End, ""})
+		if e != nil || r.Policies != nil || r.Remaining != nil {
+			t.Fatal(r, e)
+		}
+	}
+	for _, q := range []Query{{"policies", s.Start, s.Start, ""}, {"policies", s.Start, s.End, "x"}} {
+		if _, e := s.Select(q); e == nil {
+			t.Fatal(q)
+		}
+	}
+	r, e := s.Select(Query{"policies", s.Start, s.Start, "x"})
+	if e != nil || len(r.Policies) != 1 || r.Policies["a"] != "対象" || len(r.Budgets) != 1 || len(r.Remaining) != 1 || r.Remaining["a"] != 2 {
+		t.Fatal(r, e)
+	}
+}

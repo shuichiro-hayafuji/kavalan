@@ -102,7 +102,10 @@ struct ChatScreen: View {
     Text("何を優先しますか？").font(.title2.bold())
     Text("変更したい費目と金額を入力してください。試算しただけでは予算は変わりません。").font(.subheadline)
     ForEach(
-      ["食費は維持して、交際費を14800円に", "4月15日からの交際費を14800円に", "副業はいつ必要？", "食費で外食に1200円使っていい？"], id: \.self
+      [
+        "翌月の交際費の予算と方針は？", "食費は維持して、交際費を14800円に", "4月15日からの交際費を14800円に", "副業はいつ必要？",
+        "食費で外食に1200円使っていい？",
+      ], id: \.self
     ) { example in
       Button(example) { Task { await send(example) } }.buttonStyle(.bordered).disabled(!enabled)
     }
