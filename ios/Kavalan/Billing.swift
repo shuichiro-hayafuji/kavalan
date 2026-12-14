@@ -39,7 +39,13 @@ enum Billing {
     let After: Bill
     let Delta: Int
   }
+  struct SingleDifference: Decodable { let Before, After: Line }
+  struct SinglePayment: Encodable {
+    let Key, Payment: String
+    let Amount: Int
+  }
   struct Review: Decodable {
+    let Single: SingleDifference?
     let ID, Version: String
     let Changes: [Change]?
     let BillDifferences: [Difference]?
@@ -52,6 +58,7 @@ enum Billing {
   }
   struct InvoiceSource: Encodable { let Service, Alias, Payment: String }
   struct Input: Encodable {
+    var Single: SinglePayment?
     var StatementKey: String?
     var InvoiceSource: Billing.InvoiceSource?
     let Version: String
@@ -145,6 +152,9 @@ extension Billing {
     var every, later, day: Int
     var byMonth: [String: String]
     var changes: [ExceptionDraft]
+    var singleKey = ""
+    var singlePayment = ""
+    var singleAmount = ""
     var separate = false
     init(_ rule: Rule?, start: String) {
       id = rule?.ID ?? UUID().uuidString
@@ -174,6 +184,16 @@ extension Billing {
         }
     }
     func input(_ desk: Desk) throws -> Input {
+      if !singleKey.isEmpty {
+        guard let total = Int(singleAmount), (1...999_999_999).contains(total),
+          singlePayment.count == 10
+        else {
+          throw API.Issue("この回の入出金日と正の総額を確認してください。")
+        }
+        return Input(
+          Single: SinglePayment(Key: singleKey, Payment: singlePayment, Amount: total),
+          Version: desk.Version, Bills: [])
+      }
       func money(_ text: String) throws -> Int {
         guard let n = Int(text), n != 0, n.magnitude <= 999_999_999, source.isEmpty || n < 0 else {
           throw API.Issue("入金は正、出金は負の整数で入力してください。カード払いは出金のみです。")

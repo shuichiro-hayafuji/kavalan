@@ -32,11 +32,29 @@ struct BillingScreen: View {
           }
         } else if let review {
           if finding { MonthlyImpact(selected: monthly.selected, review: review) }
-          if let rule = input?.Rules.first { RuleImpact(rule: rule, review: review) }
+          if let diff = review.Single {
+            Section("この回だけ変更 ・ 見込み") {
+              Text(diff.Before.Category + "　利用日 " + diff.Before.Use)
+              Text("変更前　" + diff.Before.Payment + "　" + yen(diff.Before.Yen))
+              Text("変更後　" + diff.After.Payment + "　" + yen(diff.After.Yen)).bold()
+              Text("通常額、周期、他の回は変わりません。").font(.footnote)
+            }
+            Section("利用日 → 決済日 ・ 見込み") {
+              ForEach(
+                (review.Schedule.Lines ?? []).filter {
+                  $0.Key.dropLast(8) == diff.Before.Key.dropLast(8)
+                }, id: \.Key
+              ) { line in
+                Text(line.Use + " → " + line.Payment + "　" + yen(line.Yen))
+              }
+            }
+          } else if let rule = input?.Rules.first {
+            RuleImpact(rule: rule, review: review)
+          }
           if let invoice, let target = input?.Bills.first {
             Section("同じ引落月の再取り込み先です") { Text(invoice.Card + " → " + target.Card) }
           }
-          BillingImpact(review: review, ruleID: input?.Rules.first?.ID)
+          BillingImpact(review: review, ruleID: input?.Rules.first?.ID ?? series?.id)
         } else if !pairs.isEmpty {
           PaymentMatching(pairs: pairs, choices: $choices)
         } else if !unresolved.isEmpty {
@@ -259,7 +277,11 @@ struct BillingScreen: View {
       }
       sourceText = text + "\n利用日 " + a.Use + "\n変更前 " + a.Payment + "　" + yen(a.Yen)
       sourceText += "\n当初の候補 " + b.Payment + "　" + yen(b.Yen)
-      series = Billing.Recurrence(rule, start: basis.Start)
+      var draft = Billing.Recurrence(rule, start: basis.Start)
+      draft.singleKey = a.Key
+      draft.singlePayment = b.Payment
+      draft.singleAmount = String(b.Yen.magnitude)
+      series = draft
     }
   }
   private struct SuggestedRule: Decodable {

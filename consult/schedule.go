@@ -266,8 +266,16 @@ func (v ScheduleData) clone() ScheduleData {
 	return v
 }
 
-// ScheduleInput は指定した繰り返しと請求月だけをまとめて再計算する。
+// SinglePayment は選択した回の入出金日と正の総額だけを受け取る。
+type SinglePayment struct {
+	Key, Payment string
+	Amount       int64
+}
+
+type SingleDifference struct{ Before, After Allocation }
+
 type ScheduleInput struct {
+	Single        *SinglePayment
 	StatementKey  string
 	InvoiceSource *InvoiceSource
 	monthly       map[string]string
@@ -288,7 +296,8 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
-	MatchedIncome, MatchedDebits []Pair `json:",omitempty"`
+	Single                       *SingleDifference `json:",omitempty"`
+	MatchedIncome, MatchedDebits []Pair            `json:",omitempty"`
 	Assigned, Unresolved         []CardPurchase
 	Pairs                        []Pair
 	BillDifferences              []BillDifference
@@ -305,6 +314,27 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 	s := clone(b.state)
 	if s.Version != in.Version {
 		return ScheduleReview{}, ErrStale
+	}
+	var single *SingleDifference
+	if q := in.Single; q != nil {
+		if len(in.Rules)+len(in.Bills)+len(in.Assignments)+len(in.monthly) != 0 || in.StatementKey != "" || in.InvoiceSource != nil || q.Amount <= 0 || q.Amount > 999999999 {
+			return ScheduleReview{}, ErrSchedule
+		}
+		for _, decision := range in.Decisions {
+			if decision.Scheduled != "series/"+q.Key {
+				return ScheduleReview{}, ErrSchedule
+			}
+		}
+		date, e := time.Parse(time.DateOnly, q.Payment)
+		if e != nil {
+			return ScheduleReview{}, ErrSchedule
+		}
+		candidate, e := s.adjustOne(q.Key, date.Format("2006年1月"), date.Format("2"), q.Amount)
+		if e != nil || candidate.Rule == nil {
+			return ScheduleReview{}, ErrSchedule
+		}
+		in.Rules = []Series{*candidate.Rule}
+		single = &SingleDifference{Before: *candidate.Before, After: *candidate.After}
 	}
 	if len(in.Rules)+len(in.Bills)+len(in.monthly) == 0 || len(in.Rules)+len(in.Bills) > 1000 {
 		return ScheduleReview{}, ErrSchedule
@@ -446,6 +476,12 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		if f, ok := prior[row.Fact.ID]; ok {
 			review.Changes = append(review.Changes, ScheduleChange{ID: f.ID, Before: &f})
 		}
+	}
+	if single != nil {
+		if len(review.Changes) != 1 || review.Changes[0].ID != "series/"+single.Before.Key || review.Changes[0].Before == nil || review.Changes[0].After == nil {
+			return ScheduleReview{}, ErrSchedule
+		}
+		review.Single = single
 	}
 	s.Schedule = merged
 	if err := s.assign(in, &review); err != nil {

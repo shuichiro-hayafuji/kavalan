@@ -90,6 +90,7 @@ type Data = {
   Lines: Line[] | null;
 };
 type Review = {
+  Single?: { Before: Line; After: Line };
   Assigned: CardPurchase[] | null;
   Unresolved: CardPurchase[] | null;
   ID: string;
@@ -123,16 +124,8 @@ const blankBill = (): Bill => ({
   Included: null,
 });
 const month = (s: string) => s.slice(0, 7);
-function RuleForm({
-  r,
-  update,
-  selected,
-}: {
-  r: Rule;
-  update: (r: Rule) => void;
-  selected?: string;
-}) {
-  const [key, setKey] = useState(selected ?? month(r.First));
+function RuleForm({ r, update }: { r: Rule; update: (r: Rule) => void }) {
+  const [key, setKey] = useState(month(r.First));
   const change = (fields: Partial<Rule>) => update({ ...r, ...fields });
   const ex = r.Exceptions?.[key] ?? { Skip: false, Payment: "", Yen: null };
   const exception = (v: typeof ex) => {
@@ -247,7 +240,7 @@ function RuleForm({
           </label>
         ))}
       </details>
-      <details open={!!selected}>
+      <details>
         <summary>今回だけ休止・支払日や金額を変更</summary>
         {Object.keys(r.Exceptions ?? {}).map((k) => (
           <button key={k} onClick={() => setKey(k)}>
@@ -404,6 +397,8 @@ export function ScheduleEditor({
   const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<Data>();
   const [explanation, setExplanation] = useState("");
+  const [singlePayment, setSinglePayment] = useState("");
+  const [singleAmount, setSingleAmount] = useState("");
   const [selectedLine, selectLine] = useState("");
   const [instruction, instruct] = useState("");
   const [change, setChange] = useState<{
@@ -516,7 +511,9 @@ export function ScheduleEditor({
         status === "409"
           ? "データが更新されました。入力画面から開き直してください。"
           : status === "422"
-            ? "日付、金額、間隔、請求内訳を確認してください。"
+            ? change
+              ? "元の予定と異なる日付か総額を入力し、予測期間と請求内訳を確認してください。"
+              : "日付、金額、間隔、請求内訳を確認してください。"
             : "通信に失敗しました。再試行してください。",
       );
     } finally {
@@ -540,6 +537,8 @@ export function ScheduleEditor({
         setError(c.Question);
         return;
       }
+      setSinglePayment(c.After.Payment);
+      setSingleAmount(String(Math.abs(c.After.Yen)));
       setChange({ Before: c.Before, After: c.After, Text: instruction });
       edit(c.Rule);
     });
@@ -636,6 +635,16 @@ export function ScheduleEditor({
           return;
         }
       }
+      if (
+        change &&
+        (!singlePayment ||
+          !Number.isSafeInteger(Number(singleAmount)) ||
+          Number(singleAmount) < 1 ||
+          Number(singleAmount) > 999999999)
+      ) {
+        setError("この回の入出金日と正の総額を確認してください。");
+        return;
+      }
       const r = await post<Review>("facts/schedule", {
         Version: data.Version,
         Decisions: match.choices,
@@ -652,7 +661,17 @@ export function ScheduleEditor({
         Assignments: available
           .filter((c) => choices[c.ID])
           .map((c) => ({ PurchaseID: c.ID, Target: choices[c.ID] })),
-        ...("ID" in draft ? { Rules: [draft] } : { Bills: [draft] }),
+        ...(change
+          ? {
+              Single: {
+                Key: change.Before.Key,
+                Payment: singlePayment,
+                Amount: Number(singleAmount),
+              },
+            }
+          : "ID" in draft
+            ? { Rules: [draft] }
+            : { Bills: [draft] }),
       });
       if (r.Unresolved?.length) {
         setError("同じ月に支払う購入の内訳を確認してください。");
@@ -818,7 +837,29 @@ export function ScheduleEditor({
           <>
             <article>
               <h2>反映前の確認</h2>
-              {draft &&
+              {review.Single && (
+                <>
+                  <strong>この回だけ変更 ・ 見込み</strong>
+                  <p>
+                    {review.Single.Before.Category}　利用日{" "}
+                    {review.Single.Before.Use}
+                  </p>
+                  <p>
+                    変更前　{review.Single.Before.Payment}
+                    {" ・ "}
+                    {yen(review.Single.Before.Yen)}
+                    <br />
+                    <strong>
+                      変更後　{review.Single.After.Payment}
+                      {" ・ "}
+                      {yen(review.Single.After.Yen)}
+                    </strong>
+                  </p>
+                  <p>通常額、周期、他の回は変わりません。</p>
+                </>
+              )}
+              {!review.Single &&
+                draft &&
                 ("ID" in draft ? (
                   <p>
                     {draft.Category}　{draft.Every}か月ごと　{yen(draft.Yen)}
@@ -918,7 +959,7 @@ export function ScheduleEditor({
                   当初の候補　{change.After.Payment}　{yen(change.After.Yen)}
                 </p>
                 <p>
-                  訂正は「今回だけ休止・支払日や金額を変更」で行います。通常額を変えると他の月にも反映されます。
+                  この回の入出金日と総額だけを訂正できます。入出金の向きは維持します。
                 </p>
               </>
             )}
@@ -948,12 +989,43 @@ export function ScheduleEditor({
               </label>
             )}
             <fieldset disabled={busy}>
-              {"ID" in draft ? (
-                <RuleForm
-                  r={draft}
-                  update={edit}
-                  selected={change && month(change.Before.Use)}
-                />
+              {change ? (
+                <>
+                  <label>
+                    変更後の入出金日
+                    <input
+                      type="date"
+                      value={singlePayment}
+                      min={
+                        change.Before.Use > data.Start
+                          ? change.Before.Use
+                          : data.Start
+                      }
+                      max={data.End}
+                      onChange={(e) => {
+                        setSinglePayment(e.target.value);
+                        match.reset();
+                        setError("");
+                      }}
+                    />
+                  </label>
+                  <label>
+                    変更後の総額（円）
+                    <input
+                      type="number"
+                      min="1"
+                      max="999999999"
+                      value={singleAmount}
+                      onChange={(e) => {
+                        setSingleAmount(e.target.value);
+                        match.reset();
+                        setError("");
+                      }}
+                    />
+                  </label>
+                </>
+              ) : "ID" in draft ? (
+                <RuleForm r={draft} update={edit} />
               ) : (
                 <>
                   <BillForm

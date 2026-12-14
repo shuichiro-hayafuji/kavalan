@@ -17,18 +17,37 @@ struct RecurrenceEditor: View {
         Section(draft.existing ? "1回だけの変更候補 ・ 見込み" : "説明から作った新規候補 ・ 見込み") {
           Text(sourceText)
           if draft.existing {
-            Text("訂正は「今回だけ変更」で行います。通常額を変えると他の月にも反映されます。").font(.footnote)
+            Text("この回の入出金日と総額だけを訂正できます。").font(.footnote)
           } else {
             Text("初回は予測開始日以降の最初の該当日です。終了日は未指定です。").font(.footnote)
           }
         }
       }
-      RuleForm(
-        desk: desk,
-        draft: Binding(
-          get: { series ?? draft },
-          set: { if series?.id == draft.id { series = $0 } }
-        ))
+      if !draft.singleKey.isEmpty {
+        Section(draft.category) {
+          LabeledContent("入出金日") {
+            TextField(
+              "YYYY-MM-DD",
+              text: Binding(
+                get: { series?.singlePayment ?? "" }, set: { series?.singlePayment = $0 })
+            ).keyboardType(.numbersAndPunctuation)
+          }
+          LabeledContent("総額（円）") {
+            TextField(
+              "正の整数",
+              text: Binding(get: { series?.singleAmount ?? "" }, set: { series?.singleAmount = $0 })
+            ).keyboardType(.numberPad).accessibilityIdentifier("singleAmount")
+          }
+          Text("入出金の向きは維持します。").font(.footnote)
+        }
+      } else {
+        RuleForm(
+          desk: desk,
+          draft: Binding(
+            get: { series ?? draft },
+            set: { if series?.id == draft.id { series = $0 } }
+          ))
+      }
       Button("一覧に戻る（編集を破棄）") {
         series = nil
         sourceText = ""

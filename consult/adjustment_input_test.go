@@ -121,3 +121,84 @@ func TestAdjustmentReview(t *testing.T) {
 		t.Fatal("not applied once")
 	}
 }
+
+func TestSinglePaymentReview(t *testing.T) {
+	s := adjustmentFixture()
+	rules := s.Schedule.Rules
+	s.Schedule = ScheduleData{}
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	initial, e := b.ReviewSchedule(ScheduleInput{Version: s.Version, Rules: rules})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.Import(ConfirmImport{initial.ID, s.Version, "setup"}); e != nil {
+		t.Fatal(e)
+	}
+	before := b.Snapshot()
+	single := SinglePayment{Key: "pass/2031-11", Payment: "2032-01-15", Amount: 410}
+	for _, bad := range []SinglePayment{
+		{"pass/2031-11", "2031-12-10", 250},
+		{"pass/2031-11", "2031-11-20", 250},
+		{"pass/2031-11", "2032-02-30", 100},
+		{"pass/2031-11", "2032-05-10", 100},
+		{"pass/2031-11", "2032-01-15", 0},
+		{"pass/2031-11", "2032-01-15", -100},
+		{"pass/2032-02", "2032-03-12", 120},
+	} {
+		if r, e := b.ReviewSchedule(ScheduleInput{Version: before.Version, Single: &bad}); e != ErrSchedule || r.ID != "" {
+			t.Fatal(bad, e)
+		}
+	}
+	for _, extra := range []ScheduleInput{
+		{Rules: rules}, {Bills: []Bill{{Card: "A", Payment: "2032-01-15", Amount: 300}}}, {Assignments: []Assignment{{"a", "b"}}}, {Decisions: []Decision{{Scheduled: "series/pass/2031-12", Choice: "distinct"}}}, {StatementKey: "source"}, {InvoiceSource: &InvoiceSource{}},
+	} {
+		extra.Version = before.Version
+		extra.Single = &single
+		if r, e := b.ReviewSchedule(extra); e != ErrSchedule || r.ID != "" {
+			t.Fatal(extra, e)
+		}
+	}
+	req := ScheduleInput{Version: before.Version, Single: &single}
+	r, e := b.ReviewSchedule(req)
+	if e != nil || r.Single == nil || r.Single.Before.Yen != -250 || r.Single.Before.Payment != "2031-12-10" || r.Single.After.Yen != -410 || r.Single.After.Payment != "2032-01-15" || len(r.Changes) != 1 {
+		t.Fatal(r.Single, e)
+	}
+	b.Discard(r.ID)
+	if !reflect.DeepEqual(before, b.Snapshot()) {
+		t.Fatal("preview saved")
+	}
+	single.Amount = 390
+	r, e = b.ReviewSchedule(req)
+	if e != nil || r.Single.After.Yen != -390 {
+		t.Fatal(e)
+	}
+	for i := 0; i < 2; i++ {
+		if _, e = b.Import(ConfirmImport{r.ID, before.Version, "change"}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	after := b.Snapshot()
+	expected := before.Schedule.clone()
+	expected.Rules[0].Exceptions["2031-11"] = Adjustment{Yen: yen(-390), Payment: "2032-01-15"}
+	if !reflect.DeepEqual(after.Schedule, expected) {
+		t.Fatal("rule changed")
+	}
+	if _, e = b.ReviewSchedule(req); e != ErrStale {
+		t.Fatal(e)
+	}
+	// 金額が通常額と同じなら、入出金日のみ例外として残す。
+	dateOnly := SinglePayment{"pass/2031-12", "2032-02-16", 200}
+	r, e = b.ReviewSchedule(ScheduleInput{Version: after.Version, Single: &dateOnly})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.Import(ConfirmImport{r.ID, after.Version, "date"}); e != nil {
+		t.Fatal(e)
+	}
+	if b.Snapshot().Schedule.Rules[0].Exceptions["2031-12"].Yen != nil {
+		t.Fatal("unexpected amount override")
+	}
+}
