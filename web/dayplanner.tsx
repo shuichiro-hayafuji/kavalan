@@ -378,6 +378,7 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
           ) : !draft ? (
             <>
               <DayTasks
+                ai={ai}
                 lock={setBusy}
                 used={rows.map((r) => r.Title.trim())}
                 add={(t) =>

@@ -188,24 +188,7 @@ func dayText(extract extractFunc) http.HandlerFunc {
 		if extract == nil {
 			q = localDay(lines)
 		} else {
-			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-			defer cancel()
-			raw, e := extract(ctx, lines)
-			switch {
-			case errors.Is(e, consult.ErrUnauthorized):
-				w.WriteHeader(401)
-				return
-			case errors.Is(e, consult.ErrQuota):
-				w.WriteHeader(429)
-				return
-			case e != nil || ctx.Err() != nil:
-				w.WriteHeader(502)
-				return
-			}
-			decoder := json.NewDecoder(strings.NewReader(raw))
-			decoder.DisallowUnknownFields()
-			if len(raw) > 32768 || decoder.Decode(&q) != nil || decoder.Decode(new(any)) != io.EOF {
-				w.WriteHeader(502)
+			if !readModelFields(w, r, extract, lines, &q) {
 				return
 			}
 		}
@@ -217,4 +200,28 @@ func dayText(extract extractFunc) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(v)
 	}
+}
+
+func readModelFields(w http.ResponseWriter, r *http.Request, extract extractFunc, lines []string, dst any) bool {
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	raw, e := extract(ctx, lines)
+	switch {
+	case errors.Is(e, consult.ErrUnauthorized):
+		w.WriteHeader(401)
+		return false
+	case errors.Is(e, consult.ErrQuota):
+		w.WriteHeader(429)
+		return false
+	case e != nil || ctx.Err() != nil:
+		w.WriteHeader(502)
+		return false
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if len(raw) > 32768 || decoder.Decode(dst) != nil || decoder.Decode(new(any)) != io.EOF {
+		w.WriteHeader(502)
+		return false
+	}
+	return true
 }
