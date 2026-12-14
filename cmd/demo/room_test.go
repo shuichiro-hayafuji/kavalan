@@ -27,3 +27,18 @@ func TestRoomDialogue(t *testing.T) {
 		}
 	}
 }
+
+func TestBudgetRoomComparison(t *testing.T) {
+	s := sample()
+	for _, question := range []string{"食費を守って、見込み入金を除くと、交際費はいくら使える？", "日用品は見込み入金を除くといくらまで使える？"} {
+		r, e := s.Discuss(t.Context(), question, simulate)
+		if e != nil || len(r.Rooms) != 1 || len(r.Proposals) != 0 {
+			t.Fatal(e, r.Text)
+		}
+		room := r.Rooms[0]
+		alt := room.WithoutIncome
+		if alt == nil || alt.Feasible || alt.CurrentTotal != 395700 || alt.MinimumTotal != 395700-room.Remaining || alt.Deadlines[0].Date != "2032-04-15" {
+			t.Fatal(alt)
+		}
+	}
+}

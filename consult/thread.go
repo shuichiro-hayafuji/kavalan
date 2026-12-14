@@ -55,7 +55,11 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	var err error
 	switch strings.TrimRight(strings.TrimSpace(question), "？?。") {
 	case "この上限で試算して", "その上限で試算して", "この上限で予算を比較":
-		reply, err = s.previewRoom(lastRoom)
+		reply, err = s.previewRoom(lastRoom, "")
+	case "見込み入金を含む上限で試算して":
+		reply, err = s.previewRoom(lastRoom, "include")
+	case "見込み入金を除いた上限で試算して":
+		reply, err = s.previewRoom(lastRoom, "exclude")
 	default:
 		reply, err = s.discuss(ctx, question, next, previous)
 	}

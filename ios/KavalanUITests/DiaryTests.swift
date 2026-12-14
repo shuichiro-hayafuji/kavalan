@@ -268,8 +268,11 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["予算内であと使える額　16,500円"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["上限を1円超えると 2032-04-14 に不足します。"].exists)
     XCTAssertTrue(app.staticTexts["現行予算で必要な手取り　5,200円"].exists)
+    XCTAssertTrue(app.staticTexts["見込み入金を除いた場合"].exists)
+    XCTAssertTrue(app.staticTexts["残りを使わなくても必要な手取り　374,000円"].exists)
+    XCTAssertFalse(app.buttons["見込み入金を除いた上限で試算して"].exists)
     XCTAssertFalse(app.buttons["予算に反映"].exists)
-    let compare = app.buttons["この上限で試算して"]
+    let compare = app.buttons["見込み入金を含む上限で試算して"]
     if !compare.isHittable { app.swipeUp() }
     waitForAction(compare)
     compare.tap()

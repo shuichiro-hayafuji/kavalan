@@ -1,6 +1,7 @@
 package consult
 
 import (
+	"fmt"
 	"math"
 	"time"
 )
@@ -9,17 +10,22 @@ import (
 type RoomRequest struct{ Version, BudgetID string }
 
 type SpendingRoom struct {
-	Category, Start, End, Through, Mode, Payment   string
-	Limit, Spent, Remaining                        int64
-	Feasible                                       bool
-	Maximum, WithinBudget                          int64
-	Boundary                                       string
-	CurrentTotal                                   int64
-	CurrentDeadline                                string
-	MinimumTotal                                   int64
-	Deadlines                                      []Deadline
-	DebitRisk                                      *Deadline
+	Category, Start, End, Through, Mode, Payment string
+	Limit, Spent, Remaining                      int64
+	RoomLimit
+	WithoutIncome                                  *RoomLimit `json:",omitempty"`
 	UndatedBudgets, UnknownFacts, EstimatedIncomes int
+}
+
+type RoomLimit struct {
+	Feasible              bool
+	Maximum, WithinBudget int64
+	Boundary              string
+	CurrentTotal          int64
+	CurrentDeadline       string
+	MinimumTotal          int64
+	Deadlines             []Deadline
+	DebitRisk             *Deadline
 }
 
 // SpendingLimit は当日から予測末日までの全日で日末残高が負にならない上限を求める。
@@ -60,29 +66,9 @@ func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
 	if e != nil {
 		return SpendingRoom{}, e
 	}
-	normal, e := s.scenario(base, nil, nil)
-	if e != nil {
-		return SpendingRoom{}, e
-	}
-	trial := func(amount int64) (Scenario, error) {
-		if amount > math.MaxInt64-target.Spent {
-			return Scenario{}, ErrChange
-		}
-		limit := target.Spent + amount
-		return s.scenario(base, []Change{{target.ID, &limit}}, nil)
-	}
-	zero, e := trial(0)
-	if e != nil {
-		return SpendingRoom{}, e
-	}
-	current := summarizeFunding(normal.Forecast, "")
-	minimum := summarizeFunding(zero.Forecast, "")
-	r := SpendingRoom{
-		Category: target.Category, Start: target.Start, End: target.End, Through: s.End, Mode: target.Mode,
-		Limit: target.Limit, Spent: target.Spent, Remaining: max(0, target.Limit-target.Spent),
-		CurrentTotal: current.Total, MinimumTotal: minimum.Total, Deadlines: minimum.Deadlines,
-		UndatedBudgets: len(zero.Undated), EstimatedIncomes: len(s.estimatedIncome(s.since(), s.End, "")),
-	}
+	estimates := s.estimatedIncome(s.since(), s.End, "")
+	r := SpendingRoom{Category: target.Category, Start: target.Start, End: target.End, Through: s.End, Mode: target.Mode,
+		Limit: target.Limit, Spent: target.Spent, Remaining: max(0, target.Limit-target.Spent), EstimatedIncomes: len(estimates)}
 	if target.Mode == "dated" {
 		r.Payment = first
 	}
@@ -91,51 +77,86 @@ func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
 			r.UnknownFacts++
 		}
 	}
-	if len(current.Deadlines) > 0 {
-		r.CurrentDeadline = current.Deadlines[0].Date
+	calc := func() (RoomLimit, error) {
+		normal, e := s.scenario(base, nil, nil)
+		if e != nil {
+			return RoomLimit{}, e
+		}
+		trial := func(amount int64) (Scenario, error) {
+			if amount > math.MaxInt64-target.Spent {
+				return Scenario{}, ErrChange
+			}
+			limit := target.Spent + amount
+			return s.scenario(base, []Change{{target.ID, &limit}}, nil)
+		}
+		zero, e := trial(0)
+		if e != nil {
+			return RoomLimit{}, e
+		}
+		current := summarizeFunding(normal.Forecast, "")
+		minimum := summarizeFunding(zero.Forecast, "")
+		r.UndatedBudgets = len(zero.Undated)
+		result := RoomLimit{CurrentTotal: current.Total, MinimumTotal: minimum.Total, Deadlines: minimum.Deadlines}
+		if len(current.Deadlines) > 0 {
+			result.CurrentDeadline = current.Deadlines[0].Date
+		}
+		if minimum.Total > 0 {
+			return result, nil
+		}
+		// N日の日割りでは、k日目までの支出は floor(金額/N)*k と先頭k日分の余り。
+		// 使える残高をkで割り戻し、どの日の制約も超えない最小値を採る。一括払いはN=1。
+		n := int64(to.Sub(from)/(24*time.Hour)) + 1
+		var k int64
+		result.Maximum = math.MaxInt64
+		for _, d := range zero.Forecast.Days {
+			if d.Date < first {
+				continue
+			}
+			if k < n {
+				k++
+			}
+			quotient, rem := d.Closing/k, d.Closing%k
+			if quotient > (math.MaxInt64-rem)/n {
+				continue
+			}
+			if capacity := quotient*n + rem; capacity < result.Maximum || capacity == result.Maximum && result.Boundary == "" {
+				result.Maximum, result.Boundary = capacity, d.Date
+			}
+		}
+		best, e := trial(result.Maximum)
+		if e != nil {
+			return RoomLimit{}, e
+		}
+		result.Feasible = true
+		result.WithinBudget = min(max(0, target.Limit-target.Spent), result.Maximum)
+		for _, d := range best.Forecast.Days {
+			if d.Closing < 0 {
+				return RoomLimit{}, ErrChange
+			}
+			if d.DebitFirstGap > 0 && result.DebitRisk == nil {
+				result.DebitRisk = &Deadline{Date: d.Date, Additional: d.DebitFirstGap}
+			}
+		}
+		return result, nil
 	}
-	if minimum.Total > 0 {
-		return r, nil
-	}
-	// N日の日割りでは、k日目までの支出は floor(金額/N)*k と先頭k日分の余り。
-	// 使える残高をkで割り戻し、どの日の制約も超えない最小値を採る。一括払いはN=1。
-	n := int64(to.Sub(from)/(24*time.Hour)) + 1
-	var k int64
-	r.Maximum = math.MaxInt64
-	for _, d := range zero.Forecast.Days {
-		if d.Date < first {
-			continue
-		}
-		if k < n {
-			k++
-		}
-		quotient, rem := d.Closing/k, d.Closing%k
-		if quotient > (math.MaxInt64-rem)/n {
-			continue
-		}
-		if capacity := quotient*n + rem; capacity < r.Maximum || capacity == r.Maximum && r.Boundary == "" {
-			r.Maximum, r.Boundary = capacity, d.Date
-		}
-	}
-	best, e := trial(r.Maximum)
+
+	r.RoomLimit, e = calc()
 	if e != nil {
 		return SpendingRoom{}, e
 	}
-	r.Feasible = true
-	r.WithinBudget = min(r.Remaining, r.Maximum)
-	for _, d := range best.Forecast.Days {
-		if d.Closing < 0 {
-			return SpendingRoom{}, ErrChange
+	if len(estimates) > 0 {
+		omitEstimatedIncome(base, estimates)
+		alternative, err := calc()
+		if err != nil {
+			return SpendingRoom{}, err
 		}
-		if d.DebitFirstGap > 0 && r.DebitRisk == nil {
-			r.DebitRisk = &Deadline{Date: d.Date, Additional: d.DebitFirstGap}
-		}
+		r.WithoutIncome = &alternative
 	}
 	return r, nil
 }
 
 // previewRoom は同じ家計版で直前に一つだけ照会した予算を再計算する。
-func (s Snapshot) previewRoom(id string) (Reply, error) {
+func (s Snapshot) previewRoom(id, mode string) (Reply, error) {
 	r := Reply{Version: s.Version, LocalPreview: true, Sources: []Source{}}
 	if id == "" {
 		r.Text = "先に費目と期間を指定して、追加収入なしで使える上限を一つ確認してください。"
@@ -148,8 +169,26 @@ func (s Snapshot) previewRoom(id string) (Reply, error) {
 	if !room.Feasible {
 		return Reply{}, ErrChange
 	}
+	condition := "登録済みの入出金で"
+	if room.EstimatedIncomes > 0 {
+		condition = "見込み入金を含めて"
+	}
+	alt := room.WithoutIncome
+	if mode == "exclude" {
+		if alt == nil || !alt.Feasible {
+			r.Text = "見込み入金を除いた上限はありません。入金予定と補填期限を確認してください。"
+			return r, nil
+		}
+		room.RoomLimit = *alt
+		condition = "見込み入金を除いて"
+	} else if mode == "" && alt != nil && alt.Feasible && alt.Maximum != room.Maximum {
+		r.Text = "見込み入金を含む上限と除いた上限のどちらで試算しますか？"
+		r.Rooms = []SpendingRoom{room}
+		r.roomID = id
+		return r, nil
+	}
 	limit := room.Spent + room.Maximum
-	r.Sources = append(r.Sources, source("日末残高で見た上限を再計算", room.Category+" ・ "+sourcePeriod(room.Start, room.End), "利用済み額に、他の予算を維持して使える上限を加算。見込み入金を含めて"+room.Through+"まで確認。"))
+	r.Sources = append(r.Sources, source("日末残高で見た上限を再計算", room.Category+" ・ "+sourcePeriod(room.Start, room.End), "利用済み額に、他の予算を維持して使える上限を加算。"+condition+room.Through+"まで確認。"))
 	if limit == room.Limit {
 		r.Text = "現在の予算がすでに上限と一致しています。"
 		return r, nil
@@ -161,6 +200,9 @@ func (s Snapshot) previewRoom(id string) (Reply, error) {
 	}
 	r.Proposals = []Proposal{{p, c}}
 	r.Text = room.Category + "の利用済み額に、日末残高で見た上限を加えた予算案です。まだ反映していません。"
+	if mode == "exclude" {
+		r.Text += fmt.Sprintf("見込み入金を除くと、%sまでに必要な手取りは現行の%d円から変更後は0円になります。下の残高比較には登録済みの見込み入金を含めます。", room.Through, room.CurrentTotal)
+	}
 	if limit > room.Limit {
 		r.Text += "現在の予算より増額する案です。"
 	}

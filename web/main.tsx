@@ -4,7 +4,7 @@ import {
 } from "./income-comparison";
 import { BudgetReceipt, type Receipt } from "./budget-receipt";
 import { BudgetImpact, type Impact } from "./impact";
-import { RoomCard, type SpendingRoom } from "./room";
+import { RoomCard, roomChoices, type SpendingRoom } from "./room";
 import { FactEvidence, type FactQuery } from "./fact-evidence";
 import type { Handoff } from "./weekchoice";
 import { Weekly } from "./weekly";
@@ -635,21 +635,20 @@ function App() {
               <RoomCard key={j} room={r} />
             ))}
             {reply?.Rooms?.length === 1 &&
-              reply.Rooms[0].Feasible &&
-              reply.Rooms[0].Spent + reply.Rooms[0].Maximum !==
-                reply.Rooms[0].Limit &&
               !reply.Proposals?.length &&
-              i === messages.length - 1 && (
+              i === messages.length - 1 &&
+              roomChoices(reply.Rooms[0]).map((choice) => (
                 <button
+                  key={choice}
                   className="example"
                   disabled={
                     busy || !!error || !!retry || !plan.ready || !!input
                   }
-                  onClick={() => send("この上限で試算して")}
+                  onClick={() => send(choice)}
                 >
-                  この上限で試算して
+                  {choice}
                 </button>
-              )}
+              ))}
             {reply?.Funding?.map((r, j) => (
               <FundingCard key={j} data={r} />
             ))}

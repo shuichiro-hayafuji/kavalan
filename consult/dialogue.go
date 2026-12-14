@@ -147,7 +147,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			}
 			reply.Rooms = append(reply.Rooms, room)
 			reply.roomID = action.Room.BudgetID
-			reply.Sources = append(reply.Sources, source("追加収入なしで使える金額", room.Category+" ・ "+sourcePeriod(room.Start, room.End), "他の予算と入出金を維持し、"+room.Through+"までの日末残高を確認。"))
+			reply.Sources = append(reply.Sources, source("追加収入なしで使える金額", room.Category+" ・ "+sourcePeriod(room.Start, room.End), "他の予算は維持。"+room.Through+"までの日末残高を確認し、見込み入金があれば全件除いた場合も試算。"))
 			result = room
 		} else if action.Funding != nil {
 			plan, err := s.Funding(*action.Funding)

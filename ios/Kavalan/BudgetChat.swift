@@ -72,7 +72,24 @@ struct BudgetChat {
     let FactQuery: BudgetChat.FactQuery?
     let Title, Scope, Detail: String
   }
+  struct AlternateRoom: Decodable {
+    let Feasible: Bool
+    let Maximum, WithinBudget, MinimumTotal, CurrentTotal: Int
+    let Boundary: String
+    let DebitRisk: Cash.Due?
+    let Deadlines: [Cash.Due]?
+  }
   struct Room: Decodable {
+    let WithoutIncome: AlternateRoom?
+    var previewChoices: [String] {
+      guard Feasible else { return [] }
+      var choices = [String]()
+      let alt = WithoutIncome
+      let distinct = alt?.Feasible == true && alt?.Maximum != Maximum
+      if Spent + Maximum != Limit { choices.append(alt != nil ? "見込み入金を含む上限で試算して" : "この上限で試算して") }
+      if let alt, distinct, Spent + alt.Maximum != Limit { choices.append("見込み入金を除いた上限で試算して") }
+      return choices
+    }
     let Category, Start, End, Through, Mode, Payment, Boundary, CurrentDeadline: String
     let Limit, Spent, Remaining, Maximum, WithinBudget, CurrentTotal, MinimumTotal: Int
     let Feasible: Bool
