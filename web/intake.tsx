@@ -420,6 +420,8 @@ export function Intake({
   if (schedule)
     return (
       <ScheduleEditor
+        ai={ai}
+        refreshConnection={refreshConnection}
         invoice={invoice}
         close={(changed) => {
           setInvoice(undefined);

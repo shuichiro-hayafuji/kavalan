@@ -197,6 +197,7 @@ func localHandler(b *consult.Book, c *plan.Connection) http.Handler {
 		mux.HandleFunc("POST /v1/day/task-extract", taskText(c.ExtractTask))
 		mux.HandleFunc("POST /v1/day/extract", dayText(c.ExtractDay))
 		mux.HandleFunc("POST /v1/facts/extract", extractHandler(b, c.Extract))
+		mux.HandleFunc("POST /v1/facts/recurring-extract", consult.RecurringExtraction(b, c.ExtractRecurring))
 	}
 	app := consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, next)
 	// 予定作成の /v1/day/ へ日次記録の POST が転送されるのを防ぐ。

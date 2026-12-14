@@ -383,15 +383,20 @@ function BillForm({
 }
 
 export function ScheduleEditor({
+  ai,
+  refreshConnection,
   close,
   invoice,
 }: {
+  ai?: boolean;
+  refreshConnection: () => Promise<void>;
   invoice?: Invoice;
   close: (changed: boolean) => void;
 }) {
   const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<Data>();
   const [explanation, setExplanation] = useState("");
+  const [usedAI, setUsedAI] = useState(false);
   const [source, setSource] = useState("");
   const [separate, setSeparate] = useState(false);
   const [draft, setDraft] = useState<Rule | Bill>();
@@ -500,18 +505,38 @@ export function ScheduleEditor({
       setBusy(false);
     }
   };
-  const suggest = () =>
+  const suggest = (external = false) =>
     run(async () => {
       if (!data) return;
       const c = await post<
         Pick<Rule, "Category" | "First" | "Yen" | "ByMonth"> & {
           Question: string;
         }
-      >("facts/recurring-input", { Version: data.Version, Text: explanation });
+      >(
+        external ? "facts/recurring-extract" : "facts/recurring-input",
+        { Version: data.Version, Text: explanation },
+        external,
+      ).catch(async (e) => {
+        if (!external) throw e;
+        if (["401", "409"].includes(e.message)) await refreshConnection();
+        if (e.message === "409") throw e;
+        setError(
+          e.message === "401"
+            ? "ChatGPTに接続し直してください。"
+            : e.message === "429"
+              ? "ChatGPTの利用枠を確認してください。"
+              : e.message === "422"
+                ? "口座の予定を1件、短い1行で入力してください。"
+                : "候補を取得できませんでした。入力内容は保存していません。",
+        );
+        return null;
+      });
+      if (!c) return;
       if (c.Question) {
         setError(c.Question);
         return;
       }
+      setUsedAI(external);
       setSource(explanation);
       edit({
         ...blankRule(c.First),
@@ -845,7 +870,12 @@ export function ScheduleEditor({
             <h2>{"ID" in draft ? "繰り返し予定" : "カード請求"}</h2>
             {source && (
               <>
-                <strong>説明から作った新規候補 ・ 見込み</strong>
+                <strong>
+                  {usedAI
+                    ? "ChatGPTで整理した新規候補"
+                    : "説明から作った新規候補"}{" "}
+                  ・ 見込み
+                </strong>
                 <p>{source}</p>
                 <p>
                   初回は予測開始日以降の最初の該当日です。終了日は未指定です。
@@ -947,12 +977,15 @@ export function ScheduleEditor({
               <p>定期券や毎月の支払い、収入を登録します。</p>
               {data.Rules?.map((r) => (
                 <p key={r.ID}>
-                  <button onClick={() => edit(r)}>
+                  <button disabled={busy} onClick={() => edit(r)}>
                     {r.Category}　{yen(r.Yen)}　{r.Every}か月ごと
                   </button>
                 </p>
               ))}
-              <button onClick={() => edit(blankRule(data.Start))}>
+              <button
+                disabled={busy}
+                onClick={() => edit(blankRule(data.Start))}
+              >
                 予定を追加
               </button>
             </article>
@@ -985,10 +1018,26 @@ export function ScheduleEditor({
                 <button
                   className="primary"
                   disabled={!explanation.trim()}
-                  onClick={suggest}
+                  onClick={() => suggest()}
                 >
-                  説明から候補を作る
+                  {ai
+                    ? "定型文から候補を作る（外部送信なし）"
+                    : "説明から候補を作る"}
                 </button>
+                {ai && (
+                  <>
+                    <p>
+                      自由文で相談する場合は、下のボタンでこの入力欄の文章だけをOpenAIに送信します。ChatGPTの契約枠を使います。
+                    </p>
+                    <button
+                      disabled={!explanation.trim()}
+                      onClick={() => suggest(true)}
+                    >
+                      ChatGPTで継続予定の候補を作る
+                    </button>
+                  </>
+                )}
+                {busy && <p role="status">候補を確認しています…</p>}
               </fieldset>
             </article>
             <article>
@@ -997,6 +1046,7 @@ export function ScheduleEditor({
               {data.Bills?.map((b) => (
                 <p key={b.Card + b.Payment}>
                   <button
+                    disabled={busy}
                     onClick={() => {
                       setOriginal(b);
                       edit(b);
@@ -1008,6 +1058,7 @@ export function ScheduleEditor({
                 </p>
               ))}
               <button
+                disabled={busy}
                 onClick={() => {
                   setOriginal(undefined);
                   edit(blankBill());

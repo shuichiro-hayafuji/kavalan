@@ -321,6 +321,7 @@ func TestPlanningExtractScope(t *testing.T) {
 		extract      func(*Connection, context.Context, []string) (string, error)
 	}{
 		{"/v1/day/extract", dayInstructions, (*Connection).ExtractDay},
+		{"/v1/facts/recurring-extract", recurringInstructions, (*Connection).ExtractRecurring},
 		{"/v1/day/task-extract", taskInstructions, (*Connection).ExtractTask},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
@@ -498,5 +499,36 @@ func TestDailyPreviewSummary(t *testing.T) {
 	w := visit(h, "/v1/consult/chat", "local", `{"Question":"demo"}`)
 	if w.Code != 200 || calls != 2 || !strings.Contains(w.Body.String(), "2031-03-22") {
 		t.Fatal(w.Code, calls)
+	}
+}
+
+func TestRecurringExtractionEndToEnd(t *testing.T) {
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "current", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	b, e := consult.NewBook(consult.Snapshot{Version: "local", Start: "2031-12-15", End: "2032-05-14", Anchor: 15, Opening: 765432})
+	if e != nil {
+		t.Fatal(e)
+	}
+	const text = "毎月20日に教材費を2400円払っていて、4月と8月は6000円です"
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		var request struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if json.NewDecoder(r.Body).Decode(&request) != nil || request.Instructions != recurringInstructions || len(request.Input) != 1 || request.Input[0].Content != `["`+text+`"]` {
+			t.Error("unexpected input")
+		}
+		return response(200, delta(`{"Category":"教材費","Day":"20日","Normal":"2400円","Special":"6000円","Months":["4月","8月"],"Direction":"払って","Increase":""}`)+done)
+	})
+	h := c.Wrap(consult.RecurringExtraction(b, c.ExtractRecurring))
+	w := visit(h, "/v1/facts/recurring-extract", "current", `{"Version":"local","Text":"`+text+`"}`)
+	var result struct {
+		First   string
+		Yen     int
+		ByMonth map[string]int
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.First != "2031-12-20" || result.Yen != -2400 || result.ByMonth["4"] != -6000 || result.ByMonth["8"] != -6000 || len(b.Snapshot().Facts) != 0 {
+		t.Fatal(w.Code, w.Body.String())
 	}
 }
