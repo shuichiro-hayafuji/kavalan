@@ -32,6 +32,14 @@ struct StatementScreen: View {
           Section("共通形式の明細") {
             Button("CSVを選択") { picking = true }
             Button("架空のCSVで試す") { read(nil) }
+            Button("給与の照合を試す") {
+              run {
+                statement = try await Statement.parse(
+                  basis.Version,
+                  "kind,source,id,date,yen,category,confidence,included\nbank,sample,pay,2032-04-16,82000,給与,confirmed,false"
+                )
+              }
+            }
             Text("UTF-8、256 KiB・1,000件まで。銀行入出金とカード引落が対象です。各社の元データは次の列に変換してください。購入明細は対象外です。").font(
               .footnote)
             Text(Statement.example).font(.caption.monospaced()).textSelection(.enabled)
@@ -196,15 +204,23 @@ struct PaymentMatching: View {
       Section("予定との照合") {
         Text(p.CSVSource + "　" + p.CSV.label)
         Text("予定　" + p.Scheduled.label)
+        let incoming = (p.CSV.Yen ?? 0) > 0
+        if incoming, let actual = p.CSV.Yen, let estimate = p.Scheduled.Yen, estimate > 0 {
+          Text("予定との差 " + (actual > estimate ? "+" : "") + yen(actual - estimate))
+        }
+        let used = pairs.indices.contains { j in
+          j != i && choices[j] == "same"
+            && (pairs[j].CSV.ID == p.CSV.ID || pairs[j].Scheduled.ID == p.Scheduled.ID)
+        }
         if !p.CanLink { Text("日付か金額が変わりました。別々に計上するか、入力に戻ってください。") }
         Picker(
           "計上方法",
           selection: Binding(get: { choices[i] ?? "" }, set: { choices[i] = $0.isEmpty ? nil : $0 })
         ) {
           Text("未選択").tag("")
-          if p.CanLink { Text("同じ支払い（明細のみ計上）").tag("same") }
+          if p.CanLink && !used { Text(incoming ? "同じ入金（明細のみ計上）" : "同じ支払い（明細のみ計上）").tag("same") }
           Text("別々に計上").tag("distinct")
-        }
+        }.pickerStyle(.inline)
       }
     }
   }

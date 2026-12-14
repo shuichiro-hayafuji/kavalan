@@ -131,8 +131,8 @@ func (s Snapshot) Assess(q Shopping) (Advice, error) {
 	if e != nil || q.Payment != q.Use || out.FirstGap == "" && out.DebitFirstGap == 0 && out.After >= 0 {
 		return out, e
 	}
-	for _, salary := range s.Facts {
-		if salary.Category != "給与" || salary.Confidence == "unknown" || salary.Yen == nil || *salary.Yen <= 0 || salary.Date < q.Use || salary.Date >= s.End || s.Evidence[salary.ID].Included {
+	for _, salary := range s.salaryPayments() {
+		if salary.Date < q.Use || salary.Date >= s.End {
 			continue
 		}
 		d, _ := time.Parse(time.DateOnly, salary.Date)

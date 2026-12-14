@@ -121,11 +121,12 @@ enum FactInput {
     let BeforeBalance: Balance
     let AfterBalance: Balance?
     let Rows: [Row]?
-    let Pairs: [Pair]?
+    let Pairs, MatchedIncome: [Pair]?
     let Items, PastPending: [Item]?
     var dates: [String] {
       let changed = (Rows ?? []).flatMap { [$0.Before?.Date ?? "", $0.Candidate.Fact.Date] }
-      return Set(changed.filter { !$0.isEmpty }).sorted()
+      let linked = (MatchedIncome ?? []).flatMap { [$0.Scheduled.Date, $0.CSV.Date] }
+      return Set((changed + linked).filter { !$0.isEmpty }).sorted()
     }
   }
   struct Token: Encodable { let ID, Version, OperationID: String }
@@ -138,14 +139,17 @@ enum FactInput {
   static func extract(_ text: String) async throws -> Batch {
     try await API.request("facts/lines", body: JSONEncoder().encode(["Text": text]))
   }
-  static func review(_ version: String, _ drafts: [Draft]) async throws -> Review {
+  static func review(_ version: String, _ drafts: [Draft], decisions: [Decision] = []) async throws
+    -> Review
+  {
     let rows = try drafts.filter { $0.value.Select }.map { try $0.checked() }
     guard !rows.isEmpty else { throw API.Issue("反映する行を選んでください。") }
     guard Set(rows.map { $0.Fact.ID }).count == rows.count else {
       throw API.Issue("同じ予定を複数回選んでいます。1件にまとめてください。")
     }
     return try await API.request(
-      "facts/review", body: JSONEncoder().encode(Intake(Version: version, Rows: rows)))
+      "facts/review",
+      body: JSONEncoder().encode(Intake(Version: version, Rows: rows, Decisions: decisions)))
   }
   static let jst = TimeZone(secondsFromGMT: 9 * 3600)!
   static func format(_ date: Date) -> String {

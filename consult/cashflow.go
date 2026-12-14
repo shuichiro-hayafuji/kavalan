@@ -78,13 +78,27 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	return o, nil
 }
 
+// 銀行側の費目が「振込」でも本人が給与と照合した入金は給与日として扱う。
+func (s Snapshot) salaryPayments() []Fact {
+	ids := map[string]bool{}
+	for _, f := range s.Facts {
+		if f.Category == "給与" {
+			id := s.paymentID(f.ID)
+			ids[id] = true
+		}
+	}
+	var payments []Fact
+	for _, f := range s.Facts {
+		if ids[f.ID] && s.linked[f.ID] == "" && !s.Evidence[f.ID].Included && f.Confidence != "unknown" && f.Yen != nil && *f.Yen > 0 && f.Date >= s.since() && f.Date <= s.End {
+			payments = append(payments, f)
+		}
+	}
+	return payments
+}
+
 func (s Snapshot) addBalanceDates(o *Overview) {
 	salaries := map[string]string{}
-	for _, entry := range o.Entries {
-		if entry.Budget || entry.Category != "給与" || entry.Reason != "" || entry.Yen == nil || *entry.Yen <= 0 {
-			continue
-		}
-		// 同日分は一つにまとめ、一部でも見込みなら確定扱いしない。
+	for _, entry := range s.salaryPayments() {
 		if salaries[entry.Date] != "estimated" {
 			salaries[entry.Date] = entry.Confidence
 		}

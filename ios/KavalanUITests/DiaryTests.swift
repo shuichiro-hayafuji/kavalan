@@ -285,6 +285,27 @@ final class DiaryTests: XCTestCase {
     app.buttons["完了"].tap()
   }
 
+  @MainActor func testIncomeMatching() throws {
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["入出金を入力", "明細CSVを取り込む", "給与の照合を試す", "csvSelect2", "csvPreview"] {
+      let button = app.buttons[label]
+      waitForAction(button)
+      button.tap()
+    }
+    let same = app.descendants(matching: .any)["同じ入金（明細のみ計上）"].firstMatch
+    XCTAssertTrue(same.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["csvPreview"].isEnabled)
+    XCTAssertTrue(app.staticTexts["予定との差 +1,000円"].exists)
+    same.tap()
+    app.buttons["csvPreview"].tap()
+    waitForAction(app.buttons["選んだ明細を反映"])
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "計算から外す予定")).firstMatch
+        .waitForExistence(timeout: 6))
+    app.buttons["破棄"].tap()
+  }
+
   @MainActor func testStatementImport() throws {
     let app = XCUIApplication()
     app.launch()

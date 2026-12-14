@@ -29,11 +29,12 @@ export function useMatching() {
     if (!pairs.length) return null;
     return (
       <article>
-        <h2>同じ支払いですか？</h2>
+        <h2>同じ取引ですか？</h2>
         <p>
           同じ場合はCSVの明細だけを残高に反映します。別の場合はそれぞれの確度に従って計算します。
         </p>
         {pairs.map(({ CSV: a, Scheduled: b, CSVSource, CanLink }, i) => {
+          const incoming = (a.Yen ?? 0) > 0;
           const current = choices.find(
             (d) => d.CSV === a.ID && d.Scheduled === b.ID,
           );
@@ -63,9 +64,15 @@ export function useMatching() {
                 {CSVSource}　{label(a)}
               </span>
               <span>予定　{label(b)}</span>
+              {incoming && a.Yen !== null && b.Yen !== null && b.Yen > 0 && (
+                <strong>
+                  予定との差 {a.Yen > b.Yen ? "+" : ""}
+                  {yen(a.Yen - b.Yen)}
+                </strong>
+              )}
               {!CanLink && (
                 <small>
-                  日付・金額・確度を確認してください。同じ支払いなら入力を訂正してください。
+                  日付・金額・確度を確認してください。同じ取引なら入力を訂正してください。
                 </small>
               )}
               {used && <small>一方の明細は別の組で選択済みです。</small>}
@@ -82,9 +89,11 @@ export function useMatching() {
               >
                 <option value="">選択してください</option>
                 <option disabled={!CanLink || used} value="same">
-                  同じ支払い
+                  {incoming ? "同じ入金" : "同じ支払い"}
                 </option>
-                <option value="distinct">別の支払い</option>
+                <option value="distinct">
+                  {incoming ? "別の入金" : "別の支払い"}
+                </option>
               </select>
             </fieldset>
           );

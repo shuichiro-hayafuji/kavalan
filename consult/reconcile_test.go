@@ -107,3 +107,124 @@ func TestSingleLink(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestIncomeReconcileOrdersAndRestore(t *testing.T) {
+	for _, csvFirst := range []bool{false, true} {
+		for _, same := range []bool{false, true} {
+			for _, confidence := range []string{"estimated", "confirmed"} {
+				primary, backup := privateDir(t), privateDir(t)
+				seed := Snapshot{Version: "v", Opening: 100, Start: "2032-04-01", End: "2032-04-30", Anchor: 15}
+				b, e := OpenLocalBook(primary, backup, seed)
+				if e != nil {
+					t.Fatal(e)
+				}
+				plan := Candidate{Fact: Fact{"manual/pay", "給与", "2032-04-14", yen(50), confidence}, Evidence: Evidence{Source: "本人"}, Select: true}
+				csv, e := seed.ParseCSV(CSVInput{"v", header + "bank,test,one,2032-04-16,52,給与,confirmed,false\n"})
+				if e != nil {
+					t.Fatal(e)
+				}
+				actual := csv.Rows[0].Candidate
+				actual.Select = true
+				first, second := plan, actual
+				if csvFirst {
+					first, second = second, first
+				}
+				review := func(c Candidate, decisions ...Decision) Review {
+					t.Helper()
+					r, e := b.ReviewFacts(Intake{Version: b.Snapshot().Version, Rows: []Candidate{c}, Decisions: decisions})
+					if e != nil {
+						t.Fatal(e)
+					}
+					return r
+				}
+				save := func(r Review) {
+					t.Helper()
+					if r.ID == "" {
+						t.Fatal("missing review")
+					}
+					for range 2 {
+						if _, e := b.Import(ConfirmImport{r.ID, r.Version, r.ID}); e != nil {
+							t.Fatal(e)
+						}
+					}
+				}
+				save(review(first))
+				r := review(second)
+				if len(r.Pairs) != 1 || !r.Pairs[0].CanLink || r.ID != "" {
+					t.Fatal(r.Pairs, r.ID)
+				}
+				d := Decision{actual.Fact.ID, plan.Fact.ID, "distinct"}
+				if same {
+					d.Choice = "same"
+				}
+				r = review(second, d)
+				if (len(r.MatchedIncome) == 1) != same {
+					t.Fatal("preview", r.MatchedIncome)
+				}
+				b.Discard(r.ID)
+				if len(b.Snapshot().Facts) != 1 {
+					t.Fatal("discard changed state")
+				}
+				save(review(second, d))
+				b, e = OpenLocalBook(primary, backup, seed)
+				if e != nil {
+					t.Fatal(e)
+				}
+				s := b.Snapshot()
+				o, e := s.Cashflow()
+				if e != nil {
+					t.Fatal(e)
+				}
+				want := int64(202)
+				if same {
+					want = 152
+				}
+				if o.Planned.Days[29].Closing != want || o.Required.Days[29].Closing != want || same && (o.Planned.Days[13].Closing != 100 || len(o.EstimatedIncome) != 0 || len(o.BeforePaydays) != 1 || o.BeforePaydays[0].Payday != "2032-04-16") {
+					t.Fatal(csvFirst, same, confidence, o.BeforePaydays, o.Planned.Days[29])
+				}
+				ledger, e := s.Ledger()
+				if e != nil || ledger.Periods[1].Income != 52 || same && ledger.Periods[0].Income != 0 {
+					t.Fatal(ledger, e)
+				}
+				if rr := review(actual); rr.ID != "" || len(rr.Pairs) != 0 {
+					t.Fatal("duplicate or repeated prompt")
+				}
+				actual.Fact.Yen = yen(53)
+				if r := review(actual); len(r.Pairs) != 1 || r.ID != "" {
+					t.Fatal("correction needs review")
+				}
+			}
+		}
+	}
+}
+
+func TestIncomeMatchingBoundaries(t *testing.T) {
+	scheduled := Fact{"manual/1", "給与", "2032-03-15", yen(10), "estimated"}
+	actual := Fact{"csv/test", "振込", "2032-03-22", yen(10), "confirmed"}
+	s := Snapshot{Version: "v", Start: "2032-03-01", End: "2032-03-31", Anchor: 15, Facts: []Fact{scheduled, actual}}
+	d := Decision{actual.ID, scheduled.ID, "same"}
+	if p, e := s.reconcileRows([]Decision{d}, map[string]bool{actual.ID: true}); e != nil || len(p) > 0 {
+		t.Fatal(p, e)
+	}
+	o, e := s.Cashflow()
+	if e != nil || len(o.BeforePaydays) != 1 || o.BeforePaydays[0].Payday != actual.Date {
+		t.Fatal(o.BeforePaydays, e)
+	}
+	s.Facts[1].Date = "2032-03-23"
+	if p, e := s.reconcileRows(nil, map[string]bool{actual.ID: true}); e != nil || len(p) != 1 || p[0].CanLink {
+		t.Fatal(p, e)
+	}
+	actual.Yen = yen(11)
+	if incomeMatch(actual, scheduled) {
+		t.Fatal("both differ")
+	}
+	actual.Date = scheduled.Date
+	actual.Yen = scheduled.Yen
+	s.Facts = []Fact{scheduled}
+	s.linked = nil
+	s.decisions = nil
+	r, _, _, e := s.inspect(Intake{Version: "v", Rows: []Candidate{{Fact: actual, Select: true, Evidence: Evidence{Source: "bank/test"}}}})
+	if e != nil || len(r.Pairs) != 1 || len(r.Rows[0].Matches) != 0 {
+		t.Fatal(r.Pairs, e)
+	}
+}

@@ -3,6 +3,7 @@ package consult
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Decision は照合対象の組み合わせに対する本人の判断。
@@ -21,14 +22,37 @@ func potentialCSV(f Fact) bool {
 	return strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen < 0
 }
 
+// 銀行の確定入金と、手入力の予定だけを照合する。近い日付でも自動統合しない。
+func bankIncome(f Fact) bool {
+	return strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen > 0 && f.Confidence == "confirmed"
+}
+func plannedIncome(f Fact) bool {
+	return !managedID(f.ID) && !strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen > 0 && (f.Confidence == "estimated" || f.Confidence == "confirmed")
+}
+func incomeMatch(a, b Fact) bool {
+	if !bankIncome(a) || !plannedIncome(b) || a.Category != b.Category && *a.Yen != *b.Yen {
+		return false
+	}
+	day, e := time.Parse(time.DateOnly, a.Date)
+	other, err := time.Parse(time.DateOnly, b.Date)
+	return e == nil && err == nil && day.Sub(other).Abs() <= 7*24*time.Hour
+}
+
 // 判断は照合時の支払日と金額に限定する。どちらかが変われば再確認する。
 func pairKey(a, b Fact) string {
+	if bankIncome(a) {
+		return fmt.Sprintf("income/%q/%q/%s/%d/%q/%s/%d/%q/%s", a.ID, b.ID, a.Date, *a.Yen, a.Category, b.Date, *b.Yen, b.Category, b.Confidence)
+	}
 	return fmt.Sprintf("%d:%s%s/%s/%d", len(a.ID), a.ID, b.ID, a.Date, *a.Yen)
 }
 
 // reconcile は現在も有効な組だけを残し、必要な判断が揃うまで保存を止める。
 // 照合した行はCSV側だけで計上し、予定の内訳自体は残す。
 func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
+	return s.reconcileRows(choices, nil)
+}
+
+func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([]Pair, error) {
 	type key struct{ csv, scheduled string }
 	type payment struct {
 		date string
@@ -52,9 +76,13 @@ func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
 	}
 	prior := map[string][]Fact{}
 	indexed := map[payment][]Fact{}
+	incomes := map[string][]Fact{}
 	for _, f := range s.Facts {
 		if csv := s.linked[f.ID]; csv != "" {
 			prior[csv] = append(prior[csv], f)
+		}
+		if plannedIncome(f) {
+			incomes[f.Date] = append(incomes[f.Date], f)
 		}
 		if managedID(f.ID) && f.Date != "" && f.Yen != nil && *f.Yen < 0 {
 			k := payment{f.Date, *f.Yen}
@@ -67,7 +95,7 @@ func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
 	var unresolved []Pair
 	for _, f := range s.Facts {
 		for _, bill := range prior[f.ID] {
-			if potentialCSV(f) && samePayment(f, bill) {
+			if potentialCSV(f) && managedID(bill.ID) && samePayment(f, bill) || incomeMatch(f, bill) {
 				continue
 			}
 			k := key{f.ID, bill.ID}
@@ -83,10 +111,28 @@ func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
 				unresolved = append(unresolved, Pair{f, bill, s.Evidence[f.ID].Source, false})
 			}
 		}
-		if !potentialCSV(f) {
-			continue
+		var candidates []Fact
+		if potentialCSV(f) {
+			candidates = indexed[payment{f.Date, *f.Yen}]
+		} else if bankIncome(f) {
+			d, err := time.Parse(time.DateOnly, f.Date)
+			if err != nil {
+				return nil, ErrCandidate
+			}
+			for offset := -7; offset <= 7; offset++ {
+				for _, b := range incomes[d.AddDate(0, 0, offset).Format(time.DateOnly)] {
+					if !incomeMatch(f, b) {
+						continue
+					}
+					// 既存データを無関係な操作で再審査しない。
+					_, known := s.decisions[pairKey(f, b)]
+					if known || touched[f.ID] || touched[b.ID] || s.linked[b.ID] == f.ID {
+						candidates = append(candidates, b)
+					}
+				}
+			}
 		}
-		for _, bill := range indexed[payment{f.Date, *f.Yen}] {
+		for _, bill := range candidates {
 			k := key{f.ID, bill.ID}
 			id := pairKey(f, bill)
 			same, ok := input[k]
@@ -96,7 +142,18 @@ func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
 				same, ok = s.decisions[id]
 			}
 			canLink := f.Confidence != "unknown" && bill.Confidence != "unknown" && (bill.Confidence != "confirmed" || f.Confidence == "confirmed")
-			if !ok && canLink && f.Confidence == "confirmed" && refs[f.ID] == bill.ID {
+			if bankIncome(f) {
+				// 前回照合した別の入金には重ねて紐づけない。
+				if existing := s.linked[bill.ID]; existing != "" && existing != f.ID {
+					canLink = false
+				}
+				for _, prev := range prior[f.ID] {
+					if prev.ID != bill.ID {
+						canLink = false
+					}
+				}
+			}
+			if !ok && potentialCSV(f) && canLink && f.Confidence == "confirmed" && refs[f.ID] == bill.ID {
 				same, ok = true, true
 			}
 			if old, exists := s.decisions[id]; exists && old != same && (!old || canLink) {
@@ -116,8 +173,8 @@ func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
 			if used[f.ID] || links[bill.ID] != "" {
 				return nil, ErrCandidate
 			}
-			if s.Evidence[bill.ID].Included && !s.Evidence[f.ID].Included && s.linked[bill.ID] == "" {
-				// 照合済みの出金をCSVへ移すときも、反映済みの扱いを引き継ぐ。
+			if s.Evidence[bill.ID].Included && !s.Evidence[f.ID].Included && s.linked[bill.ID] == "" && bill.Date == f.Date {
+				// 照合済みの入出金をCSVへ移すときも、反映済みの扱いを引き継ぐ。
 				proof := s.Evidence[f.ID]
 				proof.Included = true
 				s.Evidence[f.ID] = proof

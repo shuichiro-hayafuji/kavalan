@@ -207,7 +207,7 @@ func (s Snapshot) Ledger() (Ledger, error) {
 	for _, period := range periods {
 		row := SpendingPeriod{Start: period.Start, End: period.End}
 		for _, f := range s.Facts {
-			if f.Date >= row.Start && f.Date <= row.End && f.Confidence == "confirmed" && f.Yen != nil && *f.Yen > 0 {
+			if s.linked[f.ID] == "" && f.Date >= row.Start && f.Date <= row.End && f.Confidence == "confirmed" && f.Yen != nil && *f.Yen > 0 {
 				if row.Income > math.MaxInt64-*f.Yen {
 					return Ledger{}, ErrCandidate
 				}

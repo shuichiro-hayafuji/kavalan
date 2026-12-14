@@ -15,6 +15,8 @@ struct FactScreen: View {
   @State private var batch: FactInput.Batch?
   @State private var choices = [Int: Int]()
   @State private var drafts = [FactInput.Draft]()
+  @State private var pairs = [FactInput.Pair]()
+  @State private var matches = [Int: String]()
   @State private var review: FactInput.Review?
   @State private var pending: FactInput.Token?
   @State private var saved: FactInput.Result?
@@ -46,6 +48,12 @@ struct FactScreen: View {
           }
           if balanceMode {
             balanceEditor(basis)
+          } else if !pairs.isEmpty {
+            Button("候補に戻る") {
+              pairs = []
+              matches = [:]
+            }
+            PaymentMatching(pairs: pairs, choices: $matches)
           } else if !drafts.isEmpty {
             Section("選んだ行だけを反映します") {
               Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
@@ -79,7 +87,9 @@ struct FactScreen: View {
                   .buttonStyle(.borderedProminent)
               } else if balanceMode || !drafts.isEmpty {
                 Button("反映前の残高を確認") { Task { await preview() } }.buttonStyle(.borderedProminent)
-                  .disabled(!balanceMode && !drafts.contains { $0.value.Select })
+                  .disabled(
+                    matches.count != pairs.count
+                      || (!balanceMode && !drafts.contains { $0.value.Select }))
               } else if let batch {
                 Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent)
               } else {
@@ -197,6 +207,8 @@ struct FactScreen: View {
     basis = nil
     batch = nil
     drafts = []
+    pairs = []
+    matches = [:]
     choices = [:]
     status = [:]
     review = nil
@@ -254,7 +266,13 @@ struct FactScreen: View {
       if balanceMode {
         r = try await FactInput.rebase(basis, date, balance, source, status)
       } else {
-        r = try await FactInput.review(basis.Version, drafts)
+        let decisions = pairs.indices.compactMap { i in matches[i].map { pairs[i].decision($0) } }
+        r = try await FactInput.review(basis.Version, drafts, decisions: decisions)
+        if let unresolved = r.Pairs, !unresolved.isEmpty {
+          pairs = unresolved
+          matches = [:]
+          return
+        }
       }
       if r.ID.isEmpty {
         let blocked = Set(
@@ -276,6 +294,8 @@ struct FactScreen: View {
     do {
       try await FactInput.discard(r)
       review = nil
+      pairs = []
+      matches = [:]
       warning = ""
       if close { dismiss() }
     } catch { warning = "候補を破棄できませんでした。もう一度お試しください。" }
@@ -388,6 +408,12 @@ struct Impact: View {
           value: item.Evidence.Included ? "反映済み" : "これから")
       }
     } else {
+      ForEach(review.MatchedIncome ?? [], id: \.CSV.ID) { pair in
+        Section("入金は明細だけを計上") {
+          Text("計算から外す予定　" + pair.Scheduled.label)
+          Text("銀行明細　" + pair.CSV.label)
+        }
+      }
       ForEach(review.Rows ?? [], id: \.Candidate.Fact.ID) { row in
         Section(row.Status == "registered" ? "登録済み" : row.Before == nil ? "追加" : "変更") {
           if let before = row.Before { Text("変更前　" + before.label) }

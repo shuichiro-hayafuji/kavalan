@@ -37,6 +37,7 @@ type Batch = {
   Lines: number[];
 };
 type Review = {
+  MatchedIncome?: Pair[];
   Pairs: Pair[] | null;
   ID: string;
   Before: Report;
@@ -205,7 +206,7 @@ export function Intake({
       }
     });
   }
-  function read(file?: File) {
+  function read(file?: File, example = sample) {
     return run(async () => {
       if (file && file.size > 262144)
         throw new Error("CSV:256 KiB以内のファイルを選んでください。");
@@ -213,7 +214,7 @@ export function Intake({
         ? new TextDecoder("utf-8", { fatal: true }).decode(
             await file.arrayBuffer(),
           )
-        : sample;
+        : example;
       const { Version } = await post<{ Version: string }>("consult/query", {
         Kind: "budgets",
         Start: "2032-03-15",
@@ -522,11 +523,32 @@ export function Intake({
               <button disabled={busy} onClick={() => read()}>
                 サンプルで試す
               </button>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  read(
+                    undefined,
+                    "kind,source,id,date,yen,category,confidence,included\nbank,sample,pay,2032-04-16,82000,給与,confirmed,false",
+                  )
+                }
+              >
+                給与の照合を試す
+              </button>
             </article>
           </>
         ) : review ? (
           <article>
             <h2>反映前の確認</h2>
+            {review.MatchedIncome?.map((p) => (
+              <p key={p.CSV.ID}>
+                入金は明細だけを計上します。
+                <br />
+                計算から外す予定　{p.Scheduled.Date} {p.Scheduled.Category}{" "}
+                {format(p.Scheduled.Yen)}
+                <br />
+                銀行明細　{p.CSV.Date} {p.CSV.Category} {format(p.CSV.Yen)}
+              </p>
+            ))}
             {review.Rows.map(({ Candidate: c, Before: b, AmountDelta }) => (
               <p key={c.Fact.ID}>
                 <b>{c.Fact.Category}</b>
@@ -562,22 +584,33 @@ export function Intake({
                 </tr>
               </thead>
               <tbody>
-                {batch.Manual &&
-                  review.Rows.flatMap(({ Before: b, Candidate: c }) =>
-                    Array.from(new Set([b?.Date, c.Fact.Date]))
-                      .filter(
-                        (d) =>
-                          d &&
-                          review.After.Forecast.Days.some((v) => v.Date === d),
-                      )
-                      .map((d) => (
-                        <tr key={c.Fact.ID + d}>
-                          <th>{date(d!)}残高</th>
-                          <td>{final(review.Before, d)}</td>
-                          <td>{final(review.After, d)}</td>
-                        </tr>
-                      )),
-                  )}
+                {Array.from(
+                  new Set([
+                    ...(batch.Manual
+                      ? review.Rows.flatMap((r) => [
+                          r.Before?.Date,
+                          r.Candidate.Fact.Date,
+                        ])
+                      : []),
+                    ...(review.MatchedIncome ?? []).flatMap((p) => [
+                      p.Scheduled.Date,
+                      p.CSV.Date,
+                    ]),
+                  ]),
+                )
+                  .filter(
+                    (d): d is string =>
+                      !!d &&
+                      review.After.Forecast.Days.some((v) => v.Date === d),
+                  )
+                  .sort()
+                  .map((d) => (
+                    <tr key={d}>
+                      <th>{date(d)}残高</th>
+                      <td>{final(review.Before, d)}</td>
+                      <td>{final(review.After, d)}</td>
+                    </tr>
+                  ))}
                 <tr>
                   <th>最大不足額</th>
                   <td>
