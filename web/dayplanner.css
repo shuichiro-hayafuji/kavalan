@@ -87,3 +87,31 @@
   display: block;
   margin-top: 12px;
 }
+.day-source {
+  padding: 12px 14px;
+  border: 1px solid #d9e4df;
+  border-radius: 15px;
+}
+.day-source summary {
+  cursor: pointer;
+  color: #155d4c;
+  font-weight: 600;
+}
+.day-source textarea {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+  min-height: 120px;
+  max-height: 300px;
+  font: inherit;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid #cadcd4;
+  border-radius: 12px;
+}
+.day-source small {
+  margin-top: 10px;
+}
+.day-source button {
+  margin-top: 8px;
+}

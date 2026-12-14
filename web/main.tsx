@@ -259,7 +259,13 @@ function App() {
       setBusy(false);
     }
   }
-  if (planning) return <DayPlanner close={() => setPlanning(false)} />;
+  if (planning)
+    return (
+      <DayPlanner
+        ai={!!plan.enabled && plan.ready}
+        close={() => setPlanning(false)}
+      />
+    );
   if (flow !== null)
     return <Cashflow initial={flow} close={() => setFlow(null)} />;
   if (purchases)

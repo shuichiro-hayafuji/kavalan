@@ -59,7 +59,109 @@ function Times({ slot, set }: { slot: Slot; set: (s: Slot) => void }) {
   );
 }
 
-export function DayPlanner({ close }: { close: () => void }) {
+type Candidates = { Free: Slot[] | null; Activities: Row[] | null };
+function DayInput({
+  ai,
+  apply,
+}: {
+  ai: boolean;
+  apply: (v: Candidates) => void;
+}) {
+  const [text, setText] = useState("");
+  const [v, setV] = useState<Candidates>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function parse(aiMode: boolean) {
+    setBusy(true);
+    setError("");
+    setV(undefined);
+    try {
+      setV(
+        await post<Candidates>(
+          aiMode ? "day/extract" : "day/lines",
+          { Text: text },
+          aiMode,
+        ),
+      );
+    } catch (e) {
+      const code = e instanceof Error ? e.message : "";
+      setError(
+        code === "401" || code === "409"
+          ? "予算相談に戻り、接続を確認してください。"
+          : code === "429"
+            ? "利用枠を確認してください。行ごとの整理も使えます。"
+            : "時間の範囲と活動を確認し、1行ずつ入力してください。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="day-source">
+      <summary>文章から予定を入力</summary>
+      <small>
+        空き時間と活動を1行ずつ入力します。最上位は下の入力欄で指定してください。
+      </small>
+      <textarea
+        aria-label="予定の説明"
+        disabled={busy}
+        value={text}
+        rows={4}
+        maxLength={1500}
+        placeholder={"9時から11時\n読書 30分\n散歩 45分 低"}
+        onChange={(e) => {
+          setText(e.target.value);
+          setV(undefined);
+          setError("");
+        }}
+      />
+      <button disabled={busy || !text.trim()} onClick={() => parse(false)}>
+        AIを使わず行ごとに整理
+      </button>
+      {ai && (
+        <>
+          <small>
+            自由文で相談する場合は、この欄の文章だけをChatGPTに送信します。
+          </small>
+          <button disabled={busy || !text.trim()} onClick={() => parse(true)}>
+            ChatGPTで候補を作る
+          </button>
+        </>
+      )}
+      {busy && <p role="status">候補を作成中…</p>}
+      {error && <p role="alert">{error}</p>}
+      {v && (
+        <article>
+          <h2>入力候補</h2>
+          {v.Free?.map((s) => (
+            <p key={s.Start}>空き時間　{range(s)}</p>
+          ))}
+          {v.Activities?.map((a) => (
+            <p key={a.Title}>
+              {a.Title} ・ {a.Priority === "low" ? "低" : "中"} ・{" "}
+              {a.Minutes ? a.Minutes + "分" : "30分と仮定"}
+              {a.Due ? " ・ 期限 " + a.Due : ""}
+            </p>
+          ))}
+          <small>
+            日付と最上位は維持します。{v.Free ? "空き時間を置き換えます。" : ""}
+            {v.Activities ? "中・低の活動を置き換えます。" : ""}
+            確定や登録は行いません。
+          </small>
+          <button
+            onClick={() => {
+              apply(v);
+              setV(undefined);
+            }}
+          >
+            候補を入力欄に反映
+          </button>
+        </article>
+      )}
+    </details>
+  );
+}
+export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
   const [date, setDate] = useState("2032-03-15");
   const [free, setFree] = useState<Slot[]>([{ Start: 540, End: 660 }]);
   const [rows, setRows] = useState<Row[]>([
@@ -250,6 +352,18 @@ export function DayPlanner({ close }: { close: () => void }) {
             </>
           ) : !draft ? (
             <>
+              <DayInput
+                ai={ai}
+                apply={(v) => {
+                  if (v.Free) setFree(v.Free);
+                  if (v.Activities)
+                    setRows([
+                      ...rows.filter((r) => r.Priority === "high"),
+                      ...v.Activities,
+                    ]);
+                  setError("");
+                }}
+              />
               <h2>空き時間</h2>
               <label>
                 日付（日本時間）

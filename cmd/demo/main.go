@@ -150,8 +150,10 @@ func localHandler(b *consult.Book, c *plan.Connection) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/day/", newDayHandler(b.ActivityBudgets))
 	mux.HandleFunc("POST /v1/facts/suggest", suggest(b))
+	mux.HandleFunc("POST /v1/day/lines", dayText(nil))
 	mux.HandleFunc("POST /v1/facts/lines", extractHandler(b, nil))
 	if c != nil {
+		mux.HandleFunc("POST /v1/day/extract", dayText(c.ExtractDay))
 		mux.HandleFunc("POST /v1/facts/extract", extractHandler(b, c.Extract))
 	}
 	mux.Handle("/v1/", consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, next))
