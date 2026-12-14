@@ -1,0 +1,340 @@
+import SwiftUI
+
+struct CashNotice: View {
+  @Environment(\.scenePhase) private var phase
+  let mealsOpen: Bool
+  @State private var show = false
+  @State private var cash: Cash?
+  @State private var failed = false
+  @State private var reload = UUID()
+  var body: some View {
+    Button {
+      if cash != nil { show = true } else if failed { reload = UUID() }
+    } label: {
+      HStack {
+        VStack(alignment: .leading, spacing: 3) {
+          if let cash {
+            Text("資金繰り ・ 予算込み").font(.caption)
+            Text(cash.alert).font(.subheadline.bold())
+            if let day = cash.Required.firstRisk {
+              Text("必須支出のみでも " + day.Date + " に不足の可能性").font(.caption)
+            }
+            if !cash.excluded(true).isEmpty {
+              Text("計算対象外 " + String(cash.excluded(true).count) + "件").font(.caption)
+            }
+          } else {
+            Text(failed ? "資金繰りを取得できません。再読み込み" : "資金繰りを確認中…")
+          }
+        }
+        Spacer()
+        Image(systemName: failed ? "arrow.clockwise" : "chevron.right")
+      }
+      .padding(12).background(
+        cash?.Planned.firstRisk == nil ? Color.teal.opacity(0.09) : Color.orange.opacity(0.14),
+        in: RoundedRectangle(cornerRadius: 14))
+    }.buttonStyle(.plain).accessibilityIdentifier("cashNotice")
+      .task(id: LoadKey(active: phase == .active && !mealsOpen && !show, token: reload)) {
+        guard phase == .active && !mealsOpen && !show else { return }
+        failed = false
+        do {
+          let fresh = try await Cash.load()
+          if !Task.isCancelled { cash = fresh }
+        } catch {
+          if !Task.isCancelled {
+            cash = nil
+            failed = true
+          }
+        }
+      }
+      .sheet(isPresented: $show) { if let cash { CashScreen(initial: cash) } }
+  }
+  private struct LoadKey: Equatable {
+    let active: Bool
+    let token: UUID
+  }
+}
+
+private struct CashScreen: View {
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
+  @State private var cash: Cash
+  @State private var planned = true
+  @State private var selected: String
+  @State private var message = ""
+  @State private var funding = false
+  @State private var loading = false
+  @State private var retry = UUID()
+  init(initial: Cash) {
+    _cash = State(initialValue: initial)
+    let risk = initial.Planned.firstRisk?.Date ?? initial.start
+    _selected = State(
+      initialValue: initial.PlannedFunding.Periods.first { $0.contains(risk) }?.Start
+        ?? initial.start)
+  }
+  var report: Cash.Report { planned ? cash.Planned : cash.Required }
+  var plan: Cash.Plan { planned ? cash.PlannedFunding : cash.RequiredFunding }
+  var body: some View {
+    NavigationStack {
+      List {
+        if !message.isEmpty { Text(message).foregroundStyle(.red) }
+        Section {
+          Picker("見通し", selection: $planned) {
+            Text("必須支出のみ").tag(false)
+            Text("予算込み").tag(true)
+          }.pickerStyle(.segmented)
+          LabeledContent("基準残高", value: yen(cash.Balance.Yen))
+          Text(cash.Balance.AsOf + "　" + cash.Balance.Source).font(.caption)
+          Text("架空の記録 ・ 見込みの入金を含みます。未確認の予定は除いています。").font(.footnote)
+          Picker("期間", selection: $selected) {
+            ForEach(plan.Periods, id: \.Start) { p in
+              Text(p.Start + " 〜 " + String(p.End.suffix(5))).tag(p.Start)
+            }
+          }
+          if let p = plan.Periods.first(where: { $0.Start == selected }) {
+            LabeledContent("期末残高", value: yen(p.Closing)).font(.headline)
+            LabeledContent("最初の不足日", value: p.FirstGap.isEmpty ? "なし" : p.FirstGap)
+            LabeledContent(
+              "最大不足額",
+              value: yen(p.MaxGap)
+                + (p.WorstDate.isEmpty ? "" : " ・ " + String(p.WorstDate.suffix(5))))
+            LabeledContent("追加で必要な手取り", value: yen(p.Additional))
+          }
+          Button("副業と支払いを試算") { funding = true }.disabled(loading || !message.isEmpty)
+        }
+        if let p = plan.Periods.first(where: { $0.Start == selected }) {
+          if let risk = report.Days.first(where: { p.contains($0.Date) && $0.warning != nil }) {
+            Section("最初に注意する日") {
+              link(risk)
+            }
+          }
+          Section("補填期限 ・ 全期間") {
+            DisclosureGroup("必要な手取り　" + yen(plan.Total)) {
+              Deadlines(plan: plan)
+            }
+            Text("日末の不足を基に算出し、前に示した金額は重ねて数えません。出金が先なら事前に入金が必要です。").font(.footnote)
+            ForEach(plan.DebitRisks ?? [], id: \.Date) { d in
+              if let row = report.Days.first(where: { $0.Date == d.Date }) { link(row) }
+            }
+          }
+          Section("残高の根拠") {
+            NavigationLink("月末残高を比較") {
+              List(cash.MonthEnds ?? [], id: \.Date) { m in
+                Section(m.Date) {
+                  LabeledContent("必須支出のみ", value: yen(m.Required))
+                  LabeledContent("予算込み", value: yen(m.Planned))
+                }
+              }.navigationTitle("月末残高")
+            }
+            let excluded = cash.excluded(planned)
+            NavigationLink("計算対象外　" + String(excluded.count) + "件") {
+              List {
+                if excluded.isEmpty {
+                  Text("対象外の項目はありません。")
+                } else {
+                  CashLines(rows: excluded, dates: true)
+                }
+              }.navigationTitle("計算対象外")
+            }
+            NavigationLink("予算と利用実績") {
+              List((cash.Budgets ?? []).filter { $0.Start <= p.End && $0.End >= p.Start }, id: \.ID)
+              { b in
+                Section(b.Category) {
+                  Text(b.Start + " 〜 " + b.End)
+                  LabeledContent("予算", value: yen(b.Limit))
+                  LabeledContent("利用済み", value: yen(b.Spent))
+                  LabeledContent(
+                    b.Spent > b.Limit ? "超過" : "残り", value: yen(abs(b.Limit - b.Spent)))
+                  Text(
+                    b.Mode == "daily" ? "残額を日割り" : b.Mode == "dated" ? b.Payment + " に一括" : "支払日未定")
+                }
+              }.navigationTitle("予算と利用実績")
+            }
+          }
+          Section("日末残高 ・ 補填前") {
+            ForEach(report.Days.filter { p.contains($0.Date) }, id: \.Date) { day in link(day) }
+          }
+        }
+      }.navigationTitle("資金繰り").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } }
+          ToolbarItem(placement: .primaryAction) {
+            Button("再読み込み") { retry = UUID() }.disabled(loading)
+          }
+        }
+        .sheet(isPresented: $funding) { FundingScreen(cash: cash) }
+        .task(id: Refresh(active: phase == .active && !funding, token: retry)) {
+          guard phase == .active && !funding else { return }
+          loading = true
+          defer { if !Task.isCancelled { loading = false } }
+          do {
+            let updated = try await Cash.load()
+            guard !Task.isCancelled else { return }
+            if !updated.PlannedFunding.Periods.contains(where: { $0.Start == selected }) {
+              selected = updated.start
+            }
+            cash = updated
+            message = ""
+          } catch { if !Task.isCancelled { message = "更新できませんでした。前回取得した値を表示しています。" } }
+        }
+    }
+  }
+  private struct Refresh: Equatable {
+    let active: Bool
+    let token: UUID
+  }
+  func link(_ day: Cash.Row) -> some View {
+    NavigationLink {
+      List {
+        Section("補填前の見通し") {
+          let before = report.Days.last { $0.Date < day.Date }?.Closing ?? cash.Balance.Yen
+          LabeledContent("開始時点", value: yen(before))
+          CashLines(rows: cash.included(day.Date, planned), dates: false)
+          LabeledContent("日末残高", value: yen(day.Closing)).bold()
+        }
+        if let warning = day.warning { Text(warning).foregroundStyle(.orange) }
+        if day.Additional > 0 { LabeledContent("この日までの追加手取り", value: yen(day.Additional)) }
+      }.navigationTitle(day.Date)
+    } label: {
+      VStack(alignment: .leading) {
+        LabeledContent(day.Date, value: yen(day.Closing))
+        if let warning = day.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
+      }
+    }.accessibilityIdentifier("cash-" + day.Date)
+  }
+}
+
+private struct CashLines: View {
+  let rows: [Cash.Entry]
+  let dates: Bool
+  var body: some View {
+    ForEach(rows.indices, id: \.self) { i in
+      let e = rows[i]
+      VStack(alignment: .leading) {
+        LabeledContent(e.Category, value: e.Yen.map { ($0 > 0 ? "+" : "") + yen($0) } ?? "金額未確認")
+        Text(
+          (dates ? (e.Date.isEmpty ? "日付未定" : e.Date) + "　" : "") + e.status
+            + (e.Source.isEmpty ? "" : " ・ " + e.Source)
+        ).font(.caption)
+      }
+    }
+  }
+}
+private struct Deadlines: View {
+  let plan: Cash.Plan
+  var body: some View {
+    if plan.Total == 0 { Text("追加の入金は不要です。") }
+    ForEach(plan.Deadlines ?? [], id: \.Date) { d in
+      VStack(alignment: .leading) {
+        LabeledContent(d.Date + " まで", value: yen(d.Additional))
+        Text("累計 " + yen(d.Cumulative)).font(.caption)
+      }
+    }
+  }
+}
+
+private struct FundingScreen: View {
+  let cash: Cash
+  @Environment(\.dismiss) private var dismiss
+  @State private var drafts = [TransferDraft]()
+  @State private var available: Date?
+  @State private var busy = false
+  @State private var message = ""
+  @State private var result: FundingPreview?
+  var body: some View {
+    NavigationStack {
+      Form {
+        if let result {
+          Text("試算のみです。入金の登録やカードの手続きは行いません。")
+          Button("条件を変更") { self.result = nil }
+          if !result.AvailableFrom.isEmpty { Text("入金できる初日　" + result.AvailableFrom) }
+          ForEach(result.Moves ?? [], id: \.BudgetID) { move in
+            let category = cash.eligible.first { $0.ID == move.BudgetID }?.Category ?? "振替"
+            Text(category + "　" + move.Payment + " に" + yen(move.Amount) + " ＋ 手数料" + yen(move.Fee))
+          }
+          comparison(result.Current, "現在の予算", !result.AvailableFrom.isEmpty)
+          comparison(result.Proposed, "変更後", !result.AvailableFrom.isEmpty)
+        } else {
+          Section("予算込みの見通しで比較") {
+            Text("入力した日以降に副業の入金を受け取れると仮定します。当日は支払いより先に着金する想定です。")
+            if let available {
+              DatePicker(
+                "入金できる初日", selection: Binding(get: { available }, set: { self.available = $0 }),
+                displayedComponents: .date)
+              Button("日付を外す") { self.available = nil }
+            } else {
+              Button("入金できる初日を指定") { available = TransferDraft.date(cash.start) }
+            }
+          }
+          ForEach($drafts) { $draft in
+            Section("残り予算からカード払いに変更") {
+              Picker("予算", selection: $draft.budgetID) {
+                ForEach(cash.eligible, id: \.ID) { b in
+                  Text(b.Start + " " + b.Category + " ・ 残り" + yen(b.remaining)).tag(b.ID)
+                }
+              }
+              if let b = cash.eligible.first(where: { $0.ID == draft.budgetID }) {
+                Text(b.last(cash.start) + " より後、" + cash.end + " までの引落日を選びます。").font(.footnote)
+              }
+              TextField("振替額（円）", text: $draft.amount).keyboardType(.numberPad)
+              LabeledContent("手数料（円）") {
+                TextField("手数料", text: $draft.fee).keyboardType(.numberPad).multilineTextAlignment(
+                  .trailing)
+              }
+              DatePicker("引落日", selection: $draft.payment, displayedComponents: .date)
+              Button("この振替を外す") {
+                let key = draft.id
+                drafts.removeAll { $0.id == key }
+              }
+            }
+          }
+          if let option = cash.eligible.first(where: { b in !drafts.contains { $0.budgetID == b.ID }
+            })
+          {
+            Button("カード払いの仮定を追加") {
+              if let last = TransferDraft.date(option.last(cash.start)),
+                let payment = Calendar.current.date(byAdding: .day, value: 1, to: last)
+              {
+                drafts.append(TransferDraft(budgetID: option.ID, payment: payment))
+              }
+            }
+          }
+          Text("試算は保存されません。支払方法、引落日、予算、収入は変更しません。").font(.footnote)
+          if !message.isEmpty { Text(message).foregroundStyle(.red) }
+          Button("追加手取りを試算") { Task { await compare() } }
+        }
+      }.disabled(busy).scrollDismissesKeyboard(.interactively)
+        .navigationTitle("副業と支払い").navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("閉じる") { dismiss() } }
+    }
+  }
+  @ViewBuilder func comparison(_ plan: Cash.Plan, _ label: String, _ dated: Bool) -> some View {
+    Section(label) {
+      LabeledContent("必要な手取りの合計", value: yen(plan.Total))
+      if dated { LabeledContent("初日より前に必要", value: yen(plan.BeforeAvailable)) }
+      Text("同じ不足は重ねて計上しません。").font(.footnote)
+      DisclosureGroup("期限と追加額") { Deadlines(plan: plan) }
+      ForEach(plan.DebitRisks ?? [], id: \.Date) { d in
+        Text(d.Date + " は出金が先だと" + yen(d.Additional) + "不足").font(.footnote)
+      }
+      ForEach(plan.Periods, id: \.Start) { p in
+        DisclosureGroup(p.Start + " 〜 " + String(p.End.suffix(5))) {
+          LabeledContent("期末残高", value: yen(p.Closing))
+          LabeledContent("最初の不足日", value: p.FirstGap.isEmpty ? "なし" : p.FirstGap)
+          LabeledContent("最大不足額", value: yen(p.MaxGap))
+          if !p.WorstDate.isEmpty { Text(p.WorstDate) }
+          LabeledContent("追加必要額", value: yen(p.Additional))
+          LabeledContent("累計必要額", value: yen(p.Cumulative))
+        }
+      }
+    }
+  }
+  func compare() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    message = ""
+    do { result = try await FundingPreview.preview(cash, available, drafts) } catch {
+      message = error.localizedDescription
+    }
+  }
+}

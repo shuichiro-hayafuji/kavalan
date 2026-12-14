@@ -28,6 +28,7 @@ type Period = {
 };
 type Report = { Periods: Period[]; Days: Day[] };
 type Overview = {
+  MonthEnds: { Date: string; Required: number; Planned: number }[] | null;
   Version: string;
   Budgets: Budget[];
   Balance: { Yen: number; AsOf: string };
@@ -215,6 +216,30 @@ export function Cashflow({
                   日別残高に含めていない項目（全期間 {excluded.length}件）
                 </summary>
                 <Entries rows={excluded} />
+              </details>
+            )}
+            {!!data.MonthEnds?.length && (
+              <details>
+                <summary>月末残高を比較</summary>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>月末</th>
+                      <th>必須支出のみ</th>
+                      <th>予算込み</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.MonthEnds.map((m) => (
+                      <tr key={m.Date}>
+                        <th>{m.Date}</th>
+                        <td>{yen(m.Required)}</td>
+                        <td>{yen(m.Planned)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <small>計算期間内に月末がある月だけを表示します。</small>
               </details>
             )}
             <h2>日ごとの残高</h2>

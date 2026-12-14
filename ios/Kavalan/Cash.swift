@@ -1,0 +1,133 @@
+import Foundation
+
+func yen(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "ja_JP"))) + "円" }
+
+struct Cash: Decodable {
+  struct BalanceLine: Decodable {
+    let AsOf, Source: String
+    let Yen: Int
+  }
+  struct Entry: Decodable {
+    let Category, Date, Confidence, Source, Reason: String
+    let Budget: Bool
+    let Yen: Int?
+    var status: String {
+      if !Reason.isEmpty { return Reason }
+      if Budget { return "予算" }
+      return Confidence == "confirmed" ? "確定" : "見込み"
+    }
+  }
+  struct Budget: Decodable {
+    let ID, Category, Start, End, Mode, Payment: String
+    let Limit, Spent: Int
+    var remaining: Int { max(0, Limit - Spent) }
+    func last(_ start: String) -> String { Mode == "dated" ? max(Payment, start) : End }
+  }
+  struct Month: Decodable {
+    let Date: String
+    let Required, Planned: Int
+  }
+  struct Row: Decodable {
+    let Date: String
+    let Closing, DebitFirstGap, Additional: Int
+    var warning: String? {
+      if DebitFirstGap > 0 { return "出金が先なら" + yen(DebitFirstGap) + "不足" }
+      if Closing < 0 { return "日末に" + yen(-Closing) + "不足" }
+      return nil
+    }
+  }
+  struct Report: Decodable {
+    let Days: [Row]
+    var firstRisk: Row? { Days.first { $0.DebitFirstGap > 0 || $0.Closing < 0 } }
+  }
+  struct Period: Decodable {
+    let Start, End, FirstGap, WorstDate: String
+    let MaxGap, Additional, Closing, Cumulative: Int
+    func contains(_ date: String) -> Bool { Start <= date && date <= End }
+  }
+  struct Due: Decodable {
+    let Date: String
+    let Additional, Cumulative: Int
+  }
+  struct Plan: Decodable {
+    let Periods: [Period]
+    let Deadlines, DebitRisks: [Due]?
+    let Total, BeforeAvailable: Int
+  }
+  let Version: String
+  let Balance: BalanceLine
+  let Required, Planned: Report
+  let RequiredFunding, PlannedFunding: Plan
+  let Entries: [Entry]
+  let Budgets: [Budget]?
+  let MonthEnds: [Month]?
+  var start: String { Planned.Days.first?.Date ?? "" }
+  var end: String { Planned.Days.last?.Date ?? "" }
+  var eligible: [Budget] {
+    (Budgets ?? []).filter {
+      $0.Mode != "unknown" && $0.remaining > 0 && $0.End >= start && $0.Start <= end
+        && $0.last(start) >= start && $0.last(start) < end
+    }
+  }
+  func excluded(_ planned: Bool) -> [Entry] {
+    Entries.filter { !$0.Reason.isEmpty && (planned || !$0.Budget) }
+  }
+  func included(_ date: String, _ planned: Bool) -> [Entry] {
+    Entries.filter { $0.Date == date && $0.Reason.isEmpty && (planned || !$0.Budget) }
+  }
+  var alert: String {
+    if let d = Planned.firstRisk, let detail = d.warning { return d.Date + "　" + detail }
+    return "反映分では不足なし"
+  }
+  static func load() async throws -> Cash {
+    let v: Cash = try await API.request("cashflow")
+    guard !v.start.isEmpty, !v.RequiredFunding.Periods.isEmpty, !v.PlannedFunding.Periods.isEmpty
+    else { throw API.Issue("計算期間を確認してください。") }
+    return v
+  }
+}
+struct TransferDraft: Identifiable {
+  let id = UUID()
+  var budgetID: String
+  var amount = "", fee = "0"
+  var payment: Date
+  static func date(_ text: String) -> Date? {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    return f.date(from: text)
+  }
+}
+struct FundingPreview: Decodable {
+  struct Move: Codable {
+    let BudgetID, Payment: String
+    let Amount, Fee: Int
+  }
+  struct Input: Encodable {
+    let Version, AvailableFrom: String
+    let Moves: [Move]
+  }
+  let Version, AvailableFrom: String
+  let Current, Proposed: Cash.Plan
+  let Moves: [Move]?
+  static func preview(_ cash: Cash, _ available: Date?, _ drafts: [TransferDraft]) async throws
+    -> FundingPreview
+  {
+    var used = Set<String>()
+    var moves = [Move]()
+    for draft in drafts {
+      guard let b = cash.eligible.first(where: { $0.ID == draft.budgetID }),
+        used.insert(b.ID).inserted,
+        let amount = Int(draft.amount), amount > 0, amount <= b.remaining, let fee = Int(draft.fee),
+        fee >= 0, fee <= Int.max - amount, stamp(draft.payment) > b.last(cash.start),
+        stamp(draft.payment) <= cash.end
+      else { throw API.Issue("各予算は一度だけ選び、残額以内の金額と元の支払いより後の引落日を指定してください。") }
+      moves.append(Move(BudgetID: b.ID, Payment: stamp(draft.payment), Amount: amount, Fee: fee))
+    }
+    let req = Input(Version: cash.Version, AvailableFrom: available.map(stamp) ?? "", Moves: moves)
+    let result: FundingPreview = try await API.request(
+      "consult/funding", body: JSONEncoder().encode(req))
+    guard result.Version == cash.Version else { throw API.Issue("資金繰りを再読み込みしてください。") }
+    return result
+  }
+}

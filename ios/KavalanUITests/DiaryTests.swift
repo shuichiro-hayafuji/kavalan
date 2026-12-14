@@ -26,6 +26,7 @@ final class DiaryTests: XCTestCase {
     app.launch()
     let open = app.buttons["食事と購入を記録"]
     XCTAssertTrue(open.waitForExistence(timeout: 10))
+    if !open.isHittable { app.swipeUp() }
     open.tap()
     let name = app.textFields["foodName"]
     XCTAssertTrue(app.buttons["反映結果を確認"].waitForExistence(timeout: 10))
@@ -68,5 +69,27 @@ final class DiaryTests: XCTestCase {
     save.tap()
     XCTAssertTrue(app.buttons["目標を変更"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.staticTexts["推定消費 2150 ／ 摂取目標 2050 kcal"].exists)
+  }
+
+  @MainActor func testCashflow() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let notice = app.buttons["cashNotice"]
+    XCTAssertTrue(notice.waitForExistence(timeout: 10))
+    let risk = NSPredicate(format: "label CONTAINS %@", "2032-04-10")
+    let loaded = XCTNSPredicateExpectation(predicate: risk, object: notice)
+    XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 10), .completed)
+    notice.tap()
+    let first = app.buttons["cash-2032-04-10"].firstMatch
+    XCTAssertTrue(first.waitForExistence(timeout: 8))
+    if !first.isHittable { app.swipeUp() }
+    first.tap()
+    XCTAssertTrue(app.staticTexts["食費"].waitForExistence(timeout: 6))
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    let tryIt = app.buttons["副業と支払いを試算"]
+    if !tryIt.isHittable { app.swipeDown() }
+    tryIt.tap()
+    app.buttons["追加手取りを試算"].tap()
+    XCTAssertTrue(app.buttons["条件を変更"].waitForExistence(timeout: 8))
   }
 }

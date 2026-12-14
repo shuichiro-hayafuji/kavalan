@@ -68,3 +68,28 @@ func TestCashflowAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestCashflowDeadlinesAndMonthEnds(t *testing.T) {
+	s := fundingFixture()
+	s.Facts = append(s.Facts, Fact{"unknown", "未定", "", yen(120), "unknown"}, Fact{"extra", "未確認", "2032-02-15", nil, "unknown"}, Fact{"withdraw", "引落", "2032-02-15", yen(-12), "confirmed"})
+	o, e := s.Cashflow()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !reflect.DeepEqual(o.MonthEnds, []MonthEnd{{"2032-02-29", 4, -16}}) {
+		t.Fatal(o.MonthEnds)
+	}
+	if o.RequiredFunding.Total != 1 || o.RequiredFunding.Periods[0].Additional != 0 || o.RequiredFunding.Periods[2].Additional != 1 || o.RequiredFunding.DebitRisks[0].Additional != 2 {
+		t.Fatal(o.RequiredFunding)
+	}
+	if !reflect.DeepEqual(o.PlannedFunding.Deadlines, []Deadline{{"2032-02-13", 10, 10}, {"2032-02-15", 6, 16}, {"2032-03-15", 5, 21}}) || o.PlannedFunding.DebitRisks[0].Additional != 22 {
+		t.Fatal(o.PlannedFunding)
+	}
+	if o.Entries[2].Reason != "日付未確認" || o.Entries[3].Reason != "金額未確認" {
+		t.Fatal(o.Entries)
+	}
+	preview, e := s.Funding(FundingRequest{Version: s.Version})
+	if e != nil || !reflect.DeepEqual(preview.Current, o.PlannedFunding) {
+		t.Fatal(e)
+	}
+}

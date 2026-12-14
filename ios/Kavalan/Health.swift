@@ -94,7 +94,7 @@ struct HealthScreen: View {
     let key = stamp(date)
     error = ""
     do {
-      let value: HealthWeek = try await API.mealRequest("health?date=" + key)
+      let value: HealthWeek = try await API.request("health?date=" + key)
       if stamp(date) == key && !Task.isCancelled { week = value }
     } catch {
       if stamp(date) == key && !Task.isCancelled {
@@ -277,7 +277,7 @@ private struct GoalScreen: View {
     proposal = nil
     do {
       let input = Input(Date: h.Date, Mode: mode, Revision: h.Revision, HeightMM: goal.HeightMM)
-      proposal = try await API.mealRequest("health/estimate", body: JSONEncoder().encode(input))
+      proposal = try await API.request("health/estimate", body: JSONEncoder().encode(input))
     } catch { message = error.localizedDescription }
   }
   func save() async {
@@ -289,7 +289,7 @@ private struct GoalScreen: View {
       ?? Save(Date: h.Date, OperationID: UUID().uuidString, Revision: h.Revision, Goal: goal)
     pending = request
     do {
-      let _: Ack = try await API.mealRequest("day", body: JSONEncoder().encode(request))
+      let _: Ack = try await API.request("day", body: JSONEncoder().encode(request))
       pending = nil
       dismiss()
     } catch let e as API.Issue {

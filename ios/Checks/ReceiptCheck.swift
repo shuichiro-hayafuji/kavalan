@@ -78,8 +78,8 @@ struct ReceiptCheck {
       Change(Date: date, OriginalDate: "", Revision: day.Revision, Grams: 0, Photo: image))
     let photo = try await API.read(date).Photos[0].ID
     let path = "meals?date=" + date
-    let before: MealWeek = try await API.mealRequest(path)
-    let initial: Basket = try await API.mealRequest("purchases")
+    let before: MealWeek = try await API.request(path)
+    let initial: Basket = try await API.request("purchases")
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
     f.dateFormat = "yyyy-MM-dd"
@@ -92,17 +92,17 @@ struct ReceiptCheck {
     draft.payment = f.date(from: "2032-05-10")
     let id = draft.items[0].id
     func commit(_ payload: MealRequest) async throws {
-      let result: MealReview = try await API.mealRequest(
+      let result: MealReview = try await API.request(
         "facts/review", body: JSONEncoder().encode(payload))
       precondition(!result.ID.isEmpty)
       let token = Confirmation(
         ID: result.ID, Version: result.Version, OperationID: UUID().uuidString)
       for _ in 0..<2 {
-        let _: Ack = try await API.mealRequest("facts/confirm", body: JSONEncoder().encode(token))
+        let _: Ack = try await API.request("facts/confirm", body: JSONEncoder().encode(token))
       }
     }
     try await commit(draft.build(before, initial))
-    let half: MealWeek = try await API.mealRequest(path)
+    let half: MealWeek = try await API.request(path)
     precondition(
       half.Remaining[id] == 500 && half.lot(for: id)?.Prices?[id] == 180
         && half.lot(for: id)?.PhotoID == photo)
@@ -110,10 +110,10 @@ struct ReceiptCheck {
     next.source = .stock
     next.stockID = id
     next.portion = "0.5"
-    let midway: Basket = try await API.mealRequest("purchases")
+    let midway: Basket = try await API.request("purchases")
     try await commit(next.build(half, midway))
-    let done: MealWeek = try await API.mealRequest(path)
-    let final: Basket = try await API.mealRequest("purchases")
+    let done: MealWeek = try await API.request(path)
+    let final: Basket = try await API.request("purchases")
     precondition(done.Remaining[id] == 0 && done.Kcal == before.Kcal + 202)
     precondition(
       final.Purchases?.count == (initial.Purchases?.count ?? 0) + 1

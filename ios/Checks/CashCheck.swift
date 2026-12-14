@@ -1,0 +1,62 @@
+import Foundation
+
+@main struct CashCheck {
+  static func main() async throws {
+    let cash = try await Cash.load()
+    precondition(cash.PlannedFunding.Periods.count == 6 && cash.MonthEnds?.count == 6)
+    precondition(cash.Required.firstRisk == nil && cash.Planned.firstRisk?.Date == "2032-04-10")
+    precondition(cash.excluded(true).contains { $0.Date.isEmpty && $0.Reason == "日付未確認" })
+    for planned in [false, true] {
+      let report = planned ? cash.Planned : cash.Required
+      let funding = planned ? cash.PlannedFunding : cash.RequiredFunding
+      var balance = cash.Balance.Yen
+      var total = 0
+      for day in report.Days {
+        for row in cash.included(day.Date, planned) { balance += row.Yen! }
+        precondition(day.Closing == balance)
+        total += day.Additional
+        precondition(total >= (-balance))
+      }
+      precondition(total == funding.Total)
+    }
+    let available = TransferDraft.date("2032-04-15")!
+    let draft = TransferDraft(
+      budgetID: "home", amount: "8500", fee: "120", payment: TransferDraft.date("2032-04-20")!)
+    let preview = try await FundingPreview.preview(cash, available, [draft])
+    precondition(preview.Current.BeforeAvailable == 5200 && preview.Proposed.BeforeAvailable == 0)
+    precondition(
+      preview.Proposed.Periods[0].Closing == 3300
+        && preview.Proposed.Periods[1].Closing == preview.Current.Periods[1].Closing - 120)
+    do {
+      _ = try await FundingPreview.preview(cash, available, [draft, draft])
+      preconditionFailure()
+    } catch is API.Issue {}
+    var high = draft
+    high.amount = "8501"
+    var early = draft
+    early.payment = TransferDraft.date("2032-03-15")!
+    var late = draft
+    late.payment = TransferDraft.date("2032-09-15")!
+    var negative = draft
+    negative.fee = "-1"
+    for invalid in [high, early, late, negative] {
+      do {
+        _ = try await FundingPreview.preview(cash, available, [invalid])
+        preconditionFailure()
+      } catch is API.Issue {}
+    }
+    let input = FundingPreview.Input(Version: "outdated", AvailableFrom: "", Moves: [])
+    do {
+      let _: FundingPreview = try await API.request(
+        "consult/funding", body: JSONEncoder().encode(input))
+      preconditionFailure()
+    } catch let e as API.Issue {
+      precondition(e.localizedDescription.contains("更新"))
+    }
+    let unchanged = try await Cash.load()
+    precondition(
+      unchanged.Version == cash.Version
+        && unchanged.PlannedFunding.Total == cash.PlannedFunding.Total)
+    print("cash OK", cash.Planned.Days.count, cash.PlannedFunding.Periods.count)
+  }
+}

@@ -37,6 +37,7 @@ struct Diary: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
+          CashNotice(mealsOpen: mealRoute != nil).disabled(editing || photo != nil || retry != nil)
           HStack {
             DatePicker("記録日", selection: $date, displayedComponents: .date).labelsHidden()
               .accessibilityLabel("記録日")

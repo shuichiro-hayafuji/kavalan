@@ -300,8 +300,8 @@ struct MealScreen: View {
     busy = true
     defer { busy = false }
     do {
-      let w: MealWeek = try await API.mealRequest("meals?date=" + stamp(route.date))
-      let b: Basket = try await API.mealRequest("purchases")
+      let w: MealWeek = try await API.request("meals?date=" + stamp(route.date))
+      let b: Basket = try await API.request("purchases")
       guard b.Version == w.Version else { throw API.Issue("記録が更新されました。読み込み直してください。") }
       basket = b
       week = w
@@ -336,7 +336,7 @@ struct MealScreen: View {
     defer { busy = false }
     do {
       if let review, !review.ID.isEmpty {
-        let _: Ack = try await API.mealRequest(
+        let _: Ack = try await API.request(
           "facts/discard", body: JSONEncoder().encode(["ID": review.ID]))
       }
       review = nil
@@ -357,14 +357,14 @@ struct MealScreen: View {
           pending
           ?? Confirmation(ID: review.ID, Version: review.Version, OperationID: UUID().uuidString)
         pending = token
-        let _: Ack = try await API.mealRequest("facts/confirm", body: JSONEncoder().encode(token))
+        let _: Ack = try await API.request("facts/confirm", body: JSONEncoder().encode(token))
         pending = nil
         self.review = nil
         request = nil
         saved = true
         note = "記録を保存しました。"
         do {
-          self.week = try await API.mealRequest("meals?date=" + stamp(draft.eaten))
+          self.week = try await API.request("meals?date=" + stamp(draft.eaten))
         } catch {
           self.week = nil
           warning = "保存済みです。最新の集計を取得できませんでした。"
@@ -382,7 +382,7 @@ struct MealScreen: View {
             Choice: decisions[$0.offset]!)
         }
       }
-      let result: MealReview = try await API.mealRequest(
+      let result: MealReview = try await API.request(
         "facts/review", body: JSONEncoder().encode(payload))
       guard !result.ID.isEmpty || !(result.Pairs ?? []).isEmpty else {
         throw API.Issue("変更がありません。")
