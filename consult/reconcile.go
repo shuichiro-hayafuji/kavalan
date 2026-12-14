@@ -108,6 +108,12 @@ func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
 			if used[f.ID] || links[bill.ID] != "" {
 				return nil, ErrCandidate
 			}
+			if s.Evidence[bill.ID].Included && !s.Evidence[f.ID].Included && s.linked[bill.ID] == "" {
+				// 照合済みの出金をCSVへ移すときも、反映済みの扱いを引き継ぐ。
+				proof := s.Evidence[f.ID]
+				proof.Included = true
+				s.Evidence[f.ID] = proof
+			}
 			used[f.ID] = true
 			links[bill.ID] = f.ID
 		}

@@ -19,6 +19,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 		start := r.URL.Path == "/v1/threads"
 		var intake any
 		switch r.URL.Path {
+		case "/v1/facts/basis":
+			intake = &Rebase{}
 		case "/v1/facts/schedule":
 			intake = &ScheduleInput{}
 		case "/v1/facts/csv":
@@ -43,7 +45,7 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			w.WriteHeader(503)
 			return
 		}
-		if r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" || r.URL.Path == "/v1/purchases" {
+		if r.URL.Path == "/v1/basis" || r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" || r.URL.Path == "/v1/purchases" {
 			if r.Method != http.MethodGet {
 				w.Header().Set("Allow", "GET")
 				w.WriteHeader(405)
@@ -54,6 +56,11 @@ func App(resolve ResolveBook, next Next) http.Handler {
 				return
 			}
 			s := b.Snapshot()
+			if r.URL.Path == "/v1/basis" {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(s.balanceView())
+				return
+			}
 			if r.URL.Path == "/v1/purchases" {
 				ledger, e := s.Ledger()
 				if e != nil {

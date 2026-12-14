@@ -44,7 +44,7 @@ function Card({
     ...diffs.map((d) => [d.Category, yen(d.Before), yen(d.After)]),
     ["最初の不足日", date(gap(a).FirstGap), date(gap(b).FirstGap)],
     ["最大不足額", yen(gap(a).MaxGap), yen(gap(b).MaxGap)],
-    ["4月14日残高", final(a), final(b)],
+    [date(a.Forecast.Periods[0].End) + "残高", final(a), final(b)],
   ];
   return (
     <article>
@@ -80,6 +80,10 @@ function App() {
   const [warningIndex, setWarningIndex] = useState(0);
   const [purchases, setPurchases] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [period, setPeriod] = useState({
+    Start: "2032-03-15",
+    End: "2032-04-14",
+  });
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -90,20 +94,22 @@ function App() {
   const bottom = useRef<HTMLDivElement>(null);
 
   async function refresh() {
-    const data = await post<{ Budgets: Budget[] }>("consult/query", {
-      Kind: "budgets",
-      Start: "2032-03-15",
-      End: "2032-04-14",
-    });
-    setBudgets(data.Budgets);
     const res = await fetch("/v1/cashflow");
     if (!res.ok) throw new Error();
     const info: {
+      Budgets: (Budget & { Start: string; End: string })[];
       Planned: {
         Periods: { Start: string; End: string }[];
         Days: { Date: string; Closing: number; DebitFirstGap: number }[];
       };
     } = await res.json();
+    const current = info.Planned.Periods[0];
+    setPeriod(current);
+    setBudgets(
+      info.Budgets.filter(
+        (b) => b.Start <= current.Start && b.End >= current.Start,
+      ),
+    );
     const day = info.Planned.Days.find(
       (d) => d.Closing < 0 || d.DebitFirstGap > 0,
     );
@@ -180,7 +186,8 @@ function App() {
             result.Differences.map(
               (d) => d.Category + "を" + yen(d.After) + "に変更しました。",
             ).join("") +
-            "4月14日の残高見込みは" +
+            date(result.Current.Forecast.Periods[0].End) +
+            "の残高見込みは" +
             final(result.Current) +
             "です。",
         },
@@ -213,6 +220,7 @@ function App() {
   if (importing)
     return (
       <Intake
+        start={period.Start}
         close={(changed) => {
           setImporting(false);
           if (changed) reset();
@@ -231,7 +239,9 @@ function App() {
         </button>
       </header>
       <div className="context">
-        <strong>3月15日〜4月14日</strong>
+        <strong>
+          {date(period.Start)}〜{date(period.End)}
+        </strong>
         <span>架空データ・模擬応答</span>
         <button disabled={busy || !!retry} onClick={() => setFlow(0)}>
           資金繰り

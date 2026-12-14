@@ -1,3 +1,4 @@
+import { Basis } from "./basis";
 import { ScheduleEditor } from "./schedule";
 import { useMatching, type Pair } from "./reconcile";
 import { useState, useRef } from "react";
@@ -49,12 +50,12 @@ const confidence = (f: Fact) =>
     : f.Confidence === "estimated"
       ? "見込み"
       : "未確認";
-const excluded = (c: Candidate) =>
+const excluded = (c: Candidate, start: string) =>
   c.Evidence.Included
     ? "残高に反映済み"
     : c.Fact.Confidence === "unknown"
       ? "未確認のため試算対象外"
-      : c.Fact.Date < "2032-03-15" || c.Fact.Date > "2032-09-14"
+      : c.Fact.Date < start || c.Fact.Date > "2032-09-14"
         ? "期間外のため試算対象外"
         : "";
 const labels = {
@@ -76,7 +77,14 @@ const problem = (e: unknown) => {
   return "処理に失敗しました。もう一度お試しください。";
 };
 
-export function Intake({ close }: { close: (changed: boolean) => void }) {
+export function Intake({
+  close,
+  start,
+}: {
+  start: string;
+  close: (changed: boolean) => void;
+}) {
+  const [basis, setBasis] = useState(false);
   const [schedule, setSchedule] = useState(false);
   const match = useMatching();
   const [text, setText] = useState("");
@@ -268,6 +276,8 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
       }
     });
   }
+  if (basis)
+    return <Basis close={(saved) => (saved ? close(true) : setBasis(false))} />;
   if (schedule)
     return (
       <ScheduleEditor
@@ -293,7 +303,9 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
           相談に戻る
         </button>
       </header>
-      <div className="context">2032年3月15日〜9月14日　・　架空データ専用</div>
+      <div className="context">
+        2032年{date(start)}〜9月14日　・　架空データ専用
+      </div>
       <section
         key={
           review?.ID ||
@@ -314,6 +326,9 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
           <>
             <article className="manual">
               <h2>予定の追加・変更</h2>
+              <button disabled={busy} onClick={() => setBasis(true)}>
+                基準残高を更新
+              </button>
               <button disabled={busy} onClick={() => setSchedule(true)}>
                 繰り返し・カード請求を管理
               </button>
@@ -407,7 +422,7 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
                 {b && b.Yen !== c.Fact.Yen ? format(b.Yen) + " → " : ""}
                 {format(c.Fact.Yen)}
                 {" ・ " + confidence(c.Fact)}
-                {excluded(c) && <small>（{excluded(c)}）</small>}
+                {excluded(c, start) && <small>（{excluded(c, start)}）</small>}
               </p>
             ))}
             <table>
@@ -502,7 +517,7 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
                       <span>{f.Date || "日付未確認"}</span>
                       <b>{format(f.Yen)}</b>
                     </div>
-                    {excluded(c) && <small>{excluded(c)}</small>}
+                    {excluded(c, start) && <small>{excluded(c, start)}</small>}
                     {Before && status === "updated" && (
                       <p>
                         登録内容　{Before.Date}　{format(Before.Yen)}

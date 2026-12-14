@@ -71,7 +71,7 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 		return shoppingStep(t)
 	}
 	if len(t.History) == 0 {
-		return operation("Query", consult.Query{Kind: "budgets", Start: t.Start, End: "2032-04-14"})
+		return operation("Query", consult.Query{Kind: "budgets", Start: t.Start, End: t.Start})
 	}
 	if len(t.History) == 2 {
 		var report consult.Comparison

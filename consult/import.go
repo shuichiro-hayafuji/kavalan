@@ -67,14 +67,17 @@ type importReceipt struct {
 var ErrCandidate = errors.New("取込候補を確認してください")
 
 func (s Snapshot) validateBasis() error {
+	if s.ForecastStart != "" && (s.AsOf == "" || s.ForecastStart < s.Start || s.ForecastStart > s.End) {
+		return ErrCandidate
+	}
 	if s.AsOf != "" {
 		t, e := time.Parse(time.RFC3339, s.AsOf)
-		if e != nil || t.In(time.FixedZone("JST", 9*3600)).Format(time.DateOnly) != s.Start || strings.TrimSpace(s.BalanceSource) == "" {
+		if e != nil || t.In(time.FixedZone("JST", 9*3600)).Format(time.DateOnly) != s.since() || strings.TrimSpace(s.BalanceSource) == "" {
 			return ErrCandidate
 		}
 	}
 	for _, f := range s.Facts {
-		if s.Evidence[f.ID].Included && (s.AsOf == "" || f.Date == "" || f.Date > s.Start || f.Confidence != "confirmed") {
+		if s.Evidence[f.ID].Included && (s.AsOf == "" || f.Date == "" || f.Date > s.since() || f.Confidence != "confirmed") {
 			return ErrCandidate
 		}
 		if f.Date != "" {
@@ -139,6 +142,11 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 			prior := s.Facts[i]
 			r.Before = &prior
 			r.BeforeEvidence = s.Evidence[f.ID]
+			// 同じ基準日の再取込では、直近の残高照合をファイルの古い判定で上書きしない。
+			if s.ForecastStart != "" && strings.HasPrefix(f.ID, "csv/") && prior.Date == s.ForecastStart && prior.Date == f.Date && prior.Confidence == "confirmed" && f.Confidence == "confirmed" {
+				row.Evidence.Included = r.BeforeEvidence.Included
+				r.Candidate = row
+			}
 			r.Status = "updated"
 			if reflect.DeepEqual(prior, f) && row.Evidence == r.BeforeEvidence {
 				r.Status = "registered"
@@ -192,6 +200,11 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	}
 	if len(rev.Pairs) > 0 {
 		return rev, Snapshot{}, 0, nil
+	}
+	for i, row := range rev.Rows {
+		if row.Candidate.Select {
+			rev.Rows[i].Candidate.Evidence = out.Evidence[row.Candidate.Fact.ID]
+		}
 	}
 	if in.Purchase != nil {
 		n, e := out.applyPurchase(*in.Purchase)

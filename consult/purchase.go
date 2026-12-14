@@ -1,6 +1,7 @@
 package consult
 
 import (
+	"github.com/shuichiro-hayafuji/kavalan/forecast"
 	"math"
 	"strings"
 	"time"
@@ -185,7 +186,15 @@ func (s Snapshot) Ledger() (Ledger, error) {
 			out.Payments = append(out.Payments, f)
 		}
 	}
-	for _, period := range result.Current.Forecast.Periods {
+	periods := result.Current.Forecast.Periods
+	if s.since() != s.Start {
+		history, e := forecast.Project(s.Start, s.End, s.Anchor, 0, nil, false)
+		if e != nil {
+			return Ledger{}, e
+		}
+		periods = history.Periods
+	}
+	for _, period := range periods {
 		row := SpendingPeriod{Start: period.Start, End: period.End}
 		for _, f := range s.Facts {
 			if f.Date >= row.Start && f.Date <= row.End && f.Confidence == "confirmed" && f.Yen != nil && *f.Yen > 0 {

@@ -58,7 +58,7 @@ func (s Snapshot) trial(q Shopping) (Advice, error) {
 	if q.Version != s.Version {
 		return Advice{}, ErrStale
 	}
-	if _, _, e := dates(q.Use, q.Payment); e != nil || q.Use < s.Start || q.Payment > s.End || q.Amount <= 0 {
+	if _, _, e := dates(q.Use, q.Payment); e != nil || q.Use < s.since() || q.Payment > s.End || q.Amount <= 0 {
 		return Advice{}, ErrCandidate
 	}
 	updated := clone(s)

@@ -95,7 +95,7 @@ func (s Snapshot) ParseCSV(input CSVInput) (CSVReview, error) {
 		if date == "" || value == "" {
 			confidence = "unknown"
 		}
-		if included == "true" && (confidence != "confirmed" || date > s.Start || s.AsOf == "") {
+		if included == "true" && (confidence != "confirmed" || date > s.since() || s.AsOf == "") {
 			return CSVReview{}, CSVProblem{line, "基準時点に含まれる確定取引か確認してください"}
 		}
 		idx := len(in.Rows)

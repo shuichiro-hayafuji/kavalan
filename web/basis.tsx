@@ -1,0 +1,330 @@
+import { useState, useEffect } from "react";
+import { post, yen, date, final, type Report } from "./api";
+
+type Balance = { AsOf: string; Yen: number; Source: string };
+type Item = {
+  ID: string;
+  Category: string;
+  Confidence: string;
+  Yen: number | null;
+  Date: string;
+  Evidence: { Source: string; Included: boolean };
+  Linked: boolean;
+};
+type View = {
+  Version: string;
+  Start: string;
+  End: string;
+  Balance: Balance;
+  Items: Item[] | null;
+};
+type Review = {
+  Version: string;
+  ID: string;
+  BeforeBalance: Balance;
+  AfterBalance: Balance;
+  Before: Report;
+  After: Report;
+  Items: Item[] | null;
+  PastPending: Item[] | null;
+};
+const amount = (f: Item) => (f.Yen === null ? "金額未確認" : yen(f.Yen));
+const jst = (s: string) =>
+  s ? new Date(Date.parse(s) + 9 * 3600000).toISOString().slice(0, 16) : "";
+export function Basis({ close }: { close: (saved: boolean) => void }) {
+  const [data, setData] = useState<View>();
+  const [timestamp, setTimestamp] = useState("");
+  const [value, setValue] = useState("");
+  const [source, setSource] = useState("");
+  const [status, setStatus] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<Review>();
+  const [operation, setOperation] = useState("");
+  useEffect(() => {
+    fetch("/v1/basis")
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then((v: View) => {
+        setTimestamp(jst(v.Balance.AsOf) || v.Start + "T00:00");
+        setValue(String(v.Balance.Yen));
+        setSource(v.Balance.Source);
+        setData(v);
+      })
+      .catch(() => setError("現在の残高を読み込めませんでした。"));
+  }, []);
+  const day = timestamp.slice(0, 10);
+  const items = data?.Items?.filter((f) => f.Date === day && !f.Linked) ?? [];
+  const missing = items.some(
+    (f) => f.Confidence === "confirmed" && !status[f.ID],
+  );
+  const run = async (action: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      const code = e instanceof Error ? e.message : "";
+      if (code === "409" || code === "422") setOperation("");
+      setError(
+        code === "409"
+          ? "家計が更新されました。画面を開き直してください。"
+          : code === "422"
+            ? "基準日時、残高、当日の明細の選択を確認してください。"
+            : "通信に失敗しました。もう一度お試しください。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const preview = () =>
+    run(async () => {
+      if (!data) return;
+      if (
+        day < data.Start ||
+        day > data.End ||
+        !value.trim() ||
+        !Number.isSafeInteger(Number(value)) ||
+        !source.trim() ||
+        missing
+      ) {
+        setError(
+          "対象期間内の日時、円単位の残高、根拠と明細の選択を確認してください。",
+        );
+        return;
+      }
+      const r = await post<Review>("facts/basis", {
+        Version: data.Version,
+        Balance: {
+          AsOf: timestamp + (timestamp.length === 16 ? ":00" : "") + "+09:00",
+          Yen: Number(value),
+          Source: source.trim(),
+        },
+        Status: status,
+      });
+      if (!r.ID) {
+        setError("変更はありません。");
+        return;
+      }
+      setReview(r);
+    });
+  const discard = async () => {
+    if (review) await post("facts/discard", { ID: review.ID });
+    setReview(undefined);
+  };
+  const confirm = () =>
+    run(async () => {
+      if (!review) return;
+      const id = operation || crypto.randomUUID();
+      setOperation(id);
+      await post("facts/confirm", {
+        Version: review.Version,
+        ID: review.ID,
+        OperationID: id,
+      });
+      close(true);
+    });
+  return (
+    <main className="intake">
+      <header>
+        <div>
+          <small>KAVALAN　/　DEMO</small>
+          <h1>基準残高を更新</h1>
+        </div>
+        <button
+          disabled={busy || !!operation}
+          onClick={() =>
+            run(async () => {
+              await discard();
+              close(false);
+            })
+          }
+        >
+          戻る
+        </button>
+      </header>
+      <div className="context">日本時間　・　架空データ専用</div>
+      <section key={review?.ID || "edit"}>
+        {data && (
+          <article>
+            <h2>現在の基準残高</h2>
+            <p>
+              {jst(data.Balance.AsOf).replace("T", " ")}
+              <br />
+              {yen(data.Balance.Yen)}
+              <br />
+              {data.Balance.Source}
+            </p>
+          </article>
+        )}
+        {!data ? (
+          <p>{error ? "読み込み失敗" : "読み込み中…"}</p>
+        ) : review ? (
+          <>
+            <article>
+              <h2>更新後の基準残高</h2>
+              <p>
+                {timestamp.replace("T", " ")}　{yen(review.AfterBalance.Yen)}
+                <br />
+                {review.AfterBalance.Source}
+              </p>
+              {review.Items?.map((f) => (
+                <p key={f.ID}>
+                  {f.Category}　{amount(f)}
+                  <br />
+                  {f.Evidence.Included
+                    ? "反映済み・二重に計上しません"
+                    : f.Confidence === "unknown"
+                      ? "未確認・試算対象外"
+                      : "これからの入出金に含めます"}
+                </p>
+              ))}
+              {!!review.PastPending?.length && (
+                <details open>
+                  <summary>
+                    基準日より前の未確定の予定（{review.PastPending.length}件）
+                  </summary>
+                  <p>
+                    今後の残高から除外します。未決済なら予定日を訂正してください。
+                  </p>
+                  {review.PastPending.map((f) => (
+                    <p key={f.ID}>
+                      {date(f.Date)}　{f.Category}　{amount(f)}
+                    </p>
+                  ))}
+                </details>
+              )}
+            </article>
+            <article>
+              <h2>予算込みの残高見込み</h2>
+              <p>
+                当期の日割り予算の残りは基準日以降に配分します。当期の一括予算で予定日を過ぎた未使用分は基準日に確保します。
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>日付</th>
+                    <th>更新前</th>
+                    <th>更新後</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from(
+                    new Set([
+                      day,
+                      ...review.After.Forecast.Periods.map((p) => p.End),
+                    ]),
+                  ).map((d) => (
+                    <tr key={d}>
+                      <th>{date(d)}</th>
+                      <td>{final(review.Before, d)}</td>
+                      <td>{final(review.After, d)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </article>
+          </>
+        ) : (
+          <>
+            <article>
+              <h2>新しい残高</h2>
+              <p>
+                {data.Start}から{data.End}
+                までの日時を指定します。基準日を進めた後も購入履歴は残ります。
+              </p>
+              <fieldset disabled={busy}>
+                <label>
+                  基準日時
+                  <input
+                    type="datetime-local"
+                    min={data.Start + "T00:00"}
+                    max={data.End + "T23:59"}
+                    value={timestamp}
+                    onChange={(e) => {
+                      setTimestamp(e.target.value);
+                      setStatus({});
+                    }}
+                  />
+                </label>
+                <label>
+                  口座残高（円）
+                  <input
+                    type="number"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                  />
+                </label>
+                <label>
+                  根拠
+                  <input
+                    value={source}
+                    placeholder="例　銀行アプリの残高"
+                    onChange={(e) => setSource(e.target.value)}
+                  />
+                </label>
+              </fieldset>
+            </article>
+            <article>
+              <h2>基準日当日の入出金</h2>
+              {!items.length && <p>当日の登録はありません。</p>}
+              {items.map((f) => (
+                <fieldset key={f.ID} disabled={busy}>
+                  <label>
+                    {f.Category}　{amount(f)}
+                    <small>
+                      {f.Evidence.Source}　
+                      {f.Evidence.Included ? "現在の残高に反映済み" : ""}
+                    </small>
+                    {f.Confidence === "confirmed" ? (
+                      <select
+                        value={status[f.ID] ?? ""}
+                        onChange={(e) =>
+                          setStatus({ ...status, [f.ID]: e.target.value })
+                        }
+                      >
+                        <option value="">選択してください</option>
+                        <option value="included">新しい残高に反映済み</option>
+                        <option value="pending">これから入出金</option>
+                      </select>
+                    ) : (
+                      <small>
+                        {f.Confidence === "estimated"
+                          ? "見込み・これからの入出金に含めます"
+                          : "未確認・試算対象外"}
+                      </small>
+                    )}
+                  </label>
+                </fieldset>
+              ))}
+            </article>
+          </>
+        )}
+      </section>
+      <footer>
+        {error && <p role="alert">{error}</p>}
+        {review ? (
+          <>
+            <button className="primary" disabled={busy} onClick={confirm}>
+              {operation ? "反映結果を確認" : "残高を更新"}
+            </button>
+            <button disabled={busy || !!operation} onClick={() => run(discard)}>
+              訂正する
+            </button>
+          </>
+        ) : (
+          <button
+            className="primary"
+            disabled={busy || !data || missing}
+            onClick={preview}
+          >
+            更新結果を確認
+          </button>
+        )}
+      </footer>
+    </main>
+  );
+}

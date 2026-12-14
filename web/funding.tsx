@@ -188,7 +188,8 @@ export function FundingEditor({
   const [result, setResult] = useState<Funding>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const last = (b: Budget) => (b.Mode === "dated" ? b.Payment : b.End);
+  const last = (b: Budget) =>
+    b.Mode === "dated" ? (b.Payment < start ? start : b.Payment) : b.End;
   const options = budgets.filter(
     (b) =>
       b.Mode !== "unknown" &&

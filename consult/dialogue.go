@@ -94,7 +94,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	if next == nil || s.Version == "" || strings.TrimSpace(question) == "" || len(question) > 16384 {
 		return Reply{}, ErrStep
 	}
-	turn := Turn{Question: question, Version: s.Version, Start: s.Start, End: s.End}
+	turn := Turn{Question: question, Version: s.Version, Start: s.since(), End: s.End}
 	reply := Reply{Version: s.Version}
 	for {
 		if err := ctx.Err(); err != nil {

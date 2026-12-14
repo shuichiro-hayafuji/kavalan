@@ -92,17 +92,20 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 	var changes []Change
 	for _, m := range q.Moves {
 		b, ok := budgets[m.BudgetID]
-		if !ok || b.End < s.Start || b.Start > s.End || m.Amount <= 0 || m.Amount > b.Limit-b.Spent || m.Fee < 0 || m.Fee > math.MaxInt64-m.Amount {
+		if !ok || b.End < s.since() || b.Start > s.End || m.Amount <= 0 || m.Amount > b.Limit-b.Spent || m.Fee < 0 || m.Fee > math.MaxInt64-m.Amount {
 			return FundingResult{}, ErrChange
 		}
 		delete(budgets, m.BudgetID)
 		last := b.End
 		if b.Mode == "dated" {
 			last = b.Payment
+			if s.ForecastStart != "" {
+				last = max(last, s.since())
+			}
 		} else if b.Mode != "daily" {
 			return FundingResult{}, ErrChange
 		}
-		if _, e := time.Parse(time.DateOnly, m.Payment); e != nil || last < s.Start || m.Payment <= last || m.Payment > s.End {
+		if _, e := time.Parse(time.DateOnly, m.Payment); e != nil || last < s.since() || m.Payment <= last || m.Payment > s.End {
 			return FundingResult{}, ErrChange
 		}
 		limit := b.Limit - m.Amount

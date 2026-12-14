@@ -291,7 +291,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {ledger.Periods.map((p) => (
+                  {review.After.Forecast.Periods.map((p) => (
                     <tr key={p.Start}>
                       <th>{date(p.End)}</th>
                       <td>{final(review.Before, p.End)}</td>

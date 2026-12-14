@@ -384,6 +384,7 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 			unchanged = append(unchanged, f)
 			continue
 		}
+		oldRow.Evidence.Included = s.Evidence[f.ID].Included
 		if !reflect.DeepEqual(f, oldRow.Fact) || s.Evidence[f.ID] != oldRow.Evidence {
 			return ScheduleReview{}, ErrConflict
 		}
@@ -405,6 +406,12 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 			review.Changes = append(review.Changes, change)
 		}
 		s.Facts = append(s.Facts, f)
+		if b.state.Evidence[f.ID].Included {
+			if !reflect.DeepEqual(change.Before, change.After) {
+				return ScheduleReview{}, ErrConflict
+			}
+			row.Evidence.Included = true
+		}
 		s.Evidence[f.ID] = row.Evidence
 	}
 	for _, row := range old.Rows {

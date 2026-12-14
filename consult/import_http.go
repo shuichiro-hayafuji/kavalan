@@ -19,6 +19,8 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 	var result any
 	var err error
 	switch req := input.(type) {
+	case *Rebase:
+		result, err = b.ReviewBasis(*req)
 	case *ScheduleInput:
 		result, err = b.ReviewSchedule(*req)
 	case *CSVInput:

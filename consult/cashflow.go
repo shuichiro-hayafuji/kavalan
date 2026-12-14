@@ -23,7 +23,7 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
-	required, err := forecast.Project(s.Start, s.End, s.Anchor, s.Opening, base, false)
+	required, err := forecast.Project(s.since(), s.End, s.Anchor, s.Opening, base, false)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -34,7 +34,7 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	}
 	current, err := s.scenario(base, nil, func(b Budget, date string, amount int64) {
 		e := CashEntry{Category: b.Category, Date: date, Confidence: "budget", Budget: true, Yen: &amount}
-		if date < s.Start || date > s.End {
+		if date < s.since() || date > s.End {
 			e.Reason = "期間外"
 		}
 		o.Entries = append(o.Entries, e)

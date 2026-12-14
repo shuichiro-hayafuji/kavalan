@@ -1,0 +1,161 @@
+package consult
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"testing"
+)
+
+func TestBasisRollAndHistory(t *testing.T) {
+	s := Snapshot{Start: "2032-03-15", End: "2032-05-14", Version: "v", Anchor: 15, Opening: 100, AsOf: "2032-03-15T00:00:00+09:00", BalanceSource: "初期",
+		Facts:     []Fact{{"old", "現金", "2032-03-16", yen(-6), "confirmed"}, {"expected", "給与", "2032-04-15", yen(30), "estimated"}, {"paid", "通信", "2032-04-16", yen(-5), "confirmed"}, {"due", "会費", "2032-04-16", yen(-4), "confirmed"}, {"new", "追加", "2032-04-16", yen(2), "estimated"}},
+		Budgets:   []Budget{{"old", "食費", "2032-03-15", "2032-04-14", 15, 6, "daily", ""}, {"current", "食費", "2032-04-15", "2032-05-14", 29, 0, "daily", ""}, {"home", "日用品", "2032-04-15", "2032-05-14", 9, 0, "dated", "2032-04-15"}},
+		Purchases: []Purchase{{"a", "old", "2032-03-16", "debit", "old", "昼食", 6}}}
+	backup := privateDir(t)
+	b, e := OpenLocalBook(privateDir(t), backup, s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := App(func(*http.Request, bool) (*Book, error) { return b, nil }, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/v1/basis", nil))
+	var data BalanceView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &data) != nil || len(data.Items) != 5 {
+		t.Fatal(w.Code)
+	}
+	in := Rebase{"v", Balance{"2032-04-15T16:00:00Z", yen(119), "銀行"}, map[string]string{"paid": "included", "due": "pending"}}
+	raw, _ := json.Marshal(in)
+	w = request(h, "facts/basis", string(raw))
+	var r RebaseReview
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.ID == "" || len(r.Items) != 3 || len(r.PastPending) != 1 || r.BeforeBalance.AsOf != s.AsOf || !reflect.DeepEqual(b.Snapshot(), s) {
+		t.Fatal("preview", w.Code)
+	}
+	if r.After.Forecast.Days[0].Closing != 107 || r.After.Forecast.Days[28].Closing != 79 {
+		t.Fatal(r.After.Forecast.Days[0], r.After.Forecast.Days[28])
+	}
+	if _, e = b.Import(ConfirmImport{r.ID, r.Version, "save"}); e != nil {
+		t.Fatal(e)
+	}
+	recovered := openTest(t, privateDir(t), backup)
+	current := recovered.Snapshot()
+	o, e := current.Cashflow()
+	if e != nil || o.Required.Days[0].Date != "2032-04-16" || o.Required.Days[0].Closing != 117 || o.Required.Excluded["fact/paid"] != "基準残高に反映済み" || o.Required.Excluded["fact/old"] != "期間外" {
+		t.Fatal("basis", e)
+	}
+	l, e := current.Ledger()
+	if e != nil || len(l.Periods) != 2 || l.Periods[0].Purchases != 6 || l.Periods[1].Purchases != 0 {
+		t.Fatal(e)
+	}
+	if _, e = recovered.ReviewBasis(in); !errors.Is(e, ErrStale) {
+		t.Fatal(e)
+	}
+	in.Version = current.Version
+	if r, e := recovered.ReviewBasis(in); e != nil || r.ID != "" {
+		t.Fatal("repeat", e)
+	}
+	in.Status["paid"] = "pending"
+	if r, e := recovered.ReviewBasis(in); e != nil || r.ID == "" || r.After.Forecast.Days[0].Closing != 102 {
+		t.Fatal("pending", e)
+	}
+}
+
+func TestBasisRequiresExplicitStatus(t *testing.T) {
+	b := testBook(t)
+	for _, v := range []map[string]string{nil, {"a": "yes"}, {"a": "included", "b": "pending"}, {"a": "pending", "c": "included"}} {
+		if _, e := b.ReviewBasis(Rebase{"v1", Balance{"2032-02-13T17:00:00+09:00", yen(10), "銀行"}, v}); !errors.Is(e, ErrCandidate) {
+			t.Fatal(e, v)
+		}
+	}
+	for _, d := range []string{"2032-02-12", "2032-02-17", "invalid"} {
+		if _, e := b.ReviewBasis(Rebase{"v1", Balance{d + "T00:00:00+09:00", yen(10), "銀行"}, nil}); !errors.Is(e, ErrCandidate) {
+			t.Fatal(e)
+		}
+	}
+}
+func TestBasisPreservesManagedBill(t *testing.T) {
+	b := spendingBook(t)
+	bill := Bill{Card: "X", Payment: "2032-02-15", Amount: 9, Confirmed: true}
+	r, e := b.ReviewSchedule(ScheduleInput{Version: b.Snapshot().Version, Bills: []Bill{bill}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	v, e := b.Import(ConfirmImport{r.ID, r.Version, "a"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	br, e := b.ReviewBasis(Rebase{v.Version, Balance{"2032-02-15T13:00:00+09:00", yen(40), "銀行"}, map[string]string{"bill/X/2032-02": "included"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	v, e = b.Import(ConfirmImport{br.ID, br.Version, "b"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	r, e = b.ReviewSchedule(ScheduleInput{Version: v.Version, Bills: []Bill{{Card: "Y", Payment: "2032-02-16", Amount: 8}}})
+	if e != nil || r.After.Forecast.Excluded["fact/bill/X/2032-02"] != "基準残高に反映済み" {
+		t.Fatal(e)
+	}
+}
+
+func TestBasisSurvivesOverlappingCSV(t *testing.T) {
+	b := testBook(t)
+	rows, e := b.Snapshot().ParseCSV(CSVInput{"v1", header + bank})
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := rows.Rows[0].Candidate
+	c.Select = true
+	r, e := b.ReviewFacts(Intake{Version: "v1", Rows: []Candidate{c}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	saved, e := b.Import(ConfirmImport{r.ID, r.Version, "bank"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	br, e := b.ReviewBasis(Rebase{saved.Version, Balance{"2032-02-15T12:00:00+09:00", yen(50), "口座"}, map[string]string{c.Fact.ID: "included"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	saved, e = b.Import(ConfirmImport{br.ID, br.Version, "balance"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	again, e := b.Snapshot().ParseCSV(CSVInput{saved.Version, header + bank})
+	if e != nil || again.Rows[0].Status != "registered" || !again.Rows[0].Candidate.Evidence.Included {
+		t.Fatal("重複取込", e)
+	}
+	r, e = b.ReviewFacts(Intake{Version: saved.Version, Rows: []Candidate{c}})
+	if e != nil || r.ID != "" {
+		t.Fatal("再計上", e)
+	}
+}
+
+func TestBasisLinkedCSV(t *testing.T) {
+	b := spendingBook(t)
+	bill := Bill{Card: "A", Payment: "2032-02-15", Confirmed: true, Amount: 7}
+	r, e := b.ReviewSchedule(ScheduleInput{Version: b.Snapshot().Version, Bills: []Bill{bill}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	v, e := b.Import(ConfirmImport{r.ID, r.Version, "new"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	br, e := b.ReviewBasis(Rebase{v.Version, Balance{"2032-02-15T12:00:00+09:00", yen(100), "残高"}, map[string]string{"bill/A/2032-02": "included"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	v, e = b.Import(ConfirmImport{br.ID, br.Version, "balance"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := Candidate{Fact: Fact{"csv/test", "銀行", "2032-02-15", yen(-7), "confirmed"}, Evidence: Evidence{Source: "明細"}, Select: true}
+	rr, e := b.ReviewFacts(Intake{Version: v.Version, Rows: []Candidate{c}, Decisions: []Decision{{"csv/test", "bill/A/2032-02", "same"}}})
+	if e != nil || !reflect.DeepEqual(rr.Before.Forecast.Days, rr.After.Forecast.Days) {
+		t.Fatal("二重計上", e)
+	}
+}

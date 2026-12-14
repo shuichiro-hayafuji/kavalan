@@ -10,6 +10,7 @@ import (
 )
 
 type Snapshot struct {
+	ForecastStart       string
 	Policies            map[string]string
 	Purchases           []Purchase
 	decisions           map[string]bool
@@ -123,7 +124,7 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(
 		}
 		seen[b.ID] = true
 		if n, ok := limits[b.ID]; ok {
-			if b.End < s.Start || b.Start > s.End || n < b.Spent || (b.Mode == "dated" && b.Payment < s.Start) {
+			if b.End < s.since() || b.Start > s.End || n < b.Spent || (b.Mode == "dated" && b.Payment < s.since() && s.ForecastStart == "") {
 				return Scenario{}, ErrChange
 			}
 			b.Limit = n
@@ -145,16 +146,20 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(
 			if _, e := time.Parse(time.DateOnly, b.Payment); e != nil || b.Payment < b.Start {
 				return Scenario{}, errors.New("支払日が不正です")
 			}
-			post(b.Payment, remaining)
+			payment := b.Payment
+			if s.ForecastStart != "" && payment < s.since() && b.End >= s.since() {
+				payment = s.since()
+			}
+			post(payment, remaining)
 		case "daily":
 			if b.Payment != "" {
 				return Scenario{}, errors.New("日割りと支払日が重複しています")
 			}
-			if b.End < s.Start || b.Start > s.End {
+			if b.End < s.since() || b.Start > s.End {
 				continue
 			}
-			if b.Start < s.Start {
-				from, _ = time.Parse(time.DateOnly, s.Start)
+			if b.Start < s.since() {
+				from, _ = time.Parse(time.DateOnly, s.since())
 			}
 			days := int64(to.Sub(from)/(24*time.Hour)) + 1
 			for i := int64(0); i < days; i++ {
@@ -168,7 +173,7 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(
 			if b.Payment != "" {
 				return Scenario{}, errors.New("未配分の支払日が指定されています")
 			}
-			if b.Start <= s.End && b.End >= s.Start && remaining > 0 {
+			if b.Start <= s.End && b.End >= s.since() && remaining > 0 {
 				undated[b.ID] = remaining
 			}
 		default:
@@ -178,7 +183,7 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(
 	if len(limits) > 0 {
 		return Scenario{}, ErrChange
 	}
-	report, err := forecast.Project(s.Start, s.End, s.Anchor, s.Opening, events, true)
+	report, err := forecast.Project(s.since(), s.End, s.Anchor, s.Opening, events, true)
 	return Scenario{Forecast: report, Undated: undated}, err
 }
 
@@ -192,7 +197,7 @@ func (s Snapshot) explain(r forecast.Report) {
 			r.Excluded["fact/"+f.ID] = "基準残高に反映済み"
 			continue
 		}
-		if f.Confidence == "unknown" && f.Yen != nil && f.Date >= s.Start && f.Date <= s.End {
+		if f.Confidence == "unknown" && f.Yen != nil && f.Date >= s.since() && f.Date <= s.End {
 			r.Excluded["fact/"+f.ID] = "確認待ち"
 		}
 	}
@@ -204,7 +209,7 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 	if err != nil {
 		return Comparison{}, err
 	}
-	required, err := forecast.Project(s.Start, s.End, s.Anchor, s.Opening, events, false)
+	required, err := forecast.Project(s.since(), s.End, s.Anchor, s.Opening, events, false)
 	if err != nil {
 		return Comparison{}, err
 	}
