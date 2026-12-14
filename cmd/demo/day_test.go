@@ -118,3 +118,79 @@ func TestDayOptIn(t *testing.T) {
 		t.Fatal("unexpected read")
 	}
 }
+
+func TestTaskToSchedule(t *testing.T) {
+	h := newDayHandler(nil)
+	call := func(path string, in dayInput, status int, out any) {
+		t.Helper()
+		b, _ := json.Marshal(in)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/day/"+path, bytes.NewReader(b)))
+		if w.Code != status {
+			t.Fatalf("%s: %d want %d", path, w.Code, status)
+		}
+		if out != nil && json.Unmarshal(w.Body.Bytes(), out) != nil {
+			t.Fatal("response")
+		}
+	}
+	task := dayInput{Key: "task-demo-0000001", Task: &taskInput{Title: "fixture"}}
+	var options []msgraph.DemoTask
+	call("task", task, 200, &options)
+	call("task", task, 200, &options)
+	if len(options) != 1 || options[0].Due != "" {
+		t.Fatal(options)
+	}
+	first := options[0]
+	task.Task.Due = "2032-03-20"
+	call("task", task, 409, nil)
+	task.Key = "task-demo-0000002"
+	call("task", task, 200, &options)
+	if len(options) != 2 || options[0].Due+options[1].Due != "2032-03-20" {
+		t.Fatal(options)
+	}
+	var days map[string]msgraph.DayStatus
+	call("history", dayInput{}, 200, &days)
+	if len(days) != 0 {
+		t.Fatal("deadline created event")
+	}
+	var draft struct {
+		Key     string
+		Preview msgraph.Preview
+	}
+	in := dayInput{Day: dayplan.Day{Date: "2032-03-15", Free: []dayplan.Slot{{Start: 540, End: 660}}, Activities: []dayplan.Activity{
+		{Title: "fixture", Priority: dayplan.Low, Minutes: 30},
+		{Title: "meeting", Priority: dayplan.High, Fixed: &dayplan.Slot{Start: 570, End: 600}},
+	}}, Links: map[string]string{"fixture": "invalid"}}
+	call("preview", in, 409, nil)
+	in.Links["fixture"] = first.ID
+	call("preview", in, 200, &draft)
+	if len(draft.Preview.Review.Events) != 2 || len(draft.Preview.Review.Delete) != 0 {
+		t.Fatal("schedule")
+	}
+	call("confirm", dayInput{Key: draft.Key, Digest: draft.Preview.Digest}, 200, &days)
+	call("task-options", dayInput{}, 200, &options)
+	if len(options) != 2 {
+		t.Fatal("automatic removal")
+	}
+	in.Day.Date = "2032-03-16"
+	call("preview", in, 200, &draft)
+	placements := []dayplan.Placement{}
+	call("preview", dayInput{Key: draft.Key, Edits: &placements}, 200, &draft)
+	if len(draft.Preview.Review.Delete) != 1 || draft.Preview.Review.Delete[0].TaskID != first.ID {
+		t.Fatal("wrong deletion")
+	}
+	confirm := dayInput{Key: draft.Key, Digest: draft.Preview.Digest}
+	call("confirm", confirm, 409, nil)
+	call("task-options", dayInput{}, 200, &options)
+	if len(options) != 2 {
+		t.Fatal("premature removal")
+	}
+	confirm.DeleteIDs = []string{first.ID}
+	call("confirm", confirm, 200, &days)
+	call("confirm", confirm, 200, &days)
+	call("task-options", dayInput{}, 200, &options)
+	if len(options) != 1 || options[0].ID == first.ID || days[draft.Key].Events.Deletes[0] != msgraph.Confirmed {
+		t.Fatal("cleanup")
+	}
+	call("preview", in, 409, nil)
+}

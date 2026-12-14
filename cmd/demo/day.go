@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -15,7 +16,11 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 )
 
+type taskInput struct{ Title, Due string }
 type dayInput struct {
+	DeleteIDs       []string
+	Task            *taskInput
+	Links           map[string]string
 	Day             dayplan.Day
 	Key, Digest, ID string
 	Missed          bool
@@ -43,6 +48,25 @@ func newDayHandler(balances func(string) map[string]int64) http.Handler {
 		defer mu.Unlock()
 		var response any
 		switch strings.TrimPrefix(r.URL.Path, "/v1/day/") {
+		case "task":
+			if in.Task == nil || strings.TrimSpace(in.Task.Title) == "" {
+				w.WriteHeader(422)
+				return
+			}
+			entry := msgraph.Entry{OperationID: in.Key, Title: strings.TrimSpace(in.Task.Title), Due: in.Task.Due}
+			batch := msgraph.Batch{Key: in.Key, Kind: msgraph.Task, TargetID: targets.ToDo.ID, Entries: []msgraph.Entry{entry}}
+			if err := q.Confirm(batch); err != nil {
+				w.WriteHeader(409)
+				return
+			}
+			report, err := q.Resume(r.Context(), c, in.Key)
+			if err != nil || report.Writes[0].Outcome != msgraph.Confirmed {
+				w.WriteHeader(503)
+				return
+			}
+			response = c.DemoTasks()
+		case "task-options":
+			response = c.DemoTasks()
 		case "preferences":
 			p, err := q.Preferences()
 			if err != nil {
@@ -92,12 +116,35 @@ func newDayHandler(balances func(string) map[string]int64) http.Handler {
 					id := sha256.Sum256([]byte(a.Title))
 					a.ID = hex.EncodeToString(id[:])
 				}
+				sources := map[string][]dayplan.Source{}
+				if len(in.Links) > 0 {
+					tasks := map[string]msgraph.DemoTask{}
+					for _, task := range c.DemoTasks() {
+						tasks[task.ID] = task
+					}
+					for _, a := range in.Day.Activities {
+						id, linked := in.Links[a.Title]
+						if !linked {
+							continue
+						}
+						t, ok := tasks[id]
+						if !ok || t.Title != a.Title || t.Due != a.Due {
+							w.WriteHeader(409)
+							return
+						}
+						sources[a.ID] = []dayplan.Source{{ListID: targets.ToDo.ID, TaskID: t.ID, Title: t.Title, Revision: t.Revision}}
+					}
+					if len(sources) != len(in.Links) {
+						w.WriteHeader(422)
+						return
+					}
+				}
 				var b [16]byte
 				if _, err := rand.Read(b[:]); err != nil {
 					w.WriteHeader(500)
 					return
 				}
-				d = msgraph.DayDraft{Day: in.Day, History: h, Preferences: prefs, Calendar: targets.Calendar, List: targets.ToDo, Key: hex.EncodeToString(b[:])}
+				d = msgraph.DayDraft{Day: in.Day, Sources: sources, History: h, Preferences: prefs, Calendar: targets.Calendar, List: targets.ToDo, Key: hex.EncodeToString(b[:])}
 			} else {
 				var ok bool
 				d, ok = drafts[in.Key]
@@ -158,7 +205,16 @@ func newDayHandler(balances func(string) map[string]int64) http.Handler {
 			}
 		case "confirm":
 			d, ok := drafts[in.Key]
-			if !ok || q.ConfirmDay(d, in.Digest) != nil {
+			if !ok {
+				w.WriteHeader(409)
+				return
+			}
+			p, err := d.Preview()
+			var ids []string
+			for _, v := range p.Review.Delete {
+				ids = append(ids, v.TaskID)
+			}
+			if err != nil || !slices.Equal(ids, in.DeleteIDs) || q.ConfirmDay(d, in.Digest) != nil {
 				w.WriteHeader(409)
 				return
 			}

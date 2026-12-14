@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -66,12 +67,55 @@ func (s *simulation) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, ErrConflict
 		}
 		v.ID = digest(v)
-		body, _ = json.Marshal(v)
+		body, _ = json.Marshal(struct {
+			item
+			Revision string `json:"@odata.etag"`
+		}{v, "demo-" + v.ID})
 		s.items[path+"/"+v.ID] = body
 		status = 201
+	case r.Method == "DELETE" && strings.HasPrefix(path, lists+"/tasks/tasks/") && s.items[path] != nil:
+		delete(s.items, path)
+		status = 204
 	case r.Method == "GET" && s.items[path] != nil:
 		status = 200
 		body = s.items[path]
 	}
 	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}, Request: r}, nil
+}
+
+// DemoTasks は予定化する模擬タスクの選択専用。実アカウントでは使用できない。
+type DemoTask struct{ ID, Title, Due, Revision string }
+
+func (c *Client) DemoTasks() []DemoTask {
+	s, ok := c.http.Transport.(*simulation)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []DemoTask{}
+	for path, data := range s.items {
+		if !strings.HasPrefix(path, lists+"/tasks/tasks/") {
+			continue
+		}
+		var v struct {
+			item
+			Revision string `json:"@odata.etag"`
+		}
+		if json.Unmarshal(data, &v) != nil {
+			continue
+		}
+		t := DemoTask{ID: v.ID, Title: v.Title, Revision: v.Revision}
+		if v.Due != nil {
+			t.Due = strings.SplitN(v.Due.DateTime, "T", 2)[0]
+		}
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Title == out[j].Title {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Title < out[j].Title
+	})
+	return out
 }

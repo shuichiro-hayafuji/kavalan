@@ -1,3 +1,4 @@
+import { DayTasks } from "./daytasks";
 import { DayPreferences, RuleSummary, type Applied } from "./daypreferences";
 import { ActivityBudget } from "./activitybudget";
 import { useState, useEffect } from "react";
@@ -6,6 +7,7 @@ import "./dayplanner.css";
 
 type Slot = { Start: number; End: number };
 type Row = {
+  SourceID?: string;
   Title: string;
   Priority: string;
   Minutes: number;
@@ -18,11 +20,15 @@ type Preview = {
   Date: string;
   Digest: string;
   Plan: { Decisions: Decision[] };
-  Review: { Events: Decision[]; Create: Row[] | null };
+  Review: {
+    Delete: { TaskID: string; Title: string }[] | null;
+    Events: Decision[];
+    Create: Row[] | null;
+  };
 };
 type Draft = { Key: string; Preview: Preview };
 type Edit = { slot: Slot; active: boolean; keep: boolean };
-type Report = { Writes: { Outcome: string }[] };
+type Report = { Deletes: string[] | null; Writes: { Outcome: string }[] };
 type Days = Record<
   string,
   {
@@ -225,6 +231,12 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
         setDays(d);
         setHistory(true);
         if (action === "confirm") {
+          const deleted = draft?.Preview.Review.Delete ?? [];
+          setRows((current) =>
+            current.filter(
+              (r) => !deleted.some((v) => v.TaskID === r.SourceID),
+            ),
+          );
           setDraft(undefined);
           setEdits({});
           setEditing(false);
@@ -284,7 +296,7 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
         </button>
       </header>
       <div className="context">
-        <span>架空データ・外部送信なし</span>
+        <span>架空データ・予定とタスクは模擬登録</span>
         <button
           disabled={busy}
           onClick={() => {
@@ -343,6 +355,14 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
                         </label>
                       </div>
                     ))}
+                    {s.Preview.Review.Delete?.map((t, i) => (
+                      <p key={t.TaskID}>
+                        To Do　{t.Title} ・{" "}
+                        {s.Events.Deletes?.[i] === "confirmed"
+                          ? "模擬削除済み"
+                          : "削除保留"}
+                      </p>
+                    ))}
                     {s.Preview.Review.Create?.map((v, i) => (
                       <p key={i}>
                         To Do　{v.Title} ・{" "}
@@ -357,6 +377,16 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
             </>
           ) : !draft ? (
             <>
+              <DayTasks
+                lock={setBusy}
+                used={rows.map((r) => r.Title.trim())}
+                add={(t) =>
+                  setRows([
+                    ...rows,
+                    { ...blank(t.Title), Due: t.Due, SourceID: t.ID },
+                  ])
+                }
+              />
               <DayInput
                 ai={ai}
                 apply={(v) => {
@@ -416,10 +446,17 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
               </small>
               {rows.map((r, i) => (
                 <article key={i}>
+                  {r.SourceID && (
+                    <small>
+                      To Do ・ {r.SourceID.slice(0, 8)}
+                      （この欄から外しても元のタスクは残ります）
+                    </small>
+                  )}
                   <div className="day-pair">
                     <input
                       aria-label={"活動名" + (i + 1)}
                       placeholder="活動名"
+                      readOnly={!!r.SourceID}
                       value={r.Title}
                       onChange={(e) => update(i, { Title: e.target.value })}
                     />
@@ -473,6 +510,7 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
                       <input
                         type="date"
                         value={r.Due}
+                        readOnly={!!r.SourceID}
                         onChange={(e) => update(i, { Due: e.target.value })}
                       />
                     </label>
@@ -513,7 +551,10 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
                           />
                         ) : (
                           initial.includes(v.ID) &&
-                          v.Priority === "medium" && (
+                          v.Priority === "medium" &&
+                          !rows.some(
+                            (r) => r.Title === v.Title && r.SourceID,
+                          ) && (
                             <label>
                               <input
                                 type="checkbox"
@@ -551,15 +592,23 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
                       setEditing(true);
                     }}
                   />
-                  <h2>To Do に残す活動</h2>
+                  <h2>To Do に新しく残す活動</h2>
                   <p>
                     {draft.Preview.Review.Create?.map((v) => v.Title).join(
                       "、",
                     ) || "なし"}
                   </p>
-                  <small>
-                    削除対象なし。確定しても実際の予定表やタスクは変更されません。
-                  </small>
+                  <small>実際の予定表やタスクは変更されません。</small>
+                  <h2>To Do から削除するタスク</h2>
+                  {draft.Preview.Review.Delete?.length ? (
+                    draft.Preview.Review.Delete.map((t) => (
+                      <p key={t.TaskID}>
+                        {t.Title} ・ {t.TaskID.slice(0, 8)}
+                      </p>
+                    ))
+                  ) : (
+                    <p>なし</p>
+                  )}
                   <button onClick={() => setEditing(true)}>
                     時間・採用を調整
                   </button>
@@ -587,16 +636,22 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
             onClick={() => {
               if (!draft)
                 run("preview", {
+                  Links: Object.fromEntries(
+                    rows
+                      .filter((r) => r.SourceID)
+                      .map((r) => [r.Title, r.SourceID]),
+                  ),
                   Day: {
                     Date: date,
                     Free: [...free].sort((a, b) => a.Start - b.Start),
-                    Activities: rows,
+                    Activities: rows.map(({ SourceID, ...row }) => row),
                   },
                 });
               else if (editing) revise();
               else
                 run("confirm", {
                   Key: draft.Key,
+                  DeleteIDs: draft.Preview.Review.Delete?.map((t) => t.TaskID),
                   Digest: draft.Preview.Digest,
                 });
             }}
@@ -607,7 +662,9 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
                 ? "予定案を作る"
                 : editing
                   ? "調整した案を確認"
-                  : "この内容で確定（デモ）"}
+                  : draft.Preview.Review.Delete?.length
+                    ? "予定登録とタスク削除を確定（デモ）"
+                    : "この内容で確定（デモ）"}
           </button>
         </div>
       )}
