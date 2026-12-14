@@ -1,0 +1,25 @@
+type Period = { FirstGap: string; MaxGap: number };
+export type Report = {
+  Forecast: { Days: { Closing: number }[]; Periods: Period[] };
+};
+export const yen = (n: number) => n.toLocaleString("ja-JP") + "円";
+export const date = (s: string) =>
+  s ? Number(s.slice(5, 7)) + "月" + Number(s.slice(8)) + "日" : "なし";
+export const final = (r: Report) => yen(r.Forecast.Days.at(-1)!.Closing);
+export const gap = (r: Report) => r.Forecast.Periods[0];
+export async function post<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch("/v1/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    if (path === "facts/csv" && res.status === 422) {
+      const problem = await res.json();
+      if (problem.Line)
+        throw new Error("CSV:" + problem.Line + "行目　" + problem.Reason);
+    }
+    throw new Error(String(res.status));
+  }
+  return res.json();
+}

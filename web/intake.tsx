@@ -1,0 +1,455 @@
+import { useState, useRef } from "react";
+import { post, final, gap, type Report, yen } from "./api";
+import "./intake.css";
+
+type Fact = {
+  ID: string;
+  Category: string;
+  Date: string;
+  Yen: number | null;
+  Confidence: string;
+};
+type Candidate = {
+  Fact: Fact;
+  Select: boolean;
+  Distinct: boolean;
+  Evidence: { Source: string; Included: boolean };
+};
+type Row = {
+  Status: "new" | "updated" | "registered" | "review";
+  Candidate: Candidate;
+  Before: Fact | null;
+  Matches: string[] | null;
+};
+type Batch = { Rows: Row[]; Version: string; Lines: number[] };
+type Review = {
+  ID: string;
+  Before: Report;
+  After: Report;
+  Rows: Row[];
+  Version: string;
+};
+type Pending = { ID: string; Version: string; OperationID: string };
+
+const sample = `kind,source,id,date,yen,category,confidence,included
+bank,sample,A1,2032-03-20,9600,臨時収入,estimated,false
+card_payment,card,B2,2032-04-10,-2300,通信費,confirmed,false
+bank,sample,A3,2032-04-10,-2300,カード引落,confirmed,false`;
+const confidence = (f: Fact) =>
+  f.Confidence === "confirmed"
+    ? "確定"
+    : f.Confidence === "estimated"
+      ? "見込み"
+      : "未確認";
+const excluded = (c: Candidate) =>
+  c.Evidence.Included
+    ? "残高に反映済み"
+    : c.Fact.Confidence === "unknown"
+      ? "未確認のため試算対象外"
+      : c.Fact.Date < "2032-03-15" || c.Fact.Date > "2032-04-14"
+        ? "期間外のため試算対象外"
+        : "";
+const labels = {
+  new: "新規",
+  updated: "更新",
+  registered: "登録済み",
+  review: "要確認",
+};
+const format = (v: number | null) => (v === null ? "未確認" : yen(v));
+const problem = (e: unknown) => {
+  if (e instanceof Error) {
+    if (e.message === "409")
+      return "家計が更新されました。ファイルを読み直してください。";
+    if (e.message === "422")
+      return "共通CSVの列、日付、金額を確認してください。";
+    if (e.message === "429") return "確認待ちの候補が上限に達しました。";
+    if (e.message.startsWith("CSV:")) return e.message.slice(4);
+  }
+  return "処理に失敗しました。もう一度お試しください。";
+};
+
+export function Intake({ close }: { close: (changed: boolean) => void }) {
+  const [batch, setBatch] = useState<Batch>();
+  const [review, setReview] = useState<Review>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const [pending, setPending] = useState<Pending>();
+  const input = useRef<HTMLInputElement>(null);
+  const selected = batch?.Rows.filter((r) => r.Candidate.Select) ?? [];
+  const invalid = selected.some(
+    ({ Candidate: c }) =>
+      !c.Fact.ID ||
+      !c.Fact.Category.trim() ||
+      (c.Fact.Yen !== null && !Number.isSafeInteger(c.Fact.Yen)) ||
+      (c.Fact.Confidence !== "unknown" &&
+        (!c.Fact.Date || c.Fact.Yen === null)),
+  );
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setError(problem(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function read(file?: File) {
+    return run(async () => {
+      if (file && file.size > 262144)
+        throw new Error("CSV:256 KiB以内のファイルを選んでください。");
+      const CSV = file
+        ? new TextDecoder("utf-8", { fatal: true }).decode(
+            await file.arrayBuffer(),
+          )
+        : sample;
+      const { Version } = await post<{ Version: string }>("consult/query", {
+        Kind: "budgets",
+        Start: "2032-03-15",
+        End: "2032-04-14",
+      });
+      const data = await post<Batch>("facts/csv", { Version, CSV });
+      setBatch(data);
+    });
+  }
+  function edit(
+    index: number,
+    update: Partial<Candidate>,
+    fact: Partial<Fact> = {},
+  ) {
+    if (!batch) return;
+    setBatch({
+      ...batch,
+      Rows: batch.Rows.map((r, i) =>
+        i !== index
+          ? r
+          : {
+              ...r,
+              Candidate: {
+                ...r.Candidate,
+                ...update,
+                ...(Object.keys(fact).length ? { Distinct: false } : {}),
+                Fact: { ...r.Candidate.Fact, ...fact },
+              },
+            },
+      ),
+    });
+    setError("");
+  }
+  async function discard() {
+    if (review?.ID) await post("facts/discard", { ID: review.ID });
+    setReview(undefined);
+  }
+  function preview() {
+    return run(async () => {
+      if (!batch) return;
+      const data = await post<Review>("facts/review", {
+        Version: batch.Version,
+        Rows: selected.map((r) => r.Candidate),
+      });
+      if (!data.ID) {
+        const matches = data.Rows.filter((r) => r.Status === "review");
+        if (matches.length) {
+          setBatch({
+            ...batch,
+            Rows: batch.Rows.map(
+              (r) =>
+                matches.find(
+                  (m) => m.Candidate.Fact.ID === r.Candidate.Fact.ID,
+                ) ?? r,
+            ),
+          });
+          setError(
+            "同日同額の明細があります。重複する行を外すか、別の取引か確認してください。",
+          );
+        } else setError("反映する変更はありません。");
+        return;
+      }
+      setReview(data);
+    });
+  }
+  function confirm() {
+    return run(async () => {
+      if (!review) return;
+      const token = pending ?? {
+        ID: review.ID,
+        Version: review.Version,
+        OperationID: crypto.randomUUID(),
+      };
+      setPending(token);
+      try {
+        const saved = await post<{ Count: number; Current: Report }>(
+          "facts/confirm",
+          token,
+        );
+        setDone(
+          saved.Count +
+            "件を反映しました。4月14日の残高見込みは" +
+            final(saved.Current) +
+            "です。",
+        );
+        setReview(undefined);
+        setBatch(undefined);
+        setPending(undefined);
+      } catch (e) {
+        if (e instanceof Error && ["409", "422"].includes(e.message)) {
+          setPending(undefined);
+          setReview(undefined);
+          setBatch(undefined);
+        }
+        throw e;
+      }
+    });
+  }
+  return (
+    <main className="intake">
+      <header>
+        <div>
+          <small>KAVALAN　/　DEMO</small>
+          <h1>入出金の取り込み</h1>
+        </div>
+        <button
+          disabled={busy || !!pending}
+          onClick={() =>
+            run(async () => {
+              await discard();
+              close(!!done);
+            })
+          }
+        >
+          相談に戻る
+        </button>
+      </header>
+      <div className="context">2032年3月15日〜4月14日　・　架空データ専用</div>
+      <section key={review?.ID || done || (batch ? "rows" : "choose")}>
+        {done ? (
+          <article>
+            <h2>取り込み完了</h2>
+            <p>{done}</p>
+            <button className="primary" onClick={() => close(true)}>
+              予算を相談する
+            </button>
+          </article>
+        ) : !batch ? (
+          <article>
+            <h2>明細を選ぶ</h2>
+            <p>共通形式のCSVを使います。デモ用のデータだけを選んでください。</p>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => input.current?.click()}
+            >
+              CSVファイルを選ぶ
+            </button>
+            <input
+              type="file"
+              hidden
+              ref={input}
+              accept=".csv,text/csv"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) read(file);
+                e.target.value = "";
+              }}
+            />
+            <button disabled={busy} onClick={() => read()}>
+              サンプルで試す
+            </button>
+          </article>
+        ) : review ? (
+          <article>
+            <h2>反映前の確認</h2>
+            {review.Rows.map(({ Candidate: c, Before: b }) => (
+              <p key={c.Fact.ID}>
+                {c.Fact.Category}　{c.Fact.Date || "日付未確認"}
+                <br />
+                {b ? format(b.Yen) + " → " : ""}
+                {format(c.Fact.Yen)}
+                {" ・ " + confidence(c.Fact)}
+                {excluded(c) && <small>（{excluded(c)}）</small>}
+              </p>
+            ))}
+            <table>
+              <thead>
+                <tr>
+                  <th>項目</th>
+                  <th>反映前</th>
+                  <th>反映後</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th>最大不足額</th>
+                  <td>{yen(gap(review.Before).MaxGap)}</td>
+                  <td>{yen(gap(review.After).MaxGap)}</td>
+                </tr>
+                <tr>
+                  <th>4月14日残高</th>
+                  <td>{final(review.Before)}</td>
+                  <td>{final(review.After)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </article>
+        ) : (
+          <>
+            <h2>取り込む行を選択</h2>
+            <small>入金は正、出金は負の金額を入力してください。</small>
+            {batch.Rows.map(
+              ({ Candidate: c, Status: status, Before, Matches }, i) => {
+                const f = c.Fact,
+                  locked = status === "registered" || !f.ID || busy;
+                return (
+                  <article key={i}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        disabled={locked}
+                        checked={c.Select}
+                        onChange={(e) => edit(i, { Select: e.target.checked })}
+                      />
+                      {batch.Lines[i]}行目　{f.Category}
+                      <strong>{labels[status]}</strong>
+                    </label>
+                    <small className="row-meta">
+                      <span>
+                        {c.Evidence.Source.replace(/^bank\//, "銀行・").replace(
+                          /^card_payment\//,
+                          "カード・",
+                        )}
+                      </span>
+                      <span>{confidence(f)}</span>
+                    </small>
+                    <div className="payment">
+                      <span>{f.Date || "日付未確認"}</span>
+                      <b>{format(f.Yen)}</b>
+                    </div>
+                    {excluded(c) && <small>{excluded(c)}</small>}
+                    {Before && status === "updated" && (
+                      <p>
+                        登録内容　{Before.Date}　{format(Before.Yen)}
+                      </p>
+                    )}
+                    {!f.ID ? (
+                      <p>取引IDがないため、元のファイルを確認してください。</p>
+                    ) : (
+                      !!Matches?.length && (
+                        <p>
+                          同日同額の候補です。カード請求と口座引落が同じ支払いなら片方だけを選んでください。
+                        </p>
+                      )
+                    )}
+                    {c.Select && (
+                      <fieldset disabled={locked}>
+                        <label>
+                          費目
+                          <input
+                            value={f.Category}
+                            onChange={(e) =>
+                              edit(i, {}, { Category: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          日付
+                          <input
+                            type="date"
+                            value={f.Date}
+                            onChange={(e) =>
+                              edit(i, {}, { Date: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          金額（円）
+                          <input
+                            type="number"
+                            value={f.Yen ?? ""}
+                            onChange={(e) =>
+                              edit(
+                                i,
+                                {},
+                                {
+                                  Yen:
+                                    e.target.value === ""
+                                      ? null
+                                      : Number(e.target.value),
+                                },
+                              )
+                            }
+                          />
+                        </label>
+                        <label>
+                          確度
+                          <select
+                            value={f.Confidence}
+                            onChange={(e) =>
+                              edit(i, {}, { Confidence: e.target.value })
+                            }
+                          >
+                            <option value="confirmed">確定</option>
+                            <option value="estimated">見込み</option>
+                            <option value="unknown">未確認</option>
+                          </select>
+                        </label>
+                        {!!Matches?.length && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={c.Distinct}
+                              onChange={(e) =>
+                                edit(i, { Distinct: e.target.checked })
+                              }
+                            />
+                            別の取引と確認しました
+                          </label>
+                        )}
+                      </fieldset>
+                    )}
+                  </article>
+                );
+              },
+            )}
+          </>
+        )}
+      </section>
+      <footer>
+        {error && <p role="alert">{error}</p>}
+        {review ? (
+          <>
+            <button className="primary" disabled={busy} onClick={confirm}>
+              {pending ? "反映結果を確認" : "選択した明細を反映"}
+            </button>
+            <button disabled={busy || !!pending} onClick={() => run(discard)}>
+              訂正する
+            </button>
+          </>
+        ) : (
+          batch && (
+            <>
+              <button
+                disabled={busy || invalid || !selected.length}
+                className="primary"
+                onClick={preview}
+              >
+                {selected.length}件の反映結果を確認
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setBatch(undefined);
+                  setError("");
+                }}
+              >
+                ファイルを選び直す
+              </button>
+            </>
+          )
+        )}
+      </footer>
+    </main>
+  );
+}

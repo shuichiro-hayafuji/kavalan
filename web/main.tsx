@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
-type Period = { FirstGap: string; MaxGap: number };
-type Report = { Forecast: { Days: { Closing: number }[]; Periods: Period[] } };
+import { Intake } from "./intake";
+import { type Report, post, final, date, gap, yen } from "./api";
 type Diff = { Category: string; Before: number; After: number; Delta: number };
 type Proposal = {
   Result: { Current: Report; Proposed: Report; Differences: Diff[] };
@@ -23,21 +23,6 @@ type Token = {
   OperationID: string;
   Number: number;
 };
-const yen = (n: number) => n.toLocaleString("ja-JP") + "円";
-const date = (s: string) =>
-  s ? Number(s.slice(5, 7)) + "月" + Number(s.slice(8)) + "日" : "なし";
-const final = (r: Report) => yen(r.Forecast.Days.at(-1)!.Closing);
-const gap = (r: Report) => r.Forecast.Periods[0];
-async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch("/v1/" + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(String(res.status));
-  return res.json();
-}
-
 function Card({
   proposal,
   apply,
@@ -84,6 +69,7 @@ function Card({
 }
 
 function App() {
+  const [importing, setImporting] = useState(false);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -174,6 +160,15 @@ function App() {
       setBusy(false);
     }
   }
+  if (importing)
+    return (
+      <Intake
+        close={(changed) => {
+          setImporting(false);
+          if (changed) reset();
+        }}
+      />
+    );
   return (
     <main>
       <header>
@@ -188,6 +183,9 @@ function App() {
       <div className="context">
         <strong>3月15日〜4月14日</strong>
         <span>架空データ・模擬応答</span>
+        <button disabled={busy || !!retry} onClick={() => setImporting(true)}>
+          CSV取込
+        </button>
       </div>
       <section aria-live="polite">
         <div className="summary">
