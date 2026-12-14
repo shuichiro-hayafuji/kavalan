@@ -22,13 +22,13 @@ import Foundation
     let available = TransferDraft.date("2032-04-15")!
     let draft = TransferDraft(
       budgetID: "home", amount: "8500", fee: "120", payment: TransferDraft.date("2032-04-20")!)
-    let preview = try await FundingPreview.preview(cash, available, [draft])
+    let preview = try await FundingPreview.preview(cash, available, [draft], [])
     precondition(preview.Current.BeforeAvailable == 5200 && preview.Proposed.BeforeAvailable == 0)
     precondition(
       preview.Proposed.Periods[0].Closing == 3300
         && preview.Proposed.Periods[1].Closing == preview.Current.Periods[1].Closing - 120)
     do {
-      _ = try await FundingPreview.preview(cash, available, [draft, draft])
+      _ = try await FundingPreview.preview(cash, available, [draft, draft], [])
       preconditionFailure()
     } catch is API.Issue {}
     var high = draft
@@ -41,11 +41,12 @@ import Foundation
     negative.fee = "-1"
     for invalid in [high, early, late, negative] {
       do {
-        _ = try await FundingPreview.preview(cash, available, [invalid])
+        _ = try await FundingPreview.preview(cash, available, [invalid], [])
         preconditionFailure()
       } catch is API.Issue {}
     }
-    let input = FundingPreview.Input(Version: "outdated", AvailableFrom: "", Moves: [])
+    let input = FundingPreview.Input(
+      Version: "outdated", AvailableFrom: "", ExcludeEstimatedIncome: false, Delays: [], Moves: [])
     do {
       let _: FundingPreview = try await API.request(
         "consult/funding", body: JSONEncoder().encode(input))
@@ -53,6 +54,10 @@ import Foundation
     } catch let e as API.Issue {
       precondition(e.localizedDescription.contains("更新"))
     }
+    let all = try await FundingPreview.preview(cash, nil, [], [], excludeAll: true)
+    precondition(
+      all.ExcludeEstimatedIncome && all.ExcludedCount == 5 && all.Proposed.Total == 395700)
+    precondition(all.Proposed.Periods.count == 6 && all.Current.Total == 5200)
     let unchanged = try await Cash.load()
     precondition(
       unchanged.Version == cash.Version

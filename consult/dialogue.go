@@ -139,7 +139,11 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, err
 			}
 			reply.Funding = append(reply.Funding, plan)
-			reply.Sources = append(reply.Sources, source("補填の試算", period, fmt.Sprintf("見込み入金の変更%d件、支払いの繰り延べ%d件で必要額と入金期限を確認。", len(plan.Delays), len(plan.Moves))))
+			detail := fmt.Sprintf("見込み入金の変更%d件、支払いの繰り延べ%d件で必要額と入金期限を確認。", len(plan.Delays), len(plan.Moves))
+			if plan.ExcludeEstimatedIncome {
+				detail = fmt.Sprintf("見込み入金を全件除外（%d件）。支払いの繰り延べ%d件。確定入金と生活費の予算を含めて比較。", plan.ExcludedCount, len(plan.Moves))
+			}
+			reply.Sources = append(reply.Sources, source("補填の試算", period, detail))
 			result = plan
 		} else if action.Shopping != nil {
 			advice, err := s.Assess(*action.Shopping)

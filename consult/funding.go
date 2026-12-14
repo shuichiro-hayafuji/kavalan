@@ -24,6 +24,7 @@ type DelayedIncome struct {
 }
 
 type FundingRequest struct {
+	ExcludeEstimatedIncome bool
 	Delays                 []IncomeDelay
 	Version, AvailableFrom string
 	Moves                  []Deferral
@@ -55,6 +56,8 @@ type FundingPlan struct {
 	Total, BeforeAvailable int64
 }
 type FundingResult struct {
+	ExcludeEstimatedIncome bool
+	ExcludedCount          int
 	Delays                 []DelayedIncome
 	Version, AvailableFrom string
 	Moves                  []Deferral
@@ -97,6 +100,9 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 			return FundingResult{}, ErrChange
 		}
 	}
+	if q.ExcludeEstimatedIncome && len(q.Delays) > 0 {
+		return FundingResult{}, ErrChange
+	}
 	if len(q.Moves)+len(q.Delays) > 100 {
 		return FundingResult{}, ErrLimit
 	}
@@ -109,7 +115,20 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 		return FundingResult{}, e
 	}
 	var delays []DelayedIncome
-	if len(q.Delays) > 0 {
+	excluded := 0
+	if q.ExcludeEstimatedIncome {
+		// 一括試算は対象の件数だけを返し、明細や識別子を相談に送らない。
+		skip := map[string]bool{}
+		for _, f := range s.estimatedIncome(s.since(), s.End, "") {
+			skip["fact/"+f.ID] = true
+		}
+		for i, event := range base {
+			if skip[event.ID] {
+				base[i].Yen = nil
+				excluded++
+			}
+		}
+	} else if len(q.Delays) > 0 {
 		candidates := map[string]Fact{}
 		for _, f := range s.estimatedIncome(s.since(), s.End, "") {
 			candidates[f.ID] = f
@@ -171,5 +190,5 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 	if e != nil {
 		return FundingResult{}, ErrChange
 	}
-	return FundingResult{Delays: delays, Version: q.Version, AvailableFrom: q.AvailableFrom, Moves: q.Moves, Current: summarizeFunding(before.Forecast, q.AvailableFrom), Proposed: summarizeFunding(after.Forecast, q.AvailableFrom)}, nil
+	return FundingResult{ExcludeEstimatedIncome: q.ExcludeEstimatedIncome, ExcludedCount: excluded, Delays: delays, Version: q.Version, AvailableFrom: q.AvailableFrom, Moves: q.Moves, Current: summarizeFunding(before.Forecast, q.AvailableFrom), Proposed: summarizeFunding(after.Forecast, q.AvailableFrom)}, nil
 }

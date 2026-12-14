@@ -15,6 +15,13 @@ var moveQuestion = regexp.MustCompile(`^(食費|日用品|交際費)(の|を)([0
 
 func fundingStep(t consult.Turn) (string, error) {
 	q := strings.ReplaceAll(strings.TrimSpace(t.Question), ",", "")
+	switch strings.TrimRight(q, "？?。") {
+	case "見込み入金をすべて除くと副業はいくら必要", "見込み入金がすべて入らなかったら副業はいくら必要", "確定入金だけなら副業はいくら必要":
+		if len(t.History) == 0 {
+			return operation("Funding", consult.FundingRequest{Version: t.Version, ExcludeEstimatedIncome: true})
+		}
+		return fundingComparison(t.History[0].Result)
+	}
 	if m := delayQuestion.FindStringSubmatch(q); m != nil {
 		return incomeStep(t, m)
 	}
@@ -96,11 +103,21 @@ func incomeStep(t consult.Turn, m []string) (string, error) {
 		}
 		return operation("Funding", consult.FundingRequest{Version: t.Version, Delays: []consult.IncomeDelay{{FactID: selection.Facts[0].ID, Date: after, Exclude: m[3] == ""}}})
 	}
+	return fundingComparison(t.History[1].Result)
+}
+
+func fundingComparison(raw string) (string, error) {
 	var r consult.FundingResult
-	if err := json.Unmarshal([]byte(t.History[1].Result), &r); err != nil {
+	if err := json.Unmarshal([]byte(raw), &r); err != nil {
 		return "", err
 	}
 	msg := fmt.Sprintf("予算込みで必要な手取りは、現行の%d円から試算では%d円になります。", r.Current.Total, r.Proposed.Total)
+	if r.ExcludeEstimatedIncome {
+		if r.ExcludedCount == 0 {
+			return operation("Answer", "対象期間に除外する見込み入金はありません。予算込みの必要額と期限は現行と同じです。")
+		}
+		msg = fmt.Sprintf("見込み入金%d件をすべて除き、確定入金と生活費の予算を残しました。", r.ExcludedCount) + msg
+	}
 	if len(r.Proposed.Deadlines) > 0 {
 		msg += "試算後の最初の不足日は" + r.Proposed.Deadlines[0].Date + "です。"
 	} else {

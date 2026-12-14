@@ -38,6 +38,8 @@ type Plan = {
   BeforeAvailable: number;
 };
 export type Funding = {
+  ExcludeEstimatedIncome: boolean;
+  ExcludedCount: number;
   Delays: (Delay & { Original: string; Category: string })[] | null;
   Version: string;
   AvailableFrom: string;
@@ -88,11 +90,23 @@ function Schedule({ plan, title }: { plan: Plan; title: string }) {
 export function FundingCard({ data }: { data: Funding }) {
   const a = data.Current,
     b = data.Proposed;
-  const compare = !!data.Moves?.length || !!data.Delays?.length;
+  const compare =
+    data.ExcludeEstimatedIncome ||
+    !!data.Moves?.length ||
+    !!data.Delays?.length;
   return (
     <>
       <article>
         <h2>追加で必要な手取り</h2>
+        {data.ExcludeEstimatedIncome && (
+          <p>
+            {data.ExcludedCount > 0
+              ? "見込み入金を全件除外（" +
+                data.ExcludedCount +
+                "件）。確定入金と生活費の予算を含めます。"
+              : "除外する見込み入金はありません。"}
+          </p>
+        )}
         <table>
           <thead>
             <tr>
@@ -204,6 +218,7 @@ export function FundingEditor({
   end: string;
   close: () => void;
 }) {
+  const [excludeAll, setExcludeAll] = useState(false);
   const [delays, setDelays] = useState<Delay[]>([]);
   const remaining = incomes.filter(
     (f) => !delays.some((d) => d.FactID === f.ID),
@@ -234,7 +249,7 @@ export function FundingEditor({
   async function calculate() {
     if (busy) return;
     setError("");
-    for (const d of delays) {
+    for (const d of excludeAll ? [] : delays) {
       const f = incomes.find((f) => f.ID === d.FactID);
       if (!f || (!d.Exclude && (d.Date <= f.Date || d.Date > end))) {
         setError("元の入金予定より後で、予測期間内の日を選んでください。");
@@ -265,7 +280,8 @@ export function FundingEditor({
         Version: version,
         AvailableFrom: available,
         Moves: moves,
-        Delays: delays,
+        Delays: excludeAll ? [] : delays,
+        ExcludeEstimatedIncome: excludeAll,
       });
       setResult(r);
     } catch (e) {
@@ -311,85 +327,121 @@ export function FundingEditor({
             </article>
             {!!incomes.length && (
               <article>
-                <h2>見込み入金の遅れ</h2>
-                <p>遅れる入金だけを選んでください。元の予定は変わりません。</p>
-                {delays.map((d) => {
-                  const f = incomes.find((f) => f.ID === d.FactID)!;
-                  return (
-                    <fieldset key={d.FactID} disabled={busy}>
-                      <legend>
-                        {f.Date} {f.Category} {yen(f.Yen)}
-                      </legend>
-                      <label>
-                        入金の扱い
-                        <select
-                          value={d.Exclude ? "skip" : "date"}
-                          onChange={(e) =>
-                            updateDelay({
-                              ...d,
-                              Exclude: e.target.value === "skip",
-                              Date: "",
-                            })
-                          }
-                        >
-                          {f.Date < end && (
-                            <option value="date">入金日を遅らせる</option>
+                <h2>見込み入金の扱い</h2>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={excludeAll}
+                    disabled={busy}
+                    onChange={(e) => {
+                      setExcludeAll(e.target.checked);
+                      setError("");
+                    }}
+                  />
+                  見込み入金をすべて除く
+                </label>
+                {excludeAll ? (
+                  <>
+                    <p>
+                      全期間の見込み入金を除きます。個別の変更はオフにすると戻ります。
+                    </p>
+                    <details>
+                      <summary>試算から外す入金（{incomes.length}件）</summary>
+                      {incomes.map((f) => (
+                        <p key={f.ID}>
+                          {f.Date} {f.Category} {yen(f.Yen)}
+                        </p>
+                      ))}
+                    </details>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      遅れる入金だけを選んでください。元の予定は変わりません。
+                    </p>
+                    {delays.map((d) => {
+                      const f = incomes.find((f) => f.ID === d.FactID)!;
+                      return (
+                        <fieldset key={d.FactID} disabled={busy}>
+                          <legend>
+                            {f.Date} {f.Category} {yen(f.Yen)}
+                          </legend>
+                          <label>
+                            入金の扱い
+                            <select
+                              value={d.Exclude ? "skip" : "date"}
+                              onChange={(e) =>
+                                updateDelay({
+                                  ...d,
+                                  Exclude: e.target.value === "skip",
+                                  Date: "",
+                                })
+                              }
+                            >
+                              {f.Date < end && (
+                                <option value="date">入金日を遅らせる</option>
+                              )}
+                              <option value="skip">期間内の入金なし</option>
+                            </select>
+                          </label>
+                          {!d.Exclude && (
+                            <label>
+                              変更後の入金日
+                              <input
+                                type="date"
+                                min={f.Date}
+                                max={end}
+                                value={d.Date}
+                                onChange={(e) =>
+                                  updateDelay({ ...d, Date: e.target.value })
+                                }
+                              />
+                            </label>
                           )}
-                          <option value="skip">期間内の入金なし</option>
+                          <button
+                            onClick={() => {
+                              setDelays(
+                                delays.filter((x) => x.FactID !== d.FactID),
+                              );
+                              setError("");
+                            }}
+                          >
+                            この仮定を外す
+                          </button>
+                        </fieldset>
+                      );
+                    })}
+                    {!!remaining.length && (
+                      <label>
+                        見込み入金を選ぶ
+                        <select
+                          disabled={busy}
+                          value=""
+                          onChange={(e) => {
+                            const f = remaining.find(
+                              (f) => f.ID === e.target.value,
+                            );
+                            if (f)
+                              setDelays([
+                                ...delays,
+                                {
+                                  FactID: f.ID,
+                                  Date: "",
+                                  Exclude: f.Date === end,
+                                },
+                              ]);
+                          }}
+                        >
+                          <option value="">選んでください</option>
+                          {remaining.map((f) => (
+                            <option key={f.ID} value={f.ID}>
+                              {f.Date} {f.Category} {yen(f.Yen)}
+                            </option>
+                          ))}
                         </select>
                       </label>
-                      {!d.Exclude && (
-                        <label>
-                          変更後の入金日
-                          <input
-                            type="date"
-                            min={f.Date}
-                            max={end}
-                            value={d.Date}
-                            onChange={(e) =>
-                              updateDelay({ ...d, Date: e.target.value })
-                            }
-                          />
-                        </label>
-                      )}
-                      <button
-                        onClick={() => {
-                          setDelays(
-                            delays.filter((x) => x.FactID !== d.FactID),
-                          );
-                          setError("");
-                        }}
-                      >
-                        この仮定を外す
-                      </button>
-                    </fieldset>
-                  );
-                })}
-                {!!remaining.length && (
-                  <label>
-                    見込み入金を選ぶ
-                    <select
-                      disabled={busy}
-                      value=""
-                      onChange={(e) => {
-                        const f = remaining.find(
-                          (f) => f.ID === e.target.value,
-                        );
-                        if (f)
-                          setDelays([
-                            ...delays,
-                            { FactID: f.ID, Date: "", Exclude: f.Date === end },
-                          ]);
-                      }}
-                    >
-                      <option value="">選んでください</option>
-                      {remaining.map((f) => (
-                        <option key={f.ID} value={f.ID}>
-                          {f.Date} {f.Category} {yen(f.Yen)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    )}
+                  </>
                 )}
               </article>
             )}
@@ -495,7 +547,7 @@ export function FundingEditor({
           <button onClick={() => setResult(undefined)}>条件を変える</button>
         ) : (
           <button className="primary" disabled={busy} onClick={calculate}>
-            {moves.length || delays.length
+            {excludeAll || moves.length || delays.length
               ? "現行と比較する"
               : "必要な手取りを確認"}
           </button>

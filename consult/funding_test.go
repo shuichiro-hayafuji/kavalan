@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -152,6 +153,67 @@ func TestDelayEligibleIncome(t *testing.T) {
 	}
 	r, e := s.Funding(FundingRequest{Version: "v", Delays: []IncomeDelay{{FactID: "bonus", Exclude: true}, {FactID: "pay", Date: "2032-03-01"}}})
 	if e != nil || len(r.Delays) != 2 || r.Current.Periods[0].Closing-r.Proposed.Periods[0].Closing != 20 {
+		t.Fatal(r, e)
+	}
+}
+
+func TestExcludeEstimatedIncome(t *testing.T) {
+	s := fundingFixture()
+	s.Facts = append(s.Facts,
+		Fact{"private-bonus", "private-category", s.Start, yen(13), "estimated"},
+		Fact{"fixed", "振替", s.Start, yen(-4), "estimated"},
+		Fact{"paid", "給与", "2032-02-14", yen(3), "confirmed"},
+		Fact{"linked", "給与", "2032-02-14", yen(3), "estimated"},
+		Fact{"unknown", "未定", "", yen(100), "unknown"},
+		Fact{"past", "過去", "2032-02-12", yen(100), "estimated"})
+	s.linked = map[string]string{"linked": "paid"}
+	s.Budgets = append(s.Budgets, Budget{"food", "食費", s.Start, "2032-02-14", 7, 2, "daily", ""})
+	initial := clone(s)
+	q := FundingRequest{Version: s.Version, ExcludeEstimatedIncome: true, AvailableFrom: "2032-02-15"}
+	r, e := s.Funding(q)
+	// 初日の食費は未使用分を2日間に分けた3円。初日の不足17円は翌日に1円縮小する。
+	if e != nil || !r.ExcludeEstimatedIncome || r.ExcludedCount != 2 || len(r.Delays) != 0 || r.Proposed.Total != 21 || r.Proposed.BeforeAvailable != 17 || r.Proposed.Periods[0].Closing != -16 || r.Proposed.Deadlines[0].Date != s.Start {
+		t.Fatal(r, e)
+	}
+	if !reflect.DeepEqual(initial, s) {
+		t.Fatal("modified snapshot")
+	}
+	q.Moves = []Deferral{{BudgetID: "home", Amount: 12, Fee: 1, Payment: "2032-02-17"}}
+	shifted, e := s.Funding(q)
+	if e != nil || shifted.Proposed.Total != 22 || shifted.Proposed.BeforeAvailable != 5 {
+		t.Fatal(shifted, e)
+	}
+	q.Delays = []IncomeDelay{{FactID: "pay", Exclude: true}}
+	if _, e = s.Funding(q); !errors.Is(e, ErrChange) {
+		t.Fatal(e)
+	}
+	q.ExcludeEstimatedIncome = false
+	q.Delays = append(q.Delays, IncomeDelay{FactID: "private-bonus", Exclude: true})
+	individual, e := s.Funding(q)
+	if e != nil || !reflect.DeepEqual(individual.Proposed, shifted.Proposed) {
+		t.Fatal(e, individual)
+	}
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := App(func(_ *http.Request, write bool) (*Book, error) {
+		if write {
+			t.Fatal("unexpected write")
+		}
+		return b, nil
+	}, nil)
+	w := request(h, "consult/funding", `{"Version":"v","ExcludeEstimatedIncome":true}`)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "private-") || !strings.Contains(w.Body.String(), `"ExcludedCount":2`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestNoEstimatedIncome(t *testing.T) {
+	s := fundingFixture()
+	s.Facts[0].Confidence = "confirmed"
+	r, e := s.Funding(FundingRequest{Version: s.Version, ExcludeEstimatedIncome: true})
+	if e != nil || r.ExcludedCount != 0 || !r.ExcludeEstimatedIncome || !reflect.DeepEqual(r.Current, r.Proposed) {
 		t.Fatal(r, e)
 	}
 }

@@ -445,6 +445,15 @@ function App() {
             4月15日から4月16日までの給与の照合結果は？ ↗
           </button>
         )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("見込み入金をすべて除くと副業はいくら必要？")}
+          >
+            見込み入金をすべて除くと副業はいくら必要？ ↗
+          </button>
+        )}
         {messages.map(({ user, text, reply, connected }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
             <p>{text}</p>

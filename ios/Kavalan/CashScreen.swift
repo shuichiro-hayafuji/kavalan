@@ -282,6 +282,7 @@ private struct FundingScreen: View {
   @Environment(\.dismiss) private var dismiss
   @State private var drafts = [TransferDraft]()
   @State private var income = [IncomeDraft]()
+  @State private var excludeAll = false
   @State private var available: Date?
   @State private var busy = false
   @State private var message = ""
@@ -292,6 +293,10 @@ private struct FundingScreen: View {
         if let result {
           Text("試算のみです。入金の登録やカードの手続きは行いません。")
           Button("条件を変更") { self.result = nil }
+          if result.ExcludeEstimatedIncome {
+            Text(result.exclusionSummary)
+            Text(result.comparisonSummary).bold()
+          }
           if !result.AvailableFrom.isEmpty { Text("入金できる初日　" + result.AvailableFrom) }
           ForEach((result.Delays ?? []).indices, id: \.self) { i in
             if let delay = result.Delays?[i] { Text(delay.description) }
@@ -314,7 +319,7 @@ private struct FundingScreen: View {
               Button("入金できる初日を指定") { available = TransferDraft.date(cash.start) }
             }
           }
-          IncomeConditions(cash: cash, income: $income)
+          IncomeConditions(cash: cash, income: $income, excludeAll: $excludeAll)
           ForEach($drafts) { $draft in
             Section("残り予算からカード払いに変更") {
               Picker("予算", selection: $draft.budgetID) {
@@ -383,7 +388,10 @@ private struct FundingScreen: View {
     busy = true
     defer { busy = false }
     message = ""
-    do { result = try await FundingPreview.preview(cash, available, drafts, income) } catch {
+    do {
+      result = try await FundingPreview.preview(
+        cash, available, drafts, income, excludeAll: excludeAll)
+    } catch {
       message = error.localizedDescription
     }
   }
@@ -433,36 +441,47 @@ private struct BalanceDates: View {
 private struct IncomeConditions: View {
   let cash: Cash
   @Binding var income: [IncomeDraft]
+  @Binding var excludeAll: Bool
   @State private var expanded = false
   var body: some View {
     let options = (cash.EstimatedIncome ?? []).filter { x in !income.contains { $0.id == x.ID } }
     if !options.isEmpty || !income.isEmpty {
-      Section("見込み入金の遅れ") {
-        ForEach($income) { $draft in
-          VStack(alignment: .leading) {
-            Text(draft.income.Date + " " + draft.income.Category + " " + yen(draft.income.Yen))
-            Toggle("期間内の入金なし", isOn: $draft.exclude).disabled(draft.income.Date == cash.end)
-            if !draft.exclude {
-              DatePicker("変更後の入金日", selection: $draft.date, displayedComponents: .date)
+      Section("見込み入金の扱い") {
+        Toggle("見込み入金をすべて除く", isOn: $excludeAll)
+        if excludeAll {
+          Text("全期間の見込み入金を除きます。個別の変更はオフにすると戻ります。").font(.footnote)
+          DisclosureGroup("試算から外す入金（" + String(cash.EstimatedIncome?.count ?? 0) + "件）") {
+            ForEach(cash.EstimatedIncome ?? [], id: \.ID) { item in
+              Text(item.Date + " " + item.Category + " " + yen(item.Yen))
             }
-            Button("この仮定を外す") {
-              let key = draft.id
-              income.removeAll { $0.id == key }
-            }.buttonStyle(.borderless)
           }
-        }
-        if !options.isEmpty {
-          DisclosureGroup("見込み入金を選ぶ", isExpanded: $expanded) {
-            ForEach(options, id: \.ID) { item in
-              Button(item.Date + " " + item.Category + " " + yen(item.Yen)) {
-                if let start = TransferDraft.date(item.Date),
-                  let next = Calendar.current.date(byAdding: .day, value: 1, to: start)
-                {
-                  expanded = false
-                  income.append(
-                    IncomeDraft(income: item, exclude: item.Date == cash.end, date: next))
-                }
-              }.accessibilityIdentifier("estimate-" + item.ID)
+        } else {
+          ForEach($income) { $draft in
+            VStack(alignment: .leading) {
+              Text(draft.income.Date + " " + draft.income.Category + " " + yen(draft.income.Yen))
+              Toggle("期間内の入金なし", isOn: $draft.exclude).disabled(draft.income.Date == cash.end)
+              if !draft.exclude {
+                DatePicker("変更後の入金日", selection: $draft.date, displayedComponents: .date)
+              }
+              Button("この仮定を外す") {
+                let key = draft.id
+                income.removeAll { $0.id == key }
+              }.buttonStyle(.borderless)
+            }
+          }
+          if !options.isEmpty {
+            DisclosureGroup("見込み入金を選ぶ", isExpanded: $expanded) {
+              ForEach(options, id: \.ID) { item in
+                Button(item.Date + " " + item.Category + " " + yen(item.Yen)) {
+                  if let start = TransferDraft.date(item.Date),
+                    let next = Calendar.current.date(byAdding: .day, value: 1, to: start)
+                  {
+                    expanded = false
+                    income.append(
+                      IncomeDraft(income: item, exclude: item.Date == cash.end, date: next))
+                  }
+                }.accessibilityIdentifier("estimate-" + item.ID)
+              }
             }
           }
         }

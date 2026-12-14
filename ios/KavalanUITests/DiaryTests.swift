@@ -77,6 +77,28 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["推定消費 2150 ／ 摂取目標 2050 kcal"].exists)
   }
 
+  @MainActor func testExcludeAllIncome() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let b = app.buttons[label]
+      waitForAction(b)
+      if !b.isHittable { app.swipeUp() }
+      b.tap()
+    }
+    press("cashNotice")
+    press("副業と支払いを試算")
+    let toggle = app.switches["見込み入金をすべて除く"].firstMatch
+    XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    XCTAssertTrue(app.buttons["試算から外す入金（5件）"].waitForExistence(timeout: 5))
+    press("追加手取りを試算")
+    XCTAssertTrue(app.staticTexts["必要な手取り　5,200円 → 395,700円"].waitForExistence(timeout: 10))
+    press("条件を変更")
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    XCTAssertTrue(app.buttons["見込み入金を選ぶ"].waitForExistence(timeout: 5))
+  }
+
   @MainActor func testIncomeDelay() throws {
     let app = XCUIApplication()
     app.launch()

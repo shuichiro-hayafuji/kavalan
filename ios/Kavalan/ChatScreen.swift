@@ -105,6 +105,7 @@ struct ChatScreen: View {
       [
         "翌月の交際費の予算と方針は？", "食費は維持して、交際費を14800円に", "4月15日からの交際費を14800円に", "副業はいつ必要？",
         "食費で外食に1200円使っていい？", "4月14日に食費で1200円買う。カード引落は5月10日", "4月15日から4月16日までの給与の照合結果は？",
+        "見込み入金をすべて除くと副業はいくら必要？",
       ], id: \.self
     ) { example in
       Button(example) { Task { await send(example) } }.buttonStyle(.bordered).disabled(!enabled)
@@ -146,7 +147,13 @@ struct ChatScreen: View {
       ForEach(plans.indices, id: \.self) { i in
         let result = plans[i]
         funding(result.Current, "現在の予算")
-        if !(result.Delays ?? []).isEmpty || !(result.Moves ?? []).isEmpty {
+        if result.ExcludeEstimatedIncome || !(result.Delays ?? []).isEmpty
+          || !(result.Moves ?? []).isEmpty
+        {
+          if result.ExcludeEstimatedIncome {
+            Text(result.exclusionSummary)
+            Text(result.comparisonSummary).bold()
+          }
           ForEach((result.Delays ?? []).indices, id: \.self) { j in
             if let delay = result.Delays?[j] { Text(delay.description) }
           }

@@ -129,6 +129,15 @@ struct FundingPreview: Decodable {
       Category + " " + Original + " → " + (Exclude ? "期間内の入金なし" : Date)
     }
   }
+  let ExcludeEstimatedIncome: Bool
+  let ExcludedCount: Int
+  var exclusionSummary: String {
+    ExcludedCount == 0
+      ? "除外する見込み入金はありません。" : "見込み入金を全件除外（" + String(ExcludedCount) + "件）。確定入金と生活費の予算を含めます。"
+  }
+  var comparisonSummary: String {
+    "必要な手取り　" + yen(Current.Total) + " → " + yen(Proposed.Total)
+  }
   let Delays: [Change]?
   struct Move: Codable {
     let BudgetID, Payment: String
@@ -136,6 +145,7 @@ struct FundingPreview: Decodable {
   }
   struct Input: Encodable {
     let Version, AvailableFrom: String
+    let ExcludeEstimatedIncome: Bool
     let Delays: [Delay]
     let Moves: [Move]
   }
@@ -143,7 +153,8 @@ struct FundingPreview: Decodable {
   let Current, Proposed: Cash.Plan
   let Moves: [Move]?
   static func preview(
-    _ cash: Cash, _ available: Date?, _ drafts: [TransferDraft], _ income: [IncomeDraft]
+    _ cash: Cash, _ available: Date?, _ drafts: [TransferDraft], _ income: [IncomeDraft],
+    excludeAll: Bool = false
   ) async throws
     -> FundingPreview
   {
@@ -159,7 +170,7 @@ struct FundingPreview: Decodable {
       moves.append(Move(BudgetID: b.ID, Payment: stamp(draft.payment), Amount: amount, Fee: fee))
     }
     var delays = [Delay]()
-    for item in income {
+    for item in (excludeAll ? [] : income) {
       let date = item.exclude ? "" : stamp(item.date)
       guard item.exclude || (date > item.income.Date && date <= cash.end) else {
         throw API.Issue("元の入金予定より後で、予測期間内の日を選んでください。")
@@ -167,7 +178,8 @@ struct FundingPreview: Decodable {
       delays.append(Delay(FactID: item.id, Date: date, Exclude: item.exclude))
     }
     let req = Input(
-      Version: cash.Version, AvailableFrom: available.map(stamp) ?? "", Delays: delays, Moves: moves
+      Version: cash.Version, AvailableFrom: available.map(stamp) ?? "",
+      ExcludeEstimatedIncome: excludeAll, Delays: delays, Moves: moves
     )
     let result: FundingPreview = try await API.request(
       "consult/funding", body: JSONEncoder().encode(req))
