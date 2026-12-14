@@ -1,0 +1,101 @@
+package consult
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+)
+
+// ResolveBook は認証した本人の家計を返す。書き込み時は本人操作の権限も確認する。
+type ResolveBook func(r *http.Request, write bool) (*Book, error)
+
+// App は端末用の経路。モデルには Next の入出力だけを渡す。
+func App(resolve ResolveBook, next Next) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		confirm := r.URL.Path == "/v1/confirm"
+		start := r.URL.Path == "/v1/threads"
+		if resolve == nil {
+			w.WriteHeader(503)
+			return
+		}
+		b, err := resolve(r, confirm || start)
+		if errors.Is(err, ErrUnauthorized) {
+			w.WriteHeader(401)
+			return
+		}
+		if err != nil || b == nil {
+			w.WriteHeader(503)
+			return
+		}
+		if !confirm && !start {
+			WithThreads(func(*http.Request) (Snapshot, error) { return b.Snapshot(), nil }, next,
+				func(_ *http.Request, id string) (*Thread, error) { return b.thread(id) }).ServeHTTP(w, r)
+			return
+		}
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			w.WriteHeader(405)
+			return
+		}
+		if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
+			w.WriteHeader(415)
+			return
+		}
+		if r.URL.RawQuery != "" {
+			w.WriteHeader(400)
+			return
+		}
+		var c Choice
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		if !decodeChoice(d, &c, start) {
+			w.WriteHeader(400)
+			return
+		}
+		var result any
+		if start {
+			id, e := b.StartThread()
+			err = e
+			result = map[string]string{"ThreadID": id}
+		} else {
+			result, err = b.Adopt(c)
+		}
+		switch {
+		case errors.Is(err, ErrUnauthorized):
+			w.WriteHeader(404)
+			return
+		case errors.Is(err, ErrChange):
+			w.WriteHeader(422)
+			return
+		case errors.Is(err, ErrStale), errors.Is(err, ErrConflict):
+			w.WriteHeader(409)
+			return
+		case err != nil:
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(result)
+	})
+}
+
+// 採用操作の解釈が一意になるよう、重複・未知のキーと別の型を拒否する。
+func decodeChoice(d *json.Decoder, c *Choice, start bool) bool {
+	first, err := d.Token()
+	if err != nil || first != json.Delim('{') {
+		return false
+	}
+	fields := map[string]any{"ThreadID": &c.ThreadID, "Version": &c.Version, "OperationID": &c.OperationID, "Revision": &c.Revision, "Number": &c.Number}
+	for d.More() {
+		k, err := d.Token()
+		name, ok := k.(string)
+		if start || err != nil || !ok || fields[name] == nil || d.Decode(fields[name]) != nil {
+			return false
+		}
+		delete(fields, name)
+	}
+	last, err := d.Token()
+	return err == nil && last == json.Delim('}') && d.Decode(new(any)) == io.EOF
+}
