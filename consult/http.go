@@ -21,7 +21,10 @@ type Query struct {
 }
 type BudgetRef struct{ ID, Category string }
 
+// FactLink は今回の照会に含まれるIDだけを返す。範囲外の側は空にする。
+type FactLink struct{ Scheduled, CSV string }
 type Selection struct {
+	Links               []FactLink  `json:",omitempty"`
 	Refs                []BudgetRef `json:",omitempty"`
 	Version, Start, End string
 	Excluded            map[string]string `json:",omitempty"`
@@ -61,6 +64,25 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 					r.Excluded[f.ID] = "予測期間外"
 				}
 			}
+		}
+		// 片側だけの照会で、相手側の日付・費目・金額や識別子を開示しない。
+		visible := make(map[string]bool, len(r.Facts))
+		for _, f := range r.Facts {
+			visible[f.ID] = true
+		}
+		for _, f := range s.Facts {
+			id := s.linked[f.ID]
+			if id == "" || !visible[f.ID] && !visible[id] {
+				continue
+			}
+			var link FactLink
+			if visible[f.ID] {
+				link.Scheduled = f.ID
+			}
+			if visible[id] {
+				link.CSV = id
+			}
+			r.Links = append(r.Links, link)
 		}
 	case "budget_refs":
 		if q.Start != q.End {

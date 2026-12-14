@@ -19,6 +19,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 		start := r.URL.Path == "/v1/threads"
 		var intake any
 		switch r.URL.Path {
+		case "/v1/consult/evidence":
+			intake = &EvidenceRequest{}
 		case "/v1/facts/rematch":
 			intake = &MatchChange{}
 		case "/v1/facts/monthly":
@@ -42,7 +44,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			w.WriteHeader(503)
 			return
 		}
-		b, err := resolve(r, confirm || start || intake != nil || r.URL.Path == "/v1/day" && r.Method == "POST")
+		_, readEvidence := intake.(*EvidenceRequest)
+		b, err := resolve(r, confirm || start || intake != nil && !readEvidence || r.URL.Path == "/v1/day" && r.Method == "POST")
 		if errors.Is(err, ErrUnauthorized) {
 			w.WriteHeader(401)
 			return

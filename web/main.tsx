@@ -1,3 +1,4 @@
+import { FactEvidence, type FactQuery } from "./fact-evidence";
 import type { Handoff } from "./weekchoice";
 import { Weekly } from "./weekly";
 import { DayPlanner } from "./dayplanner";
@@ -26,7 +27,12 @@ type Proposal = {
 };
 type Reply = {
   PreviousCount: number;
-  Sources: { Title: string; Scope: string; Detail: string }[];
+  Sources: {
+    Title: string;
+    Scope: string;
+    Detail: string;
+    FactQuery?: FactQuery;
+  }[];
   Funding: Funding[] | null;
   Advice: Advice[] | null;
   Revision: number;
@@ -430,6 +436,15 @@ function App() {
             副業はいつまでにいくら必要？ ↗
           </button>
         )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("4月15日から4月16日までの給与の照合結果は？")}
+          >
+            4月15日から4月16日までの給与の照合結果は？ ↗
+          </button>
+        )}
         {messages.map(({ user, text, reply, connected }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
             <p>{text}</p>
@@ -442,7 +457,8 @@ function App() {
                     : "ローカルの模擬応答です。外部AIへの送信はありません。"}
                   {reply.PreviousCount > 0 &&
                     ` 過去の会話を${reply.PreviousCount}往復分含みます。`}
-                  {connected && reply.Sources.length > 0 &&
+                  {connected &&
+                    reply.Sources.length > 0 &&
                     " 次の操作と結果も送りました。"}
                 </p>
                 <ol>
@@ -453,6 +469,12 @@ function App() {
                       {source.Scope}
                       <br />
                       {source.Detail}
+                      {source.FactQuery && (
+                        <FactEvidence
+                          query={source.FactQuery}
+                          version={reply.Version}
+                        />
+                      )}
                     </li>
                   ))}
                 </ol>

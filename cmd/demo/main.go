@@ -60,6 +60,9 @@ func operation(key string, v any) (string, error) {
 }
 
 func simulate(_ context.Context, t consult.Turn) (string, error) {
+	if isEvidenceQuestion(t.Question) {
+		return evidenceStep(t)
+	}
 	if strings.Contains(t.Question, "副業") {
 		return fundingStep(t)
 	}

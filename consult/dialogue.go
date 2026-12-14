@@ -139,7 +139,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, err
 			}
 			reply.Funding = append(reply.Funding, plan)
-			reply.Sources = append(reply.Sources, Source{"補填の試算", period, fmt.Sprintf("見込み入金の変更%d件、支払いの繰り延べ%d件で必要額と入金期限を確認。", len(plan.Delays), len(plan.Moves))})
+			reply.Sources = append(reply.Sources, source("補填の試算", period, fmt.Sprintf("見込み入金の変更%d件、支払いの繰り延べ%d件で必要額と入金期限を確認。", len(plan.Delays), len(plan.Moves))))
 			result = plan
 		} else if action.Shopping != nil {
 			advice, err := s.Assess(*action.Shopping)
@@ -166,7 +166,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, err
 			}
 			reply.Proposals = append(reply.Proposals, Proposal{p, comparison})
-			reply.Sources = append(reply.Sources, Source{"予算変更の試算", period, fmt.Sprintf("予算の差分%d件と、必須支出のみ・変更前・変更後の資金繰り。", len(comparison.Differences))})
+			reply.Sources = append(reply.Sources, source("予算変更の試算", period, fmt.Sprintf("予算の差分%d件と、必須支出のみ・変更前・変更後の資金繰り。", len(comparison.Differences))))
 			result = comparison
 		}
 		data, err := json.Marshal(result)

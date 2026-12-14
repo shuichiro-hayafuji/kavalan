@@ -51,7 +51,9 @@ struct BudgetChat {
       PriorGap: Int
     let Later: Other?
   }
+  struct FactQuery: Codable { let Kind, Start, End, Category: String }
   struct Source: Decodable {
+    let FactQuery: BudgetChat.FactQuery?
     let Title, Scope, Detail: String
   }
   struct Reply: Decodable {

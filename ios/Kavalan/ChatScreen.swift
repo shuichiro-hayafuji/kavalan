@@ -104,7 +104,7 @@ struct ChatScreen: View {
     ForEach(
       [
         "翌月の交際費の予算と方針は？", "食費は維持して、交際費を14800円に", "4月15日からの交際費を14800円に", "副業はいつ必要？",
-        "食費で外食に1200円使っていい？", "4月14日に食費で1200円買う。カード引落は5月10日",
+        "食費で外食に1200円使っていい？", "4月14日に食費で1200円買う。カード引落は5月10日", "4月15日から4月16日までの給与の照合結果は？",
       ], id: \.self
     ) { example in
       Button(example) { Task { await send(example) } }.buttonStyle(.bordered).disabled(!enabled)
@@ -122,6 +122,7 @@ struct ChatScreen: View {
               Text("\(i+1). \(source.Title)").bold()
               Text(verbatim: source.Scope)
               Text(verbatim: source.Detail).foregroundStyle(.secondary)
+              if let query = source.FactQuery { FactEvidence(version: r.Version, query: query) }
             }
           }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
@@ -285,5 +286,62 @@ private struct BudgetCard<Actions: View>: View {
         actions()
       }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
     }
+  }
+}
+
+private struct FactEvidence: View {
+  struct Request: Encodable {
+    let Version: String
+    let Query: BudgetChat.FactQuery
+  }
+  struct Row: Decodable {
+    let Role, Category, Date, Confidence, Reason: String
+    let Group: Int
+    let Outside: Bool
+    let Yen: Int?
+    var label: String {
+      let level = Confidence == "confirmed" ? "確定" : Confidence == "estimated" ? "見込み" : "未確認"
+      let prefix = Group == 0 ? Role : "照合" + String(Group) + " ・ " + Role
+      return [prefix, Date.isEmpty ? "日付未定" : Date, Category, Yen.map(yen) ?? "金額未確認", level]
+        .joined(separator: "　")
+    }
+  }
+  let version: String
+  let query: BudgetChat.FactQuery
+  @State private var rows: [Row]?
+  @State private var busy = false
+  @State private var warning = ""
+  var body: some View {
+    Button(rows == nil ? "計算の内訳を見る" : "内訳を閉じる") {
+      if rows != nil {
+        rows = nil
+      } else {
+        busy = true
+        Task { await load() }
+      }
+    }.disabled(busy)
+    if busy { ProgressView() }
+    if !warning.isEmpty { Text(warning).foregroundStyle(.red) }
+    if let rows {
+      if rows.isEmpty { Text("該当する入出金はありません。") }
+      ForEach(rows.indices, id: \.self) { i in
+        let row = rows[i]
+        VStack(alignment: .leading) {
+          Text(verbatim: row.label)
+          Text(verbatim: row.Reason.isEmpty ? "残高計算に含む" : "対象外 ・ " + row.Reason).bold()
+          if row.Outside { Text("照合相手は照会範囲外です。") }
+        }.padding(.vertical, 4)
+      }
+    }
+  }
+  private func load() async {
+    defer { busy = false }
+    warning = ""
+    do {
+      let body = try JSONEncoder().encode(Request(Version: version, Query: query))
+      rows = try await API.request("consult/evidence", body: body)
+    } catch let issue as API.Issue where issue.conflict {
+      warning = "家計が更新されました。最新の記録で相談し直してください。"
+    } catch { warning = "内訳を読み込めませんでした。もう一度お試しください。" }
   }
 }

@@ -160,6 +160,25 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 
+  @MainActor func testFactEvidence() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ name: String) {
+      let b = app.buttons[name]
+      waitForAction(b)
+      if !b.isHittable { app.swipeUp() }
+      b.tap()
+    }
+    press("予算を相談")
+    press("4月15日から4月16日までの給与の照合結果は？")
+    press("照会と試算（1件）")
+    press("計算の内訳を見る")
+    XCTAssertTrue(app.staticTexts["残高計算に含む"].firstMatch.waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    press("内訳を閉じる")
+    XCTAssertFalse(app.staticTexts["残高計算に含む"].exists)
+  }
+
   @MainActor func testBudgetPolicy() throws {
     let app = XCUIApplication()
     app.launch()

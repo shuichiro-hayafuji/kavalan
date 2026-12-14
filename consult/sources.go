@@ -5,6 +5,11 @@ import "fmt"
 // Source は実行した操作から作る。モデルの返答や照会結果の原文は複製しない。
 type Source struct {
 	Title, Scope, Detail string
+	FactQuery            *Query `json:",omitempty"`
+}
+
+func source(title, scope, detail string) Source {
+	return Source{Title: title, Scope: scope, Detail: detail}
 }
 
 func sourcePeriod(start, end string) string {
@@ -22,7 +27,7 @@ func selectionSource(q Query, r Selection) Source {
 	scope := category + " ・ " + sourcePeriod(q.Start, q.End)
 	switch q.Kind {
 	case "estimated_income":
-		return Source{"見込み入金", scope, fmt.Sprintf("計算対象の見込み入金%d件。", len(r.Facts))}
+		return source("見込み入金", scope, fmt.Sprintf("計算対象の見込み入金%d件。", len(r.Facts)))
 	case "facts":
 		var confirmed, estimated, undated int
 		for _, f := range r.Facts {
@@ -40,13 +45,22 @@ func selectionSource(q Query, r Selection) Source {
 		if undated > 0 {
 			detail += fmt.Sprintf("日付未定の%d件を含みます。", undated)
 		}
-		return Source{"入出金予定", scope, detail}
+		if len(r.Links) > 0 {
+			outside := 0
+			for _, link := range r.Links {
+				if link.CSV == "" || link.Scheduled == "" {
+					outside++
+				}
+			}
+			detail += fmt.Sprintf("照合済み%d組。うち片方が照会範囲外の組は%d組です。", len(r.Links), outside)
+		}
+		return Source{Title: "入出金予定", Scope: scope, Detail: detail, FactQuery: &q}
 	case "budget_refs":
-		return Source{"予算の検索", scope, fmt.Sprintf("該当%d件。費目名と予算IDのみ。", len(r.Refs))}
+		return source("予算の検索", scope, fmt.Sprintf("該当%d件。費目名と予算IDのみ。", len(r.Refs)))
 	case "policies":
-		return Source{"予算残と支出方針", scope, fmt.Sprintf("該当予算%d件、記入済みの方針%d件。", len(r.Budgets), len(r.Policies))}
+		return source("予算残と支出方針", scope, fmt.Sprintf("該当予算%d件、記入済みの方針%d件。", len(r.Budgets), len(r.Policies)))
 	default:
-		return Source{"予算", scope, fmt.Sprintf("対象期間と重なる予算%d件の上限、利用済み額、支払条件。", len(r.Budgets))}
+		return source("予算", scope, fmt.Sprintf("対象期間と重なる予算%d件の上限、利用済み額、支払条件。", len(r.Budgets)))
 	}
 }
 
@@ -55,5 +69,5 @@ func shoppingSource(a Advice) Source {
 	if a.Later != nil {
 		detail += "延期候補日 " + a.Later.Date + " の予算残、方針と残高も確認。"
 	}
-	return Source{"買い物の試算", a.Category + " ・ 利用 " + a.Use + "、支払い " + a.Payment, detail}
+	return source("買い物の試算", a.Category+" ・ 利用 "+a.Use+"、支払い "+a.Payment, detail)
 }
