@@ -253,6 +253,26 @@ xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement}.swift io
 /private/tmp/kavalan-check-csv --demo
 ```
 
+### 週次の取得結果をiPhoneで確認する
+
+「明細CSVを取り込む」から「CSV・週次の取得結果を選択」を押し、[取得処理](facts.md)が保存した result.statement を選ぶ。ファイルは512 KiB以内、収録する共通CSVは256 KiB以内。デモには架空の資料だけを使う。
+
+- 「追加認証で停止した例」で未取得の理由を確認する。取得に失敗した回の明細は選択できない。
+- 「週次取得に成功した例」で対象期間と起動時刻を確認する。登録済みの行を除いて本人が選び、試算後に「選んだ明細を反映」を押す。確認状況は画面を閉じるまで表示する。
+- 下記の連携テストは保存先を指定せず起動し直したデモを使う。取得処理が出力した停止・成功の両ファイルをSwiftで読み、内容の不一致、上限超過、破棄、確定、再送、再取り込みを検証する。
+
+```sh
+root=$(mktemp -d)
+go build -o "$root/statement" ./cmd/statement
+locked=$("$root/statement" begin "$root" smbc alpha 2032-04-01 2032-04-30)
+"$root/statement" finish "$locked" locked
+saved=$("$root/statement" begin "$root" smbc alpha 2032-04-01 2032-04-30)
+printf 'kind,source,id,date,yen,category,confidence,included\nbank,alpha,ref,2032-04-15,97,架空,confirmed,false\n' > "$saved/statement.csv"
+"$root/statement" finish "$saved" saved
+xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement}.swift ios/Checks/WeeklyStatementCheck.swift -o /private/tmp/kavalan-check-weekly-statement
+/private/tmp/kavalan-check-weekly-statement --demo "$locked/result.statement" "$saved/result.statement"
+```
+
 ## iPhoneで複数月のカード請求を更新する
 
 「入出金を入力」→「カード請求を更新」を開く。初期デモでは「架空の2か月分を入力」で、確定分と見込み分の両方を試せる。

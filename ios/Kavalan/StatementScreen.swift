@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -5,6 +6,7 @@ struct StatementScreen: View {
   let basis: FactInput.Basis
   @Environment(\.dismiss) private var dismiss
   @State private var picking = false
+  @State private var acquisition: WeeklyStatement.Acquisition?
   @State private var statement: Statement?
   @State private var selected = Set<Int>()
   @State private var distinct = Set<Int>()
@@ -19,95 +21,129 @@ struct StatementScreen: View {
 
   var body: some View {
     NavigationStack {
-      Form {
-        if let saved {
-          Text(String(saved.Count) + "件を反映しました")
-          SavedForecast(current: saved.Current)
-        } else if let review {
-          Impact(review: review, balanceMode: false, date: "")
-        } else if !pairs.isEmpty {
-          PaymentMatching(pairs: pairs, choices: $choices)
-        } else if let statement {
-          selection(statement)
-        } else {
-          Section("共通形式の明細") {
-            Button("CSVを選択") { picking = true }
-            Button("架空のCSVで試す") { read(nil) }
-            Button("給与の照合を試す") {
-              run {
-                statement = try await Statement.parse(
-                  basis.Version,
-                  "kind,source,id,date,yen,category,confidence,included\nbank,sample,pay,2032-04-16,82000,給与,confirmed,false"
-                )
-              }
-            }
-            Button("固定費の照合を試す") {
-              run {
-                statement = try await Statement.parse(
-                  basis.Version,
-                  "kind,source,id,date,yen,category,confidence,included\nbank,sample,debit,2032-05-27,-13800,口座振替,confirmed,false"
-                )
-              }
-            }
-            Text("UTF-8、256 KiB・1,000件まで。銀行入出金とカード引落が対象です。各社の元データは次の列に変換してください。購入明細は対象外です。").font(
-              .footnote)
-            Text(Statement.example).font(.caption.monospaced()).textSelection(.enabled)
-            Text("選んだ内容はMacのデモに送ります。外部AIには送りません。").font(.footnote)
-          }
-        }
-      }.disabled(busy || stale || pending != nil)
-        .navigationTitle("明細の取り込み").navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText]) { result in
-          switch result {
-          case .success(let url): read(url)
-          case .failure: warning = "ファイルを開けませんでした。"
-          }
-        }
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            Button(saved != nil ? "完了" : review == nil ? "閉じる" : "破棄") {
-              if let review { discard(review, close: true) } else { dismiss() }
-            }.disabled(busy || pending != nil)
-          }
-        }
-        .interactiveDismissDisabled(busy || review != nil || pending != nil)
-        .safeAreaInset(edge: .bottom) {
-          VStack {
-            if busy { ProgressView() }
-            if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
-            if !busy && saved == nil {
-              if stale {
-                Button("閉じて最新の記録を取得") { dismiss() }
-              } else if let review {
-                if pending == nil { Button("選び直す") { discard(review, close: false) } }
-                Button(pending == nil ? "選んだ明細を反映" : "反映結果を確認") { confirm(review) }.buttonStyle(
-                  .borderedProminent)
-              } else if let statement {
-                if !pairs.isEmpty {
-                  Button("明細に戻る") {
-                    pairs = []
-                    choices = [:]
-                  }
+      VStack(spacing: 0) {
+        Form {
+          if let acquisition {
+            Section(acquisition.serviceName + "の取得結果") {
+              VStack(alignment: .leading, spacing: 5) {
+                Text(acquisition.From + " 〜 " + acquisition.Through)
+                Text("起動　" + acquisition.startedInJapan + "（日本時間）").font(.footnote)
+                Text(acquisition.status).font(.footnote).foregroundStyle(.secondary)
+                if acquisition.Outcome != "saved" {
+                  Text("未取得のため明細は反映していません。").foregroundStyle(.orange)
+                } else if saved != nil {
+                  Text("本人が確認した明細を反映しました。")
+                } else if pending != nil {
+                  Text("反映結果を確認中です。")
+                } else {
+                  Text("本人の確認待ち（未反映）")
                 }
-                Button("残高の変化を確認（" + String(selected.count) + "件）") { preview(statement) }
-                  .accessibilityIdentifier("csvPreview").buttonStyle(.borderedProminent)
-                  .disabled(selected.isEmpty || choices.count != pairs.count)
               }
             }
-          }.frame(maxWidth: .infinity).padding(10).background(.regularMaterial)
-        }
+          }
+          if let saved {
+            Text(String(saved.Count) + "件を反映しました")
+            SavedForecast(current: saved.Current)
+          } else if let review {
+            Impact(review: review, balanceMode: false, date: "")
+          } else if !pairs.isEmpty {
+            PaymentMatching(pairs: pairs, choices: $choices)
+          } else if let statement {
+            selection(statement)
+          } else {
+            Section("明細ファイル") {
+              Button("CSV・週次の取得結果を選択") { picking = true }
+              Text("共通CSVまたは週次の取得結果（.statement、512 KiB以内）を選んでください。架空データだけをMacのデモに送ります。").font(
+                .footnote)
+              Button("追加認証で停止した例") { sample(false) }
+              Button("週次取得に成功した例") { sample(true) }
+            }
+            Section("共通形式の明細") {
+              Button("架空のCSVで試す") { read(nil) }
+              Button("給与の照合を試す") {
+                run {
+                  acquisition = nil
+                  statement = try await Statement.parse(
+                    basis.Version,
+                    "kind,source,id,date,yen,category,confidence,included\nbank,sample,pay,2032-04-16,82000,給与,confirmed,false"
+                  )
+                }
+              }
+              Button("固定費の照合を試す") {
+                run {
+                  acquisition = nil
+                  statement = try await Statement.parse(
+                    basis.Version,
+                    "kind,source,id,date,yen,category,confidence,included\nbank,sample,debit,2032-05-27,-13800,口座振替,confirmed,false"
+                  )
+                }
+              }
+              Text("UTF-8、256 KiB・1,000件まで。銀行入出金とカード引落が対象です。各社の元データは次の列に変換してください。購入明細は対象外です。").font(
+                .footnote)
+              Text(Statement.example).font(.caption.monospaced()).textSelection(.enabled)
+              Text("選んだ内容はMacのデモに送ります。外部AIには送りません。").font(.footnote)
+            }
+          }
+        }.disabled(busy || stale || pending != nil)
+          .navigationTitle("明細の取り込み").navigationBarTitleDisplayMode(.inline)
+          .fileImporter(
+            isPresented: $picking,
+            allowedContentTypes: [
+              .commaSeparatedText, UTType(filenameExtension: "statement") ?? .data,
+            ]
+          ) { result in
+            switch result {
+            case .success(let url): read(url)
+            case .failure: warning = "ファイルを開けませんでした。"
+            }
+          }
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button(saved != nil ? "完了" : review == nil ? "閉じる" : "破棄") {
+                if let review { discard(review, close: true) } else { dismiss() }
+              }.disabled(busy || pending != nil)
+            }
+          }
+          .interactiveDismissDisabled(busy || review != nil || pending != nil)
+        VStack {
+          if busy { ProgressView() }
+          if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
+          if !busy && saved == nil {
+            if stale {
+              Button("閉じて最新の記録を取得") { dismiss() }
+            } else if let review {
+              if pending == nil { Button("選び直す") { discard(review, close: false) } }
+              Button(pending == nil ? "選んだ明細を反映" : "反映結果を確認") { confirm(review) }.buttonStyle(
+                .borderedProminent)
+            } else if let statement {
+              if !pairs.isEmpty {
+                Button("明細に戻る") {
+                  pairs = []
+                  choices = [:]
+                }
+              }
+              Button("残高の変化を確認（" + String(selected.count) + "件）") { preview(statement) }
+                .accessibilityIdentifier("csvPreview").buttonStyle(.borderedProminent)
+                .disabled(selected.isEmpty || choices.count != pairs.count)
+            }
+          }
+        }.frame(maxWidth: .infinity).padding(10).background(.regularMaterial)
+      }
     }
   }
   @ViewBuilder private func selection(_ file: Statement) -> some View {
     Section("ファイル全体 ・ 登録済みを含む") {
-      Text("入金 " + yen(file.Income) + "　出金 " + yen(file.Expense))
-      Text(
-        Statement.statuses.map { status in
-          (Statement.labels[status] ?? "") + String(file.Rows.filter { $0.Status == status }.count)
-            + "件"
-        }.joined(separator: "　")
-      ).font(.footnote)
-      Text("未確認 " + String(file.Unknown) + "件。重複する行は選択を外してください。").font(.footnote)
+      VStack(alignment: .leading, spacing: 6) {
+        Text("入金 " + yen(file.Income) + "　出金 " + yen(file.Expense))
+        Text(
+          Statement.statuses.map { status in
+            (Statement.labels[status] ?? "")
+              + String(file.Rows.filter { $0.Status == status }.count)
+              + "件"
+          }.joined(separator: "　")
+        ).font(.footnote)
+        Text("未確認 " + String(file.Unknown) + "件。重複する行は選択を外してください。").font(.footnote)
+      }
     }
     ForEach(file.Rows.indices, id: \.self) { i in
       let row = file.Rows[i]
@@ -164,9 +200,39 @@ struct StatementScreen: View {
   }
   private func read(_ url: URL?) {
     run {
+      acquisition = nil
+      if let url, url.pathExtension.lowercased() == "statement" {
+        let result = try await WeeklyStatement.open(url, version: basis.Version)
+        acquisition = result.Report
+        statement = result.Batch
+        return
+      }
+      if let url, url.pathExtension.lowercased() != "csv" {
+        throw API.Issue("CSVか週次の取得結果を選んでください。")
+      }
       let csv: String
       if let url { csv = try await Statement.read(url) } else { csv = Statement.example }
       statement = try await Statement.parse(basis.Version, csv)
+    }
+  }
+  private func sample(_ success: Bool) {
+    run {
+      acquisition = nil
+      let csv =
+        success
+        ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,2032-04-18,83,見本入金,confirmed,false"
+        : ""
+      let hash = SHA256.hash(data: Data(csv.utf8)).map { String(format: "%02x", $0) }.joined()
+      let report = WeeklyStatement.Acquisition(
+        ID: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
+        Service: "smbc", Alias: "weekly", From: "2032-04-01", Through: "2032-04-30",
+        Started: "2020-01-01T00:00:00Z", Finished: "2020-01-01T00:01:00Z",
+        Outcome: success ? "saved" : "auth_required", Digest: success ? hash : "",
+        Saved: success ? "2020-01-01T00:00:30Z" : nil)
+      let result = try await WeeklyStatement.preview(
+        .init(Report: report, CSV: csv), version: basis.Version)
+      acquisition = result.Report
+      statement = result.Batch
     }
   }
   private func preview(_ file: Statement) {

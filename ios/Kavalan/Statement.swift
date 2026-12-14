@@ -14,22 +14,24 @@ struct Statement: Decodable {
     bank,見本銀行,,2032-04-22,-7600,IDなし,confirmed,false
     """
   static let limit = 256 * 1024
-  static func read(_ url: URL) async throws -> String {
+  static func read(_ url: URL, maximum: Int = limit) async throws -> String {
     guard url.isFileURL else { throw API.Issue("ファイルを選んでください。") }
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
     guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-      throw API.Issue("通常のCSVファイルを選んでください。")
+      throw API.Issue("通常のファイルを選んでください。")
     }
     let handle = try FileHandle(forReadingFrom: url)
     defer { try? handle.close() }
     var data = Data()
-    while let part = try handle.read(upToCount: limit + 1 - data.count), !part.isEmpty {
+    while let part = try handle.read(upToCount: maximum + 1 - data.count), !part.isEmpty {
       data.append(part)
-      guard data.count <= limit else { throw API.Issue("256 KiBを超えています。ファイルを分けてください。") }
+      guard data.count <= maximum else {
+        throw API.Issue(String(maximum / 1024) + " KiBを超えています。ファイルを分けてください。")
+      }
     }
     guard let text = String(data: data, encoding: .utf8) else {
-      throw API.Issue("UTF-8のCSVを指定してください。")
+      throw API.Issue("UTF-8のファイルを指定してください。")
     }
     return text
   }
@@ -64,5 +66,74 @@ struct Statement: Decodable {
       FactInput.Intake(Version: Version, Rows: rows, Decisions: decisions))
     guard body.count <= 512 * 1024 else { throw API.Issue("選択した行が多すぎます。数回に分けてください。") }
     return try await API.request("facts/review", body: body)
+  }
+}
+
+struct WeeklyStatement: Decodable {
+  struct Acquisition: Codable {
+    let ID, Service, Alias, From, Through, Started, Finished, Outcome, Digest: String
+    let Saved: String?
+
+    var serviceName: String {
+      ["smbc": "三井住友銀行", "myjcb": "MyJCB", "amex": "アメックス"][Service] ?? "取得元不明"
+    }
+    var startedInJapan: String {
+      let parser = ISO8601DateFormatter()
+      parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+      guard let date = parser.date(from: Started) ?? ISO8601DateFormatter().date(from: Started)
+      else { return Started }
+      let f = DateFormatter()
+      f.locale = Locale(identifier: "ja_JP")
+      f.timeZone = TimeZone(identifier: "Asia/Tokyo")
+      f.dateFormat = "yyyy/M/d HH:mm"
+      return f.string(from: date)
+    }
+    var status: String {
+      switch Outcome {
+      case "locked": return "端末ロックのため認証前に停止しました。"
+      case "auth_required": return "追加認証が必要です。"
+      case "auth_failed": return "認証に失敗しました。"
+      case "save_failed": return "認証後に保存できませんでした。"
+      case "invalid_file": return "認証後に新しいファイルを確認できませんでした。"
+      case "saved": return "認証・保存・受け渡し済み"
+      default: return "取得状態を確認できません。"
+      }
+    }
+  }
+  struct Payload: Codable {
+    let Report: Acquisition
+    let CSV: String
+  }
+  private struct Request: Encodable {
+    let Version: String
+    let Transfer: Payload
+  }
+  let Report: Acquisition
+  let Batch: Statement?
+
+  static func open(_ url: URL, version: String) async throws -> Self {
+    guard url.pathExtension.lowercased() == "statement" else {
+      throw API.Issue("取得結果（.statement）を選んでください。")
+    }
+    let data = try await Statement.read(url, maximum: 512 * 1024)
+    guard let transfer = try? JSONDecoder().decode(Payload.self, from: Data(data.utf8)) else {
+      throw API.Issue("取得結果の形式を確認してください。")
+    }
+    return try await preview(transfer, version: version)
+  }
+  static func preview(_ transfer: Payload, version: String) async throws -> Self {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.withoutEscapingSlashes]
+    let body = try encoder.encode(Request(Version: version, Transfer: transfer))
+    guard body.count <= 512 * 1024 else { throw API.Issue("送信できるサイズを超えています。対象期間を短くしてください。") }
+    let value: Self = try await API.request("facts/statement", body: body)
+    guard value.Report.ID == transfer.Report.ID, value.Report.Outcome == transfer.Report.Outcome,
+      (value.Batch != nil) == (value.Report.Outcome == "saved")
+    else { throw API.Issue("取得結果を読み直してください。") }
+    if let batch = value.Batch {
+      guard batch.Version == version, !batch.Rows.isEmpty, batch.Rows.count == batch.Lines.count
+      else { throw API.Issue("最新の記録で明細を読み直してください。") }
+    }
+    return value
   }
 }

@@ -473,6 +473,32 @@ final class DiaryTests: XCTestCase {
     press("完了")
   }
 
+  @MainActor func testWeeklyStatement() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ name: String) {
+      let button = app.buttons[name]
+      waitForAction(button)
+      button.tap()
+    }
+    press("入出金を入力")
+    press("明細CSVを取り込む")
+    press("追加認証で停止した例")
+    XCTAssertTrue(app.staticTexts["追加認証が必要です。"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["csvPreview"].exists)
+    press("週次取得に成功した例")
+    XCTAssertTrue(app.staticTexts["本人の確認待ち（未反映）"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.staticTexts["追加認証が必要です。"].exists)
+    XCTAssertFalse(app.buttons["csvPreview"].isEnabled)
+    press("csvSelect2")
+    press("csvPreview")
+    press("選び直す")
+    press("csvPreview")
+    press("選んだ明細を反映")
+    XCTAssertTrue(app.staticTexts["本人が確認した明細を反映しました。"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["1件を反映しました"].exists)
+  }
+
   @MainActor func testStatementImport() throws {
     let app = XCUIApplication()
     app.launch()

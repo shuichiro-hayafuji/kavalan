@@ -80,7 +80,9 @@ extension API {
     case 429: throw Issue("利用上限に達しました。時間をおいてお試しください。")
     case 409: throw Issue("記録が更新されました。最新の内容を確認してください。", conflict: true)
     case 422:
-      if path == "facts/csv" || path == "facts/monthly" || path == "facts/monthly/review" {
+      if path == "facts/statement" || path == "facts/csv" || path == "facts/monthly"
+        || path == "facts/monthly/review"
+      {
         if let problem = try? JSONDecoder().decode(Problem.self, from: data) {
           throw Issue(String(problem.Line) + "行目　" + problem.Reason)
         }
