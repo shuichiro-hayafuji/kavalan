@@ -55,6 +55,14 @@ import Foundation
     let closing = initial.Planned.Days.last!.Closing
     precondition(saved.Current.Forecast.Days!.last!.Closing == closing - 11200)
     let next: Billing.Desk = try await API.request("schedule")
+    let incoming = Billing.Draft(card: "デモ", payment: "2032-04-22", total: 6400, desk: next)
+    precondition(
+      incoming.original == "bill/デモ/2032-04" && incoming.included[key] == "4100"
+        && incoming.confirmed)
+    let trial = try await Billing.input(next, [incoming]).preview()
+    precondition(
+      trial.BillDifferences?.first?.Delta == -800 && trial.Schedule.Lines?.first?.Remaining == 0)
+    try await FactInput.discard(id: trial.ID)
     let old = next.bill("bill/デモ/2032-04")!
     var edit = Billing.Draft(old, date: "")
     edit.amount = "6400"

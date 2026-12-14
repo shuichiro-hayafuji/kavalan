@@ -11,8 +11,9 @@ type statementInput struct {
 	Transfer statement.Transfer
 }
 type statementResult struct {
-	Report statement.Report
-	Batch  *CSVReview
+	Report  statement.Report
+	Batch   *CSVReview
+	Invoice *statement.Invoice `json:",omitempty"`
 }
 
 func (s Snapshot) previewStatement(in statementInput) (statementResult, error) {
@@ -25,6 +26,16 @@ func (s Snapshot) previewStatement(in statementInput) (statementResult, error) {
 	r := in.Transfer.Report
 	if r.Outcome != "saved" {
 		return statementResult{Report: r}, nil
+	}
+	invoice, err := in.Transfer.Invoice()
+	if err != nil {
+		return statementResult{}, CSVProblem{1, "確定請求の取得元・支払日・集計を確認してください"}
+	}
+	if invoice != nil {
+		if invoice.Payment < s.since() {
+			return statementResult{}, CSVProblem{1, "引落日が基準日より前のため、今後の請求には追加できません"}
+		}
+		return statementResult{Report: r, Invoice: invoice}, nil
 	}
 	b, err := s.ParseCSV(CSVInput{s.Version, in.Transfer.CSV})
 	if err != nil {

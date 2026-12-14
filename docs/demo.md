@@ -342,3 +342,7 @@ xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement,Billing,M
 xcrun swiftc -enable-bare-slash-regex ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement,Receipt,Meals,PurchaseBook}.swift ios/Checks/PurchaseCheck.swift -o /private/tmp/kavalan-check-purchases
 /private/tmp/kavalan-check-purchases --demo
 ```
+
+### 週次のアメックス請求を確認する
+
+Webでは「入出金を入力」から[確定請求の取得結果](facts.md)を開く。iPhoneでは「明細CSVを取り込む」から同じファイルを選ぶ。「確定請求の照合例」ではファイルなしでも請求候補から先を試せる。カード名、対象の引落月、前回との差額、登録済みの購入内訳を確認してから反映する。同じ月に別名で登録している場合は、二重計上を避けるため取り込みを中止し、取得元の別名を登録済みのカード名に合わせる。

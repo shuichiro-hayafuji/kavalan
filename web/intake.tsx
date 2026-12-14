@@ -3,7 +3,7 @@ import { FactCoverage } from "./fact-coverage";
 import { MatchHistory } from "./match-history";
 import { Monthly } from "./monthly";
 import { Basis } from "./basis";
-import { ScheduleEditor } from "./schedule";
+import { ScheduleEditor, type Invoice } from "./schedule";
 import { MatchedPayments, useMatching, type Pair } from "./reconcile";
 import { useState, useRef } from "react";
 import { calendarRange, post, final, date, type Report, yen } from "./api";
@@ -127,6 +127,7 @@ export function Intake({
   const [showMatches, setShowMatches] = useState(false);
   const [monthly, setMonthly] = useState(false);
   const [basis, setBasis] = useState(false);
+  const [invoice, setInvoice] = useState<Invoice>();
   const [schedule, setSchedule] = useState(false);
   const match = useMatching();
   const [text, setText] = useState("");
@@ -279,10 +280,16 @@ export function Intake({
         } catch {
           throw new Error("CSV:取得結果を読み取れません。");
         }
-        const result = await post<{ Report: Acquisition; Batch: Batch | null }>(
-          "facts/statement",
-          { Version, Transfer },
-        );
+        const result = await post<{
+          Report: Acquisition;
+          Batch: Batch | null;
+          Invoice?: Omit<Invoice, "Version">;
+        }>("facts/statement", { Version, Transfer });
+        if (result.Invoice) {
+          setInvoice({ ...result.Invoice, Version });
+          setSchedule(true);
+          return;
+        }
         setReport(result.Report);
         setBatch(result.Batch ?? undefined);
         return;
@@ -407,7 +414,12 @@ export function Intake({
   if (schedule)
     return (
       <ScheduleEditor
-        close={(changed) => (changed ? close(true) : setSchedule(false))}
+        invoice={invoice}
+        close={(changed) => {
+          setInvoice(undefined);
+          if (changed) close(true);
+          else setSchedule(false);
+        }}
       />
     );
   return (

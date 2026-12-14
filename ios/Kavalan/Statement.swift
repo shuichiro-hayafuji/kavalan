@@ -124,6 +124,11 @@ struct WeeklyStatement: Decodable {
     let Transfer: Payload
   }
   let Report: Acquisition
+  struct CardInvoice: Decodable {
+    let Card, Payment: String
+    let Amount, Count, Refunds, PriorPayments: Int
+  }
+  let Invoice: CardInvoice?
   let Batch: Statement?
 
   static func open(_ url: URL, version: String) async throws -> Self {
@@ -143,7 +148,8 @@ struct WeeklyStatement: Decodable {
     guard body.count <= 512 * 1024 else { throw API.Issue("送信できるサイズを超えています。対象期間を短くしてください。") }
     let value: Self = try await API.request("facts/statement", body: body)
     guard value.Report.ID == transfer.Report.ID, value.Report.Outcome == transfer.Report.Outcome,
-      (value.Batch != nil) == (value.Report.Outcome == "saved")
+      (value.Batch != nil || value.Invoice != nil) == (value.Report.Outcome == "saved"),
+      value.Batch == nil || value.Invoice == nil
     else { throw API.Issue("取得結果を読み直してください。") }
     if let batch = value.Batch {
       guard batch.Version == version, !batch.Rows.isEmpty, batch.Rows.count == batch.Lines.count

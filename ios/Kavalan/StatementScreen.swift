@@ -8,6 +8,7 @@ struct StatementScreen: View {
   @State private var picking = false
   @State private var acquisition: WeeklyStatement.Acquisition?
   @State private var statement: Statement?
+  @State private var invoice: WeeklyStatement.CardInvoice?
   @State private var basisChoices = [Int: String]()
   @State private var selected = Set<Int>()
   @State private var distinct = Set<Int>()
@@ -21,6 +22,9 @@ struct StatementScreen: View {
   @State private var stale = false
 
   var body: some View {
+    if let invoice { BillingScreen(basis: basis, invoice: invoice) } else { intake }
+  }
+  private var intake: some View {
     NavigationStack {
       VStack(spacing: 0) {
         Form {
@@ -58,6 +62,7 @@ struct StatementScreen: View {
                 .footnote)
               Button("追加認証で停止した例") { sample(false) }
               Button("週次取得に成功した例") { sample(true) }
+              Button("確定請求の照合例") { sample(true, card: true) }
             }
             Section("共通形式の明細") {
               Button("架空のCSVで試す") { read(nil) }
@@ -222,6 +227,7 @@ struct StatementScreen: View {
       if let url, url.pathExtension.lowercased() == "statement" {
         let result = try await WeeklyStatement.open(url, version: basis.Version)
         acquisition = result.Report
+        invoice = result.Invoice
         statement = result.Batch
         return
       }
@@ -233,23 +239,27 @@ struct StatementScreen: View {
       statement = try await Statement.parse(basis.Version, csv)
     }
   }
-  private func sample(_ success: Bool) {
+  private func sample(_ success: Bool, card: Bool = false) {
     run {
       acquisition = nil
       let csv =
-        success
-        ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,\(basis.Start),83,見本入金,confirmed,false"
-        : ""
+        card
+        ? "invoice,card,payment,amount,count,refunds,prior_payments\namex,demo-card,2032-08-10,127,4,1,1\n"
+        : success
+          ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,\(basis.Start),83,見本入金,confirmed,false"
+          : ""
       let hash = SHA256.hash(data: Data(csv.utf8)).map { String(format: "%02x", $0) }.joined()
       let report = WeeklyStatement.Acquisition(
         ID: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
-        Service: "smbc", Alias: "weekly", From: basis.Start, Through: basis.Start,
+        Service: card ? "amex" : "smbc", Alias: card ? "demo-card" : "weekly",
+        From: card ? "2032-08-01" : basis.Start, Through: card ? "2032-08-31" : basis.Start,
         Started: "2020-01-01T00:00:00Z", Finished: "2020-01-01T00:01:00Z",
         Outcome: success ? "saved" : "auth_required", Digest: success ? hash : "",
         Saved: success ? "2020-01-01T00:00:30Z" : nil)
       let result = try await WeeklyStatement.preview(
         .init(Report: report, CSV: csv), version: basis.Version)
       acquisition = result.Report
+      invoice = result.Invoice
       statement = result.Batch
     }
   }

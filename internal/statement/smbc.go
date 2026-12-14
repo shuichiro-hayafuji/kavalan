@@ -42,13 +42,7 @@ func bankYen(value string, optional bool) (int64, error) {
 }
 
 func (r Run) movement(fields []string) (movement, error) {
-	var date string
-	for _, format := range []string{"2006/1/2", "2006-1-2", "20060102", "2006年1月2日"} {
-		if d, err := time.Parse(format, fields[0]); err == nil {
-			date = d.Format(time.DateOnly)
-			break
-		}
-	}
+	date := statementDate(fields[0])
 	debit, e1 := bankYen(fields[1], true)
 	credit, e2 := bankYen(fields[2], true)
 	balance, e3 := bankYen(fields[4], false)
@@ -59,6 +53,17 @@ func (r Run) movement(fields []string) (movement, error) {
 	// メモ、ラベル、行番号、取得期間は再取得で変わり得るため識別に使わない。
 	key := fmt.Sprintf("smbc/v1\x00%s\x00%d\x00%d\x00%s", date, amount, balance, fields[3])
 	return movement{date, Digest(key), amount, balance}, nil
+}
+
+func statementDate(value string) string {
+	var date string
+	for _, format := range []string{"2006/1/2", "2006-1-2", "20060102", "2006年1月2日"} {
+		if d, err := time.Parse(format, strings.TrimSpace(value)); err == nil {
+			date = d.Format(time.DateOnly)
+			break
+		}
+	}
+	return date
 }
 
 // SMBC は公式の7列を共通CSVに変換する。元の摘要、メモ、ラベル、残高を出力しない。

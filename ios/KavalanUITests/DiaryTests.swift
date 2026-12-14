@@ -526,6 +526,26 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["反映時点の見通し　2032-03-15 〜 2032-09-14"].exists)
   }
 
+  @MainActor func testVerifiedInvoice() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let b = app.buttons[label]
+      waitForAction(b)
+      b.tap()
+    }
+    press("入出金を入力")
+    press("明細CSVを取り込む")
+    press("確定請求の照合例")
+    XCTAssertTrue(app.staticTexts["照合した明細 4件（返金 1件、前回分の入金 1件）"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["csvPreview"].exists)
+    press("請求の差額と残高を確認")
+    press("請求を反映")
+    press("完了")
+    press("カード請求を更新")
+    XCTAssertTrue(app.buttons["demo-card ・ 2032-08-10　127円（確定）"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testUpdateBills() throws {
     let app = XCUIApplication()
     app.launch()

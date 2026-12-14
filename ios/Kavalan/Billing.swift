@@ -74,6 +74,15 @@ enum Billing {
       confirmed = bill?.Confirmed ?? false
       included = bill?.Included?.mapValues { String($0) } ?? [:]
     }
+    init(card: String, payment: String, total: Int, desk: Desk) {
+      let bill = Bill(
+        Card: card, Payment: payment, Amount: total, Confirmed: true)
+      self.init(desk.bill(bill.id), date: payment)
+      name = card
+      date = payment
+      amount = String(total)
+      confirmed = true
+    }
     func checked(_ desk: Desk) throws -> Bill {
       let card = name.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !card.isEmpty, let n = Int(amount), (0...999_999_999).contains(n), date.count == 10

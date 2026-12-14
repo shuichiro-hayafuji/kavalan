@@ -3,6 +3,7 @@ import SwiftUI
 struct BillingScreen: View {
   let basis: FactInput.Basis
   var recurring = false
+  var invoice: WeeklyStatement.CardInvoice? = nil
   @State private var finding = false
   @State private var monthly = Monthly.Session()
   @State private var series: Billing.Recurrence?
@@ -105,6 +106,16 @@ struct BillingScreen: View {
     }.frame(maxWidth: .infinity).padding(10).background(.regularMaterial)
   }
   @ViewBuilder private func editor(_ desk: Billing.Desk) -> some View {
+    if let invoice {
+      Section("アメックスの確定請求 ・ 未反映") {
+        Text(invoice.Card + "　" + invoice.Payment + "　" + yen(invoice.Amount))
+        Text(
+          "照合した明細 " + String(invoice.Count) + "件（返金 " + String(invoice.Refunds) + "件、前回分の入金 "
+            + String(invoice.PriorPayments) + "件）"
+        ).font(.footnote)
+        Text("請求総額を1件だけ反映します。カード名と登録済みの内訳を確認してください。").font(.footnote)
+      }
+    }
     Section("更新する請求を選択") {
       Text("カード別に、引落月ごとの総額を入力します。複数月をまとめて反映できます。").font(.footnote)
       Button("請求を追加") { drafts.append(.init(nil, date: basis.Start)) }
@@ -170,6 +181,12 @@ struct BillingScreen: View {
     run {
       let data: Billing.Desk = try await API.request("schedule")
       guard data.Version == basis.Version else { throw API.Issue("記録が更新されました。", conflict: true) }
+      if let invoice {
+        drafts = [
+          Billing.Draft(
+            card: invoice.Card, payment: invoice.Payment, total: invoice.Amount, desk: data)
+        ]
+      }
       desk = data
     }
   }

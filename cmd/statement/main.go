@@ -59,25 +59,40 @@ func run(args []string, w io.Writer) error {
 	}
 	reason := rejected
 	t := statement.Transfer{Report: statement.Report{Run: r, Outcome: args[2]}}
-	if args[2] == "saved" || args[2] == "smbc_csv" {
+	if args[2] == "saved" || args[2] == "smbc_csv" || args[2] == "amex_csv" {
 		name, maxSize := "statement.csv", int64(256*1024)
 		if args[2] == "smbc_csv" {
 			if r.Service != "smbc" {
 				return invalid
 			}
 			name, maxSize = "smbc.csv", 1024*1024
+		} else if args[2] == "amex_csv" {
+			if r.Service != "amex" {
+				return invalid
+			}
+			name, maxSize = "amex.csv", 1024*1024
 		}
 		data, mtime, err := read(dir, name, maxSize)
 		t.Report.Outcome = "saved"
-		t.Report.Finished = time.Now().UTC()
-		if args[2] == "smbc_csv" && err == nil {
-			t.CSV, err = r.SMBC(data)
+		if err == nil {
+			switch args[2] {
+			case "smbc_csv":
+				t.CSV, err = r.SMBC(data)
+			case "amex_csv":
+				screen, stamp, e := read(dir, "bill.json", 256*1024)
+				if e != nil || stamp.Before(r.Started) || stamp.After(time.Now()) {
+					err = invalid
+				} else {
+					t.CSV, err = r.Amex(data, screen)
+				}
+			default:
+				t.CSV = string(data)
+			}
 			if err != nil {
 				reason = fmt.Errorf("%w %v", rejected, err)
 			}
-		} else {
-			t.CSV = string(data)
 		}
+		t.Report.Finished = time.Now().UTC()
 		t.Report.Saved = &mtime
 		t.Report.Digest = statement.Digest(t.CSV)
 		if err != nil || !t.Valid(time.Now()) {

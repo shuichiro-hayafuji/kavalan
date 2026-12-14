@@ -20,6 +20,15 @@ type Rule = {
     { Skip: boolean; Payment: string; Yen: number | null }
   > | null;
 };
+export type Invoice = {
+  Card: string;
+  Payment: string;
+  Amount: number;
+  Count: number;
+  Refunds: number;
+  PriorPayments: number;
+  Version: string;
+};
 type Bill = {
   Card: string;
   Payment: string;
@@ -343,7 +352,9 @@ function BillForm({
 
 export function ScheduleEditor({
   close,
+  invoice,
 }: {
+  invoice?: Invoice;
   close: (changed: boolean) => void;
 }) {
   const [saved, setSaved] = useState<FactResult>();
@@ -377,13 +388,34 @@ export function ScheduleEditor({
         if (!r.ok) throw Error();
         return r.json();
       })
-      .then(setData)
+      .then((data: Data) => {
+        if (invoice) {
+          if (data.Version !== invoice.Version) {
+            setError("記録が更新されました。取得結果を開き直してください。");
+            return;
+          }
+          const prior = data.Bills?.find(
+            (b) =>
+              b.Card === invoice.Card &&
+              month(b.Payment) === month(invoice.Payment),
+          );
+          setOriginal(prior);
+          setDraft({
+            Card: invoice.Card,
+            Payment: invoice.Payment,
+            Amount: invoice.Amount,
+            Confirmed: true,
+            Included: prior?.Included ?? null,
+          });
+        }
+        setData(data);
+      })
       .catch(() =>
         setError(
           "登録済みの予定を取得できませんでした。入力画面から開き直してください。",
         ),
       );
-  }, []);
+  }, [invoice]);
   const edit = (d?: Rule | Bill) => {
     if (
       !bill ||
@@ -549,6 +581,21 @@ export function ScheduleEditor({
       <section
         key={review?.ID || (match.active ? "match" : draft ? "edit" : "list")}
       >
+        {invoice && bill && (
+          <article>
+            <h2>アメックスの確定請求 ・ 未反映</h2>
+            <p>
+              {invoice.Card}　{invoice.Payment}　{yen(invoice.Amount)}
+            </p>
+            <p>
+              照合した明細 {invoice.Count}件（返金 {invoice.Refunds}
+              件、前回分の入金 {invoice.PriorPayments}件）
+            </p>
+            <small>
+              請求総額を1件だけ反映します。カード名と登録済みの内訳を確認してください。
+            </small>
+          </article>
+        )}
         {match.view(busy || !!review)}
         {!data ? (
           <p>{error ? "読み込み失敗" : "読み込み中…"}</p>
@@ -779,8 +826,11 @@ export function ScheduleEditor({
               >
                 反映結果を確認
               </button>
-              <button disabled={busy} onClick={() => edit()}>
-                一覧へ戻る
+              <button
+                disabled={busy}
+                onClick={() => (invoice ? close(false) : edit())}
+              >
+                {invoice ? "取り込みを中止" : "一覧へ戻る"}
               </button>
             </>
           )
