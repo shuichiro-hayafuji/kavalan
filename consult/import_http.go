@@ -1,0 +1,53 @@
+package consult
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+)
+
+type discardRequest struct{ ID string }
+
+func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512*1024))
+	d.DisallowUnknownFields()
+	if d.Decode(input) != nil || d.Decode(new(any)) != io.EOF {
+		w.WriteHeader(400)
+		return
+	}
+	var result any
+	var err error
+	switch req := input.(type) {
+	case *Intake:
+		result, err = b.ReviewFacts(*req)
+	case *ConfirmImport:
+		result, err = b.Import(*req)
+	case *discardRequest:
+		if req.ID == "" {
+			w.WriteHeader(400)
+			return
+		}
+		b.Discard(req.ID)
+		result = struct{}{}
+	default:
+		w.WriteHeader(400)
+		return
+	}
+	switch {
+	case errors.Is(err, ErrConflict), errors.Is(err, ErrStale):
+		w.WriteHeader(409)
+		return
+	case errors.Is(err, ErrCandidate):
+		w.WriteHeader(422)
+		return
+	case errors.Is(err, ErrLimit):
+		w.WriteHeader(429)
+		return
+	case err != nil:
+		w.WriteHeader(503)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
+}

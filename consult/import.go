@@ -1,0 +1,250 @@
+package consult
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"time"
+)
+
+// Evidence は取り込み根拠。相談AIの照会結果には含めない。
+type Evidence struct {
+	Source   string
+	Included bool
+}
+type Balance struct {
+	AsOf   string
+	Yen    *int64
+	Source string
+}
+type Candidate struct {
+	Fact     Fact
+	Evidence Evidence
+	Select   bool
+	// 同日同額の別取引であることを本人が確認した場合に限る。
+	Distinct bool
+}
+type Intake struct {
+	Version string
+	Balance *Balance
+	Rows    []Candidate
+}
+type RowReview struct {
+	Status         string
+	Before         *Fact
+	BeforeEvidence Evidence
+	Candidate      Candidate
+	Matches        []string
+}
+type Review struct {
+	ID, Version                 string
+	BeforeBalance, AfterBalance Balance
+	Rows                        []RowReview
+	Before, After               Scenario
+}
+type ConfirmImport struct{ ID, Version, OperationID string }
+type Imported struct {
+	Version string
+	Count   int
+	Current Scenario
+}
+type pendingImport struct {
+	state Snapshot
+	count int
+}
+type importReceipt struct {
+	request ConfirmImport
+	data    []byte
+}
+
+var ErrCandidate = errors.New("取込候補を確認してください")
+
+func (s Snapshot) validateBasis() error {
+	if s.AsOf != "" {
+		t, e := time.Parse(time.RFC3339, s.AsOf)
+		if e != nil || t.In(time.FixedZone("JST", 9*3600)).Format(time.DateOnly) != s.Start || strings.TrimSpace(s.BalanceSource) == "" {
+			return ErrCandidate
+		}
+	}
+	for _, f := range s.Facts {
+		if s.Evidence[f.ID].Included && (s.AsOf == "" || f.Date == "" || f.Date > s.Start || f.Confidence != "confirmed") {
+			return ErrCandidate
+		}
+		if f.Date != "" {
+			if _, err := time.Parse(time.DateOnly, f.Date); err != nil {
+				return ErrCandidate
+			}
+		}
+	}
+	return nil
+}
+
+func basis(s Snapshot) Balance { return Balance{s.AsOf, &s.Opening, s.BalanceSource} }
+func samePayment(a, b Fact) bool {
+	return a.Date != "" && a.Date == b.Date && a.Yen != nil && b.Yen != nil && *a.Yen == *b.Yen
+}
+
+func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
+	if s.Version != in.Version {
+		return Review{}, Snapshot{}, 0, ErrStale
+	}
+	if len(in.Rows) > 1000 || len(in.Rows) == 0 && in.Balance == nil {
+		return Review{}, Snapshot{}, 0, ErrCandidate
+	}
+	old, err := s.Compare(nil)
+	if err != nil {
+		return Review{}, Snapshot{}, 0, err
+	}
+	out := clone(s)
+	rev := Review{Version: s.Version, BeforeBalance: basis(s), Before: old.Current}
+	if balance := in.Balance; balance != nil {
+		if balance.Yen == nil || balance.AsOf == "" || strings.TrimSpace(balance.Source) == "" {
+			return Review{}, Snapshot{}, 0, ErrCandidate
+		}
+		out.AsOf, out.Opening, out.BalanceSource = balance.AsOf, *balance.Yen, balance.Source
+	}
+	rev.AfterBalance = basis(out)
+	index := map[string]int{}
+	for i, f := range s.Facts {
+		index[f.ID] = i
+	}
+	seen := map[string]bool{}
+	blocked := false
+	count := 0
+	for _, row := range in.Rows {
+		f := row.Fact
+		if strings.TrimSpace(f.ID) == "" || seen[f.ID] || strings.TrimSpace(f.Category) == "" {
+			return Review{}, Snapshot{}, 0, ErrCandidate
+		}
+		seen[f.ID] = true
+		r := RowReview{Candidate: row, Status: "new"}
+		i, exists := index[f.ID]
+		if exists {
+			prior := s.Facts[i]
+			r.Before = &prior
+			r.BeforeEvidence = s.Evidence[f.ID]
+			r.Status = "updated"
+			if reflect.DeepEqual(prior, f) && row.Evidence == r.BeforeEvidence {
+				r.Status = "registered"
+			}
+		}
+		if r.Status != "registered" {
+			for _, other := range out.Facts {
+				if f.ID != other.ID && samePayment(other, f) {
+					r.Matches = append(r.Matches, other.ID)
+				}
+			}
+			if len(r.Matches) > 0 && !row.Distinct || strings.TrimSpace(row.Evidence.Source) == "" || f.Confidence != "unknown" && (f.Yen == nil || f.Date == "") {
+				r.Status = "review"
+			}
+		}
+		rev.Rows = append(rev.Rows, r)
+		if !row.Select || r.Status == "registered" {
+			continue
+		}
+		if r.Status == "review" {
+			blocked = true
+			continue
+		}
+		if exists {
+			out.Facts[i] = f
+		} else {
+			out.Facts = append(out.Facts, f)
+		}
+		if out.Evidence == nil {
+			out.Evidence = map[string]Evidence{}
+		}
+		out.Evidence[f.ID] = row.Evidence
+		count++
+	}
+	if blocked {
+		return rev, Snapshot{}, 0, nil
+	}
+	result, err := out.Compare(nil)
+	if err != nil {
+		return Review{}, Snapshot{}, 0, ErrCandidate
+	}
+	rev.After = result.Current
+	return rev, out, count, nil
+}
+
+// ReviewFacts は確認候補を保存するが、現在の家計には反映しない。
+func (b *Book) ReviewFacts(in Intake) (Review, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	rev, out, count, err := clone(b.state).inspect(in)
+	if err != nil {
+		return Review{}, err
+	}
+	if out.Version == "" || count == 0 && reflect.DeepEqual(rev.BeforeBalance, rev.AfterBalance) {
+		return rev, nil
+	}
+	if len(b.pending) >= 32 {
+		return Review{}, ErrLimit
+	}
+	id, err := identifier()
+	if err != nil {
+		return Review{}, err
+	}
+	if b.pending == nil {
+		b.pending = map[string]pendingImport{}
+	}
+	b.pending[id] = pendingImport{clone(out), count}
+	rev.ID = id
+	return rev, nil
+}
+
+func (b *Book) Discard(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.pending, id)
+}
+
+func (b *Book) Import(c ConfirmImport) (Imported, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if c.ID == "" || c.OperationID == "" || len(c.OperationID) > 128 {
+		return Imported{}, ErrCandidate
+	}
+	if _, ok := b.completed[c.OperationID]; ok {
+		return Imported{}, ErrConflict
+	}
+	if prior, ok := b.imports[c.OperationID]; ok {
+		if c != prior.request {
+			return Imported{}, ErrConflict
+		}
+		var r Imported
+		err := json.Unmarshal(prior.data, &r)
+		return r, err
+	}
+	if c.Version != b.state.Version {
+		return Imported{}, ErrStale
+	}
+	p, ok := b.pending[c.ID]
+	if !ok {
+		return Imported{}, ErrCandidate
+	}
+	version, err := identifier()
+	if err != nil {
+		return Imported{}, err
+	}
+	p.state.Version = version
+	result, err := p.state.Compare(nil)
+	if err != nil {
+		return Imported{}, err
+	}
+	r := Imported{version, p.count, result.Current}
+	data, err := json.Marshal(r)
+	if err != nil {
+		return Imported{}, err
+	}
+	if b.imports == nil {
+		b.imports = map[string]importReceipt{}
+	}
+	b.imports[c.OperationID] = importReceipt{c, data}
+	b.state = p.state
+	b.threads = map[string]*Thread{}
+	b.pending = nil
+	return r, nil
+}

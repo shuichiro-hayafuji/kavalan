@@ -17,11 +17,20 @@ func App(resolve ResolveBook, next Next) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		confirm := r.URL.Path == "/v1/confirm"
 		start := r.URL.Path == "/v1/threads"
+		var intake any
+		switch r.URL.Path {
+		case "/v1/facts/review":
+			intake = &Intake{}
+		case "/v1/facts/confirm":
+			intake = &ConfirmImport{}
+		case "/v1/facts/discard":
+			intake = &discardRequest{}
+		}
 		if resolve == nil {
 			w.WriteHeader(503)
 			return
 		}
-		b, err := resolve(r, confirm || start)
+		b, err := resolve(r, confirm || start || intake != nil)
 		if errors.Is(err, ErrUnauthorized) {
 			w.WriteHeader(401)
 			return
@@ -30,7 +39,7 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			w.WriteHeader(503)
 			return
 		}
-		if !confirm && !start {
+		if !confirm && !start && intake == nil {
 			WithThreads(func(*http.Request) (Snapshot, error) { return b.Snapshot(), nil }, next,
 				func(_ *http.Request, id string) (*Thread, error) { return b.thread(id) }).ServeHTTP(w, r)
 			return
@@ -46,6 +55,10 @@ func App(resolve ResolveBook, next Next) http.Handler {
 		}
 		if r.URL.RawQuery != "" {
 			w.WriteHeader(400)
+			return
+		}
+		if intake != nil {
+			b.importHTTP(w, r, intake)
 			return
 		}
 		var c Choice

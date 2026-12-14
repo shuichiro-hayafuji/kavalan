@@ -5,11 +5,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"sync"
 )
 
 // Book は本人一人分のメモリ上の家計。プロセス終了時に内容は失われる。
 type Book struct {
+	imports   map[string]importReceipt
+	pending   map[string]pendingImport
 	mu        sync.Mutex
 	state     Snapshot
 	threads   map[string]*Thread
@@ -35,6 +38,7 @@ type receipt struct {
 }
 
 func clone(s Snapshot) Snapshot {
+	s.Evidence = maps.Clone(s.Evidence)
 	s.Facts = append([]Fact(nil), s.Facts...)
 	for i, f := range s.Facts {
 		if f.Yen != nil {
@@ -98,6 +102,9 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 	if c.OperationID == "" || len(c.OperationID) > 128 || c.ThreadID == "" || c.Version == "" || c.Revision == 0 || c.Number <= 0 {
 		return Adoption{}, ErrChange
 	}
+	if _, ok := b.imports[c.OperationID]; ok {
+		return Adoption{}, ErrConflict
+	}
 	if done, ok := b.completed[c.OperationID]; ok {
 		if done.choice != c {
 			return Adoption{}, ErrConflict
@@ -155,6 +162,7 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 		return Adoption{}, err
 	}
 	b.completed[c.OperationID] = receipt{c, data}
+	b.pending = nil
 	b.state = updated
 	b.threads = map[string]*Thread{}
 	return a, nil

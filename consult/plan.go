@@ -10,12 +10,14 @@ import (
 )
 
 type Snapshot struct {
-	Version    string
-	Start, End string
-	Anchor     int
-	Opening    int64
-	Facts      []Fact
-	Budgets    []Budget
+	AsOf, BalanceSource string
+	Evidence            map[string]Evidence
+	Version             string
+	Start, End          string
+	Anchor              int
+	Opening             int64
+	Facts               []Fact
+	Budgets             []Budget
 }
 
 type Fact struct {
@@ -63,11 +65,16 @@ func (s Snapshot) base() ([]forecast.Event, error) {
 	if s.Version == "" {
 		return nil, errors.New("版がありません")
 	}
+	if err := s.validateBasis(); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
 	events := make([]forecast.Event, 0, len(s.Facts))
 	for _, f := range s.Facts {
-		if f.ID == "" || f.Category == "" {
+		if seen[f.ID] || f.ID == "" || f.Category == "" {
 			return nil, errors.New("入出金の識別情報がありません")
 		}
+		seen[f.ID] = true
 		switch f.Confidence {
 		case "confirmed", "estimated":
 			if f.Yen == nil || f.Date == "" {
@@ -80,6 +87,9 @@ func (s Snapshot) base() ([]forecast.Event, error) {
 			}
 		default:
 			return nil, errors.New("確度が不正です")
+		}
+		if s.Evidence[f.ID].Included {
+			continue
 		}
 		events = append(events, forecast.Event{ID: "fact/" + f.ID, Date: f.Date, Yen: f.Yen})
 	}
@@ -163,6 +173,10 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change) (Scenario, e
 
 func (s Snapshot) explain(r forecast.Report) {
 	for _, f := range s.Facts {
+		if s.Evidence[f.ID].Included {
+			r.Excluded["fact/"+f.ID] = "基準残高に反映済み"
+			continue
+		}
 		if f.Confidence == "unknown" && f.Yen != nil && f.Date >= s.Start && f.Date <= s.End {
 			r.Excluded["fact/"+f.ID] = "確認待ち"
 		}

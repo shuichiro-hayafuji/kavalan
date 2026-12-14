@@ -1,0 +1,128 @@
+package consult
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+)
+
+func testBook(t *testing.T) *Book {
+	t.Helper()
+	b, err := NewBook(fixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+func batch() Intake {
+	return Intake{Version: "v1", Balance: &Balance{"2032-02-13T12:00:00+09:00", yen(40), "残高確認"}, Rows: []Candidate{
+		{Fact: fixture().Facts[0], Evidence: Evidence{"口座履歴", true}, Select: true},
+		{Fact: Fact{"d", "transport", "2032-02-15", yen(-10), "estimated"}, Evidence: Evidence{Source: "本人の説明"}, Select: true},
+		{Fact: Fact{"e", "extra", "2032-02-16", yen(100), "confirmed"}, Evidence: Evidence{Source: "明細"}},
+	}}
+}
+func TestReviewImportAndRepeat(t *testing.T) {
+	b := testBook(t)
+	in := batch()
+	r, err := b.ReviewFacts(in)
+	if err != nil || r.ID == "" || r.Rows[0].Status != "updated" || r.Rows[1].Status != "new" || r.After.Forecast.Days[3].Closing != -25 || r.After.Forecast.Excluded["fact/a"] != "基準残高に反映済み" {
+		t.Fatal(r, err)
+	}
+	if !reflect.DeepEqual(b.Snapshot(), fixture()) {
+		t.Fatal("確認前に登録")
+	}
+	*in.Rows[1].Fact.Yen = 500
+	*r.AfterBalance.Yen = 1000
+	*r.Rows[0].Before.Yen = 300
+	c := ConfirmImport{r.ID, r.Version, "request"}
+	saved, err := b.Import(c)
+	s := b.Snapshot()
+	if err != nil || saved.Count != 2 || s.Opening != 40 || len(s.Facts) != 4 || *s.Facts[3].Yen != -10 || !reflect.DeepEqual(s.Budgets, fixture().Budgets) {
+		t.Fatal(saved, s, err)
+	}
+	again, err := b.Import(c)
+	if err != nil || !reflect.DeepEqual(saved, again) {
+		t.Fatal(again, err)
+	}
+	in = batch()
+	in.Version = s.Version
+	r, err = b.ReviewFacts(in)
+	if err != nil || r.ID != "" || r.Rows[1].Status != "registered" || r.Rows[0].Status != "registered" {
+		t.Fatal(r, err)
+	}
+	c.ID = "different"
+	if _, err = b.Import(c); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+}
+
+func TestAmbiguityCancelAndEdit(t *testing.T) {
+	b := testBook(t)
+	in := batch()
+	in.Rows[1].Fact.Date = in.Rows[0].Fact.Date
+	in.Rows[1].Fact.Yen = yen(-60)
+	r, err := b.ReviewFacts(in)
+	if err != nil || r.ID != "" || r.Rows[1].Status != "review" || !reflect.DeepEqual(r.Rows[1].Matches, []string{"a"}) {
+		t.Fatal(r, err)
+	}
+	in.Rows[1].Distinct = true
+	r, err = b.ReviewFacts(in)
+	if err != nil || r.ID == "" {
+		t.Fatal(err)
+	}
+	b.Discard(r.ID)
+	if _, err = b.Import(ConfirmImport{r.ID, r.Version, "cancelled"}); !errors.Is(err, ErrCandidate) {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(b.Snapshot(), fixture()) {
+		t.Fatal("破棄した案が反映されました")
+	}
+	in = batch()
+	in.Balance = nil
+	in.Rows = in.Rows[:1]
+	in.Rows[0].Evidence.Included = false
+	in.Rows[0].Fact.Date = "2032-02-16"
+	r, err = b.ReviewFacts(in)
+	if err != nil || r.Rows[0].Before.Date != "2032-02-13" || r.After.Forecast.Days[0].Closing != 92 || r.After.Forecast.Days[3].Closing != -15 {
+		t.Fatal(r, err)
+	}
+}
+
+func TestBadBasisAndConflict(t *testing.T) {
+	b := testBook(t)
+	for _, f := range []func(*Intake){
+		func(in *Intake) { in.Balance.AsOf = "2032-02-13T17:00:00Z" },
+		func(in *Intake) { in.Rows[0].Fact.Date = "2032-02-14" },
+		func(in *Intake) { in.Rows[0].Fact.Confidence = "estimated" },
+		func(in *Intake) { in.Rows[1].Fact.ID = "a" },
+		func(in *Intake) { in.Balance.Yen = nil },
+	} {
+		in := batch()
+		f(&in)
+		if _, err := b.ReviewFacts(in); !errors.Is(err, ErrCandidate) {
+			t.Fatal(err)
+		}
+	}
+	one, _ := b.ReviewFacts(batch())
+	two, _ := b.ReviewFacts(batch())
+	if _, err := b.Import(ConfirmImport{one.ID, "v1", "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Import(ConfirmImport{two.ID, "v1", "b"}); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+}
+
+func TestImportInvalidatesBudget(t *testing.T) {
+	b, _, choice := appFixture(t)
+	review, err := b.ReviewFacts(batch())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{review.ID, "v1", "import"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Adopt(choice); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+}
