@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 )
 
 var (
@@ -28,9 +30,10 @@ type Queue struct {
 }
 
 type journal struct {
-	Version int
-	Batches map[string]*record
-	Days    map[string]confirmedDay
+	Version     int
+	Batches     map[string]*record
+	Days        map[string]confirmedDay
+	Preferences dayplan.Preferences
 }
 
 type record struct {

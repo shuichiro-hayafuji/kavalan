@@ -23,6 +23,7 @@ type dayInput struct {
 	Keep            map[string]bool
 	Costs           []dayplan.Cost
 	Details         bool
+	Preferences     *dayplan.Preferences
 }
 
 func newDayHandler(balances func(string) map[string]int64) http.Handler {
@@ -42,7 +43,34 @@ func newDayHandler(balances func(string) map[string]int64) http.Handler {
 		defer mu.Unlock()
 		var response any
 		switch strings.TrimPrefix(r.URL.Path, "/v1/day/") {
+		case "preferences":
+			p, err := q.Preferences()
+			if err != nil {
+				w.WriteHeader(500)
+				return
+			}
+			response = p
+		case "save-preferences":
+			if in.Preferences == nil {
+				w.WriteHeader(400)
+				return
+			}
+			p, err := q.SavePreferences(*in.Preferences)
+			if err == msgraph.ErrConflict {
+				w.WriteHeader(409)
+				return
+			}
+			if err != nil {
+				w.WriteHeader(422)
+				return
+			}
+			response = p
 		case "preview":
+			prefs, err := q.Preferences()
+			if err != nil {
+				w.WriteHeader(500)
+				return
+			}
 			var d msgraph.DayDraft
 			if in.Key == "" {
 				if in.Edits != nil || in.Keep != nil {
@@ -69,11 +97,11 @@ func newDayHandler(balances func(string) map[string]int64) http.Handler {
 					w.WriteHeader(500)
 					return
 				}
-				d = msgraph.DayDraft{Day: in.Day, History: h, Calendar: targets.Calendar, List: targets.ToDo, Key: hex.EncodeToString(b[:])}
+				d = msgraph.DayDraft{Day: in.Day, History: h, Preferences: prefs, Calendar: targets.Calendar, List: targets.ToDo, Key: hex.EncodeToString(b[:])}
 			} else {
 				var ok bool
 				d, ok = drafts[in.Key]
-				if !ok {
+				if !ok || d.Preferences.Revision != prefs.Revision {
 					w.WriteHeader(409)
 					return
 				}
@@ -81,6 +109,10 @@ func newDayHandler(balances func(string) map[string]int64) http.Handler {
 				d.Keep = in.Keep
 			}
 			p, err := d.Preview()
+			if err == dayplan.ErrPaused {
+				w.WriteHeader(412)
+				return
+			}
 			if err != nil {
 				w.WriteHeader(422)
 				return

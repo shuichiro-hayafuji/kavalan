@@ -176,3 +176,52 @@ func TestTechnicalSkipDoesNotCount(t *testing.T) {
 		t.Fatal(h)
 	}
 }
+
+func TestPreferencePersistence(t *testing.T) {
+	q, _ := fixture(t, Event)
+	d := draft()
+	d.Edits = nil
+	d.Keep = nil
+	d.Selected = nil
+	before, e := d.Preview()
+	if e != nil {
+		t.Fatal(e)
+	}
+	change := dayplan.Preferences{Rules: []dayplan.Preference{{Title: "fixture", Start: d.Day.Date, End: d.Day.Date, Mode: dayplan.Pause}}}
+	saved, e := q.SavePreferences(change)
+	if e != nil || saved.Revision != 1 {
+		t.Fatal(e)
+	}
+	if _, e = q.SavePreferences(change); e != ErrConflict {
+		t.Fatal("stale edit")
+	}
+	if q.ConfirmDay(d, before.Digest) != ErrConflict {
+		t.Fatal("old draft accepted")
+	}
+	q, e = OpenQueue(q.dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	d.Preferences, e = q.Preferences()
+	if e != nil || len(d.Preferences.Rules) != 1 {
+		t.Fatal(e)
+	}
+	after, e := d.Preview()
+	if e != nil || len(after.Applied) != 1 || len(after.Review.Events) != 1 || len(after.Review.Delete) != 0 || len(after.Review.History.Deferred) != 0 {
+		t.Fatal(after, e)
+	}
+	if q.ConfirmDay(d, after.Digest) != nil {
+		t.Fatal("confirm")
+	}
+	saved.Rules = nil
+	if _, e = q.SavePreferences(saved); e != nil {
+		t.Fatal(e)
+	}
+	if q.ConfirmDay(d, after.Digest) != nil {
+		t.Fatal("replay")
+	}
+	days, e := q.Days()
+	if e != nil || len(days[d.Key].Preview.Applied) != 1 {
+		t.Fatal("history")
+	}
+}

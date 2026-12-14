@@ -19,6 +19,7 @@ type DayDraft struct {
 	Key            string
 	Day            dayplan.Day
 	History        dayplan.History
+	Preferences    dayplan.Preferences
 	Calendar, List Destination
 	Selected       []string
 	Edits          *[]dayplan.Placement
@@ -27,10 +28,11 @@ type DayDraft struct {
 }
 
 type Preview struct {
-	Date   string
-	Review dayplan.Review
-	Plan   dayplan.Plan
-	Digest string
+	Date    string
+	Review  dayplan.Review
+	Plan    dayplan.Plan
+	Digest  string
+	Applied []dayplan.Preference
 }
 type confirmedDay struct {
 	Preview Preview
@@ -51,15 +53,19 @@ func (d DayDraft) prepare() (Preview, []Batch, error) {
 	if !operation.MatchString(d.Key) || !d.Calendar.valid() || d.Calendar.Kind != Event {
 		return Preview{}, nil, ErrConflict
 	}
-	initial, err := d.Day.Propose(nil, d.History)
+	day, applied, err := d.Preferences.Apply(d.Day)
+	if err != nil {
+		return Preview{}, nil, err
+	}
+	initial, err := day.Propose(nil, d.History)
 	if err != nil {
 		return Preview{}, nil, err
 	}
 	var final dayplan.Plan
 	if d.Edits == nil {
-		final, err = d.Day.Propose(d.Selected, d.History)
+		final, err = day.Propose(d.Selected, d.History)
 	} else {
-		final, err = d.Day.Revise(d.Selected, *d.Edits, d.History)
+		final, err = day.Revise(d.Selected, *d.Edits, d.History)
 	}
 	if err != nil {
 		return Preview{}, nil, err
@@ -100,7 +106,7 @@ func (d DayDraft) prepare() (Preview, []Batch, error) {
 			return Preview{}, nil, ErrConflict
 		}
 	}
-	p := Preview{Date: d.Day.Date, Review: review, Plan: final}
+	p := Preview{Date: d.Day.Date, Review: review, Plan: final, Applied: applied}
 	p.Digest = digest(struct {
 		Preview Preview
 		Batches []Batch
@@ -132,6 +138,9 @@ func (q *Queue) ConfirmDay(d DayDraft, expected string) error {
 				return ErrConflict
 			}
 			return nil
+		}
+		if digest(j.Preferences) != digest(d.Preferences) {
+			return ErrConflict
 		}
 		r := confirmedDay{Preview: p}
 		for _, b := range batches {

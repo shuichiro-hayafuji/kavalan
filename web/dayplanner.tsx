@@ -1,3 +1,4 @@
+import { DayPreferences, RuleSummary, type Applied } from "./daypreferences";
 import { ActivityBudget } from "./activitybudget";
 import { useState, useEffect } from "react";
 import { post } from "./api";
@@ -13,6 +14,7 @@ type Row = {
 };
 type Decision = Row & { ID: string; When: Slot | null; Reason: string };
 type Preview = {
+  Applied?: Applied | null;
   Date: string;
   Digest: string;
   Plan: { Decisions: Decision[] };
@@ -230,11 +232,13 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
       }
     } catch (e) {
       setError(
-        e instanceof Error && e.message === "422"
-          ? "活動名の重複、時間の重なり、空き時間と固定枠を確認してください。"
-          : e instanceof Error && e.message === "409"
-            ? "確認内容が変わりました。履歴を確認してから案を作り直してください。"
-            : "通信できませんでした。履歴を確認し、同じ操作で再試行してください。",
+        e instanceof Error && e.message === "412"
+          ? "全ての活動が休止中です。休止期間を見直すか別の活動を追加してください。"
+          : e instanceof Error && e.message === "422"
+            ? "活動名の重複、時間の重なり、空き時間と固定枠を確認してください。"
+            : e instanceof Error && e.message === "409"
+              ? "確認内容が変わりました。履歴を確認してから案を作り直してください。"
+              : "通信できませんでした。履歴を確認し、同じ操作で再試行してください。",
       );
     } finally {
       setBusy(false);
@@ -310,6 +314,7 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
                 .map(([key, s]) => (
                   <article key={key}>
                     <h2>{s.Preview.Date}</h2>
+                    <RuleSummary rules={s.Preview.Applied} />
                     {s.Preview.Review.Events.map((v, i) => (
                       <div className="day-event" key={v.ID}>
                         <strong>
@@ -394,6 +399,18 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
                 ＋ 空き時間
               </button>
               <h2>やりたいこと</h2>
+              <DayPreferences
+                date={date}
+                lock={setBusy}
+                titles={[
+                  ...new Set(
+                    rows
+                      .filter((r) => r.Priority !== "high")
+                      .map((r) => r.Title.trim())
+                      .filter(Boolean),
+                  ),
+                ]}
+              />
               <small>
                 最上位の時間は固定します。所要時間が空欄なら30分で試算します。
               </small>
@@ -469,6 +486,7 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
           ) : (
             <>
               <h2>{draft.Preview.Date} ・ Outlook の予定案</h2>
+              <RuleSummary rules={draft.Preview.Applied} />
               {draft.Preview.Plan.Decisions.map((v) => {
                 const edit = edits[v.ID];
                 const patch = (a: Partial<Edit>) =>
