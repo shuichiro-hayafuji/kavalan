@@ -38,6 +38,7 @@ type receipt struct {
 }
 
 func clone(s Snapshot) Snapshot {
+	s.Schedule = s.Schedule.clone()
 	s.Evidence = maps.Clone(s.Evidence)
 	s.Facts = append([]Fact(nil), s.Facts...)
 	for i, f := range s.Facts {

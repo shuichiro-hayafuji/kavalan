@@ -19,6 +19,8 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 	var result any
 	var err error
 	switch req := input.(type) {
+	case *ScheduleInput:
+		result, err = b.ReviewSchedule(*req)
 	case *CSVInput:
 		result, err = b.Snapshot().ParseCSV(*req)
 	case *Intake:
@@ -47,7 +49,7 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 	case errors.Is(err, ErrConflict), errors.Is(err, ErrStale):
 		w.WriteHeader(409)
 		return
-	case errors.Is(err, ErrCandidate):
+	case errors.Is(err, ErrCandidate), errors.Is(err, ErrSchedule):
 		w.WriteHeader(422)
 		return
 	case errors.Is(err, ErrLimit):

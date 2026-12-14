@@ -1,0 +1,426 @@
+package consult
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Series の First と Last は利用日。Last は当日を含む。
+// カードでは利用月から MonthsLater か月先の PaymentDay に決済する。
+type Series struct {
+	ID, Category, First, Last, Card string
+	Every, MonthsLater, PaymentDay  int
+	Yen                             int64
+	ByMonth                         map[time.Month]int64
+	Exceptions                      map[string]Adjustment
+}
+
+type Adjustment struct {
+	Skip    bool
+	Yen     *int64
+	Payment string
+}
+
+type Occurrence struct {
+	Key, Category, Use, Payment, Card string
+	Yen                               int64
+}
+
+// Bill の Included は、利用ごとに請求総額に含まれる正の金額。
+// 一部だけ含まれる場合は差額を別の支払日に計上できる。
+type Bill struct {
+	Card, Payment string
+	Amount        int64
+	Confirmed     bool
+	Included      map[string]int64
+}
+
+type Allocation struct {
+	Occurrence
+	Covered, Remaining int64
+	Review             bool
+}
+
+type Schedule struct {
+	Lines []Allocation
+	Rows  []Candidate
+}
+
+var ErrSchedule = errors.New("繰り返し予定または請求内訳が不正です")
+
+func month(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+func clamped(m time.Time, day int) time.Time {
+	return m.AddDate(0, 0, min(day, m.AddDate(0, 1, -1).Day())-1)
+}
+
+func (rule Series) expand(from, to time.Time) ([]Occurrence, error) {
+	first, err := time.Parse(time.DateOnly, rule.First)
+	if err != nil || strings.TrimSpace(rule.ID) == "" || strings.TrimSpace(rule.Category) == "" || rule.Every < 1 || rule.Every > 120 || rule.MonthsLater < 0 || rule.MonthsLater > 12 {
+		return nil, ErrSchedule
+	}
+	if rule.Card == "" && (rule.PaymentDay != 0 || rule.MonthsLater != 0) || rule.Card != "" && (rule.PaymentDay < 1 || rule.PaymentDay > 31) {
+		return nil, ErrSchedule
+	}
+	last := to
+	if rule.Last != "" {
+		last, err = time.Parse(time.DateOnly, rule.Last)
+		if err != nil || last.Before(first) {
+			return nil, ErrSchedule
+		}
+	}
+	for m := range rule.ByMonth {
+		if m < 1 || m > 12 {
+			return nil, ErrSchedule
+		}
+	}
+	// 最初の支払いが期間に入るよう、前月以前の利用も調べる。
+	begin := month(from).AddDate(0, -rule.MonthsLater, 0)
+	for key, change := range rule.Exceptions {
+		use, e := time.Parse("2006-01", key)
+		if e != nil || (rule.Last != "" && clamped(use, first.Day()).After(last)) || use.Before(month(first)) || use.After(month(last)) || ((use.Year()-first.Year())*12+int(use.Month()-first.Month()))%rule.Every != 0 {
+			return nil, ErrSchedule
+		}
+		if change.Skip && (change.Payment != "" || change.Yen != nil) {
+			return nil, ErrSchedule
+		}
+		if change.Payment != "" {
+			paid, e := time.Parse(time.DateOnly, change.Payment)
+			if e != nil || paid.Before(clamped(use, first.Day())) {
+				return nil, ErrSchedule
+			}
+			if !paid.Before(from) && !paid.After(to) && use.Before(begin) {
+				if use.Before(month(from).AddDate(0, -120, 0)) {
+					return nil, ErrSchedule
+				}
+				begin = use
+			}
+		}
+	}
+	if begin.Before(month(first)) {
+		begin = month(first)
+	}
+	var result []Occurrence
+	for m := begin; !m.After(to) && !m.After(last); m = m.AddDate(0, 1, 0) {
+		if ((m.Year()-first.Year())*12+int(m.Month()-first.Month()))%rule.Every != 0 {
+			continue
+		}
+		use := clamped(m, first.Day())
+		if use.After(last) || use.After(to) {
+			continue
+		}
+		key := m.Format("2006-01")
+		delta := rule.Exceptions[key]
+		if delta.Skip {
+			continue
+		}
+		value := rule.Yen
+		if n, ok := rule.ByMonth[m.Month()]; ok {
+			value = n
+		}
+		if delta.Yen != nil {
+			value = *delta.Yen
+		}
+		if value == math.MinInt64 || value == 0 || rule.Card != "" && value > 0 {
+			return nil, ErrSchedule
+		}
+		payment := use
+		if rule.Card != "" {
+			payment = clamped(m.AddDate(0, rule.MonthsLater, 0), rule.PaymentDay)
+		}
+		if delta.Payment != "" {
+			payment, _ = time.Parse(time.DateOnly, delta.Payment)
+		}
+		if payment.Before(use) || payment.Year() > 9999 {
+			return nil, ErrSchedule
+		}
+		if payment.Before(from) || use.Before(from) && payment.After(to) {
+			continue
+		}
+		result = append(result, Occurrence{rule.ID + "/" + key, rule.Category, use.Format(time.DateOnly), payment.Format(time.DateOnly), rule.Card, value})
+	}
+	return result, nil
+}
+
+// BuildSchedule は本人が確認する候補を生成する。請求に含まれる額が不明なら
+// 同じカードの同じ支払月の行を保留し、自動で確定しない。
+func BuildSchedule(start, end string, rules []Series, bills []Bill) (Schedule, error) {
+	from, to, err := dates(start, end)
+	if err != nil {
+		return Schedule{}, err
+	}
+	out := Schedule{}
+	keys := map[string]int{}
+	ids := map[string]bool{}
+	for _, rule := range rules {
+		if ids[rule.ID] {
+			return Schedule{}, ErrSchedule
+		}
+		ids[rule.ID] = true
+		rows, err := rule.expand(from, to)
+		if err != nil {
+			return Schedule{}, err
+		}
+		for _, row := range rows {
+			keys[row.Key] = len(out.Lines)
+			out.Lines = append(out.Lines, Allocation{Occurrence: row, Remaining: row.Yen})
+		}
+	}
+	byMonth := map[string]Bill{}
+	for _, b := range bills {
+		_, err := time.Parse(time.DateOnly, b.Payment)
+		if err != nil || strings.TrimSpace(b.Card) == "" || b.Amount < 0 || b.Payment < start {
+			return Schedule{}, ErrSchedule
+		}
+		k := b.Card + "/" + b.Payment[:7]
+		if _, dup := byMonth[k]; dup {
+			return Schedule{}, ErrSchedule
+		}
+		byMonth[k] = b
+		left := b.Amount
+		for id, n := range b.Included {
+			i, ok := keys[id]
+			if !ok || n < 0 || n > left {
+				return Schedule{}, ErrSchedule
+			}
+			line := &out.Lines[i]
+			if line.Card != b.Card || b.Payment < line.Use || n > -line.Remaining {
+				return Schedule{}, ErrSchedule
+			}
+			line.Covered += n
+			line.Remaining += n
+			left -= n
+		}
+		value := -b.Amount
+		confidence := "estimated"
+		if b.Confirmed {
+			confidence = "confirmed"
+		}
+		out.Rows = append(out.Rows, Candidate{Fact: Fact{ID: "bill/" + k, Category: b.Card + " 請求", Date: b.Payment, Yen: &value, Confidence: confidence}, Evidence: Evidence{Source: "カード別請求"}})
+	}
+	for i := range out.Lines {
+		line := &out.Lines[i]
+		if line.Remaining == 0 {
+			continue
+		}
+		if b, exists := byMonth[line.Card+"/"+line.Payment[:7]]; exists {
+			if _, ok := b.Included[line.Key]; !ok {
+				line.Review = true
+			}
+		}
+		value := line.Remaining
+		confidence := "estimated"
+		source := "利用日 " + line.Use
+		if line.Card != "" {
+			source += " ・ " + line.Card
+		}
+		if line.Review {
+			confidence = "unknown"
+			source += " ・ 請求への包含を要確認"
+		}
+		out.Rows = append(out.Rows, Candidate{Fact: Fact{ID: "series/" + line.Key, Category: line.Category, Date: line.Payment, Yen: &value, Confidence: confidence}, Evidence: Evidence{Source: source}})
+	}
+	if len(out.Rows) > 1000 || len(out.Lines) > 1000 {
+		return Schedule{}, fmt.Errorf("%w（候補は1000件まで）", ErrSchedule)
+	}
+	return out, nil
+}
+
+type ScheduleData struct {
+	Rules []Series
+	Bills []Bill
+}
+
+func (v ScheduleData) clone() ScheduleData {
+	v.Rules = slices.Clone(v.Rules)
+	v.Bills = slices.Clone(v.Bills)
+	for i, r := range v.Rules {
+		v.Rules[i].ByMonth = maps.Clone(r.ByMonth)
+		changes := maps.Clone(r.Exceptions)
+		for key, c := range changes {
+			if c.Yen != nil {
+				n := *c.Yen
+				c.Yen = &n
+				changes[key] = c
+			}
+		}
+		v.Rules[i].Exceptions = changes
+	}
+	for i, b := range v.Bills {
+		v.Bills[i].Included = maps.Clone(b.Included)
+	}
+	return v
+}
+
+// ScheduleInput は指定した繰り返しと請求月だけをまとめて再計算する。
+type ScheduleInput struct {
+	Version string
+	Rules   []Series
+	Bills   []Bill
+}
+type ScheduleChange struct {
+	ID            string
+	Before, After *Fact
+}
+type BillDifference struct {
+	Card, Month   string
+	Before, After *Bill
+	Delta         int64
+}
+
+type ScheduleReview struct {
+	BillDifferences []BillDifference
+	ID, Version     string
+	Schedule        Schedule
+	Changes         []ScheduleChange
+	Before, After   Scenario
+}
+
+// ReviewSchedule は対象の利用月を再展開し、請求と内訳の片側だけを反映しない。
+func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s := clone(b.state)
+	if s.Version != in.Version {
+		return ScheduleReview{}, ErrStale
+	}
+	if len(in.Rules)+len(in.Bills) == 0 || len(in.Rules)+len(in.Bills) > 1000 {
+		return ScheduleReview{}, ErrSchedule
+	}
+	// カードの一部の月だけ更新しても既存の請求と他のルールを保持する。
+	merged := s.Schedule
+	seen := map[string]bool{}
+	for _, rule := range in.Rules {
+		if seen[rule.ID] {
+			return ScheduleReview{}, ErrSchedule
+		}
+		seen[rule.ID] = true
+		found := false
+		for i, old := range merged.Rules {
+			if old.ID == rule.ID {
+				merged.Rules[i] = rule
+				found = true
+				break
+			}
+		}
+		if !found {
+			merged.Rules = append(merged.Rules, rule)
+		}
+	}
+	seen = map[string]bool{}
+	for _, bill := range in.Bills {
+		if len(bill.Payment) != 10 {
+			return ScheduleReview{}, ErrSchedule
+		}
+		key := bill.Card + "/" + bill.Payment[:7]
+		if seen[key] {
+			return ScheduleReview{}, ErrSchedule
+		}
+		seen[key] = true
+		found := false
+		for i, old := range merged.Bills {
+			if old.Card == bill.Card && old.Payment[:7] == bill.Payment[:7] {
+				merged.Bills[i] = bill
+				found = true
+				break
+			}
+		}
+		if !found {
+			merged.Bills = append(merged.Bills, bill)
+		}
+	}
+	if len(merged.Rules)+len(merged.Bills) > 1000 {
+		return ScheduleReview{}, ErrSchedule
+	}
+	old, err := BuildSchedule(s.Start, s.End, b.state.Schedule.Rules, b.state.Schedule.Bills)
+	if err != nil {
+		return ScheduleReview{}, err
+	}
+	plan, err := BuildSchedule(s.Start, s.End, merged.Rules, merged.Bills)
+	if err != nil {
+		return ScheduleReview{}, err
+	}
+	before, err := b.state.Compare(nil)
+	if err != nil {
+		return ScheduleReview{}, err
+	}
+	review := ScheduleReview{Version: s.Version, Schedule: plan, Before: before.Current}
+	priorBills := map[string]Bill{}
+	for _, v := range b.state.Schedule.clone().Bills {
+		priorBills[v.Card+"/"+v.Payment[:7]] = v
+	}
+	for _, bill := range merged.Bills {
+		delta := BillDifference{Card: bill.Card, Month: bill.Payment[:7], After: &bill, Delta: bill.Amount}
+		if prior, ok := priorBills[bill.Card+"/"+delta.Month]; ok {
+			if reflect.DeepEqual(prior, bill) {
+				continue
+			}
+			delta.Before = &prior
+			delta.Delta -= prior.Amount
+		}
+		review.BillDifferences = append(review.BillDifferences, delta)
+	}
+	previous := map[string]Candidate{}
+	for _, row := range old.Rows {
+		previous[row.Fact.ID] = row
+	}
+	unchanged := make([]Fact, 0, len(s.Facts))
+	prior := map[string]Fact{}
+	for _, f := range s.Facts {
+		oldRow, managed := previous[f.ID]
+		if !managed {
+			unchanged = append(unchanged, f)
+			continue
+		}
+		if !reflect.DeepEqual(f, oldRow.Fact) || s.Evidence[f.ID] != oldRow.Evidence {
+			return ScheduleReview{}, ErrConflict
+		}
+		prior[f.ID] = f
+		delete(s.Evidence, f.ID)
+	}
+	s.Facts = unchanged
+	if s.Evidence == nil {
+		s.Evidence = map[string]Evidence{}
+	}
+	for _, row := range plan.Rows {
+		f := row.Fact
+		change := ScheduleChange{ID: f.ID, After: &f}
+		if old, ok := prior[f.ID]; ok {
+			change.Before = &old
+			delete(prior, f.ID)
+		}
+		if !reflect.DeepEqual(change.Before, change.After) {
+			review.Changes = append(review.Changes, change)
+		}
+		s.Facts = append(s.Facts, f)
+		s.Evidence[f.ID] = row.Evidence
+	}
+	for _, row := range old.Rows {
+		if f, ok := prior[row.Fact.ID]; ok {
+			review.Changes = append(review.Changes, ScheduleChange{ID: f.ID, Before: &f})
+		}
+	}
+	after, err := s.Compare(nil)
+	if err != nil {
+		return ScheduleReview{}, err
+	}
+	review.After = after.Current
+	if reflect.DeepEqual(merged, b.state.Schedule) {
+		return review, nil
+	}
+	s.Schedule = merged
+	review.ID, err = b.stage(s, len(review.Changes))
+	return review, err
+}
+
+func managedID(id string) bool {
+	return strings.HasPrefix(id, "series/") || strings.HasPrefix(id, "bill/")
+}

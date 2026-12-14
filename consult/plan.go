@@ -10,6 +10,7 @@ import (
 )
 
 type Snapshot struct {
+	Schedule            ScheduleData
 	AsOf, BalanceSource string
 	Evidence            map[string]Evidence
 	Version             string

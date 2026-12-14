@@ -114,7 +114,7 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	count := 0
 	for _, row := range in.Rows {
 		f := row.Fact
-		if strings.TrimSpace(f.ID) == "" || seen[f.ID] || strings.TrimSpace(f.Category) == "" {
+		if managedID(f.ID) || strings.TrimSpace(f.ID) == "" || seen[f.ID] || strings.TrimSpace(f.Category) == "" {
 			return Review{}, Snapshot{}, 0, ErrCandidate
 		}
 		seen[f.ID] = true
@@ -180,19 +180,23 @@ func (b *Book) ReviewFacts(in Intake) (Review, error) {
 	if out.Version == "" || count == 0 && reflect.DeepEqual(rev.BeforeBalance, rev.AfterBalance) {
 		return rev, nil
 	}
+	rev.ID, err = b.stage(out, count)
+	return rev, err
+}
+
+func (b *Book) stage(out Snapshot, count int) (string, error) {
 	if len(b.pending) >= 32 {
-		return Review{}, ErrLimit
+		return "", ErrLimit
 	}
 	id, err := identifier()
 	if err != nil {
-		return Review{}, err
+		return "", err
 	}
 	if b.pending == nil {
 		b.pending = map[string]pendingImport{}
 	}
 	b.pending[id] = pendingImport{clone(out), count}
-	rev.ID = id
-	return rev, nil
+	return id, nil
 }
 
 func (b *Book) Discard(id string) {

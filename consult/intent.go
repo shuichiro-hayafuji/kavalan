@@ -33,7 +33,7 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 	var f Fact
 	if intent.Update {
 		for _, row := range s.Facts {
-			if s.Evidence[row.ID].Included || row.Category != intent.Category || intent.OriginalDate != "" && intent.OriginalDate != row.Date || target != "" && row.ID != target {
+			if managedID(row.ID) || s.Evidence[row.ID].Included || row.Category != intent.Category || intent.OriginalDate != "" && intent.OriginalDate != row.Date || target != "" && row.ID != target {
 				continue
 			}
 			answer.Options = append(answer.Options, row)
