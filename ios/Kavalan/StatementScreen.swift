@@ -8,6 +8,7 @@ struct StatementScreen: View {
   @State private var picking = false
   @State private var acquisition: WeeklyStatement.Acquisition?
   @State private var statement: Statement?
+  @State private var basisChoices = [Int: String]()
   @State private var selected = Set<Int>()
   @State private var distinct = Set<Int>()
   @State private var pairs = [FactInput.Pair]()
@@ -124,7 +125,9 @@ struct StatementScreen: View {
               }
               Button("残高の変化を確認（" + String(selected.count) + "件）") { preview(statement) }
                 .accessibilityIdentifier("csvPreview").buttonStyle(.borderedProminent)
-                .disabled(selected.isEmpty || choices.count != pairs.count)
+                .disabled(
+                  selected.isEmpty || choices.count != pairs.count
+                    || selected.contains { statement.needsChoice($0) && basisChoices[$0] == nil })
             }
           }
         }.frame(maxWidth: .infinity).padding(10).background(.regularMaterial)
@@ -153,8 +156,23 @@ struct StatementScreen: View {
           Text("変更前　" + before.label).foregroundStyle(.secondary)
         }
         Text(c.Fact.label)
-        Text(c.Evidence.Source + (c.Evidence.Included ? " ・ 基準残高に含む" : " ・ 基準残高に含まない")).font(
-          .caption)
+        if file.needsChoice(i) {
+          VStack(alignment: .leading, spacing: 6) {
+            Text(c.Evidence.Source + " ・ 基準日時 " + file.AsOf).font(.caption)
+            Picker(
+              "基準残高への反映",
+              selection: Binding(
+                get: { basisChoices[i] ?? "" }, set: { basisChoices[i] = $0.isEmpty ? nil : $0 })
+            ) {
+              Text("未選択").tag("")
+              Text("残高に含む").tag("included")
+              Text("これから反映").tag("pending")
+            }.pickerStyle(.segmented)
+          }
+        } else {
+          Text(c.Evidence.Source + (c.Evidence.Included ? " ・ 基準残高に含む" : " ・ 基準残高に含まない")).font(
+            .caption)
+        }
         if c.Fact.ID.isEmpty {
           Text("取引IDがありません。元のCSVを修正してください。")
         } else if file.available(i) {
@@ -220,12 +238,12 @@ struct StatementScreen: View {
       acquisition = nil
       let csv =
         success
-        ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,2032-04-18,83,見本入金,confirmed,false"
+        ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,\(basis.Start),83,見本入金,confirmed,false"
         : ""
       let hash = SHA256.hash(data: Data(csv.utf8)).map { String(format: "%02x", $0) }.joined()
       let report = WeeklyStatement.Acquisition(
         ID: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
-        Service: "smbc", Alias: "weekly", From: "2032-04-01", Through: "2032-04-30",
+        Service: "smbc", Alias: "weekly", From: basis.Start, Through: basis.Start,
         Started: "2020-01-01T00:00:00Z", Finished: "2020-01-01T00:01:00Z",
         Outcome: success ? "saved" : "auth_required", Digest: success ? hash : "",
         Saved: success ? "2020-01-01T00:00:30Z" : nil)
@@ -238,7 +256,8 @@ struct StatementScreen: View {
   private func preview(_ file: Statement) {
     run {
       let decisions = pairs.indices.compactMap { i in choices[i].map { pairs[i].decision($0) } }
-      let result = try await file.preview(selected, distinct: distinct, decisions: decisions)
+      let result = try await file.preview(
+        selected, distinct: distinct, basisChoices: basisChoices, decisions: decisions)
       if let matches = result.Pairs, !matches.isEmpty {
         pairs = matches
         choices = [:]

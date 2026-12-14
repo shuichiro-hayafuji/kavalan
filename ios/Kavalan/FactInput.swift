@@ -19,6 +19,7 @@ enum FactInput {
     var Fact: Event
     var Evidence: Evidence
     var Select, Distinct: Bool
+    var BasisChoice: String?
   }
   struct Row: Decodable {
     let Status: String

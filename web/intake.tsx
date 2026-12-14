@@ -17,6 +17,7 @@ type Fact = {
   Confidence: string;
 };
 type Candidate = {
+  BasisChoice?: string;
   Fact: Fact;
   Select: boolean;
   Distinct: boolean;
@@ -53,6 +54,7 @@ type Acquisition = {
   Outcome: keyof typeof outcomes;
 };
 type Batch = {
+  BasisDate?: string;
   SourceLines?: string[];
   AsOf?: string;
   Manual?: boolean;
@@ -144,10 +146,17 @@ export function Intake({
   const selected = batch?.Rows.filter((r) => r.Candidate.Select) ?? [];
   const duplicate =
     new Set(selected.map((r) => r.Candidate.Fact.ID)).size !== selected.length;
+  const requiresChoice = (c: Candidate) =>
+    !!batch?.AsOf &&
+    !batch.Manual &&
+    c.Fact.Date === batch.BasisDate &&
+    c.Fact.Confidence === "confirmed" &&
+    c.Evidence.Source.startsWith("bank/");
   const invalid =
     duplicate ||
     selected.some(
       ({ Candidate: c }) =>
+        (requiresChoice(c) && !c.BasisChoice) ||
         !c.Fact.ID ||
         !c.Fact.Category.trim() ||
         (c.Fact.Yen !== null && !Number.isSafeInteger(c.Fact.Yen)) ||
@@ -300,6 +309,16 @@ export function Intake({
                 ...r.Candidate,
                 ...update,
                 ...(Object.keys(fact).length ? { Distinct: false } : {}),
+                ...(("Date" in fact || "Yen" in fact || "Confidence" in fact) &&
+                !batch.Manual &&
+                (requiresChoice(r.Candidate) ||
+                  "Date" in fact ||
+                  "Confidence" in fact)
+                  ? {
+                      BasisChoice: undefined,
+                      Evidence: { ...r.Candidate.Evidence, Included: false },
+                    }
+                  : {}),
                 Fact: { ...r.Candidate.Fact, ...fact },
               },
             },
@@ -674,6 +693,9 @@ export function Intake({
                     {yen(AmountDelta)}
                   </>
                 )}
+                {c.BasisChoice === "pending" && !c.Evidence.Included && (
+                  <small>（これから反映）</small>
+                )}
                 {excluded(c, start, end) && (
                   <small>（{excluded(c, start, end)}）</small>
                 )}
@@ -795,9 +817,10 @@ export function Intake({
                       <span>{f.Date || "日付未確認"}</span>
                       <b>{format(f.Yen)}</b>
                     </div>
-                    {excluded(c, start, end) && (
-                      <small>{excluded(c, start, end)}</small>
-                    )}
+                    {(!requiresChoice(c) || locked || c.BasisChoice) &&
+                      excluded(c, start, end) && (
+                        <small>{excluded(c, start, end)}</small>
+                      )}
                     {Before && status === "updated" && (
                       <p>
                         登録内容　{Before.Date}　{format(Before.Yen)} ・{" "}
@@ -815,6 +838,30 @@ export function Intake({
                     )}
                     {c.Select && (
                       <fieldset disabled={locked}>
+                        {requiresChoice(c) && (
+                          <label>
+                            基準日時 {batch.AsOf} の残高
+                            <select
+                              aria-label={
+                                batch.Lines[i] + "行目の基準残高への反映"
+                              }
+                              value={c.BasisChoice ?? ""}
+                              onChange={(e) =>
+                                edit(i, {
+                                  BasisChoice: e.target.value,
+                                  Evidence: {
+                                    ...c.Evidence,
+                                    Included: e.target.value === "included",
+                                  },
+                                })
+                              }
+                            >
+                              <option value="">反映状況を選択</option>
+                              <option value="included">残高に含む</option>
+                              <option value="pending">これから反映</option>
+                            </select>
+                          </label>
+                        )}
                         <label>
                           費目
                           <input

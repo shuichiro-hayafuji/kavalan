@@ -1,7 +1,7 @@
 import Foundation
 
 struct Statement: Decodable {
-  let Version: String
+  let Version, AsOf, BasisDate: String
   let Rows: [FactInput.Row]
   let Lines: [Int]
   let Income, Expense, Unknown: Int
@@ -46,7 +46,15 @@ struct Statement: Decodable {
   func available(_ index: Int) -> Bool {
     Rows[index].Status != "registered" && !Rows[index].Candidate.Fact.ID.isEmpty
   }
-  func preview(_ selected: Set<Int>, distinct: Set<Int>, decisions: [FactInput.Decision] = [])
+  func needsChoice(_ i: Int) -> Bool {
+    let row = Rows[i].Candidate
+    return available(i) && !AsOf.isEmpty && row.Fact.Date == BasisDate
+      && row.Fact.Confidence == "confirmed" && row.Evidence.Source.hasPrefix("bank/")
+  }
+  func preview(
+    _ selected: Set<Int>, distinct: Set<Int>, basisChoices: [Int: String] = [:],
+    decisions: [FactInput.Decision] = []
+  )
     async throws -> FactInput.Review
   {
     guard !selected.isEmpty else { throw API.Issue("反映する行を選んでください。") }
@@ -55,6 +63,13 @@ struct Statement: Decodable {
         throw API.Issue("登録済み、または取引IDがありません。")
       }
       var row = Rows[index].Candidate
+      if needsChoice(index) {
+        guard let choice = basisChoices[index], choice == "included" || choice == "pending" else {
+          throw API.Issue(String(Lines[index]) + "行目が基準残高に含まれるか選んでください。")
+        }
+        row.BasisChoice = choice
+        row.Evidence.Included = choice == "included"
+      }
       row.Select = true
       row.Distinct = distinct.contains(index)
       if Rows[index].Status == "review" && !row.Distinct {

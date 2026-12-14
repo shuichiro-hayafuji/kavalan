@@ -19,9 +19,11 @@ type Balance struct {
 	Source string
 }
 type Candidate struct {
-	Fact     Fact
-	Evidence Evidence
-	Select   bool
+	// 基準日当日の銀行明細について本人が選んだ反映状況。
+	BasisChoice string `json:",omitempty"`
+	Fact        Fact
+	Evidence    Evidence
+	Select      bool
 	// 同日同額の別取引であることを本人が確認した場合に限る。
 	Distinct bool
 }
@@ -147,6 +149,13 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 			return Review{}, Snapshot{}, 0, ErrCandidate
 		}
 		seen[f.ID] = true
+		bankAtBasis := out.AsOf != "" && strings.HasPrefix(f.ID, "csv/") && strings.HasPrefix(row.Evidence.Source, "bank/") && f.Confidence == "confirmed" && f.Date == out.since()
+		if row.BasisChoice != "" {
+			if !bankAtBasis || (row.BasisChoice != "included" && row.BasisChoice != "pending") {
+				return Review{}, Snapshot{}, 0, ErrCandidate
+			}
+			row.Evidence.Included = row.BasisChoice == "included"
+		}
 		r := RowReview{Candidate: row, Status: "new"}
 		i, exists := index[f.ID]
 		if exists {
@@ -159,7 +168,10 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 			}
 			r.BeforeEvidence = s.Evidence[f.ID]
 			// 同じ基準日の再取込では、直近の残高照合をファイルの古い判定で上書きしない。
-			if s.ForecastStart != "" && strings.HasPrefix(f.ID, "csv/") && prior.Date == s.ForecastStart && prior.Date == f.Date && prior.Confidence == "confirmed" && f.Confidence == "confirmed" {
+			unchanged := reflect.DeepEqual(prior, f) && row.Evidence.Source == r.BeforeEvidence.Source
+			if strings.HasPrefix(f.ID, "csv/") && prior.Date == f.Date && prior.Confidence == "confirmed" && f.Confidence == "confirmed" &&
+				((s.ForecastStart != "" && prior.Date == s.since() && !bankAtBasis) ||
+					(s.AsOf != "" && f.Date <= s.since() && unchanged)) {
 				row.Evidence.Included = r.BeforeEvidence.Included
 				r.Candidate = row
 			}
@@ -169,6 +181,9 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 			}
 		}
 		if r.Status != "registered" {
+			if row.Select && bankAtBasis && row.BasisChoice == "" {
+				return Review{}, Snapshot{}, 0, ErrCandidate
+			}
 			for _, other := range out.Facts {
 				if f.ID == other.ID || !samePayment(other, f) {
 					continue

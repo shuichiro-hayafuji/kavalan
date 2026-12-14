@@ -16,6 +16,8 @@ import (
 
 type CSVInput struct{ Version, CSV string }
 type CSVReview struct {
+	BasisDate       string
+	AsOf            string
 	Version         string
 	Rows            []RowReview
 	Lines           []int
@@ -50,7 +52,7 @@ func (s Snapshot) ParseCSV(input CSVInput) (CSVReview, error) {
 	if err != nil || !slices.Equal(head, fields) {
 		return CSVReview{}, CSVProblem{1, "列名と並び順を確認してください"}
 	}
-	out := CSVReview{Version: s.Version}
+	out := CSVReview{Version: s.Version, AsOf: s.AsOf, BasisDate: s.since()}
 	in := Intake{Version: s.Version}
 	seen := map[string]int{}
 	missing := map[int]bool{}

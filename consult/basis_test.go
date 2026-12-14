@@ -217,3 +217,73 @@ func TestForecastWindowMatchesRebasedImport(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFirstStatementBasisChoice(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-04-20", Anchor: 15, Opening: 200, AsOf: "2032-04-14T23:00:00Z", BalanceSource: "見本"}
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csv := header + "bank,alpha,one,2032-04-15,80,見本入金,confirmed,false\nbank,alpha,two,2032-04-15,-15,見本出金,confirmed,true\n"
+	parse := func() *CSVReview {
+		snap := b.Snapshot()
+		rows, err := snap.ParseCSV(CSVInput{snap.Version, csv})
+		if err != nil || rows.AsOf != snap.AsOf || rows.BasisDate != snap.since() {
+			t.Fatal(err)
+		}
+		return &rows
+	}
+	batch := parse()
+	in := Intake{Version: batch.Version}
+	for _, row := range batch.Rows {
+		c := row.Candidate
+		c.Select = true
+		in.Rows = append(in.Rows, c)
+	}
+	for _, choice := range []string{"", "not_chosen", "included"} {
+		in.Rows[0].BasisChoice = choice
+		if _, err = b.ReviewFacts(in); !errors.Is(err, ErrCandidate) {
+			t.Fatal("missing choice", err)
+		}
+	}
+	in.Rows[1].BasisChoice = "pending"
+	r, err := b.ReviewFacts(in)
+	if err != nil || r.ID == "" || !r.Rows[0].Candidate.Evidence.Included || r.Rows[1].Candidate.Evidence.Included || r.After.Forecast.Days[0].Closing != 185 {
+		t.Fatal("incorrect projection", err)
+	}
+	b.Discard(r.ID)
+	if b.Snapshot().Version != "v" || len(b.Snapshot().Facts) != 0 {
+		t.Fatal("premature update")
+	}
+	r, err = b.ReviewFacts(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := b.Import(ConfirmImport{r.ID, r.Version, "initial"})
+	if err != nil || saved.Count != 2 || saved.Current.Forecast.Days[0].Closing != 185 {
+		t.Fatal(err)
+	}
+	check := func() {
+		replay := parse()
+		if replay.Rows[0].Status != "registered" || replay.Rows[1].Status != "registered" || !replay.Rows[0].Candidate.Evidence.Included || replay.Rows[1].Candidate.Evidence.Included {
+			t.Fatal("lost decision", replay)
+		}
+	}
+	check()
+	// 最新の基準日時を進めても、古いファイルから当時の判断を上書きしない。
+	next, err := b.ReviewBasis(Rebase{Version: saved.Version, Balance: Balance{"2032-04-16T12:00:00+09:00", yen(185), "見本"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{next.ID, next.Version, "advance"}); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if _, err = b.ReviewFacts(in); !errors.Is(err, ErrStale) {
+		t.Fatal("stale choice", err)
+	}
+	in.Version = b.Snapshot().Version
+	if _, err = b.ReviewFacts(in); !errors.Is(err, ErrCandidate) {
+		t.Fatal("wrong date", err)
+	}
+}

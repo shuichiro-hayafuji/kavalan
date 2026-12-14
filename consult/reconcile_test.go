@@ -445,7 +445,11 @@ func TestManualDebitIncludedInBalance(t *testing.T) {
 		manual := Fact{"manual/one", "固定費", "2032-04-01", yen(-24), "confirmed"}
 		actual := Fact{"csv/one", "振替", manual.Date, manual.Yen, "confirmed"}
 		s := Snapshot{Version: "v", Opening: 100, Start: manual.Date, End: "2032-04-30", Anchor: 15, AsOf: "2032-04-01T09:00:00+09:00", BalanceSource: "test", Facts: []Fact{manual}, Evidence: map[string]Evidence{manual.ID: {Source: "test", Included: included}}}
-		in := Intake{Version: "v", Rows: []Candidate{{Fact: actual, Select: true, Evidence: Evidence{Source: "bank/test", Included: !included}}}, Decisions: []Decision{{actual.ID, manual.ID, "same"}}}
+		choice := "included"
+		if included {
+			choice = "pending"
+		}
+		in := Intake{Version: "v", Rows: []Candidate{{Fact: actual, Select: true, BasisChoice: choice, Evidence: Evidence{Source: "bank/test", Included: !included}}}, Decisions: []Decision{{actual.ID, manual.ID, "same"}}}
 		r, updated, _, err := s.inspect(in)
 		if err != nil || !updated.Evidence[actual.ID].Included || r.After.Forecast.Days[0].Closing != 100 {
 			t.Fatal("already reflected", err, updated.Evidence)
