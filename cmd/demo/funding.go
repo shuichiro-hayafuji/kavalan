@@ -6,12 +6,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
-var moveQuestion = regexp.MustCompile(`^(食費|日用品|交際費)(の|を)([0-9]+)円を([0-9]{1,2})月([0-9]{1,2})日(払い|引落)にしたら副業は[？?]?$`)
+var moveQuestion = regexp.MustCompile(`^(食費|日用品|交際費)(の|を)([0-9]+)円を` + dateToken + `(払い|引落)にしたら副業は[？?]?$`)
 
 func fundingStep(t consult.Turn) (string, error) {
 	q := strings.ReplaceAll(strings.TrimSpace(t.Question), ",", "")
@@ -37,6 +36,9 @@ func fundingStep(t consult.Turn) (string, error) {
 		if m == nil {
 			return operation("Answer", "「副業はいくら必要？」または「日用品の5200円を5月10日払いにしたら副業は？」と入力してください。最短入金日や手数料は資金繰り画面で指定できます。")
 		}
+		if consultationDate(t, m[4]) == "" {
+			return operation("Answer", "予測期間内の引落日を指定してください。")
+		}
 		return operation("Query", consult.Query{Kind: "budgets", Category: m[1], Start: t.Start, End: t.Start})
 	}
 	var r consult.FundingResult
@@ -59,10 +61,8 @@ func fundingStep(t consult.Turn) (string, error) {
 		return "", consult.ErrStep
 	}
 	n, err := strconv.ParseInt(m[3], 10, 64)
-	month, _ := strconv.Atoi(m[4])
-	day, _ := strconv.Atoi(m[5])
-	when := fmt.Sprintf("2032-%02d-%02d", month, day)
-	if _, e := time.Parse(time.DateOnly, when); e == nil && when <= t.End && err == nil && n > 0 {
+	when := consultationDate(t, m[4])
+	if when != "" && err == nil && n > 0 {
 		for _, b := range selection.Budgets {
 			end := b.End
 			if b.Mode == "dated" {
@@ -76,18 +76,11 @@ func fundingStep(t consult.Turn) (string, error) {
 	return operation("Answer", "未使用の予算額と、元の支払日または日割り最終日より後の引落日を確認してください。")
 }
 
-var delayQuestion = regexp.MustCompile(`^([0-9]{1,2}月[0-9]{1,2}日)の(給与|賞与|業務委託報酬)が(?:([0-9]{1,2}月[0-9]{1,2}日)に遅れたら|入らなかったら)、?副業はいくら必要[？?]?[。]?$`)
+var delayQuestion = regexp.MustCompile(`^` + dateToken + `の(給与|賞与|業務委託報酬)が(?:` + dateToken + `に遅れたら|入らなかったら)、?副業はいくら必要[？?]?[。]?$`)
 
 func incomeStep(t consult.Turn, m []string) (string, error) {
-	parse := func(md string) string {
-		d, e := time.Parse("2006年1月2日", "2032年"+md)
-		if e != nil {
-			return ""
-		}
-		return d.Format(time.DateOnly)
-	}
-	original, after := parse(m[1]), parse(m[3])
-	if original < t.Start || original > t.End || m[3] != "" && (after <= original || after > t.End) {
+	original, after := consultationDate(t, m[1]), consultationDate(t, m[3])
+	if original == "" || m[3] != "" && after <= original {
 		return operation("Answer", "元の入金日と、それより後の入金日を予測期間内で指定してください。")
 	}
 	if len(t.History) == 0 {

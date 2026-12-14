@@ -2,17 +2,14 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
 var shopAmount = regexp.MustCompile(`[0-9]+円`)
-var shopDate = regexp.MustCompile(`([0-9]{1,2})月([0-9]{1,2})日`)
 
 func followup(q string) bool {
 	switch strings.Trim(strings.TrimSpace(q), "。？?") {
@@ -30,19 +27,20 @@ func shoppingStep(t consult.Turn) (string, error) {
 	q := strings.ReplaceAll(t.Question, ",", "")
 	answer := func(text string) (string, error) { return operation("Answer", text) }
 	if len(t.History) < 2 {
-		amounts := shopAmount.FindAllString(q, -1)
-		if len(amounts) != 1 || strings.ContainsAny(q, "万千百億兆.-−") {
+		rest := calendar.ReplaceAllString(q, "")
+		amounts := shopAmount.FindAllString(rest, -1)
+		if len(amounts) != 1 || strings.ContainsAny(rest, "万千百億兆.-−") {
 			return answer("購入額を円単位の数字で1つ書いてください。")
 		}
 		n, e := strconv.ParseInt(strings.TrimSuffix(amounts[0], "円"), 10, 64)
 		if e != nil || n <= 0 || n > 9999999 {
 			return answer("購入額を確認してください。")
 		}
-		dates := shopDate.FindAllStringSubmatch(q, -1)
-		if strings.ContainsAny(shopDate.ReplaceAllString(q, ""), "月年") || strings.Contains(q, "明日") || strings.Contains(q, "来週") || strings.Contains(q, "昨日") {
+		dates := calendar.FindAllString(q, -1)
+		if strings.ContainsAny(rest, "月年") || strings.Contains(q, "明日") || strings.Contains(q, "来週") || strings.Contains(q, "昨日") {
 			return answer("利用日を月日で指定してください。カード払いの場合は引落日も必要です。")
 		}
-		if len(dates) > 2 || len(amount.FindAllString(shopDate.ReplaceAllString(q, ""), -1)) != 1 {
+		if len(dates) > 2 || len(amount.FindAllString(rest, -1)) != 1 {
 			return answer("利用日、購入額、カードなら引落日の順に書いてください。")
 		}
 		use, pay := t.Start, t.Start
@@ -51,10 +49,8 @@ func shoppingStep(t consult.Turn) (string, error) {
 			return answer("カード払いなら利用日と引落日を指定してください。例「3月20日に食費で1200円買う。カード引落は4月10日」")
 		}
 		for i, m := range dates {
-			month, _ := strconv.Atoi(m[1])
-			day, _ := strconv.Atoi(m[2])
-			value := fmt.Sprintf("2032-%02d-%02d", month, day)
-			if _, e := time.Parse(time.DateOnly, value); e != nil || value < t.Start || value > t.End || i > 0 && value < use {
+			value := consultationDate(t, m)
+			if value == "" || i > 0 && value < use {
 				return answer("デモの対象期間内で、利用日以降に支払う日付を指定してください。")
 			}
 			if i == 0 {

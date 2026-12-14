@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
@@ -15,7 +14,7 @@ func isEvidenceQuestion(q string) bool {
 }
 
 // 模擬応答は指定した日・期間と費目だけを照会する。
-var evidencePattern = regexp.MustCompile(`^([0-9]{1,2})月([0-9]{1,2})日(?:から([0-9]{1,2})月([0-9]{1,2})日まで)?の(.+?)(?:の照合結果|は二重計上|を照合|の二重計上)(?:を確認|を見せて|して|されている|は)?[？?。]?$`)
+var evidencePattern = regexp.MustCompile(`^` + dateToken + `(?:から` + dateToken + `まで)?の(.+?)(?:の照合結果|は二重計上|を照合|の二重計上)(?:を確認|を見せて|して|されている|は)?[？?。]?$`)
 
 func evidenceStep(t consult.Turn) (string, error) {
 	ask := func() (string, error) {
@@ -26,23 +25,16 @@ func evidenceStep(t consult.Turn) (string, error) {
 		if m == nil {
 			return ask()
 		}
-		day := func(m, d string) string {
-			v, e := time.Parse("2006-1-2", "2032-"+m+"-"+d)
-			if e != nil {
-				return ""
-			}
-			return v.Format(time.DateOnly)
-		}
-		start := day(m[1], m[2])
+		start := consultationDate(t, m[1])
 		end := start
-		if m[3] != "" {
-			end = day(m[3], m[4])
+		if m[2] != "" {
+			end = consultationDate(t, m[2])
 		}
-		if start < t.Start || end > t.End || start > end {
+		if start == "" || end == "" || start > end {
 			return ask()
 		}
-		category := strings.TrimSpace(m[5])
-		if category == "" || shopDate.MatchString(category) || strings.Contains(category, "から") {
+		category := strings.TrimSpace(m[3])
+		if category == "" || calendar.MatchString(category) || strings.Contains(category, "から") {
 			return ask()
 		}
 		if category == "入出金" || category == "全費目" {

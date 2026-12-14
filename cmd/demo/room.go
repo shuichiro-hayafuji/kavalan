@@ -4,20 +4,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
-var roomQuestion = regexp.MustCompile(`^(?:食費を(?:維持して|守って|変えずに)、?)?(?:([0-9]{1,2}月[0-9]{1,2}日)からの)?(?:副業なしで)?(交際費|日用品)(?:は|に)(?:副業なしで)?いくら(?:まで)?使える[？?。]?$`)
+var roomQuestion = regexp.MustCompile(`^(?:食費を(?:維持して|守って|変えずに)、?)?(?:` + dateToken + `からの)?(?:副業なしで)?(交際費|日用品)(?:は|に)(?:副業なしで)?いくら(?:まで)?使える[？?。]?$`)
 
 func roomStep(t consult.Turn, m []string) (string, error) {
 	if len(t.History) == 0 {
 		date := t.Start
 		if m[1] != "" {
-			d, e := time.Parse("2006年1月2日", "2032年"+m[1])
-			date = d.Format(time.DateOnly)
-			if e != nil || date < t.Start || date > t.End {
+			date = consultationDate(t, m[1])
+			if date == "" {
 				return operation("Answer", "対象期間内の日付を指定してください。")
 			}
 		}

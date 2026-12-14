@@ -60,6 +60,15 @@ func operation(key string, v any) (string, error) {
 }
 
 func simulate(_ context.Context, t consult.Turn) (string, error) {
+	t.Question = narrow(t.Question)
+	if relativeYear.MatchString(t.Question) {
+		return operation("Answer", errSpecifyYear.Error())
+	}
+	for _, raw := range calendar.FindAllString(t.Question, -1) {
+		if !exactDate.MatchString(raw) || consultationDate(t, raw) == "" {
+			return operation("Answer", "日付と費目を確認してください。予測期間内で日付が一つに決まるよう、西暦を含む年月日で指定してください。")
+		}
+	}
 	if m := roomQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
 		return roomStep(t, m)
 	}
@@ -77,7 +86,7 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 		if len(t.Previous) == 0 || json.Unmarshal([]byte(t.Previous[len(t.Previous)-1]), &last) != nil || !shoppingQuestion(last.Question) {
 			return operation("Answer", "例外にする買い物の費目、使い道、金額も教えてください。")
 		}
-		t.Question = "今回だけ例外。" + last.Question
+		t.Question = "今回だけ例外。" + narrow(last.Question)
 	}
 	if shoppingQuestion(t.Question) {
 		return shoppingStep(t)

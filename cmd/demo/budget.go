@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -13,18 +12,16 @@ import (
 // 模擬応答で解釈できる日付と直前の単一案だけを採用する。
 func budgetContext(t consult.Turn) (day, question, prior string, ok bool) {
 	q := strings.ReplaceAll(t.Question, ",", "")
-	dates := shopDate.FindAllStringSubmatch(q, -1)
+	dates := calendar.FindAllString(q, -1)
 	if len(dates) > 1 {
 		return
 	}
 	if len(dates) == 1 {
-		month, _ := strconv.Atoi(dates[0][1])
-		d, _ := strconv.Atoi(dates[0][2])
-		day = fmt.Sprintf("2032-%02d-%02d", month, d)
-		if _, e := time.Parse(time.DateOnly, day); e != nil || day < t.Start || day > t.End {
+		day = consultationDate(t, dates[0])
+		if day == "" {
 			return
 		}
-		q = shopDate.ReplaceAllString(q, "")
+		q = calendar.ReplaceAllString(q, "")
 	} else {
 		day = t.Start
 		if len(t.Previous) > 0 {
@@ -38,7 +35,7 @@ func budgetContext(t consult.Turn) (day, question, prior string, ok bool) {
 			}
 		}
 	}
-	if strings.Contains(q, "月") || strings.Contains(q, "来期") || strings.Contains(q, "次の期間") {
+	if strings.ContainsAny(q, "年月") || strings.Contains(q, "来期") || strings.Contains(q, "次の期間") {
 		return
 	}
 	return day, q, prior, true
@@ -64,7 +61,7 @@ func policyStep(t consult.Turn) (string, error) {
 	}
 	q := t.Question
 	next := strings.Contains(q, "翌月") || strings.Contains(q, "来月")
-	if strings.Count(q, "月") > 1 || strings.Contains(q, "再来月") || strings.Contains(q, "月") && !next && !strings.Contains(q, "今月") {
+	if strings.Count(q, "月") > 1 || strings.Contains(q, "再来月") || strings.ContainsAny(q, "年月") && !next && !strings.Contains(q, "今月") {
 		return ask("今月か翌月のどちらかを指定してください。")
 	}
 	if len(t.History) == 0 {

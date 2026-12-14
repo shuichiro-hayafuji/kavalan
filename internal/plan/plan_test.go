@@ -417,3 +417,58 @@ func TestScopedCardPurchase(t *testing.T) {
 		t.Fatal(w.Code, calls)
 	}
 }
+
+func TestYearEndDelay(t *testing.T) {
+	salary, bill := int64(400), int64(-500)
+	s := consult.Snapshot{Version: "v", Start: "2034-11-15", ForecastStart: "2034-12-15", AsOf: "2034-12-15T00:00:00+09:00", BalanceSource: "test", End: "2035-01-14", Anchor: 15, Opening: 200,
+		Facts: []consult.Fact{
+			{ID: "pay", Category: "給与", Date: "2034-12-30", Confidence: "estimated", Yen: &salary},
+			{ID: "other", Category: "固定費", Date: "2034-12-31", Confidence: "confirmed", Yen: &bill},
+		}}
+	b, e := consult.NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock-access", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, "年を省略") {
+			t.Fatal("missing calendar context")
+		}
+		var turn consult.Turn
+		if json.Unmarshal([]byte(body.Input[0].Content), &turn) != nil || turn.Start != s.ForecastStart || turn.End != s.End || len(turn.History) != calls-1 {
+			t.Fatal("wrong forecast window")
+		}
+		switch calls {
+		case 1:
+			return response(200, delta(`{"Query":{"Kind":"estimated_income","Category":"給与","Start":"2034-12-30","End":"2034-12-30"}}`)+done)
+		case 2:
+			var selection consult.Selection
+			if json.Unmarshal([]byte(turn.History[0].Result), &selection) != nil || len(selection.Facts) != 1 || selection.Facts[0].ID != "pay" {
+				t.Fatal("wrong selection")
+			}
+			return response(200, delta(`{"Funding":{"Version":"v","Delays":[{"FactID":"pay","Date":"2035-01-03"}]}}`)+done)
+		case 3:
+			var f consult.FundingResult
+			if json.Unmarshal([]byte(turn.History[1].Result), &f) != nil || f.Current.Total != 0 || f.Proposed.Total != 300 || len(f.Proposed.Deadlines) != 1 || f.Proposed.Deadlines[0].Date != "2034-12-31" {
+				t.Fatal("wrong deadline")
+			}
+			return response(200, delta(`{"Answer":"ok"}`)+done)
+		default:
+			t.Fatal("unexpected request")
+			return nil
+		}
+	})
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"12月30日の給与が1月3日に遅れたら副業はいくら必要？"}`)
+	if w.Code != 200 || calls != 3 || b.Snapshot().Facts[0].Date != "2034-12-30" {
+		t.Fatal(w.Code, calls)
+	}
+}
