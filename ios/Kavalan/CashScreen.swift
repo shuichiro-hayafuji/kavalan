@@ -102,6 +102,7 @@ struct CashScreen: View {
                 + (p.WorstDate.isEmpty ? "" : " ・ " + String(p.WorstDate.suffix(5))))
             LabeledContent("追加で必要な手取り", value: yen(p.Additional))
           }
+          NavigationLink("期末・月末・給与日前を比較") { BalanceDates(cash: cash) }
           Button("副業と支払いを試算") { funding = true }.disabled(loading || !message.isEmpty)
         }
         if let p = plan.Periods.first(where: { $0.Start == selected }) {
@@ -120,14 +121,6 @@ struct CashScreen: View {
             }
           }
           Section("残高の根拠") {
-            NavigationLink("月末残高を比較") {
-              List(cash.MonthEnds ?? [], id: \.Date) { m in
-                Section(m.Date) {
-                  LabeledContent("必須支出のみ", value: yen(m.Required))
-                  LabeledContent("予算込み", value: yen(m.Planned))
-                }
-              }.navigationTitle("月末残高")
-            }
             let excluded = cash.excluded(planned)
             NavigationLink("計算対象外　" + String(excluded.count) + "件") {
               List {
@@ -338,5 +331,46 @@ private struct FundingScreen: View {
     do { result = try await FundingPreview.preview(cash, available, drafts) } catch {
       message = error.localizedDescription
     }
+  }
+}
+
+private struct BalanceDates: View {
+  let cash: Cash
+  @State private var mode = 0
+  var rows: [Cash.Month] {
+    (mode == 0 ? cash.PeriodEnds : mode == 1 ? cash.MonthEnds : cash.BeforePaydays) ?? []
+  }
+  var body: some View {
+    List {
+      Picker("比較する日", selection: $mode) {
+        Text("期末").tag(0)
+        Text("月末").tag(1)
+        Text("給与日前").tag(2)
+      }.pickerStyle(.segmented)
+      Section {
+        Text("全期間の補填前の残高です。見込みの入金を含みます。")
+        if mode == 2 {
+          Text("給与とその前日が予測期間に入る場合に表示します。入金当日の不足額は、出金が先の場合です。")
+        }
+      }.font(.footnote)
+      if rows.isEmpty { Text("対象の日がありません。") }
+      ForEach(rows, id: \.Date) { row in
+        Section {
+          Text(row.Date).font(.headline)
+          LabeledContent("必須支出のみ", value: yen(row.Required))
+          LabeledContent("予算込み", value: yen(row.Planned)).foregroundStyle(
+            row.Planned < 0 ? Color.red : Color.primary)
+          if let day = row.Payday {
+            Text("給与 " + day + (row.Confidence == "confirmed" ? "（確定）" : "（見込みを含む）"))
+            if let n = row.RequiredRisk, n > 0 {
+              Text("入金前の不足（必須支出のみ） " + yen(n)).foregroundStyle(.red)
+            }
+            if let n = row.PlannedRisk, n > 0 {
+              Text("入金前の不足（予算込み） " + yen(n)).foregroundStyle(.red)
+            }
+          }
+        }
+      }
+    }.navigationTitle("残高を比較").navigationBarTitleDisplayMode(.inline)
   }
 }

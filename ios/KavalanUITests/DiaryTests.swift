@@ -77,6 +77,24 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["推定消費 2150 ／ 摂取目標 2050 kcal"].exists)
   }
 
+  @MainActor func testBalanceDates() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let notice = app.buttons["cashNotice"]
+    waitForAction(notice)
+    notice.tap()
+    let compare = app.buttons["期末・月末・給与日前を比較"]
+    waitForAction(compare)
+    if !compare.isHittable { app.swipeUp() }
+    compare.tap()
+    XCTAssertTrue(app.staticTexts["2032-04-14"].waitForExistence(timeout: 8))
+    app.buttons["月末"].tap()
+    XCTAssertTrue(app.staticTexts["2032-03-31"].waitForExistence(timeout: 5))
+    app.buttons["給与日前"].tap()
+    XCTAssertTrue(app.staticTexts["給与 2032-04-15（見込みを含む）"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["2032-04-14"].exists)
+  }
+
   @MainActor func testCashflow() throws {
     let app = XCUIApplication()
     app.launch()

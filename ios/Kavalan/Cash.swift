@@ -26,6 +26,8 @@ struct Cash: Decodable {
   struct Month: Decodable {
     let Date: String
     let Required, Planned: Int
+    let Payday, Confidence: String?
+    let RequiredRisk, PlannedRisk: Int?
   }
   struct Row: Decodable {
     let Date: String
@@ -60,7 +62,7 @@ struct Cash: Decodable {
   let RequiredFunding, PlannedFunding: Plan
   let Entries: [Entry]
   let Budgets: [Budget]?
-  let MonthEnds: [Month]?
+  let MonthEnds, PeriodEnds, BeforePaydays: [Month]?
   var start: String { Planned.Days.first?.Date ?? "" }
   var end: String { Planned.Days.last?.Date ?? "" }
   var eligible: [Budget] {

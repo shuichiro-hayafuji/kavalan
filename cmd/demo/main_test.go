@@ -64,6 +64,14 @@ func TestSixPeriods(t *testing.T) {
 	if err != nil || len(data.Planned.Periods) != 6 || len(data.Planned.Days) != 184 {
 		t.Fatal(err, len(data.Planned.Days))
 	}
+	if data.Anchor != 15 || len(data.PeriodEnds) != 6 || len(data.MonthEnds) != 6 || len(data.BeforePaydays) != 5 || data.PeriodEnds[0].Date != "2032-04-14" || data.MonthEnds[0].Date != "2032-03-31" || data.BeforePaydays[0].Payday != "2032-04-15" {
+		t.Fatal(data.PeriodEnds, data.MonthEnds, data.BeforePaydays)
+	}
+	for i, row := range data.PeriodEnds {
+		if row.Required != data.RequiredFunding.Periods[i].Closing || row.Planned != data.PlannedFunding.Periods[i].Closing {
+			t.Fatal(i, row)
+		}
+	}
 	var need int64
 	for _, d := range data.Planned.Days {
 		need += d.Additional

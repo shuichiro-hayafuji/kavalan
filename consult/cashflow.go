@@ -18,7 +18,17 @@ type MonthEnd struct {
 	Date              string
 	Required, Planned int64
 }
+
+// BeforePayday は入金予定の前日残高と、入金当日に出金が先行する場合の不足額。
+type BeforePayday struct {
+	MonthEnd
+	Payday, Confidence        string
+	RequiredRisk, PlannedRisk int64
+}
 type Overview struct {
+	Anchor                          int
+	PeriodEnds                      []MonthEnd
+	BeforePaydays                   []BeforePayday
 	MonthEnds                       []MonthEnd
 	RequiredFunding, PlannedFunding FundingPlan
 	Budgets                         []Budget
@@ -38,7 +48,7 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
-	o := Overview{Budgets: s.Budgets, Version: s.Version, Balance: basis(s), Required: required, Entries: []CashEntry{}}
+	o := Overview{Anchor: s.Anchor, Budgets: s.Budgets, Version: s.Version, Balance: basis(s), Required: required, Entries: []CashEntry{}}
 	s.explain(required)
 	for _, f := range s.Facts {
 		o.Entries = append(o.Entries, CashEntry{Category: f.Category, Date: f.Date, Confidence: f.Confidence, Source: s.Evidence[f.ID].Source, Yen: f.Yen, Reason: required.Excluded["fact/"+f.ID]})
@@ -63,11 +73,36 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	s.explain(o.Planned)
 	o.RequiredFunding = summarizeFunding(o.Required, "")
 	o.PlannedFunding = summarizeFunding(o.Planned, "")
-	for i, day := range o.Required.Days {
-		d, _ := time.Parse(time.DateOnly, day.Date)
-		if d.AddDate(0, 0, 1).Day() == 1 {
-			o.MonthEnds = append(o.MonthEnds, MonthEnd{day.Date, day.Closing, o.Planned.Days[i].Closing})
+	s.addBalanceDates(&o)
+	return o, nil
+}
+
+func (s Snapshot) addBalanceDates(o *Overview) {
+	salaries := map[string]string{}
+	for _, entry := range o.Entries {
+		if entry.Budget || entry.Category != "給与" || entry.Reason != "" || entry.Yen == nil || *entry.Yen <= 0 {
+			continue
+		}
+		// 同日分は一つにまとめ、一部でも見込みなら確定扱いしない。
+		if salaries[entry.Date] != "estimated" {
+			salaries[entry.Date] = entry.Confidence
 		}
 	}
-	return o, nil
+	for i, day := range o.Required.Days {
+		d, _ := time.Parse(time.DateOnly, day.Date)
+		next := d.AddDate(0, 0, 1)
+		balance := MonthEnd{day.Date, day.Closing, o.Planned.Days[i].Closing}
+		if next.Day() == 1 {
+			o.MonthEnds = append(o.MonthEnds, balance)
+		}
+		if next.Day() == s.Anchor {
+			o.PeriodEnds = append(o.PeriodEnds, balance)
+		}
+		if i+1 < len(o.Required.Days) {
+			payday := o.Required.Days[i+1]
+			if status, ok := salaries[payday.Date]; ok {
+				o.BeforePaydays = append(o.BeforePaydays, BeforePayday{balance, payday.Date, status, payday.DebitFirstGap, o.Planned.Days[i+1].DebitFirstGap})
+			}
+		}
+	}
 }

@@ -27,8 +27,20 @@ type Period = {
   Additional: number;
 };
 type Report = { Periods: Period[]; Days: Day[] };
+type BalanceDay = {
+  Date: string;
+  Required: number;
+  Planned: number;
+  Payday?: string;
+  Confidence?: string;
+  RequiredRisk?: number;
+  PlannedRisk?: number;
+};
 type Overview = {
-  MonthEnds: { Date: string; Required: number; Planned: number }[] | null;
+  Anchor: number;
+  MonthEnds: BalanceDay[] | null;
+  PeriodEnds: BalanceDay[] | null;
+  BeforePaydays: BalanceDay[] | null;
   Version: string;
   Budgets: Budget[];
   Balance: { Yen: number; AsOf: string };
@@ -123,7 +135,7 @@ export function Cashflow({
       </header>
       <div className="context">
         <strong>2032年 ・ 架空データ</strong>
-        <span>毎月15日から翌月14日</span>
+        <span>{data && `毎月${data.Anchor}日始まり`}</span>
       </div>
       {!data || !report || !p || !end ? (
         <section>
@@ -194,6 +206,7 @@ export function Cashflow({
                 <small>補填前の残高で計算しています。</small>
               </div>
             )}
+            <BalanceDates data={data} />
             <details className="due" open={due.length > 0}>
               <summary>追加で必要な手取り　{yen(p.Additional)}</summary>
               <p>
@@ -216,30 +229,6 @@ export function Cashflow({
                   日別残高に含めていない項目（全期間 {excluded.length}件）
                 </summary>
                 <Entries rows={excluded} />
-              </details>
-            )}
-            {!!data.MonthEnds?.length && (
-              <details>
-                <summary>月末残高を比較</summary>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>月末</th>
-                      <th>必須支出のみ</th>
-                      <th>予算込み</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.MonthEnds.map((m) => (
-                      <tr key={m.Date}>
-                        <th>{m.Date}</th>
-                        <td>{yen(m.Required)}</td>
-                        <td>{yen(m.Planned)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <small>計算期間内に月末がある月だけを表示します。</small>
               </details>
             )}
             <h2>日ごとの残高</h2>
@@ -279,5 +268,79 @@ export function Cashflow({
         </>
       )}
     </main>
+  );
+}
+
+function BalanceDates({ data }: { data: Overview }) {
+  const [mode, choose] = useState(0);
+  const rows =
+    [data.PeriodEnds, data.MonthEnds, data.BeforePaydays][mode] ?? [];
+  return (
+    <details className="balance-dates">
+      <summary>期末・月末・給与日前を比較</summary>
+      <div className="mode">
+        {["期末", "月末", "給与日前"].map((name, i) => (
+          <button
+            key={name}
+            aria-pressed={mode === i}
+            onClick={() => choose(i)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <p>全期間の補填前の残高です。見込みの入金を含みます。</p>
+      {mode === 2 && (
+        <p>
+          給与とその前日が予測期間に入る場合に表示します。入金当日の不足額は、出金が先の場合です。
+        </p>
+      )}
+      {!rows.length ? (
+        <p>対象の日がありません。</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th>必須支出のみ</th>
+              <th>予算込み</th>
+            </tr>
+          </thead>
+          {rows.map((row) => (
+            <tbody key={row.Date}>
+              <tr>
+                <th scope="row">{row.Date}</th>
+                <td className={row.Required < 0 ? "loss" : ""}>
+                  {yen(row.Required)}
+                </td>
+                <td className={row.Planned < 0 ? "loss" : ""}>
+                  {yen(row.Planned)}
+                </td>
+              </tr>
+              {row.Payday && (
+                <tr>
+                  <td className="salary-info" colSpan={3}>
+                    給与 {row.Payday}
+                    {row.Confidence === "confirmed"
+                      ? "（確定）"
+                      : "（見込みを含む）"}
+                    {!!row.RequiredRisk && (
+                      <div className="loss">
+                        入金前の不足（必須支出のみ） {yen(row.RequiredRisk)}
+                      </div>
+                    )}
+                    {!!row.PlannedRisk && (
+                      <div className="loss">
+                        入金前の不足（予算込み） {yen(row.PlannedRisk)}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          ))}
+        </table>
+      )}
+    </details>
   );
 }

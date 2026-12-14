@@ -93,3 +93,34 @@ func TestCashflowDeadlinesAndMonthEnds(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestPaydayAndAnchorAreIndependent(t *testing.T) {
+	s := Snapshot{Version: "v", Anchor: 15, Opening: 12, Start: "2032-02-10", End: "2032-03-10",
+		Facts: []Fact{
+			{"first", "給与", "2032-02-10", yen(1), "confirmed"},
+			{"pay1", "給与", "2032-02-13", yen(10), "estimated"},
+			{"pay2", "給与", "2032-02-13", yen(10), "confirmed"},
+			{"due", "引落", "2032-02-13", yen(-15), "confirmed"},
+			{"unknown", "給与", "2032-02-15", yen(500), "unknown"},
+			{"negative", "給与", "2032-02-16", yen(-1), "confirmed"},
+			{"later", "給与", "2032-03-03", yen(10), "confirmed"},
+			{"bonus", "賞与", "2032-03-04", yen(3), "estimated"},
+			{"missing", "給与", "", yen(10), "unknown"},
+			{"outside", "給与", "2032-03-11", yen(10), "confirmed"}},
+		Budgets: []Budget{{ID: "b", Category: "生活費", Start: "2032-02-10", End: "2032-02-14", Mode: "dated", Payment: "2032-02-13", Limit: 5}}}
+	o, e := s.Cashflow()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !reflect.DeepEqual(o.BeforePaydays, []BeforePayday{
+		{MonthEnd{"2032-02-12", 13, 13}, "2032-02-13", "estimated", 2, 7},
+		{MonthEnd{"2032-03-02", 17, 12}, "2032-03-03", "confirmed", 0, 0},
+	}) || !reflect.DeepEqual(o.PeriodEnds, []MonthEnd{{"2032-02-14", 18, 13}}) || !reflect.DeepEqual(o.MonthEnds, []MonthEnd{{"2032-02-29", 17, 12}}) {
+		t.Fatal(o.BeforePaydays, o.MonthEnds, o.PeriodEnds)
+	}
+	s.Anchor = 1
+	o, e = s.Cashflow()
+	if e != nil || !reflect.DeepEqual(o.PeriodEnds, o.MonthEnds) {
+		t.Fatal(o.PeriodEnds, e)
+	}
+}

@@ -109,3 +109,15 @@
   border: none;
   text-align: left;
 }
+.flow .balance-dates .mode {
+  margin: 8px 0 14px;
+}
+.flow .balance-dates table {
+  font-size: 13px;
+}
+.flow .balance-dates .salary-info {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 400;
+  background: #f4f8f6;
+}
