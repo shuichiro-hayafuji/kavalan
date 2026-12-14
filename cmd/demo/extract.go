@@ -25,8 +25,9 @@ type group struct {
 	Problem string
 }
 type groups struct {
-	Version, AsOf string
-	Groups        []group
+	consult.ForecastWindow
+	AsOf   string
+	Groups []group
 }
 
 // 金額・日付は原文全体から切り出す。部分一致で桁や月を落とさない。
@@ -174,7 +175,7 @@ func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
 			}
 		}
 		s := b.Snapshot()
-		result := groups{Version: s.Version, AsOf: s.AsOf}
+		result := groups{ForecastWindow: s.Window(), AsOf: s.AsOf}
 		var items []*fields
 		if extract != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)

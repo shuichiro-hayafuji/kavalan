@@ -51,6 +51,7 @@ func TestCashflowAccess(t *testing.T) {
 		method, path string
 		code         int
 	}{
+		{false, "GET", "/v1/forecast-window", 401}, {true, "GET", "/v1/forecast-window", 200}, {true, "POST", "/v1/forecast-window", 405}, {true, "GET", "/v1/forecast-window?user=other", 400},
 		{false, "GET", "/v1/purchases", 401}, {true, "GET", "/v1/purchases", 200}, {true, "POST", "/v1/purchases", 405}, {true, "GET", "/v1/purchases?user=other", 400},
 		{false, "GET", "/v1/schedule", 401}, {true, "GET", "/v1/schedule", 200}, {true, "POST", "/v1/schedule", 405}, {true, "GET", "/v1/schedule?user=other", 400},
 		{false, "GET", "/v1/cashflow", 401}, {true, "GET", "/v1/cashflow", 200}, {true, "POST", "/v1/cashflow", 405}, {true, "GET", "/v1/cashflow?user=other", 400},
@@ -195,5 +196,13 @@ func TestDailyImpactAfterRebase(t *testing.T) {
 	}
 	if _, ok := data.Impact[s.Start]; ok {
 		t.Fatal("included history")
+	}
+}
+
+func TestCashflowBeforeFirstBudget(t *testing.T) {
+	s := Snapshot{Start: "2032-03-15", ForecastStart: "2032-03-20", End: "2032-04-14", Version: "v", AsOf: "2032-03-20T10:00:00+09:00", BalanceSource: "テスト", Opening: 1100, Anchor: 15}
+	o, err := s.Cashflow()
+	if err != nil || o.Budgets == nil || len(o.Budgets) != 0 || len(o.Planned.Periods) != 1 || o.Planned.Periods[0].Start != s.ForecastStart || o.Planned.Periods[0].End != s.End {
+		t.Fatal(err, o.Budgets, o.Planned.Periods)
 	}
 }

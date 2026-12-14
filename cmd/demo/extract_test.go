@@ -49,7 +49,7 @@ func TestExtract(t *testing.T) {
  {"Action":"add","Category":"交通費","Date":"4月3日","Amount":"２，４００円","Direction":"out"},
  {"Action":"add","Category":"副業","Amount":"2万円","Direction":"in"},
  {"Action":"update","Category":"固定費","Date":"4月2日"},null]`, nil, 200)
-	if len(result.Groups) != 4 || result.Version != before.Version || result.AsOf != before.AsOf {
+	if len(result.Groups) != 4 || result.ForecastWindow != before.Window() || result.AsOf != before.AsOf {
 		t.Fatal("groups")
 	}
 	g := result.Groups

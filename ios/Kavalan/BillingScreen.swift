@@ -25,9 +25,7 @@ struct BillingScreen: View {
       Form {
         if let saved {
           Section(finding ? "月額支出の判断を保存しました" : recurring ? "継続予定を反映しました" : "カード請求を反映しました") {
-            ForEach(saved.Current.Forecast.Periods ?? [], id: \.End) { p in
-              LabeledContent(p.End, value: saved.Current.closing(p.End))
-            }
+            SavedForecast(current: saved.Current)
           }
         } else if let review {
           if finding { MonthlyImpact(selected: monthly.selected, review: review) }

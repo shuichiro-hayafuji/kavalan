@@ -1,3 +1,4 @@
+import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { useState, useEffect } from "react";
 import { post, yen, date, final, type Report } from "./api";
@@ -33,6 +34,7 @@ const amount = (f: Item) => (f.Yen === null ? "金額未確認" : yen(f.Yen));
 const jst = (s: string) =>
   s ? new Date(Date.parse(s) + 9 * 3600000).toISOString().slice(0, 16) : "";
 export function Basis({ close }: { close: (saved: boolean) => void }) {
+  const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<View>();
   const [timestamp, setTimestamp] = useState("");
   const [value, setValue] = useState("");
@@ -121,13 +123,21 @@ export function Basis({ close }: { close: (saved: boolean) => void }) {
       if (!review) return;
       const id = operation || crypto.randomUUID();
       setOperation(id);
-      await post("facts/confirm", {
+      const saved = await post<FactResult>("facts/confirm", {
         Version: review.Version,
         ID: review.ID,
         OperationID: id,
       });
-      close(true);
+      setSaved(saved);
     });
+  if (saved)
+    return (
+      <FactComplete
+        title="基準残高を更新しました"
+        saved={saved}
+        close={close}
+      />
+    );
   return (
     <main className="intake">
       <header>
@@ -307,7 +317,7 @@ export function Basis({ close }: { close: (saved: boolean) => void }) {
         )}
       </section>
       <footer>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{operation ? pendingNotice : error}</p>}
         {review ? (
           <>
             <button className="primary" disabled={busy} onClick={confirm}>

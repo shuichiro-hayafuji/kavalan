@@ -1,3 +1,4 @@
+import { SavedForecast, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { MatchHistory } from "./match-history";
 import { Monthly } from "./monthly";
@@ -29,7 +30,13 @@ type Row = {
   Matches: string[] | null;
 };
 type Group = { Line: number; Choices: Row[] | null; Problem: string };
-type Extraction = { Version: string; AsOf: string; Groups: Group[] };
+type Extraction = {
+  Start: string;
+  End: string;
+  Version: string;
+  AsOf: string;
+  Groups: Group[];
+};
 type Batch = {
   SourceLines?: string[];
   AsOf?: string;
@@ -60,12 +67,12 @@ const confidence = (f: Fact) =>
     : f.Confidence === "estimated"
       ? "見込み"
       : "未確認";
-const excluded = (c: Candidate, start: string) =>
+const excluded = (c: Candidate, start: string, end: string) =>
   c.Evidence.Included
     ? "残高に反映済み"
     : c.Fact.Confidence === "unknown"
       ? "未確認のため試算対象外"
-      : c.Fact.Date < start || c.Fact.Date > "2032-09-14"
+      : c.Fact.Date < start || c.Fact.Date > end
         ? "期間外のため試算対象外"
         : "";
 const labels = {
@@ -91,11 +98,13 @@ export function Intake({
   ai,
   refreshConnection,
   close,
-  start,
+  start: initialStart,
+  end: initialEnd,
 }: {
   ai?: boolean;
   refreshConnection: () => Promise<void>;
   start: string;
+  end: string;
   close: (changed: boolean) => void;
 }) {
   const [showMatches, setShowMatches] = useState(false);
@@ -111,7 +120,9 @@ export function Intake({
   const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState("");
+  const [done, setDone] = useState<FactResult>();
+  const [start, setStart] = useState(initialStart);
+  const [end, setEnd] = useState(initialEnd);
   const [pending, setPending] = useState<Pending>();
   const input = useRef<HTMLInputElement>(null);
   const selected = batch?.Rows.filter((r) => r.Candidate.Select) ?? [];
@@ -188,6 +199,8 @@ export function Intake({
           { Text: message },
           external,
         );
+        setStart(data.Start);
+        setEnd(data.End);
         if (data.Groups.some((g) => g.Choices?.length !== 1)) {
           setExtracted(data);
           return;
@@ -219,11 +232,16 @@ export function Intake({
             await file.arrayBuffer(),
           )
         : example;
-      const { Version } = await post<{ Version: string }>("consult/query", {
-        Kind: "budgets",
-        Start: "2032-03-15",
-        End: "2032-04-14",
-      });
+      const response = await fetch("/v1/forecast-window");
+      if (!response.ok) throw Error();
+      const {
+        Version,
+        Start,
+        End,
+      }: { Version: string; Start: string; End: string } =
+        await response.json();
+      setStart(Start);
+      setEnd(End);
       const data = await post<Batch>("facts/csv", { Version, CSV });
       setBatch(data);
     });
@@ -300,16 +318,8 @@ export function Intake({
       };
       setPending(token);
       try {
-        const saved = await post<{ Count: number; Current: Report }>(
-          "facts/confirm",
-          token,
-        );
-        setDone(
-          saved.Count +
-            "件を反映しました。9月14日の残高見込みは" +
-            final(saved.Current, "2032-09-14") +
-            "です。",
-        );
+        const saved = await post<FactResult>("facts/confirm", token);
+        setDone(saved);
         setReview(undefined);
         match.reset();
         setBatch(undefined);
@@ -365,12 +375,13 @@ export function Intake({
         </button>
       </header>
       <div className="context">
-        2032年{date(start)}〜9月14日　・　架空データ専用
+        {done?.Current.Forecast.Periods[0]?.Start ?? start} 〜{" "}
+        {done?.Current.Forecast.Periods.at(-1)?.End ?? end}　・　架空データ専用
       </div>
       <section
         key={
           review?.ID ||
-          done ||
+          done?.Version ||
           (match.active ? "pairs" : batch ? "rows" : "choose")
         }
       >
@@ -378,7 +389,8 @@ export function Intake({
         {done ? (
           <article>
             <h2>取り込み完了</h2>
-            <p>{done}</p>
+            <p>{done.Count}件を反映しました。</p>
+            <SavedForecast current={done.Current} />
             <button className="primary" onClick={() => close(true)}>
               予算を相談する
             </button>
@@ -592,7 +604,9 @@ export function Intake({
                     {yen(AmountDelta)}
                   </>
                 )}
-                {excluded(c, start) && <small>（{excluded(c, start)}）</small>}
+                {excluded(c, start, end) && (
+                  <small>（{excluded(c, start, end)}）</small>
+                )}
               </p>
             ))}
             <table>
@@ -711,7 +725,9 @@ export function Intake({
                       <span>{f.Date || "日付未確認"}</span>
                       <b>{format(f.Yen)}</b>
                     </div>
-                    {excluded(c, start) && <small>{excluded(c, start)}</small>}
+                    {excluded(c, start, end) && (
+                      <small>{excluded(c, start, end)}</small>
+                    )}
                     {Before && status === "updated" && (
                       <p>
                         登録内容　{Before.Date}　{format(Before.Yen)} ・{" "}
@@ -805,7 +821,7 @@ export function Intake({
         {duplicate && (
           <p role="alert">同じ予定への変更は1件だけ選んでください。</p>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{pending ? pendingNotice : error}</p>}
         {review ? (
           <>
             <button className="primary" disabled={busy} onClick={confirm}>

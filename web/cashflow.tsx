@@ -55,7 +55,7 @@ type Overview = {
   PeriodEnds: BalanceDay[] | null;
   BeforePaydays: BalanceDay[] | null;
   Version: string;
-  Budgets: Budget[];
+  Budgets: Budget[] | null;
   Balance: { Yen: number; AsOf: string };
   Entries: Entry[];
   Required: Report;
@@ -217,7 +217,7 @@ export function Cashflow({
     return (
       <FundingEditor
         version={data.Version}
-        budgets={data.Budgets}
+        budgets={data.Budgets ?? []}
         incomes={data.EstimatedIncome ?? []}
         start={data.Planned.Days[0].Date}
         end={data.Planned.Days.at(-1)!.Date}

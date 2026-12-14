@@ -1,3 +1,4 @@
+import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { useEffect, useState } from "react";
 import { date, final, post, yen, type Report } from "./api";
@@ -51,7 +52,7 @@ export function MatchHistory({ close }: { close: (saved: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [operation, setOperation] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<FactResult>();
   useEffect(() => {
     fetch("/v1/matches")
       .then((r) => {
@@ -96,37 +97,41 @@ export function MatchHistory({ close }: { close: (saved: boolean) => void }) {
       if (review) {
         await post("facts/discard", { ID: review.ID });
         setReview(undefined);
-      } else close(saved);
+      } else close(false);
     });
   const confirm = () =>
     run(async () => {
       if (!review) return;
       const id = operation || crypto.randomUUID();
       setOperation(id);
-      await post("facts/confirm", {
+      const saved = await post<FactResult>("facts/confirm", {
         ID: review.ID,
         Version: review.Version,
         OperationID: id,
       });
       setOperation("");
       setReview(undefined);
-      setSaved(true);
+      setSaved(saved);
     });
+  if (saved)
+    return (
+      <FactComplete
+        title="照合結果を訂正しました。"
+        saved={saved}
+        close={close}
+      />
+    );
   return (
     <main className="intake">
       <header>
         <h1>照合結果の見直し</h1>
         <button disabled={busy || !!operation} onClick={back}>
-          {review ? "破棄" : saved ? "完了" : "戻る"}
+          {review ? "破棄" : "戻る"}
         </button>
       </header>
       <section key={review?.ID ?? "list"}>
-        {error && <p role="alert">{error}</p>}
-        {saved ? (
-          <article>
-            <h2>照合結果を訂正しました。</h2>
-          </article>
-        ) : review ? (
+        {error && <p role="alert">{operation ? pendingNotice : error}</p>}
+        {review ? (
           <article>
             <h2>訂正内容</h2>
             <p>変更前　{label(review.Original)}</p>

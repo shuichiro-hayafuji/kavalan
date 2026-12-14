@@ -32,9 +32,7 @@ struct FactScreen: View {
           if let saved {
             Section("反映しました") {
               Text(balanceMode ? "基準残高を更新しました。" : String(saved.Count) + "件の入出金予定を更新しました。")
-              ForEach(saved.Current.Forecast.Periods ?? [], id: \.End) { period in
-                LabeledContent(period.End + " の残高見込み", value: saved.Current.closing(period.End))
-              }
+              SavedForecast(current: saved.Current)
               Button("続けて入力") { Task { await load(clear: true) } }
             }
           } else if let review {
@@ -492,6 +490,38 @@ struct ForecastImpact: View {
           }
           if !p.FirstGap.isEmpty { Text("反映後の最初の不足日　" + p.FirstGap).font(.footnote) }
         }
+      }
+    }
+  }
+}
+
+struct SavedForecast: View {
+  let current: FactInput.Scenario
+  @State private var expanded = false
+  var body: some View {
+    let periods = current.Forecast.Periods ?? []
+    let deadlines = (current.Forecast.Days ?? []).filter { $0.Additional > 0 }
+    if let first = periods.first, let last = periods.last {
+      Text("反映時点の見通し　" + first.Start + " 〜 " + last.End).font(.subheadline)
+      if let funding = current.Funding {
+        Text("必要な追加手取り　" + yen(funding.Total)).bold()
+        Text("最初の補填期限　" + funding.deadline)
+        Text("見込み入金 " + String(funding.EstimatedIncomes) + "件を含む、補填前の残高です。").font(.caption)
+      } else {
+        Text("保存時の集計がありません。期限別の内訳は日別予測から確認できます。").font(.caption)
+      }
+      if !(current.Undated ?? [:]).isEmpty { Text("支払日未定の予算は対象外です。") }
+      if !deadlines.isEmpty {
+        Button("期限ごとの追加手取り") { expanded.toggle() }
+          .accessibilityValue(expanded ? "展開中" : "折りたたみ中")
+        if expanded {
+          ForEach(deadlines, id: \.Date) { d in
+            Text(d.Date + " までに追加 " + yen(d.Additional))
+          }
+        }
+      }
+      ForEach(periods, id: \.End) { p in
+        LabeledContent(p.End + " の残高見込み", value: current.closing(p.End))
       }
     }
   }

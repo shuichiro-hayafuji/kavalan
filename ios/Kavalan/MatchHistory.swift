@@ -22,12 +22,13 @@ struct MatchHistory: View {
   @State private var busy = false
   @State private var error = ""
   @State private var token: FactInput.Token?
-  @State private var saved = false
+  @State private var saved: FactInput.Result?
   var body: some View {
     NavigationStack {
       Form {
-        if saved {
+        if let saved {
           Text("照合結果を訂正しました。")
+          SavedForecast(current: saved.Current)
         } else if let change {
           Section("訂正内容") {
             Text("変更前　" + change.Original.label)
@@ -56,7 +57,7 @@ struct MatchHistory: View {
         .navigationTitle("照合結果の見直し").navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button(saved ? "完了" : change == nil ? "閉じる" : "破棄") {
+            Button(saved != nil ? "完了" : change == nil ? "閉じる" : "破棄") {
               if let change {
                 run {
                   try await FactInput.discard(id: change.ID)
@@ -115,10 +116,9 @@ struct MatchHistory: View {
         token
         ?? FactInput.Token(ID: change.ID, Version: change.Version, OperationID: UUID().uuidString)
       token = request
-      _ = try await FactInput.confirm(request)
+      saved = try await FactInput.confirm(request)
       token = nil
       self.change = nil
-      saved = true
     }
   }
 }

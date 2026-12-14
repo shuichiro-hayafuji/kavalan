@@ -1,3 +1,4 @@
+import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { useEffect, useState } from "react";
 import { post, final, date, yen, type Report } from "./api";
@@ -47,6 +48,8 @@ type CardPurchase = {
   Linked: boolean;
 };
 type Data = {
+  Start: string;
+  End: string;
   CardPurchases: CardPurchase[] | null;
   Version: string;
   Rules: Rule[] | null;
@@ -66,10 +69,10 @@ type Review = {
   After: Report;
   BillDifferences: { Card: string; Month: string; Delta: number }[] | null;
 };
-const blankRule = (): Rule => ({
+const blankRule = (start: string): Rule => ({
   ID: crypto.randomUUID(),
   Category: "",
-  First: "2032-03-15",
+  First: start,
   Last: "",
   Card: "",
   Every: 1,
@@ -81,7 +84,7 @@ const blankRule = (): Rule => ({
 });
 const blankBill = (): Bill => ({
   Card: "",
-  Payment: "2032-04-10",
+  Payment: "",
   Amount: Number.NaN,
   Confirmed: false,
   Included: null,
@@ -343,6 +346,7 @@ export function ScheduleEditor({
 }: {
   close: (changed: boolean) => void;
 }) {
+  const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<Data>();
   const [draft, setDraft] = useState<Rule | Bill>();
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -497,12 +501,12 @@ export function ScheduleEditor({
       if (!review) return;
       const id = op || crypto.randomUUID();
       setOp(id);
-      await post("facts/confirm", {
+      const saved = await post<FactResult>("facts/confirm", {
         ID: review.ID,
         Version: review.Version,
         OperationID: id,
       });
-      close(true);
+      setSaved(saved);
     });
   const lines = review?.Schedule.Lines?.filter(
     (l) =>
@@ -511,6 +515,14 @@ export function ScheduleEditor({
         ? l.Key.startsWith(draft.ID + "/")
         : l.Card === draft.Card),
   );
+  if (saved)
+    return (
+      <FactComplete
+        title="予定・請求を反映しました"
+        saved={saved}
+        close={close}
+      />
+    );
   return (
     <main className="intake">
       <header>
@@ -530,7 +542,10 @@ export function ScheduleEditor({
           入力に戻る
         </button>
       </header>
-      <div className="context">2032年3月15日〜9月14日　・　架空データ専用</div>
+      <div className="context">
+        {data ? data.Start + " 〜 " + data.End : "期間を取得中"}
+        　・　架空データ専用
+      </div>
       <section
         key={review?.ID || (match.active ? "match" : draft ? "edit" : "list")}
       >
@@ -711,7 +726,9 @@ export function ScheduleEditor({
                   </button>
                 </p>
               ))}
-              <button onClick={() => edit(blankRule())}>予定を追加</button>
+              <button onClick={() => edit(blankRule(data.Start))}>
+                予定を追加
+              </button>
             </article>
             <article>
               <h2>カード請求</h2>
@@ -742,7 +759,7 @@ export function ScheduleEditor({
         )}
       </section>
       <footer>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{op ? pendingNotice : error}</p>}
         {review ? (
           <>
             <button className="primary" disabled={busy} onClick={confirm}>

@@ -137,8 +137,9 @@ function App() {
   const [diary, setDiary] = useState(false);
   const [importing, setImporting] = useState(false);
   const [period, setPeriod] = useState({
-    Start: "2032-03-15",
-    End: "2032-04-14",
+    Start: "",
+    End: "",
+    Through: "",
   });
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [version, setVersion] = useState("");
@@ -156,7 +157,7 @@ function App() {
     if (!res.ok) throw new Error();
     const info: {
       Version: string;
-      Budgets: (Budget & { Start: string; End: string })[];
+      Budgets: (Budget & { Start: string; End: string })[] | null;
       Planned: {
         Periods: { Start: string; End: string }[];
         Days: { Date: string; Closing: number; DebitFirstGap: number }[];
@@ -164,9 +165,9 @@ function App() {
     } = await res.json();
     setVersion(info.Version);
     const current = info.Planned.Periods[0];
-    setPeriod(current);
+    setPeriod({ ...current, Through: info.Planned.Periods.at(-1)!.End });
     setBudgets(
-      info.Budgets.filter(
+      (info.Budgets ?? []).filter(
         (b) => b.Start <= current.Start && b.End >= current.Start,
       ),
     );
@@ -199,6 +200,7 @@ function App() {
     bottom.current?.scrollIntoView({ block: "end" });
   }, [messages, busy, error]);
   function reset() {
+    setVersion("");
     setThread({ ThreadID: "", Revision: 0 });
     setMessages([]);
     setInput("");
@@ -356,6 +358,7 @@ function App() {
         ai={plan.enabled && plan.ready}
         refreshConnection={plan.refresh}
         start={period.Start}
+        end={period.Through}
         close={(changed) => {
           setImporting(false);
           if (changed) reset();
@@ -375,7 +378,9 @@ function App() {
       </header>
       <div className="context">
         <strong>
-          {date(period.Start)}〜{date(period.End)}
+          {period.Start
+            ? date(period.Start) + "〜" + date(period.End)
+            : "期間を取得中"}
         </strong>
         <span>
           {plan.enabled === undefined
@@ -387,7 +392,10 @@ function App() {
         <button disabled={busy || !!retry} onClick={() => setDiary(true)}>
           日々の記録
         </button>
-        <button disabled={busy || !!retry} onClick={() => setWeekly(true)}>
+        <button
+          disabled={busy || !!retry || !version}
+          onClick={() => setWeekly(true)}
+        >
           週の振り返り
         </button>
         <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
@@ -396,7 +404,10 @@ function App() {
         <button disabled={busy || !!retry} onClick={() => setFlow(0)}>
           資金繰り
         </button>
-        <button disabled={busy || !!retry} onClick={() => setImporting(true)}>
+        <button
+          disabled={busy || !!retry || !version}
+          onClick={() => setImporting(true)}
+        >
           入出金を入力
         </button>
       </div>

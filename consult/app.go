@@ -70,7 +70,7 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			b.dayHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/v1/matches" || r.URL.Path == "/v1/basis" || r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" || r.URL.Path == "/v1/purchases" {
+		if r.URL.Path == "/v1/forecast-window" || r.URL.Path == "/v1/matches" || r.URL.Path == "/v1/basis" || r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" || r.URL.Path == "/v1/purchases" {
 			if r.Method != http.MethodGet {
 				w.Header().Set("Allow", "GET")
 				w.WriteHeader(405)
@@ -81,6 +81,11 @@ func App(resolve ResolveBook, next Next) http.Handler {
 				return
 			}
 			s := b.Snapshot()
+			if r.URL.Path == "/v1/forecast-window" {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(s.Window())
+				return
+			}
 			if r.URL.Path == "/v1/matches" {
 				list, e := s.savedMatches()
 				if e != nil {
@@ -114,11 +119,11 @@ func App(resolve ResolveBook, next Next) http.Handler {
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(struct {
-					Version string
+					ForecastWindow
 					ScheduleData
 					Lines         []Allocation
 					CardPurchases []CardPurchase
-				}{s.Version, s.Schedule, plan.Lines, s.cardPurchases()})
+				}{s.Window(), s.Schedule, plan.Lines, s.cardPurchases()})
 				return
 			}
 			overview, e := s.Cashflow()

@@ -60,7 +60,7 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
-	o := Overview{EstimatedIncome: s.estimatedIncome(s.since(), s.End, ""), Anchor: s.Anchor, Budgets: s.Budgets, Version: s.Version, Balance: basis(s), Required: required, Entries: []CashEntry{}}
+	o := Overview{EstimatedIncome: s.estimatedIncome(s.since(), s.End, ""), Anchor: s.Anchor, Budgets: append([]Budget{}, s.Budgets...), Version: s.Version, Balance: basis(s), Required: required, Entries: []CashEntry{}}
 	s.explain(required)
 	for _, f := range s.Facts {
 		o.Entries = append(o.Entries, CashEntry{Category: f.Category, Date: f.Date, Confidence: f.Confidence, Source: s.Evidence[f.ID].Source, Yen: f.Yen, Reason: required.Excluded["fact/"+f.ID]})

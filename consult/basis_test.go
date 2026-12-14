@@ -177,3 +177,43 @@ func TestRebaseFundingOnlyCoversRemainingDates(t *testing.T) {
 		t.Fatal("基準日更新の試算")
 	}
 }
+
+func TestForecastWindowMatchesRebasedImport(t *testing.T) {
+	s := fixture()
+	s.Start = "2031-12-15"
+	s.End = "2032-02-29"
+	s.ForecastStart = "2032-02-13"
+	s.AsOf = "2032-02-13T08:00:00+09:00"
+	s.BalanceSource = "テスト"
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := App(func(*http.Request, bool) (*Book, error) { return b, nil }, nil)
+	for _, path := range []string{"/v1/forecast-window", "/v1/schedule"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		var window ForecastWindow
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &window) != nil || window != (ForecastWindow{"v1", "2032-02-13", "2032-02-29"}) {
+			t.Fatal(path, w.Code, window)
+		}
+		if path == "/v1/forecast-window" {
+			var fields map[string]interface{}
+			if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 3 {
+				t.Fatal("期間取得に不要な項目")
+			}
+		}
+	}
+	staged := stageTest(t, b, -8, "short")
+	result, err := b.Import(staged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	periods := result.Current.Forecast.Periods
+	if result.Current.Funding == nil || periods[0].Start != s.ForecastStart || periods[len(periods)-1].End != s.End || result.Current.Funding.Total != 23 {
+		t.Fatal(result.Current.Funding, periods)
+	}
+	if _, err = b.Snapshot().ParseCSV(CSVInput{Version: s.Version}); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+}

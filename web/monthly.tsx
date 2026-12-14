@@ -1,3 +1,4 @@
+import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { useRef, useState } from "react";
 import { post, final, yen, type Report } from "./api";
@@ -68,6 +69,7 @@ function initial(c: Candidate): Choice {
   };
 }
 export function Monthly({ close }: { close: (changed: boolean) => void }) {
+  const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<Result>();
   const [csv, setCSV] = useState("");
   const [choices, setChoices] = useState<Record<string, Choice>>({});
@@ -107,6 +109,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       await fn();
     } catch (e) {
       const code = e instanceof Error ? e.message : "";
+      if (code === "409" || code === "422") setOp("");
       warn(
         code.startsWith("CSV:")
           ? code.slice(4)
@@ -172,14 +175,22 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       if (!review) return;
       const id = op || crypto.randomUUID();
       setOp(id);
-      await post("facts/confirm", {
+      const saved = await post<FactResult>("facts/confirm", {
         ID: review.ID,
         Version: review.Version,
         OperationID: id,
       });
-      close(true);
+      setSaved(saved);
     });
   }
+  if (saved)
+    return (
+      <FactComplete
+        title="月額支出の判断を保存しました"
+        saved={saved}
+        close={close}
+      />
+    );
   return (
     <main className="intake monthly">
       <header>
@@ -465,7 +476,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         )}
       </section>
       <footer>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{op ? pendingNotice : error}</p>}
         {review ? (
           <>
             <button className="primary" disabled={busy} onClick={confirm}>

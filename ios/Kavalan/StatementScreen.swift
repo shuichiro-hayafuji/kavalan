@@ -22,6 +22,7 @@ struct StatementScreen: View {
       Form {
         if let saved {
           Text(String(saved.Count) + "件を反映しました")
+          SavedForecast(current: saved.Current)
         } else if let review {
           Impact(review: review, balanceMode: false, date: "")
         } else if !pairs.isEmpty {

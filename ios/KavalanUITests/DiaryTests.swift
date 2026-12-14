@@ -398,6 +398,10 @@ final class DiaryTests: XCTestCase {
         .exists)
     confirm.tap()
     XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["必要な追加手取り　29,200円"].exists)
+    XCTAssertTrue(app.staticTexts["最初の補填期限　2032-04-03"].exists)
+    app.buttons["期限ごとの追加手取り"].tap()
+    XCTAssertTrue(app.staticTexts["2032-04-03 までに追加 17,100円"].waitForExistence(timeout: 5))
     app.buttons["完了"].tap()
   }
 
@@ -490,6 +494,7 @@ final class DiaryTests: XCTestCase {
     waitForAction(app.buttons["選んだ明細を反映"])
     app.buttons["選んだ明細を反映"].tap()
     XCTAssertTrue(app.staticTexts["1件を反映しました"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["反映時点の見通し　2032-03-15 〜 2032-09-14"].exists)
   }
 
   @MainActor func testUpdateBills() throws {
