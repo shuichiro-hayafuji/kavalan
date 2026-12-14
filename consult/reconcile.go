@@ -22,12 +22,12 @@ func potentialCSV(f Fact) bool {
 	return strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen < 0
 }
 
-// 銀行の確定入金と、手入力の予定だけを照合する。近い日付でも自動統合しない。
+// 銀行の確定入金と、単発・繰り返しの予定を照合する。近い日付でも自動統合しない。
 func bankIncome(f Fact) bool {
 	return strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen > 0 && f.Confidence == "confirmed"
 }
 func plannedIncome(f Fact) bool {
-	return !managedID(f.ID) && !strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen > 0 && (f.Confidence == "estimated" || f.Confidence == "confirmed")
+	return (!managedID(f.ID) || strings.HasPrefix(f.ID, "series/")) && !strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen > 0 && (f.Confidence == "estimated" || f.Confidence == "confirmed")
 }
 func incomeMatch(a, b Fact) bool {
 	if !bankIncome(a) || !plannedIncome(b) || a.Category != b.Category && *a.Yen != *b.Yen {
@@ -189,4 +189,23 @@ func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([
 	s.decisions = decisions
 	s.linked = links
 	return unresolved, nil
+}
+
+func (s *Snapshot) matchedIncome(touched map[string]bool) []Pair {
+	var pairs []Pair
+	if len(touched) > 0 {
+		actual := map[string]Fact{}
+		for _, f := range s.Facts {
+			if bankIncome(f) {
+				actual[f.ID] = f
+			}
+		}
+		for _, f := range s.Facts {
+			id := s.linked[f.ID]
+			if csv, ok := actual[id]; ok && (touched[id] || touched[f.ID]) {
+				pairs = append(pairs, Pair{csv, f, s.Evidence[id].Source, true})
+			}
+		}
+	}
+	return pairs
 }

@@ -225,3 +225,15 @@ struct PaymentMatching: View {
     }
   }
 }
+
+struct MatchedIncome: View {
+  let pairs: [FactInput.Pair]?
+  var body: some View {
+    ForEach(pairs ?? [], id: \.CSV.ID) { pair in
+      Section("入金は明細だけを計上") {
+        Text("計算から外す予定　" + pair.Scheduled.label)
+        Text("銀行明細　" + pair.CSV.label)
+      }
+    }
+  }
+}

@@ -286,6 +286,7 @@ struct BillingImpact: View {
   let review: Billing.Review
   var ruleID: String? = nil
   var body: some View {
+    MatchedIncome(pairs: review.MatchedIncome)
     ForEach(review.BillDifferences ?? [], id: \.After.id) { delta in
       Section(delta.After.Card + "　請求額の差額 " + (delta.Delta > 0 ? "+" : "") + yen(delta.Delta)) {
         Text("前　" + (delta.Before?.label ?? "未登録"))
@@ -317,6 +318,8 @@ struct BillingImpact: View {
     let dates = (review.Changes ?? []).flatMap { [$0.Before?.Date, $0.After?.Date] }.compactMap {
       $0
     }
-    ForecastImpact(dates: Set(dates).sorted(), before: review.Before, after: review.After)
+    let actualDates = (review.MatchedIncome ?? []).map { $0.CSV.Date }
+    ForecastImpact(
+      dates: Set(dates + actualDates).sorted(), before: review.Before, after: review.After)
   }
 }

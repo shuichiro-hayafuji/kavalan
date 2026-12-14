@@ -228,20 +228,7 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	if len(rev.Pairs) > 0 {
 		return rev, Snapshot{}, 0, nil
 	}
-	if len(touched) > 0 {
-		actual := map[string]Fact{}
-		for _, f := range out.Facts {
-			if bankIncome(f) {
-				actual[f.ID] = f
-			}
-		}
-		for _, f := range out.Facts {
-			id := out.linked[f.ID]
-			if csv, ok := actual[id]; ok && (touched[id] || touched[f.ID]) {
-				rev.MatchedIncome = append(rev.MatchedIncome, Pair{csv, f, out.Evidence[id].Source, true})
-			}
-		}
-	}
+	rev.MatchedIncome = out.matchedIncome(touched)
 	for i, row := range rev.Rows {
 		if row.Candidate.Select {
 			rev.Rows[i].Candidate.Evidence = out.Evidence[row.Candidate.Fact.ID]

@@ -228,3 +228,88 @@ func TestIncomeMatchingBoundaries(t *testing.T) {
 		t.Fatal(r.Pairs, e)
 	}
 }
+
+func TestRecurringIncomeReconciliation(t *testing.T) {
+	for _, csvFirst := range []bool{false, true} {
+		primary, backup := privateDir(t), privateDir(t)
+		seed := Snapshot{Version: "v", Opening: 100, Start: "2032-04-01", End: "2032-06-30", Anchor: 15}
+		b, e := OpenLocalBook(primary, backup, seed)
+		if e != nil {
+			t.Fatal(e)
+		}
+		csv, e := seed.ParseCSV(CSVInput{"v", header + "bank,test,one,2032-05-14,52,給与,confirmed,false\n"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		actual := csv.Rows[0].Candidate
+		actual.Select = true
+		rule := Series{ID: "pay", Category: "給与", First: "2032-04-15", Every: 1, Yen: 50}
+		choice := Decision{actual.Fact.ID, "series/pay/2032-05", "same"}
+		preview := func(bank bool, decisions ...Decision) ScheduleReview {
+			t.Helper()
+			v := b.Snapshot().Version
+			if bank {
+				r, e := b.ReviewFacts(Intake{Version: v, Rows: []Candidate{actual}, Decisions: decisions})
+				if e != nil {
+					t.Fatal(e)
+				}
+				return ScheduleReview{ID: r.ID, Version: r.Version, Pairs: r.Pairs, MatchedIncome: r.MatchedIncome}
+			}
+			r, e := b.ReviewSchedule(ScheduleInput{Version: v, Rules: []Series{rule}, Decisions: decisions})
+			if e != nil {
+				t.Fatal(e)
+			}
+			return r
+		}
+		save := func(r ScheduleReview) {
+			t.Helper()
+			if r.ID == "" {
+				t.Fatal("no preview", r.Pairs)
+			}
+			if _, e := b.Import(ConfirmImport{r.ID, r.Version, r.ID}); e != nil {
+				t.Fatal(e)
+			}
+		}
+		save(preview(csvFirst))
+		if r := preview(!csvFirst); r.ID != "" || len(r.Pairs) != 1 || r.Pairs[0].Scheduled.ID != choice.Scheduled {
+			t.Fatal(r.Pairs)
+		}
+		r := preview(!csvFirst, choice)
+		if len(r.MatchedIncome) != 1 || r.MatchedIncome[0].CSV.Date != "2032-05-14" {
+			t.Fatal(r.MatchedIncome)
+		}
+		save(r)
+		check := func() {
+			t.Helper()
+			s := b.Snapshot()
+			flow, e := s.Cashflow()
+			if e != nil {
+				t.Fatal(e)
+			}
+			days := flow.Planned.Days
+			if days[42].Closing != 150 || days[43].Closing != 202 || days[44].Closing != 202 || days[75].Closing != 252 || len(flow.EstimatedIncome) != 2 {
+				t.Fatal(days[42], days[43], days[44], days[75], flow.EstimatedIncome)
+			}
+		}
+		b, e = OpenLocalBook(primary, backup, seed)
+		if e != nil {
+			t.Fatal(e)
+		}
+		check()
+		if r := preview(false); r.ID != "" || len(r.Pairs)+len(r.MatchedIncome) != 0 {
+			t.Fatal("repeat", r.ID, r.Pairs)
+		}
+		rule.Exceptions = map[string]Adjustment{"2032-05": {Yen: yen(51)}}
+		if r := preview(false); r.ID != "" || len(r.Pairs) != 1 || !r.Pairs[0].CanLink {
+			t.Fatal("changed amount", r.Pairs)
+		}
+		save(preview(false, choice))
+		check()
+		rule.Exceptions["2032-05"] = Adjustment{Skip: true}
+		save(preview(false))
+		check()
+		if len(b.Snapshot().linked) != 0 {
+			t.Fatal("orphaned link")
+		}
+	}
+}

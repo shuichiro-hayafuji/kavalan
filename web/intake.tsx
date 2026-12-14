@@ -1,7 +1,7 @@
 import { Monthly } from "./monthly";
 import { Basis } from "./basis";
 import { ScheduleEditor } from "./schedule";
-import { useMatching, type Pair } from "./reconcile";
+import { MatchedIncome, useMatching, type Pair } from "./reconcile";
 import { useState, useRef } from "react";
 import { post, final, date, type Report, yen } from "./api";
 import "./intake.css";
@@ -539,16 +539,7 @@ export function Intake({
         ) : review ? (
           <article>
             <h2>反映前の確認</h2>
-            {review.MatchedIncome?.map((p) => (
-              <p key={p.CSV.ID}>
-                入金は明細だけを計上します。
-                <br />
-                計算から外す予定　{p.Scheduled.Date} {p.Scheduled.Category}{" "}
-                {format(p.Scheduled.Yen)}
-                <br />
-                銀行明細　{p.CSV.Date} {p.CSV.Category} {format(p.CSV.Yen)}
-              </p>
-            ))}
+            <MatchedIncome pairs={review.MatchedIncome} />
             {review.Rows.map(({ Candidate: c, Before: b, AmountDelta }) => (
               <p key={c.Fact.ID}>
                 <b>{c.Fact.Category}</b>

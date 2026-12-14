@@ -408,12 +408,7 @@ struct Impact: View {
           value: item.Evidence.Included ? "反映済み" : "これから")
       }
     } else {
-      ForEach(review.MatchedIncome ?? [], id: \.CSV.ID) { pair in
-        Section("入金は明細だけを計上") {
-          Text("計算から外す予定　" + pair.Scheduled.label)
-          Text("銀行明細　" + pair.CSV.label)
-        }
-      }
+      MatchedIncome(pairs: review.MatchedIncome)
       ForEach(review.Rows ?? [], id: \.Candidate.Fact.ID) { row in
         Section(row.Status == "registered" ? "登録済み" : row.Before == nil ? "追加" : "変更") {
           if let before = row.Before { Text("変更前　" + before.label) }

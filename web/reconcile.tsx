@@ -109,3 +109,19 @@ export function useMatching() {
     active: pairs.length > 0,
   };
 }
+
+export function MatchedIncome({ pairs }: { pairs?: Pair[] }) {
+  const format = (v: number | null) => (v === null ? "未確認" : yen(v));
+  return (
+    pairs?.map((p) => (
+      <p key={p.CSV.ID}>
+        入金は明細だけを計上します。
+        <br />
+        計算から外す予定　{p.Scheduled.Date} {p.Scheduled.Category}{" "}
+        {format(p.Scheduled.Yen)}
+        <br />
+        銀行明細　{p.CSV.Date} {p.CSV.Category} {format(p.CSV.Yen)}
+      </p>
+    )) ?? null
+  );
+}

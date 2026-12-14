@@ -282,6 +282,7 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
+	MatchedIncome        []Pair `json:",omitempty"`
 	Assigned, Unresolved []CardPurchase
 	Pairs                []Pair
 	BillDifferences      []BillDifference
@@ -439,13 +440,18 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		return review, nil
 	}
 	var e error
-	review.Pairs, e = s.reconcile(in.Decisions)
+	touched := map[string]bool{}
+	for _, change := range review.Changes {
+		touched[change.ID] = true
+	}
+	review.Pairs, e = s.reconcileRows(in.Decisions, touched)
 	if e != nil {
 		return ScheduleReview{}, e
 	}
 	if len(review.Pairs) > 0 {
 		return review, nil
 	}
+	review.MatchedIncome = s.matchedIncome(touched)
 	after, err := s.Compare(nil)
 	if err != nil {
 		return ScheduleReview{}, err
