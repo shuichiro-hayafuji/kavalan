@@ -1,0 +1,269 @@
+import { useEffect, useRef, useState } from "react";
+import { post } from "./api";
+import "./diary.css";
+type Day = {
+  Date: string;
+  Revision: number;
+  Grams: number;
+  Photos: { ID: string }[];
+};
+type Change = {
+  OperationID: string;
+  Revision: number;
+  Date: string;
+  OriginalDate?: string;
+  Grams?: number;
+  Photo?: string;
+};
+const today = () => {
+  const d = new Date();
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+};
+function encode(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error());
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.readAsDataURL(file);
+  });
+}
+export function Diary({ close }: { close: () => void }) {
+  const [date, changeDay] = useState(today);
+  const [day, setDay] = useState<Day>();
+  const [refresh, reload] = useState(0);
+  const [weight, edit] = useState<string>();
+  const [measured, move] = useState(date);
+  const [photo, choose] = useState<File>();
+  const [preview, show] = useState("");
+  const [busy, lock] = useState(false);
+  const [error, warn] = useState("");
+  const [retry, setRetry] = useState<Change>();
+  const file = useRef<HTMLInputElement>(null);
+  const waiting = busy || !!retry;
+  const editing = weight !== undefined || !!photo;
+  const kg = Number(weight);
+  const valid =
+    weight !== undefined &&
+    /^\d{1,3}(\.\d{1,3})?$/.test(weight) &&
+    kg > 0 &&
+    !!measured;
+  useEffect(() => {
+    if (!photo) {
+      show("");
+      return;
+    }
+    const url = URL.createObjectURL(photo);
+    show(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+  useEffect(() => {
+    let current = true;
+    setDay(undefined);
+    warn("");
+    if (!date) return;
+    fetch("/v1/day?date=" + encodeURIComponent(date))
+      .then((res) => {
+        if (!res.ok) throw Error();
+        return res.json();
+      })
+      .then((x) => {
+        if (current) setDay(x);
+      })
+      .catch(() => {
+        if (current)
+          warn("記録を取得できませんでした。再読み込みしてください。");
+      });
+    return () => {
+      current = false;
+    };
+  }, [date, refresh]);
+  function cancel() {
+    edit(undefined);
+    choose(undefined);
+    warn("");
+  }
+  async function save() {
+    if (!day || busy) return;
+    lock(true);
+    warn("");
+    try {
+      const request: Change = retry ?? {
+        OperationID: crypto.randomUUID(),
+        Revision: day.Revision,
+        Date: photo ? date : measured,
+        ...(photo
+          ? { Photo: await encode(photo) }
+          : {
+              OriginalDate: day.Grams ? date : "",
+              Grams: Math.round(kg * 1000),
+            }),
+      };
+      setRetry(request);
+      await post("day", request);
+      setRetry(undefined);
+      cancel();
+      changeDay(request.Date);
+      reload((n) => n + 1);
+    } catch (e) {
+      const code = e instanceof Error ? e.message : "";
+      if (["409", "422", "400"].includes(code)) {
+        setRetry(undefined);
+        warn(
+          code === "409"
+            ? "最新の記録と競合したか、すでに登録されています。入力をキャンセルし、記録を再読み込みしてください。"
+            : "体重、測定日、写真の形式を確認してください。",
+        );
+      } else warn("保存結果を確認できません。もう一度お試しください。");
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <main className="intake diary">
+      <header>
+        <div>
+          <small>KAVALAN　/　DEMO</small>
+          <h1>日々の記録</h1>
+        </div>
+        <button disabled={waiting || editing} onClick={close}>
+          予算を相談
+        </button>
+      </header>
+      <section>
+        <fieldset disabled={waiting || editing} className="when">
+          <label>
+            記録日
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => changeDay(e.target.value)}
+            />
+          </label>
+          <button onClick={() => changeDay(today())}>今日</button>
+          <button onClick={() => reload((n) => n + 1)}>再読み込み</button>
+        </fieldset>
+        <small>架空の記録専用です。写真はローカルデモに保存します。</small>
+        {day && day.Date === date && (
+          <>
+            <article>
+              <h2>体重</h2>
+              <strong>{day.Grams ? day.Grams / 1000 + " kg" : "未測定"}</strong>
+              {weight === undefined ? (
+                <button
+                  disabled={waiting || !!photo}
+                  className="primary"
+                  onClick={() => {
+                    edit(day.Grams ? String(day.Grams / 1000) : "");
+                    move(date);
+                    warn("");
+                  }}
+                >
+                  {day.Grams ? "体重を訂正" : "体重を入力"}
+                </button>
+              ) : (
+                <fieldset disabled={waiting}>
+                  <label>
+                    測定日
+                    <input
+                      type="date"
+                      value={measured}
+                      onChange={(e) => move(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    体重（kg）
+                    <input
+                      autoFocus
+                      inputMode="decimal"
+                      placeholder="小数点以下3桁まで"
+                      value={weight}
+                      onChange={(e) => edit(e.target.value)}
+                    />
+                  </label>
+                  <div>
+                    <button onClick={cancel}>キャンセル</button>
+                    <button
+                      className="primary"
+                      disabled={!valid}
+                      onClick={save}
+                    >
+                      体重を保存
+                    </button>
+                  </div>
+                </fieldset>
+              )}
+            </article>
+            <article>
+              <h2>レシート</h2>
+              <input
+                type="file"
+                hidden
+                ref={file}
+                accept="image/png,image/jpeg"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  if (
+                    f.size > 6 * 1024 * 1024 ||
+                    !["image/jpeg", "image/png"].includes(f.type)
+                  ) {
+                    warn("6 MiB以内のJPEGまたはPNGを選んでください。");
+                    return;
+                  }
+                  warn("");
+                  choose(f);
+                }}
+              />
+              {photo ? (
+                <fieldset disabled={waiting}>
+                  {preview && <img src={preview} alt="保存前のレシート" />}
+                  <p>{date} に保存します。</p>
+                  <div>
+                    <button onClick={cancel}>キャンセル</button>
+                    <button className="primary" onClick={save}>
+                      写真を保存
+                    </button>
+                  </div>
+                </fieldset>
+              ) : (
+                <>
+                  <button
+                    disabled={waiting || editing}
+                    className="primary"
+                    onClick={() => file.current?.click()}
+                  >
+                    写真を選ぶ
+                  </button>
+                  {!day.Photos.length && <p>写真はありません</p>}
+                  {day.Photos.map(({ ID }, i) => (
+                    <details key={ID}>
+                      <summary>レシート {i + 1} を開く</summary>
+                      <img
+                        loading="lazy"
+                        src={"/v1/day?photo=" + ID}
+                        alt={"レシート " + (i + 1)}
+                      />
+                    </details>
+                  ))}
+                </>
+              )}
+            </article>
+          </>
+        )}
+      </section>
+      <footer>
+        {error && <p role="alert">{error}</p>}
+        {retry && (
+          <button disabled={busy} onClick={save}>
+            保存結果を確認
+          </button>
+        )}
+      </footer>
+    </main>
+  );
+}

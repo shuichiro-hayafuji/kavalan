@@ -1,3 +1,4 @@
+import { Diary } from "./diary";
 import { usePlan } from "./plan";
 import { FundingCard, type Funding } from "./funding";
 import { ShoppingCard, type Advice } from "./policy";
@@ -80,6 +81,7 @@ function App() {
   const [flow, setFlow] = useState<number | null>(null);
   const [warningIndex, setWarningIndex] = useState(0);
   const [purchases, setPurchases] = useState(false);
+  const [diary, setDiary] = useState(false);
   const [importing, setImporting] = useState(false);
   const [period, setPeriod] = useState({
     Start: "2032-03-15",
@@ -236,6 +238,7 @@ function App() {
         }}
       />
     );
+  if (diary) return <Diary close={() => setDiary(false)} />;
   if (importing)
     return (
       <Intake
@@ -270,6 +273,9 @@ function App() {
               ? "架空データ・ChatGPT"
               : "架空データ・模擬応答"}
         </span>
+        <button disabled={busy || !!retry} onClick={() => setDiary(true)}>
+          日々の記録
+        </button>
         <button disabled={busy || !!retry} onClick={() => setFlow(0)}>
           資金繰り
         </button>

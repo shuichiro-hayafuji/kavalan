@@ -21,6 +21,7 @@ type journal struct {
 }
 
 type entry struct {
+	Day       *DayChange `json:",omitempty"`
 	Format    int
 	Sequence  int
 	Previous  string
@@ -114,6 +115,13 @@ func records(dir string) (int, error) {
 }
 
 func (b *Book) replay(e entry) error {
+	if e.Day != nil {
+		if e.Sequence <= 1 || e.State.Version != "" || e.Import != nil || e.Choice != nil || string(e.Response) != "null" {
+			return ErrRecovery
+		}
+		_, err := b.saveDay(*e.Day, true)
+		return err
+	}
 	s := e.State
 	s.decisions = e.Decisions
 	s.linked = e.Links

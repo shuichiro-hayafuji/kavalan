@@ -40,13 +40,17 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			w.WriteHeader(503)
 			return
 		}
-		b, err := resolve(r, confirm || start || intake != nil)
+		b, err := resolve(r, confirm || start || intake != nil || r.URL.Path == "/v1/day" && r.Method == "POST")
 		if errors.Is(err, ErrUnauthorized) {
 			w.WriteHeader(401)
 			return
 		}
 		if err != nil || b == nil {
 			w.WriteHeader(503)
+			return
+		}
+		if r.URL.Path == "/v1/day" {
+			b.dayHTTP(w, r)
 			return
 		}
 		if r.URL.Path == "/v1/basis" || r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" || r.URL.Path == "/v1/purchases" {

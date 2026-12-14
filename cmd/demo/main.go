@@ -152,7 +152,7 @@ func localHandler(b *consult.Book, c *plan.Connection) http.Handler {
 			w.WriteHeader(403)
 			return
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("Cache-Control", "no-store")
 		api.ServeHTTP(w, r)
 	})

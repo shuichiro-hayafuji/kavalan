@@ -1,0 +1,33 @@
+.diary .when {
+  grid-template-columns: 1fr auto auto;
+  align-items: end;
+  padding-bottom: 12px;
+}
+.diary .when label {
+  min-width: 0;
+}
+.diary .when button {
+  padding-inline: 10px;
+}
+.diary article strong {
+  display: block;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.diary article img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 10px auto;
+}
+.diary fieldset div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.diary summary {
+  cursor: pointer;
+  padding-block: 12px;
+  color: #155d4c;
+}

@@ -1,2 +1,6 @@
 *.kavalan
 .staging-*
+
+xcuserdata/
+DerivedData/
+*.xcresult/
