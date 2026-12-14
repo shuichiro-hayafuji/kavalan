@@ -3,6 +3,7 @@ import SwiftUI
 struct FactScreen: View {
   @Environment(\.dismiss) private var dismiss
   @State private var basis: FactInput.Basis?
+  @State private var billing = false
   @State private var showCSV = false
   @State private var balanceMode = false
   @State private var date = Date()
@@ -96,6 +97,9 @@ struct FactScreen: View {
           }
         }
         .interactiveDismissDisabled(busy || pending != nil || review != nil)
+        .sheet(isPresented: $billing, onDismiss: { Task { await load(clear: false) } }) {
+          if let basis { BillingScreen(basis: basis) }
+        }
         .sheet(isPresented: $showCSV, onDismiss: { Task { await load(clear: false) } }) {
           if let basis { StatementScreen(basis: basis) }
         }
@@ -103,7 +107,10 @@ struct FactScreen: View {
     }
   }
   @ViewBuilder private var input: some View {
-    Section { Button("明細CSVを取り込む") { showCSV = true } }
+    Section {
+      Button("明細CSVを取り込む") { showCSV = true }
+      Button("カード請求を更新") { billing = true }
+    }
     Section("1行に1件、最大10件") {
       TextField("例　4月3日に交通費を2400円支払い", text: $text, axis: .vertical).lineLimit(3...10)
         .accessibilityIdentifier("explanation")
@@ -384,18 +391,25 @@ struct Impact: View {
         }
       }
     }
+    ForecastImpact(
+      dates: balanceMode ? [date] : review.dates, before: review.Before, after: review.After)
+  }
+}
+struct ForecastImpact: View {
+  let dates: [String]
+  let before, after: FactInput.Scenario
+  var body: some View {
     Section("日末残高 ・ 反映前 → 反映後") {
-      let dates = balanceMode ? [date] : review.dates
       if dates.isEmpty { Text("日付が未確認のため変更はありません。") }
       ForEach(dates, id: \.self) { d in
-        Text(d + "　" + review.Before.closing(d) + " → " + review.After.closing(d))
+        Text(d + "　" + before.closing(d) + " → " + after.closing(d))
       }
     }
     Section("期末残高と最大不足額 ・ 予算込み") {
-      ForEach(review.After.Forecast.Periods ?? [], id: \.End) { p in
+      ForEach(after.Forecast.Periods ?? [], id: \.End) { p in
         VStack(alignment: .leading, spacing: 4) {
-          Text(p.End + "　" + review.Before.closing(p.End) + " → " + review.After.closing(p.End))
-          if let before = review.Before.Forecast.Periods?.first(where: { $0.End == p.End }) {
+          Text(p.End + "　" + before.closing(p.End) + " → " + after.closing(p.End))
+          if let before = before.Forecast.Periods?.first(where: { $0.End == p.End }) {
             Text("最大不足　" + yen(before.MaxGap) + " → " + yen(p.MaxGap)).font(.footnote)
           }
           if !p.FirstGap.isEmpty { Text("反映後の最初の不足日　" + p.FirstGap).font(.footnote) }

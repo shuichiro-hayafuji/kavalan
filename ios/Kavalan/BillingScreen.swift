@@ -1,0 +1,257 @@
+import SwiftUI
+
+struct BillingScreen: View {
+  let basis: FactInput.Basis
+  @Environment(\.dismiss) private var dismiss
+  @State private var desk: Billing.Desk?
+  @State private var drafts = [Billing.Draft]()
+  @State private var input: Billing.Input?
+  @State private var unresolved = [Billing.Purchase]()
+  @State private var targets = [String: String]()
+  @State private var pairs = [FactInput.Pair]()
+  @State private var choices = [Int: String]()
+  @State private var review: Billing.Review?
+  @State private var pending: FactInput.Token?
+  @State private var saved: FactInput.Result?
+  @State private var warning = ""
+  @State private var stale = false
+  @State private var busy = false
+  var body: some View {
+    NavigationStack {
+      Form {
+        if let saved {
+          Section("カード請求を反映しました") {
+            ForEach(saved.Current.Forecast.Periods ?? [], id: \.End) { p in
+              LabeledContent(p.End, value: saved.Current.closing(p.End))
+            }
+          }
+        } else if let review {
+          BillingImpact(review: review)
+        } else if !pairs.isEmpty {
+          PaymentMatching(pairs: pairs, choices: $choices)
+        } else if !unresolved.isEmpty {
+          assignments
+        } else if let desk {
+          editor(desk)
+        }
+      }.scrollDismissesKeyboard(.interactively).disabled(busy || pending != nil || stale)
+        .navigationTitle("カード請求").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(saved != nil ? "完了" : review == nil ? "閉じる" : "破棄") {
+              if let review { discard(review, close: true) } else { dismiss() }
+            }.disabled(busy || pending != nil)
+          }
+        }
+        .interactiveDismissDisabled(busy || review != nil || pending != nil)
+        .safeAreaInset(edge: .bottom) { actions }
+        .task { if desk == nil { load() } }
+    }
+  }
+  private var actions: some View {
+    VStack {
+      if busy { ProgressView() }
+      if !warning.isEmpty { Text(warning).foregroundStyle(.red).font(.footnote) }
+      if !busy && saved == nil {
+        if stale {
+          Button("閉じて最新の記録を取得") { dismiss() }
+        } else if let review {
+          if pending == nil { Button("請求を訂正") { discard(review, close: false) } }
+          Button(pending == nil ? "請求を反映" : "反映結果を確認") { confirm(review) }.buttonStyle(
+            .borderedProminent)
+        } else if let desk {
+          if input != nil { Button("入力に戻る") { reset() } }
+          Button("請求の差額と残高を確認") { preview(desk) }.buttonStyle(.borderedProminent)
+            .disabled(
+              drafts.isEmpty || choices.count != pairs.count
+                || unresolved.contains { targets[$0.ID, default: ""].isEmpty })
+        } else {
+          Button("読み直す") { load() }
+        }
+      }
+    }.frame(maxWidth: .infinity).padding(10).background(.regularMaterial)
+  }
+  @ViewBuilder private func editor(_ desk: Billing.Desk) -> some View {
+    Section("更新する請求を選択") {
+      Text("カード別に、引落月ごとの総額を入力します。複数月をまとめて反映できます。").font(.footnote)
+      Button("請求を追加") { drafts.append(.init(nil, date: basis.Start)) }
+      if drafts.isEmpty && (desk.Bills ?? []).isEmpty && basis.Start == "2032-03-15" {
+        Button("架空の2か月分を入力") {
+          drafts = ["2032-06-18", "2032-07-18"].enumerated().map { i, day in
+            var d = Billing.Draft(nil, date: day)
+            d.name = "デモカード"
+            d.amount = i == 0 ? "6100" : "4321"
+            d.confirmed = i == 0
+            return d
+          }
+        }
+      }
+      ForEach((desk.Bills ?? []).sorted { $0.Payment < $1.Payment }) { bill in
+        Button(bill.label) { drafts.append(.init(bill, date: bill.Payment)) }
+          .disabled(drafts.contains { $0.original == bill.id })
+      }
+    }
+    ForEach($drafts) { $draft in
+      BillEditor(draft: $draft, desk: desk) { drafts.removeAll { $0.id == draft.id } }
+    }
+  }
+  @ViewBuilder private var assignments: some View {
+    ForEach(unresolved, id: \.ID) { p in
+      Section("個別の購入と照合") {
+        Text(p.Use + "　" + p.Label + "　" + yen(p.Amount))
+        Text("現在の引落予定　" + p.Payment)
+        Picker("支払い", selection: Binding(get: { targets[p.ID] ?? "" }, set: { targets[p.ID] = $0 }))
+        {
+          Text("未選択").tag("")
+          Text("個別に支払う").tag("separate")
+          ForEach((input?.Bills ?? []).filter { $0.Payment >= p.Use }) { b in
+            Text(b.label).tag(b.id)
+          }
+        }
+      }
+    }
+  }
+  private func reset() {
+    input = nil
+    unresolved = []
+    targets = [:]
+    pairs = []
+    choices = [:]
+    review = nil
+    warning = ""
+  }
+  private func run(_ action: @escaping @MainActor () async throws -> Void) {
+    guard !busy else { return }
+    busy = true
+    warning = ""
+    Task {
+      defer { busy = false }
+      do { try await action() } catch let e as API.Issue {
+        pending = nil
+        warning = e.localizedDescription
+        stale = e.conflict
+      } catch { warning = pending == nil ? "接続を確認してもう一度お試しください。" : "結果を確認できません。同じ操作を再試行してください。" }
+    }
+  }
+  private func load() {
+    run {
+      let data: Billing.Desk = try await API.request("schedule")
+      guard data.Version == basis.Version else { throw API.Issue("記録が更新されました。", conflict: true) }
+      desk = data
+    }
+  }
+  private func preview(_ desk: Billing.Desk) {
+    run {
+      var request = try input ?? Billing.input(desk, drafts)
+      if !unresolved.isEmpty {
+        request.Assignments = unresolved.map {
+          Billing.Assignment(PurchaseID: $0.ID, Target: targets[$0.ID] ?? "")
+        }
+      }
+      request.Decisions = pairs.indices.map { pairs[$0].decision(choices[$0] ?? "") }
+      let r = try await request.preview()
+      if let purchases = r.Unresolved, !purchases.isEmpty {
+        input = request
+        unresolved = purchases
+      } else if let matches = r.Pairs, !matches.isEmpty {
+        input = request
+        unresolved = []
+        pairs = matches
+        choices = [:]
+      } else if r.ID.isEmpty {
+        warning = "変更はありません。"
+      } else {
+        input = request
+        review = r
+      }
+    }
+  }
+  private func discard(_ r: Billing.Review, close: Bool) {
+    run {
+      try await FactInput.discard(id: r.ID)
+      reset()
+      if close { dismiss() }
+    }
+  }
+  private func confirm(_ r: Billing.Review) {
+    run {
+      let token =
+        pending ?? FactInput.Token(ID: r.ID, Version: r.Version, OperationID: UUID().uuidString)
+      pending = token
+      saved = try await FactInput.confirm(token)
+      pending = nil
+      reset()
+    }
+  }
+}
+
+private struct BillEditor: View {
+  @Binding var draft: Billing.Draft
+  let desk: Billing.Desk
+  let remove: () -> Void
+  var body: some View {
+    Section(draft.original == nil ? "追加" : "更新") {
+      TextField("カード名", text: $draft.name).disabled(draft.original != nil)
+      LabeledContent("引落日") {
+        TextField("YYYY-MM-DD", text: $draft.date).keyboardType(.numbersAndPunctuation)
+      }
+      LabeledContent("請求総額") { TextField("円", text: $draft.amount).keyboardType(.numberPad) }
+      Toggle("確定済み", isOn: $draft.confirmed)
+      let lines = (desk.Lines ?? []).filter {
+        !$0.Card.isEmpty && $0.Card == draft.name
+          && ($0.Use <= draft.date || draft.included[$0.Key] != nil)
+      }
+      if !lines.isEmpty {
+        DisclosureGroup("継続利用・スキップ払いの内訳") {
+          Text("この請求に含む金額を入力します。空欄は未確認、0円は別払いです。").font(.footnote)
+          ForEach(lines, id: \.Key) { line in
+            VStack(alignment: .leading) {
+              Text(line.Use + "　" + line.Category + "　" + yen(-line.Yen))
+              Text("引落予定 " + line.Payment + " ・ 登録済み " + yen(line.Covered)).font(.caption)
+              TextField(
+                "含む金額（円）",
+                text: Binding(
+                  get: { draft.included[line.Key] ?? "" }, set: { draft.included[line.Key] = $0 })
+              ).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+            }
+          }
+        }
+      }
+      Button("更新対象から外す", role: .destructive, action: remove)
+    }.onChange(of: draft.name) { _, _ in draft.included = [:] }
+  }
+}
+
+struct BillingImpact: View {
+  let review: Billing.Review
+  var body: some View {
+    ForEach(review.BillDifferences ?? [], id: \.After.id) { delta in
+      Section(delta.After.Card + "　請求額の差額 " + (delta.Delta > 0 ? "+" : "") + yen(delta.Delta)) {
+        Text("前　" + (delta.Before?.label ?? "未登録"))
+        Text("後　" + delta.After.label)
+      }
+    }
+    ForEach(review.Assigned ?? [], id: \.ID) { p in Text("請求に含める　" + p.Label + "　" + yen(p.Amount))
+    }
+    ForEach((review.Schedule.Lines ?? []).filter { !$0.Card.isEmpty }, id: \.Key) { line in
+      Section(line.Use + "　" + line.Category) {
+        Text(line.Card + " ・ 請求に含む " + yen(line.Covered))
+        if line.Review {
+          Text("要確認　" + yen(-line.Remaining) + "は追加の出金に含めていません。").foregroundStyle(.orange)
+        } else if line.Remaining != 0 {
+          Text("別払い　" + line.Payment + "　" + yen(-line.Remaining))
+        }
+      }
+    }
+    ForEach(review.Changes ?? [], id: \.ID) { c in
+      Section("入出金の変更") {
+        if let old = c.Before { Text("前　" + old.label) }
+        if let new = c.After { Text("後　" + new.label) } else { Text("個別の予定から除外") }
+      }
+    }
+    let dates = (review.Changes ?? []).flatMap { [$0.Before?.Date, $0.After?.Date] }.compactMap {
+      $0
+    }
+    ForecastImpact(dates: Set(dates).sorted(), before: review.Before, after: review.After)
+  }
+}

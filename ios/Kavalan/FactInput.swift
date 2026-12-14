@@ -172,9 +172,12 @@ enum FactInput {
     return try await API.request("facts/basis", body: JSONEncoder().encode(request))
   }
   static func discard(_ review: Review) async throws {
-    if review.ID.isEmpty { return }
+    try await discard(id: review.ID)
+  }
+  static func discard(id: String) async throws {
+    if id.isEmpty { return }
     let _: Empty = try await API.request(
-      "facts/discard", body: JSONEncoder().encode(["ID": review.ID]))
+      "facts/discard", body: JSONEncoder().encode(["ID": id]))
   }
   static func confirm(_ token: Token) async throws -> Result {
     try await API.request("facts/confirm", body: JSONEncoder().encode(token))

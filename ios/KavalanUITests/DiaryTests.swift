@@ -206,4 +206,25 @@ final class DiaryTests: XCTestCase {
     app.buttons["選んだ明細を反映"].tap()
     XCTAssertTrue(app.staticTexts["1件を反映しました"].waitForExistence(timeout: 8))
   }
+
+  @MainActor func testUpdateBills() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let button = app.buttons[label]
+      waitForAction(button)
+      button.tap()
+    }
+    press("入出金を入力")
+    press("カード請求を更新")
+    press("架空の2か月分を入力")
+    press("請求の差額と残高を確認")
+    press("請求を訂正")
+    press("請求の差額と残高を確認")
+    press("請求を反映")
+    press("完了")
+    press("カード請求を更新")
+    XCTAssertTrue(app.buttons["デモカード ・ 2032-06-18　6,100円（確定）"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["デモカード ・ 2032-07-18　4,321円（見込み）"].exists)
+  }
 }

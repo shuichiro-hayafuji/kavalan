@@ -1,0 +1,124 @@
+import Foundation
+
+@main struct BillingCheck {
+  struct Rule: Encodable {
+    let ID = "ticket", Category = "見本定期", Card = "デモ", First = "2032-03-21", Last = "2032-03-21"
+    let Every = 3, MonthsLater = 1, PaymentDay = 17, Yen = -6100
+  }
+  struct Seed: Encodable {
+    let Version: String
+    let Rules = [Rule()]
+  }
+  static func save(_ review: Billing.Review) async throws -> FactInput.Result {
+    precondition(!review.ID.isEmpty)
+    let token = FactInput.Token(
+      ID: review.ID, Version: review.Version, OperationID: UUID().uuidString)
+    let result = try await FactInput.confirm(token)
+    let again = try await FactInput.confirm(token)
+    precondition(again.Version == result.Version)
+    return result
+  }
+  static func main() async throws {
+    guard CommandLine.arguments.contains("--demo") else { return }
+    let initial = try await Cash.load()
+    precondition(initial.Version == "demo")
+    let rule: Billing.Review = try await API.request(
+      "facts/schedule", body: JSONEncoder().encode(Seed(Version: initial.Version)))
+    _ = try await save(rule)
+    let desk: Billing.Desk = try await API.request("schedule")
+    let key = desk.Lines![0].Key
+    precondition(desk.Lines![0].Payment == "2032-04-17")
+    var april = Billing.Draft(nil, date: "2032-04-18")
+    april.name = "デモ"
+    april.amount = "7200"
+    april.confirmed = true
+    var may = Billing.Draft(nil, date: "2032-05-18")
+    may.name = "デモ"
+    may.amount = "4000"
+    do {
+      _ = try Billing.input(desk, [april, april])
+      preconditionFailure()
+    } catch is API.Issue {}
+    let unknown = try await Billing.input(desk, [april]).preview()
+    precondition(unknown.Schedule.Lines![0].Review)
+    try await FactInput.discard(id: unknown.ID)
+    april.included[key] = "7300"
+    do {
+      _ = try Billing.input(desk, [april])
+      preconditionFailure()
+    } catch is API.Issue {}
+    april.included[key] = "4100"
+    may.included[key] = "2000"
+    let split = try await Billing.input(desk, [april, may]).preview()
+    precondition(split.BillDifferences?.count == 2 && split.Schedule.Lines![0].Remaining == 0)
+    let saved = try await save(split)
+    let closing = initial.Planned.Days.last!.Closing
+    precondition(saved.Current.Forecast.Days!.last!.Closing == closing - 11200)
+    let next: Billing.Desk = try await API.request("schedule")
+    let old = next.bill("bill/デモ/2032-04")!
+    var edit = Billing.Draft(old, date: "")
+    edit.amount = "6400"
+    edit.date = "2032-04-22"
+    let change = try await Billing.input(next, [edit]).preview()
+    precondition(change.BillDifferences![0].Delta == -800)
+    let before = change.Before.Forecast.Days!
+    let after = change.After.Forecast.Days!
+    for (a, b) in zip(before, after) {
+      let want = a.Date < "2032-04-18" ? 0 : a.Date < "2032-04-22" ? 7200 : 800
+      precondition(b.Closing - a.Closing == want)
+    }
+    let revised = try await save(change)
+    do {
+      _ = try await Billing.input(next, [edit]).preview()
+      preconditionFailure()
+    } catch let e as API.Issue { precondition(e.conflict) }
+    let csv = try await Statement.parse(
+      revised.Version, Statement.example + "\nbank,見本銀行,card,2032-06-11,-9800,カード,confirmed,false")
+    let r = try await csv.preview([3], distinct: [])
+    _ = try await FactInput.confirm(
+      .init(ID: r.ID, Version: r.Version, OperationID: UUID().uuidString))
+    let latest: Billing.Desk = try await API.request("schedule")
+    var june = Billing.Draft(nil, date: "2032-06-11")
+    june.amount = "9800"
+    june.name = "デモ"
+    var input = try Billing.input(latest, [june])
+    let check = try await input.preview()
+    precondition(check.ID.isEmpty && check.Pairs?.count == 1)
+    input.Decisions = [check.Pairs![0].decision("same")]
+    let linked = try await input.preview()
+    precondition(
+      linked.After.Forecast.Days!.last!.Closing == linked.Before.Forecast.Days!.last!.Closing)
+    let paid = try await save(linked)
+    struct Item: Encodable {
+      let ID = "book", BudgetID = "home", Use = "2032-04-04", Method = "card",
+        PaymentID = "purchase/book", Label = "見本"
+      let Amount = 2360
+    }
+    struct Detail: Encodable {
+      let Purchase = Item()
+      let PaymentDate = "2032-07-16"
+    }
+    struct Intake: Encodable {
+      let Version: String
+      let Purchase = Detail()
+    }
+    let order: FactInput.Review = try await API.request(
+      "facts/review", body: JSONEncoder().encode(Intake(Version: paid.Version)))
+    _ = try await FactInput.confirm(
+      .init(ID: order.ID, Version: order.Version, OperationID: UUID().uuidString))
+    let fresh: Billing.Desk = try await API.request("schedule")
+    var july = Billing.Draft(nil, date: "2032-07-19")
+    july.name = "デモ"
+    july.amount = "2360"
+    var request = try Billing.input(fresh, [july])
+    let pending = try await request.preview()
+    precondition(pending.ID.isEmpty && pending.Unresolved?.first?.ID == "book")
+    request.Assignments = [Billing.Assignment(PurchaseID: "book", Target: request.Bills[0].id)]
+    let assigned = try await request.preview()
+    precondition(assigned.Assigned?.count == 1 && assigned.Changes?.count == 2)
+    precondition(
+      assigned.Before.Forecast.Days!.last!.Closing == assigned.After.Forecast.Days!.last!.Closing)
+    _ = try await save(assigned)
+    print("Billing checks passed")
+  }
+}

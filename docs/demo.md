@@ -245,3 +245,21 @@ xcrun swiftc ios/Kavalan/LocalAPI.swift ios/Kavalan/Cash.swift ios/Kavalan/Budge
 xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement}.swift ios/Checks/StatementCheck.swift -o /private/tmp/kavalan-check-csv
 /private/tmp/kavalan-check-csv --demo
 ```
+
+## iPhoneで複数月のカード請求を更新する
+
+「入出金を入力」→「カード請求を更新」を開く。初期デモでは「架空の2か月分を入力」で、確定分と見込み分の両方を試せる。
+
+1. 未登録の月は「請求を追加」を選ぶ。登録済みの月は一覧で対象の請求を選ぶ。カード名、引落日（YYYY-MM-DD）、請求総額、確定状況を確認する。入力を取りやめるときは「更新対象から外す」を押す。保存済みの請求は残る。
+2. 「継続利用・スキップ払いの内訳」で、各利用のうち今回の請求に含む金額を入力する。同じ引落月で内訳が空欄の残額は要確認となり、追加の出金に含めない。0円は別払い、正の金額はその分だけ請求に含める。利用額や請求額を超える割り当てはできない。
+3. 「請求の差額と残高を確認」を押す。同じ月に個別の購入の引落があれば、個別払いを続けるか、どの請求に含めるか選ぶ。明細CSVに対応する入出金があれば、同じ支払いか別々かを確認する。
+4. カード別・引落月別の増減、別払いと未確認の金額、引落日前後の残高、各期末の残高と最大不足額を見る。「請求を訂正」で入力に戻る。「請求を反映」で全月を一括保存する。
+
+仮定として、同じカードの同じ引落月は1請求とする。登録済みの引落日は同じ月の中で変更できる。一部を別の月に移す場合は両月の請求総額と内訳を更新する。継続利用の登録はこの画面の対象外。デモのWeb画面で登録した内容を読み込める。
+
+結合検証では新しいデモを起動してから以下を実行する。架空の利用1件を2か月に分け、同じ月の支払日変更、銀行明細との照合、購入との照合、再送と競合を確認する。
+
+```sh
+xcrun swiftc ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Statement,Billing}.swift ios/Checks/BillingCheck.swift -o /private/tmp/kavalan-check-bills
+/private/tmp/kavalan-check-bills --demo
+```

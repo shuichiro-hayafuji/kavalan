@@ -25,7 +25,7 @@ struct StatementScreen: View {
         } else if let review {
           Impact(review: review, balanceMode: false, date: "")
         } else if !pairs.isEmpty {
-          matching
+          PaymentMatching(pairs: pairs, choices: $choices)
         } else if let statement {
           selection(statement)
         } else {
@@ -130,24 +130,6 @@ struct StatementScreen: View {
     return "登録済み　識別子末尾 " + String(id.suffix(8))
   }
 
-  @ViewBuilder private var matching: some View {
-    ForEach(pairs.indices, id: \.self) { i in
-      let p = pairs[i]
-      Section("予定との照合") {
-        Text(p.CSVSource + "　" + p.CSV.label)
-        Text("予定　" + p.Scheduled.label)
-        if !p.CanLink { Text("日付か金額が変わりました。別々に計上するか、明細に戻ってください。") }
-        Picker(
-          "計上方法",
-          selection: Binding(get: { choices[i] ?? "" }, set: { choices[i] = $0.isEmpty ? nil : $0 })
-        ) {
-          Text("未選択").tag("")
-          if p.CanLink { Text("同じ支払い（明細のみ計上）").tag("same") }
-          Text("別々に計上").tag("distinct")
-        }
-      }
-    }
-  }
   private func run(_ action: @escaping @MainActor () async throws -> Void) {
     guard !busy else { return }
     busy = true
@@ -201,6 +183,29 @@ struct StatementScreen: View {
       saved = try await FactInput.confirm(token)
       pending = nil
       review = nil
+    }
+  }
+}
+
+struct PaymentMatching: View {
+  let pairs: [FactInput.Pair]
+  @Binding var choices: [Int: String]
+  var body: some View {
+    ForEach(pairs.indices, id: \.self) { i in
+      let p = pairs[i]
+      Section("予定との照合") {
+        Text(p.CSVSource + "　" + p.CSV.label)
+        Text("予定　" + p.Scheduled.label)
+        if !p.CanLink { Text("日付か金額が変わりました。別々に計上するか、入力に戻ってください。") }
+        Picker(
+          "計上方法",
+          selection: Binding(get: { choices[i] ?? "" }, set: { choices[i] = $0.isEmpty ? nil : $0 })
+        ) {
+          Text("未選択").tag("")
+          if p.CanLink { Text("同じ支払い（明細のみ計上）").tag("same") }
+          Text("別々に計上").tag("distinct")
+        }
+      }
     }
   }
 }
