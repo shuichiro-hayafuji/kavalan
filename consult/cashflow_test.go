@@ -206,3 +206,48 @@ func TestCashflowBeforeFirstBudget(t *testing.T) {
 		t.Fatal(err, o.Budgets, o.Planned.Periods)
 	}
 }
+
+func TestIndependentCashAlerts(t *testing.T) {
+	s := fixture()
+	s.Budgets = nil
+	s.Facts = []Fact{
+		{"early", "固定費", "2032-02-14", yen(-125), "confirmed"},
+		{"early-in", "入金", "2032-02-14", yen(35), "confirmed"},
+		{"later", "引落", "2032-02-16", yen(-30), "confirmed"},
+		{"undated", "未定", "", yen(100), "unknown"},
+	}
+	check := func() Overview {
+		t.Helper()
+		v, err := s.Cashflow()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v := check()
+	for _, a := range []CashAlerts{v.RequiredAlerts, v.PlannedAlerts} {
+		if a.FirstDebit == nil || a.FirstDebit.Date != "2032-02-14" || a.FirstDebit.DebitFirstGap != 25 || a.FirstClosing == nil || a.FirstClosing.Date != "2032-02-16" || a.FirstClosing.Closing != -20 {
+			t.Fatal(a)
+		}
+	}
+	if v.PlannedFunding.Total != 20 || len(v.PlannedFunding.Deadlines) != 1 || v.PlannedFunding.Deadlines[0].Date != "2032-02-16" {
+		t.Fatal(v.PlannedFunding)
+	}
+	s.Budgets = []Budget{{ID: "f", Category: "食費", Start: s.Start, End: s.End, Limit: 12, Mode: "dated", Payment: "2032-02-14"}}
+	v = check()
+	a := v.PlannedAlerts
+	if a.FirstClosing == nil || a.FirstDebit == nil || a.FirstClosing.Date != a.FirstDebit.Date || a.FirstClosing.Closing != -2 || a.FirstDebit.DebitFirstGap != 37 || v.PlannedFunding.Total != 32 || v.RequiredFunding.Total != 20 || len(v.PlannedFunding.Deadlines) != 2 {
+		t.Fatal(v.PlannedFunding)
+	}
+	s.Budgets = nil
+	s.Facts = s.Facts[:2]
+	v = check()
+	if v.PlannedAlerts.FirstClosing != nil || v.PlannedAlerts.FirstDebit == nil || v.PlannedFunding.Total != 0 {
+		t.Fatal(v.PlannedAlerts)
+	}
+	s.Facts = nil
+	v = check()
+	if v.PlannedAlerts != (CashAlerts{}) || v.RequiredAlerts != (CashAlerts{}) {
+		t.Fatal("stale warnings")
+	}
+}

@@ -177,6 +177,9 @@ final class DiaryTests: XCTestCase {
     let risk = NSPredicate(format: "label CONTAINS %@", "2032-04-10")
     let loaded = XCTNSPredicateExpectation(predicate: risk, object: notice)
     XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 10), .completed)
+    XCTAssertTrue(notice.label.contains("手取り"))
+    XCTAssertTrue(notice.label.contains("2032-04-15"))
+    XCTAssertTrue(notice.label.contains("出金が先なら"))
     notice.tap()
     let first = app.buttons["cash-2032-04-10"].firstMatch
     XCTAssertTrue(first.waitForExistence(timeout: 8))

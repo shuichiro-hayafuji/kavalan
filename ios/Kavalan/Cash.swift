@@ -39,14 +39,26 @@ struct Cash: Decodable {
     let Date: String
     let Closing, DebitFirstGap, Additional: Int
     var warning: String? {
-      if DebitFirstGap > 0 { return "出金が先なら" + yen(DebitFirstGap) + "不足" }
-      if Closing < 0 { return "日末に" + yen(-Closing) + "不足" }
-      return nil
+      var lines = [String]()
+      if Closing < 0 { lines.append("日末に" + yen(-Closing) + "不足") }
+      if DebitFirstGap > 0 { lines.append("出金が先なら" + yen(DebitFirstGap) + "不足") }
+      return lines.isEmpty ? nil : lines.joined(separator: " ・ ")
     }
   }
   struct Report: Decodable {
     let Days: [Row]
-    var firstRisk: Row? { Days.first { $0.DebitFirstGap > 0 || $0.Closing < 0 } }
+  }
+  struct Alerts: Decodable {
+    let FirstClosing, FirstDebit: Row?
+    var text: String {
+      var lines = [String]()
+      if let gap = FirstClosing { lines.append(gap.Date + " までに手取り" + yen(-gap.Closing) + "が必要") }
+      if let debit = FirstDebit {
+        lines.append(debit.Date + " 出金が先なら" + yen(debit.DebitFirstGap) + "不足（補填前）")
+      }
+      return lines.isEmpty ? "反映分では不足なし" : lines.joined(separator: "\n")
+    }
+    var firstDate: String? { [FirstClosing?.Date, FirstDebit?.Date].compactMap { $0 }.min() }
   }
   struct Period: Decodable {
     let Start, End, FirstGap, WorstDate: String
@@ -67,6 +79,7 @@ struct Cash: Decodable {
   }
   let Version: String
   let Balance: BalanceLine
+  let RequiredAlerts, PlannedAlerts: Alerts
   let Required, Planned: Report
   let RequiredFunding, PlannedFunding: Plan
   struct ImpactRow: Decodable {
@@ -92,8 +105,7 @@ struct Cash: Decodable {
     Entries.filter { $0.Date == date && $0.Reason.isEmpty && (planned || !$0.Budget) }
   }
   var alert: String {
-    if let d = Planned.firstRisk, let detail = d.warning { return d.Date + "　" + detail }
-    return "反映分では不足なし"
+    PlannedAlerts.text
   }
   static func load() async throws -> Cash {
     let v: Cash = try await API.request("cashflow")

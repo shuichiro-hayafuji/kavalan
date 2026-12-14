@@ -133,13 +133,52 @@ function Card({
   );
 }
 
+type AlertDay = { Date: string; Closing: number; DebitFirstGap: number };
+type Alerts = { FirstClosing: AlertDay | null; FirstDebit: AlertDay | null };
+type Notice = { date: string; planned: boolean; text: string };
+function notices(
+  { FirstClosing: gap, FirstDebit: debit }: Alerts,
+  planned: boolean,
+): Notice[] {
+  const rows: Notice[] = [];
+  const label = planned ? "予算込み" : "必須支出のみ";
+  if (gap)
+    rows.push({
+      date: gap.Date,
+      planned,
+      text:
+        label +
+        " ・ " +
+        calendarDate(gap.Date) +
+        "までに手取り" +
+        yen(-gap.Closing) +
+        "が必要",
+    });
+  if (debit)
+    rows.push({
+      date: debit.Date,
+      planned,
+      text:
+        label +
+        " ・ " +
+        calendarDate(debit.Date) +
+        "は出金が先なら" +
+        yen(debit.DebitFirstGap) +
+        "不足（補填前）",
+    });
+  return rows;
+}
+
 function App() {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
-  const [warning, setWarning] = useState("");
-  const [flow, setFlow] = useState<string | null>(null);
-  const [warningDate, setWarningDate] = useState("");
+  const [warnings, setWarnings] = useState<Notice[]>([]);
+  const [flow, setFlow] = useState<{ date: string; planned: boolean } | null>(
+    null,
+  );
+  const request = useRef(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [purchases, setPurchases] = useState(false);
   const [diary, setDiary] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -160,39 +199,56 @@ function App() {
   const bottom = useRef<HTMLDivElement>(null);
 
   async function refresh() {
-    const res = await fetch("/v1/cashflow");
-    if (!res.ok) throw new Error();
-    const info: {
-      Version: string;
-      Budgets: (Budget & { Start: string; End: string })[] | null;
-      Planned: {
-        Periods: { Start: string; End: string }[];
-        Days: { Date: string; Closing: number; DebitFirstGap: number }[];
-      };
-    } = await res.json();
-    setVersion(info.Version);
-    const current = info.Planned.Periods[0];
-    setPeriod({ ...current, Through: info.Planned.Periods.at(-1)!.End });
-    setBudgets(
-      (info.Budgets ?? []).filter(
-        (b) => b.Start <= current.Start && b.End >= current.Start,
-      ),
-    );
-    const day = info.Planned.Days.find(
-      (d) => d.Closing < 0 || d.DebitFirstGap > 0,
-    );
-    setWarningDate(day?.Date ?? "");
-    setWarning(
-      day
-        ? calendarDate(day.Date) +
-            (day.Closing < 0
-              ? "に" + yen(-day.Closing) + "不足する見込みです。"
-              : "は入出金の順序に注意してください。")
-        : "",
-    );
+    const id = ++request.current;
+    try {
+      const res = await fetch("/v1/cashflow", { cache: "no-store" });
+      if (!res.ok) throw new Error();
+      const info: {
+        Version: string;
+        Budgets: (Budget & { Start: string; End: string })[] | null;
+        RequiredAlerts: Alerts;
+        PlannedAlerts: Alerts;
+        Planned: {
+          Periods: { Start: string; End: string }[];
+        };
+      } = await res.json();
+      if (id !== request.current) return;
+      setWarnings([
+        ...notices(info.PlannedAlerts, true),
+        ...notices(info.RequiredAlerts, false),
+      ]);
+      setRefreshFailed(false);
+      setVersion(info.Version);
+      const current = info.Planned.Periods[0];
+      setPeriod({ ...current, Through: info.Planned.Periods.at(-1)!.End });
+      setBudgets(
+        (info.Budgets ?? []).filter(
+          (b) => b.Start <= current.Start && b.End >= current.Start,
+        ),
+      );
+    } catch (e) {
+      if (id !== request.current) return;
+      setWarnings([]);
+      setRefreshFailed(true);
+      throw e;
+    }
   }
   useEffect(() => {
-    refresh().catch(() => setError("予算を取得できませんでした。"));
+    const load = () => void refresh().catch(() => {});
+    const resume = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) load();
+    };
+    load();
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      request.current++;
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", restore);
+    };
   }, []);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
@@ -331,7 +387,16 @@ function App() {
       />
     );
   if (flow !== null)
-    return <Cashflow initial={flow} close={() => setFlow(null)} />;
+    return (
+      <Cashflow
+        initial={flow.date}
+        initialPlanned={flow.planned}
+        close={() => {
+          setFlow(null);
+          void refresh().catch(() => {});
+        }}
+      />
+    );
   if (purchases)
     return (
       <Purchases
@@ -399,7 +464,10 @@ function App() {
         <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
           予定を組む
         </button>
-        <button disabled={busy || !!retry} onClick={() => setFlow("")}>
+        <button
+          disabled={busy || !!retry}
+          onClick={() => setFlow({ date: "", planned: true })}
+        >
           資金繰り
         </button>
         <button
@@ -411,15 +479,24 @@ function App() {
       </div>
       <section aria-live="polite">
         {plan.controls}
-        {warning && (
+        {refreshFailed && (
           <button
             className="home-warning"
-            disabled={busy || !!retry}
-            onClick={() => setFlow(warningDate)}
+            onClick={() => void refresh().catch(() => {})}
           >
-            {warning}　詳細 ›
+            最新の資金繰りを取得できません。再読み込み
           </button>
         )}
+        {warnings.map((w) => (
+          <button
+            key={w.text}
+            className="home-warning"
+            disabled={busy || !!retry}
+            onClick={() => setFlow(w)}
+          >
+            {w.text}　詳細 ›
+          </button>
+        ))}
         <div className="summary">
           {budgets.map((b) => (
             <div key={b.Category}>

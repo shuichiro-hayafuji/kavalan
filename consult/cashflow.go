@@ -35,7 +35,31 @@ type DailyImpact struct {
 	RequiredPrior, PlannedPrior     int64
 }
 
+// CashAlerts は日末の補填期限と、入出金の順序だけで必要になる事前準備を区別する。
+type CashAlerts struct {
+	FirstClosing *forecast.Day
+	FirstDebit   *forecast.Day
+}
+
+func cashAlerts(days []forecast.Day) CashAlerts {
+	var a CashAlerts
+	for i := range days {
+		d := &days[i]
+		if a.FirstClosing == nil && d.Closing < 0 {
+			a.FirstClosing = d
+		}
+		if a.FirstDebit == nil && d.DebitFirstGap > 0 {
+			a.FirstDebit = d
+		}
+		if a.FirstClosing != nil && a.FirstDebit != nil {
+			break
+		}
+	}
+	return a
+}
+
 type Overview struct {
+	RequiredAlerts, PlannedAlerts   CashAlerts
 	Impact                          map[string]DailyImpact
 	EstimatedIncome                 []Fact
 	Anchor                          int
@@ -83,6 +107,8 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	}
 	o.Planned = current.Forecast
 	s.explain(o.Planned)
+	o.RequiredAlerts = cashAlerts(o.Required.Days)
+	o.PlannedAlerts = cashAlerts(o.Planned.Days)
 	o.RequiredFunding = summarizeFunding(o.Required, "")
 	o.PlannedFunding = summarizeFunding(o.Planned, "")
 	s.addBalanceDates(&o)

@@ -17,8 +17,8 @@ struct CashNotice: View {
           if let cash {
             Text("資金繰り ・ 予算込み").font(.caption)
             Text(cash.alert).font(.subheadline.bold())
-            if let day = cash.Required.firstRisk {
-              Text("必須支出のみでも " + day.Date + " に不足の可能性").font(.caption)
+            if cash.RequiredAlerts.firstDate != nil {
+              Text("必須支出のみ ・ " + cash.RequiredAlerts.text).font(.caption)
             }
             if !cash.excluded(true).isEmpty {
               Text("計算対象外 " + String(cash.excluded(true).count) + "件").font(.caption)
@@ -31,7 +31,8 @@ struct CashNotice: View {
         Image(systemName: failed ? "arrow.clockwise" : "chevron.right")
       }
       .padding(12).background(
-        cash?.Planned.firstRisk == nil ? Color.teal.opacity(0.09) : Color.orange.opacity(0.14),
+        cash?.PlannedAlerts.firstDate == nil
+          ? Color.teal.opacity(0.09) : Color.orange.opacity(0.14),
         in: RoundedRectangle(cornerRadius: 14))
     }.buttonStyle(.plain).accessibilityIdentifier("cashNotice")
       .task(
@@ -69,7 +70,7 @@ struct CashScreen: View {
   @State private var retry = UUID()
   init(initial: Cash) {
     _cash = State(initialValue: initial)
-    let risk = initial.Planned.firstRisk?.Date ?? initial.start
+    let risk = initial.PlannedAlerts.firstDate ?? initial.start
     _selected = State(
       initialValue: initial.PlannedFunding.Periods.first { $0.contains(risk) }?.Start
         ?? initial.start)
@@ -106,9 +107,13 @@ struct CashScreen: View {
           Button("副業と支払いを試算") { funding = true }.disabled(loading || !message.isEmpty)
         }
         if let p = plan.Periods.first(where: { $0.Start == selected }) {
-          if let risk = report.Days.first(where: { p.contains($0.Date) && $0.warning != nil }) {
-            Section("最初に注意する日") {
-              link(risk)
+          let alerts = planned ? cash.PlannedAlerts : cash.RequiredAlerts
+          if alerts.firstDate != nil {
+            Section("最初の不足と出金順の注意 ・ 全期間") {
+              if let gap = alerts.FirstClosing { link(gap) }
+              if let debit = alerts.FirstDebit, debit.Date != alerts.FirstClosing?.Date {
+                link(debit)
+              }
             }
           }
           Section("補填期限 ・ 全期間") {
@@ -238,8 +243,8 @@ private struct CashBreakdown: View {
             Text("前日までの必要額をすべて補えたと仮定し、さらに必要な分を示しています。入金予定には加えていません。").font(.footnote)
           }
         }
-        if day.DebitFirstGap > 0, let warning = day.warning {
-          Text(warning + "（補填前）").foregroundStyle(.orange)
+        if day.DebitFirstGap > 0 {
+          Text("出金が先なら" + yen(day.DebitFirstGap) + "不足（補填前）").foregroundStyle(.orange)
         }
         let excluded = cash.excluded(planned).filter { $0.Date == day.Date }
         if !excluded.isEmpty { Section("当日の計算対象外") { CashLines(rows: excluded, dates: false) } }

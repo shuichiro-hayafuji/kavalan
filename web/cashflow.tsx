@@ -162,28 +162,49 @@ function DayBreakdown({
 export function Cashflow({
   close,
   initial,
+  initialPlanned,
 }: {
+  initialPlanned: boolean;
   close: () => void;
   initial: string;
 }) {
   const [funding, setFunding] = useState(false);
   const [data, set] = useState<Overview>();
   const [error, fail] = useState(false);
-  const [planned, toggle] = useState(true);
+  const [planned, toggle] = useState(initialPlanned);
   const [selected, select] = useState(initial);
   useEffect(() => {
-    const ctrl = new AbortController();
-    fetch("/v1/cashflow", { signal: ctrl.signal })
-      .then((r) => {
-        if (!r.ok) throw new Error();
-        return r.json();
-      })
-      .then(set)
-      .catch(() => {
-        if (!ctrl.signal.aborted) fail(true);
-      });
-    return () => ctrl.abort();
-  }, []);
+    if (funding) return;
+    let ctrl: AbortController | undefined;
+    const reload = () => {
+      ctrl?.abort();
+      const current = new AbortController();
+      ctrl = current;
+      fetch("/v1/cashflow", { signal: current.signal, cache: "no-store" })
+        .then((r) => {
+          if (!r.ok) throw new Error();
+          return r.json();
+        })
+        .then((data) => {
+          if (!current.signal.aborted) {
+            set(data);
+            fail(false);
+          }
+        })
+        .catch(() => {
+          if (!current.signal.aborted) fail(true);
+        });
+    };
+    const resume = () => {
+      if (document.visibilityState === "visible") reload();
+    };
+    reload();
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      ctrl?.abort();
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [funding]);
   const report = planned ? data?.Planned : data?.Required;
   const match = selected
     ? report?.Periods.findIndex(
@@ -243,6 +264,9 @@ export function Cashflow({
         <strong>架空データ</strong>
         <span>{data && `毎月${data.Anchor}日始まり`}</span>
       </div>
+      {data && error && (
+        <p role="alert">更新できませんでした。前回の値を表示しています。</p>
+      )}
       {!data || !report || !p || !end ? (
         <section>
           {error ? "資金繰りを取得できませんでした。" : "読み込み中…"}
@@ -301,7 +325,11 @@ export function Cashflow({
               </div>
               <small>期首残高 {yen(opening!)} ・ 補填前の見通し</small>
             </div>
-            <button className="primary" onClick={() => setFunding(true)}>
+            <button
+              className="primary"
+              disabled={error}
+              onClick={() => setFunding(true)}
+            >
               副業と支払いを試算
             </button>
             {risks.length > 0 && (
