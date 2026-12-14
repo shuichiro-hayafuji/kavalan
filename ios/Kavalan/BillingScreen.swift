@@ -3,6 +3,7 @@ import SwiftUI
 struct BillingScreen: View {
   let basis: FactInput.Basis
   var recurring = false
+  var correctionKey: String?
   var invoice: WeeklyStatement.CardInvoice? = nil
   @State private var finding = false
   @State private var monthly = Monthly.Session()
@@ -69,7 +70,8 @@ struct BillingScreen: View {
           } else if recurring {
             RecurrenceEditor(
               desk: desk, start: basis.Start, series: $series, explanation: $explanation,
-              sourceText: $sourceText, suggest: suggest, adjust: adjust
+              sourceText: $sourceText, direct: correctionKey != nil, suggest: suggest,
+              adjust: adjust
             ) {
               finding = true
               warning = ""
@@ -254,6 +256,19 @@ struct BillingScreen: View {
     run {
       let data: Billing.Desk = try await API.request("schedule")
       guard data.Version == basis.Version else { throw API.Issue("記録が更新されました。", conflict: true) }
+      if let key = correctionKey {
+        guard let line = data.Lines?.first(where: { $0.Key == key }),
+          let rule = data.Rules?.first(where: { $0.ID == String(key.dropLast(8)) }),
+          !line.Review, line.Covered == 0
+        else { throw API.Issue("この回は訂正できません。資金繰りを開き直してください。", conflict: true) }
+        sourceText =
+          line.Category + "　利用日 " + line.Use + "\n変更前 " + line.Payment + "　" + yen(line.Yen)
+        var draft = Billing.Recurrence(rule, start: basis.Start)
+        draft.singleKey = key
+        draft.singlePayment = line.Payment
+        draft.singleAmount = String(line.Yen.magnitude)
+        series = draft
+      }
       if let invoice, !invoice.Preferred.isEmpty {
         drafts = [
           Billing.Draft(

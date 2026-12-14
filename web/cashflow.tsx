@@ -3,8 +3,10 @@ import { FundingEditor, type Budget, type Income } from "./funding";
 import { useEffect, useState } from "react";
 import { date, yen, calendarRange, calendarDate } from "./api";
 import "./cashflow.css";
+import { ScheduleEditor } from "./schedule";
 
 type Entry = {
+  CorrectionKey?: string;
   Category: string;
   Confidence: string;
   Date: string;
@@ -66,7 +68,13 @@ type Overview = {
 const signed = (n: number | null) =>
   n === null ? "未確認" : (n > 0 ? "+" : "") + yen(n);
 const md = (s: string) => date(s).replace("月", "/").replace("日", "");
-function Entries({ rows }: { rows: Entry[] }) {
+function Entries({
+  rows,
+  correct,
+}: {
+  rows: Entry[];
+  correct?: (key: string) => void;
+}) {
   return (
     <>
       {rows.map((e, i) => (
@@ -87,6 +95,14 @@ function Entries({ rows }: { rows: Entry[] }) {
                     : "見込み"}
               {e.Source && " ・ " + e.Source}
             </small>
+            {e.CorrectionKey && correct && (
+              <button
+                aria-label={e.Category + "のこの回を訂正"}
+                onClick={() => correct(e.CorrectionKey!)}
+              >
+                この回を訂正
+              </button>
+            )}
           </div>
           <b>{signed(e.Yen)}</b>
         </div>
@@ -99,11 +115,13 @@ function DayBreakdown({
   day,
   planned,
   entries,
+  correct,
   excluded,
 }: {
   data: Overview;
   day: Day;
   planned: boolean;
+  correct: (key: string) => void;
   entries: Entry[];
   excluded: Entry[];
 }) {
@@ -124,7 +142,7 @@ function DayBreakdown({
       {row("当日の入金", impact.Income)}
       {row("当日の必須支出", impact.Expense)}
       <div className="lines">
-        <Entries rows={entries.filter((e) => !e.Budget)} />
+        <Entries rows={entries.filter((e) => !e.Budget)} correct={correct} />
       </div>
       {planned && (
         <>
@@ -172,13 +190,14 @@ export function Cashflow({
   close: () => void;
   initial: string;
 }) {
+  const [target, setTarget] = useState<{ Version: string; Key: string }>();
   const [funding, setFunding] = useState(false);
   const [data, set] = useState<Overview>();
   const [error, fail] = useState(false);
   const [planned, toggle] = useState(initialPlanned);
   const [selected, select] = useState(initial);
   useEffect(() => {
-    if (funding) return;
+    if (funding || target) return;
     let ctrl: AbortController | undefined;
     const reload = () => {
       ctrl?.abort();
@@ -208,7 +227,7 @@ export function Cashflow({
       ctrl?.abort();
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [funding]);
+  }, [funding, target]);
   const report = planned ? data?.Planned : data?.Required;
   const match = selected
     ? report?.Periods.findIndex(
@@ -239,9 +258,21 @@ export function Cashflow({
       <DayBreakdown
         data={data}
         day={day}
+        correct={(Key) => setTarget({ Version: data.Version, Key })}
         planned={planned}
         entries={(byDate.get(day.Date) ?? []).filter((e) => !e.Reason)}
         excluded={(byDate.get(day.Date) ?? []).filter((e) => e.Reason)}
+      />
+    );
+  if (target)
+    return (
+      <ScheduleEditor
+        direct={target}
+        close={() => {
+          set(undefined);
+          fail(false);
+          setTarget(undefined);
+        }}
       />
     );
   if (funding && data)

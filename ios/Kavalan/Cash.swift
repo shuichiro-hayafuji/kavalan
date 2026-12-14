@@ -16,6 +16,7 @@ struct Cash: Decodable {
     let Category, Date, Confidence, Source, Reason: String
     let Budget: Bool
     let Mode: String?
+    let CorrectionKey: String?
     let Yen: Int?
     var status: String {
       if !Reason.isEmpty { return Reason }

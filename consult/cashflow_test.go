@@ -251,3 +251,114 @@ func TestIndependentCashAlerts(t *testing.T) {
 		t.Fatal("stale warnings")
 	}
 }
+
+func TestCashflowCorrectionTargets(t *testing.T) {
+	s := adjustmentFixture()
+	s.Schedule.Rules = append(s.Schedule.Rules, Series{ID: "other", Category: "交通費", First: "2031-12-10", Last: "2031-12-10", Every: 1, Yen: -250})
+	plan, e := BuildSchedule(s.Start, s.End, s.Schedule.Rules, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.Evidence = map[string]Evidence{}
+	for _, row := range plan.Rows {
+		s.Facts = append(s.Facts, row.Fact)
+		s.Evidence[row.Fact.ID] = row.Evidence
+	}
+	s.Facts = append(s.Facts, Fact{"manual", "交通費", "2031-12-10", yen(-250), "estimated"})
+	o, e := s.Cashflow()
+	if e != nil {
+		t.Fatal(e)
+	}
+	var keys []string
+	for _, row := range o.Entries {
+		if row.Date == "2031-12-10" {
+			keys = append(keys, row.CorrectionKey)
+		}
+		if row.Date > s.End && row.CorrectionKey != "" {
+			t.Fatal(row)
+		}
+	}
+	if !reflect.DeepEqual(keys, []string{"pass/2031-11", "other/2031-12", ""}) {
+		t.Fatal(keys)
+	}
+	for index, modify := range []func(*Snapshot){
+		func(s *Snapshot) { s.linked = map[string]string{s.Facts[0].ID: "bank"} },
+		func(s *Snapshot) {
+			s.ForecastStart = "2031-12-10"
+			s.AsOf = "2031-12-10T15:00:00+09:00"
+			s.BalanceSource = "fixture"
+			s.Facts[0].Confidence = "confirmed"
+			s.Evidence[s.Facts[0].ID] = Evidence{Included: true}
+		},
+		func(s *Snapshot) { s.Facts[0].Yen = yen(-123) },
+		func(s *Snapshot) { s.Facts[0].Confidence = "confirmed" },
+		func(s *Snapshot) { s.Schedule.Bills = []Bill{{Card: "A", Payment: "2031-12-10", Amount: 100}} },
+		func(s *Snapshot) {
+			s.Schedule.Bills = []Bill{{Card: "A", Payment: "2031-12-10", Amount: 100, Included: map[string]int64{"pass/2031-11": 100}}}
+			s.Facts[0].Yen = yen(-150)
+		},
+	} {
+		copy := clone(s)
+		modify(&copy)
+		o, e := copy.Cashflow()
+		if e != nil {
+			t.Fatal(index, e)
+		}
+		if o.Entries[0].CorrectionKey != "" {
+			t.Fatal(o.Entries[0])
+		}
+	}
+}
+
+func TestCashflowCorrectionAfterReschedule(t *testing.T) {
+	s := adjustmentFixture()
+	rules := s.Schedule.Rules
+	s.Schedule = ScheduleData{}
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := b.ReviewSchedule(ScheduleInput{Version: s.Version, Rules: rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{review.ID, s.Version, "setup"}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := b.Snapshot()
+	old, err := snapshot.Cashflow()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := old.Entries[0].CorrectionKey
+	if key != "pass/2031-11" {
+		t.Fatal(key)
+	}
+	req := ScheduleInput{Version: old.Version, Single: &SinglePayment{Key: key, Payment: "2032-01-17", Amount: 310}}
+	review, err = b.ReviewSchedule(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{review.ID, old.Version, "move"}); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := b.Snapshot().Cashflow()
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, entry := range updated.Entries {
+		if entry.CorrectionKey == key {
+			count++
+			if entry.Date != "2032-01-17" || *entry.Yen != -310 {
+				t.Fatal(entry)
+			}
+		}
+	}
+	if updated.Version == old.Version || count != 1 || !reflect.DeepEqual(review.After.Forecast, updated.Planned) {
+		t.Fatal("cashflow differs from review")
+	}
+	if _, err := b.ReviewSchedule(req); err != ErrStale {
+		t.Fatal(err)
+	}
+}

@@ -6,6 +6,7 @@ struct RecurrenceEditor: View {
   @Binding var series: Billing.Recurrence?
   @Binding var explanation: String
   @Binding var sourceText: String
+  let direct: Bool
   let suggest: () -> Void
   let adjust: (String, String) -> Void
   @State private var selected = ""
@@ -48,9 +49,11 @@ struct RecurrenceEditor: View {
             set: { if series?.id == draft.id { series = $0 } }
           ))
       }
-      Button("一覧に戻る（編集を破棄）") {
-        series = nil
-        sourceText = ""
+      if !direct {
+        Button("一覧に戻る（編集を破棄）") {
+          series = nil
+          sourceText = ""
+        }
       }
     } else {
       Section("継続する入出金") {

@@ -694,6 +694,45 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.buttons["デモカード ・ 2032-07-18　4,321円（見込み）"].exists)
   }
 
+  @MainActor func testCashCorrection() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let b = app.buttons[label].firstMatch
+      waitForAction(b)
+      if !b.isHittable { app.swipeUp() }
+      b.tap()
+    }
+    for label in [
+      "入出金を入力", "継続予定を管理", "架空の教材費を入力", "説明から候補を作る", "予定と残高を確認", "予定を反映", "完了", "閉じる", "cashNotice",
+    ] {
+      press(label)
+    }
+    waitForAction(app.buttons["incomeComparison"])
+    let day = app.buttons["cash-2032-03-20"].firstMatch
+    for _ in 0..<4 {
+      if day.exists && day.isHittable { break }
+      app.swipeUp(velocity: .slow)
+    }
+    press("cash-2032-03-20")
+    press("教材費のこの回を訂正")
+    let field = app.textFields["singleAmount"]
+    XCTAssertTrue(field.waitForExistence(timeout: 10))
+    field.tap()
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "2500")
+    press("予定と残高を確認")
+    XCTAssertTrue(app.staticTexts["変更後　2032-03-20　-2,500円"].waitForExistence(timeout: 10))
+    press("予定を反映")
+    press("完了")
+    XCTAssertTrue(app.navigationBars["資金繰り"].waitForExistence(timeout: 10))
+    press("cash-2032-03-20")
+    XCTAssertTrue(
+      app.descendants(matching: .any)["当日の必須支出　-2,500円"].firstMatch.waitForExistence(timeout: 10))
+    press("教材費のこの回を訂正")
+    XCTAssertTrue(field.waitForExistence(timeout: 10))
+    XCTAssertEqual(field.value as? String, "2500")
+  }
+
   @MainActor func testRecurringInput() throws {
     let app = XCUIApplication()
     app.launch()

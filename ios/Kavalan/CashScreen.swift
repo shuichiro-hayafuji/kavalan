@@ -130,7 +130,7 @@ struct CashScreen: View {
               ForEach(plan.Deadlines ?? [], id: \.Date) { d in
                 if let row = report.Days.first(where: { $0.Date == d.Date }) {
                   NavigationLink {
-                    CashBreakdown(cash: cash, day: row, planned: planned)
+                    CashBreakdown(cash: cash, day: row, planned: planned) { retry = UUID() }
                   } label: {
                     VStack(alignment: .leading) {
                       LabeledContent(d.Date + " まで", value: yen(d.Additional))
@@ -205,7 +205,7 @@ struct CashScreen: View {
   }
   func link(_ day: Cash.Row) -> some View {
     NavigationLink {
-      CashBreakdown(cash: cash, day: day, planned: planned)
+      CashBreakdown(cash: cash, day: day, planned: planned) { retry = UUID() }
     } label: {
       VStack(alignment: .leading) {
         LabeledContent(day.Date, value: yen(day.Closing))
@@ -216,9 +216,13 @@ struct CashScreen: View {
 }
 
 private struct CashBreakdown: View {
+  private struct Target: Identifiable { let id: String }
+  @Environment(\.dismiss) private var dismiss
+  @State private var target: Target?
   let cash: Cash
   let day: Cash.Row
   let planned: Bool
+  let refresh: () -> Void
   private func amount(_ title: String, value: String) -> some View {
     LabeledContent(title, value: value)
       .accessibilityElement(children: .ignore)
@@ -235,7 +239,8 @@ private struct CashBreakdown: View {
             value: yen(planned ? impact.PlannedOpening : impact.RequiredOpening))
           amount("当日の入金", value: yen(impact.Income))
           amount("当日の必須支出", value: yen(impact.Expense))
-          CashLines(rows: entries.filter { !$0.Budget }, dates: false)
+          CashLines(
+            rows: entries.filter { !$0.Budget }, dates: false, correct: { target = Target(id: $0) })
           if planned {
             amount("当日予算を引く前", value: yen(impact.BeforeAllocation))
             amount("当日の予算合計", value: yen(impact.Allocation))
@@ -258,12 +263,27 @@ private struct CashBreakdown: View {
         if !excluded.isEmpty { Section("当日の計算対象外") { CashLines(rows: excluded, dates: false) } }
       }
     }.navigationTitle(day.Date)
+      .sheet(
+        item: $target,
+        onDismiss: {
+          dismiss()
+          refresh()
+        }
+      ) { item in
+        let basis = FactInput.Basis(
+          Version: cash.Version, Start: cash.start, End: cash.end,
+          Balance: .init(
+            AsOf: cash.Balance.AsOf, Source: cash.Balance.Source, Yen: cash.Balance.Yen), Items: nil
+        )
+        BillingScreen(basis: basis, recurring: true, correctionKey: item.id)
+      }
   }
 }
 
 private struct CashLines: View {
   let rows: [Cash.Entry]
   let dates: Bool
+  var correct: ((String) -> Void)?
   var body: some View {
     ForEach(rows.indices, id: \.self) { i in
       let e = rows[i]
@@ -273,6 +293,10 @@ private struct CashLines: View {
           (dates ? (e.Date.isEmpty ? "日付未定" : e.Date) + "　" : "") + e.status
             + (e.Source.isEmpty ? "" : " ・ " + e.Source)
         ).font(.caption)
+        if let correct, let key = e.CorrectionKey {
+          Button("この回を訂正") { correct(key) }.buttonStyle(.bordered)
+            .accessibilityLabel(e.Category + "のこの回を訂正")
+        }
       }
     }
   }

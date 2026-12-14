@@ -384,13 +384,15 @@ function BillForm({
 }
 
 export function ScheduleEditor({
+  direct,
   ai,
   refreshConnection,
   close,
   invoice,
 }: {
   ai?: boolean;
-  refreshConnection: () => Promise<void>;
+  direct?: { Version: string; Key: string };
+  refreshConnection?: () => Promise<void>;
   invoice?: Invoice;
   close: (changed: boolean) => void;
 }) {
@@ -465,6 +467,28 @@ export function ScheduleEditor({
         return r.json();
       })
       .then((data: Data) => {
+        if (direct) {
+          const line = data.Lines?.find((l) => l.Key === direct.Key);
+          const rule = data.Rules?.find(
+            (r) => r.ID === direct.Key.slice(0, -8),
+          );
+          if (
+            data.Version !== direct.Version ||
+            !line ||
+            !rule ||
+            line.Review ||
+            line.Covered !== 0
+          ) {
+            setError(
+              "記録が変わりました。資金繰りに戻り、予定を確認してください。",
+            );
+            return;
+          }
+          setChange({ Before: line, After: line, Text: line.Category });
+          setSinglePayment(line.Payment);
+          setSingleAmount(String(Math.abs(line.Yen)));
+          setDraft(rule);
+        }
         if (invoice) {
           if (data.Version !== invoice.Version) {
             setError("記録が更新されました。取得結果を開き直してください。");
@@ -476,10 +500,12 @@ export function ScheduleEditor({
       })
       .catch(() =>
         setError(
-          "登録済みの予定を取得できませんでした。入力画面から開き直してください。",
+          direct
+            ? "予定を取得できませんでした。資金繰りに戻って再試行してください。"
+            : "登録済みの予定を取得できませんでした。入力画面から開き直してください。",
         ),
       );
-  }, [invoice]);
+  }, [invoice, direct]);
   const edit = (d?: Rule | Bill) => {
     if (
       !bill ||
@@ -509,7 +535,9 @@ export function ScheduleEditor({
       if (status === "409" || status === "422") setOp("");
       setError(
         status === "409"
-          ? "データが更新されました。入力画面から開き直してください。"
+          ? direct
+            ? "記録が更新されました。資金繰りに戻り、予定を確認してください。"
+            : "データが更新されました。入力画面から開き直してください。"
           : status === "422"
             ? change
               ? "元の予定と異なる日付か総額を入力し、予測期間と請求内訳を確認してください。"
@@ -555,7 +583,7 @@ export function ScheduleEditor({
         external,
       ).catch(async (e) => {
         if (!external) throw e;
-        if (["401", "409"].includes(e.message)) await refreshConnection();
+        if (["401", "409"].includes(e.message)) await refreshConnection?.();
         if (e.message === "409") throw e;
         setError(
           e.message === "401"
@@ -714,6 +742,7 @@ export function ScheduleEditor({
     return (
       <FactComplete
         title="予定・請求を反映しました"
+        returnLabel={direct ? "資金繰りに戻る" : undefined}
         saved={saved}
         close={close}
       />
@@ -734,11 +763,15 @@ export function ScheduleEditor({
             })
           }
         >
-          入力に戻る
+          {direct ? "資金繰りに戻る" : "入力に戻る"}
         </button>
       </header>
       <div className="context">
-        {data ? data.Start + " 〜 " + data.End : "期間を取得中"}
+        {data
+          ? data.Start + " 〜 " + data.End
+          : error
+            ? "期間未取得"
+            : "期間を取得中"}
         　・　架空データ専用
       </div>
       <section
@@ -832,7 +865,7 @@ export function ScheduleEditor({
         )}
         {match.view(busy || !!review)}
         {!data ? (
-          <p>{error ? "読み込み失敗" : "読み込み中…"}</p>
+          <p>{error ? "予定を開けませんでした" : "読み込み中…"}</p>
         ) : review ? (
           <>
             <article>
@@ -956,7 +989,12 @@ export function ScheduleEditor({
                 <p>
                   変更前　{change.Before.Payment}　{yen(change.Before.Yen)}
                   <br />
-                  当初の候補　{change.After.Payment}　{yen(change.After.Yen)}
+                  {!direct && (
+                    <>
+                      当初の候補　{change.After.Payment}　
+                      {yen(change.After.Yen)}
+                    </>
+                  )}
                 </p>
                 <p>
                   この回の入出金日と総額だけを訂正できます。入出金の向きは維持します。
@@ -1275,9 +1313,13 @@ export function ScheduleEditor({
               </button>
               <button
                 disabled={busy}
-                onClick={() => (invoice ? close(false) : edit())}
+                onClick={() => (invoice || direct ? close(false) : edit())}
               >
-                {invoice ? "取り込みを中止" : "一覧へ戻る"}
+                {direct
+                  ? "訂正をやめる"
+                  : invoice
+                    ? "取り込みを中止"
+                    : "一覧へ戻る"}
               </button>
             </>
           )

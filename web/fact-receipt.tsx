@@ -62,11 +62,13 @@ export function SavedForecast({ current }: { current: Report }) {
 }
 
 export function FactComplete({
+  returnLabel = "予算を相談する",
   saved,
   title,
   close,
 }: {
   saved: FactResult;
+  returnLabel?: string;
   title: string;
   close: (changed: boolean) => void;
 }) {
@@ -80,7 +82,7 @@ export function FactComplete({
         <article>
           <SavedForecast current={saved.Current} />
           <button className="primary" onClick={() => close(true)}>
-            予算を相談する
+            {returnLabel}
           </button>
         </article>
       </section>
