@@ -16,7 +16,8 @@ var moveQuestion = regexp.MustCompile(`^(食費|日用品|交際費)(の|を)([0
 func fundingStep(t consult.Turn) (string, error) {
 	q := strings.ReplaceAll(strings.TrimSpace(t.Question), ",", "")
 	if len(t.History) == 0 {
-		if q == "副業はいつまでにいくら必要？" || q == "副業はいくら必要？" || q == "副業はいくら必要?" {
+		switch strings.TrimRight(q, "？?。") {
+		case "副業はいつまでにいくら必要", "副業はいくら必要", "副業はいつ必要", "副業はいつから必要":
 			return operation("Funding", consult.FundingRequest{Version: t.Version})
 		}
 		if !moveQuestion.MatchString(q) {

@@ -66,8 +66,12 @@ extension API {
     let (data, response) = try await URLSession.shared.data(for: request)
     switch (response as? HTTPURLResponse)?.statusCode {
     case 200: return try JSONDecoder().decode(T.self, from: data)
+    case 401: throw Issue("接続状態を確認してください。")
+    case 404: throw Issue("相談や候補の期限が切れています。最新の記録を確認してください。")
+    case 429: throw Issue("利用上限に達しました。時間をおいてお試しください。")
     case 409: throw Issue("記録が更新されました。閉じて最新の内容を確認してください。")
     case 422:
+      if path == "confirm" { throw Issue("この予算案を適用できません。最新の予算を確認してください。") }
       if path == "health/estimate" { throw Issue("試算対象外です。身長と直近7日の測定を確認してください。") }
       if path == "consult/funding" { throw Issue("振り替える金額と手数料、引落日を確認してください。") }
       if path == "day" { throw Issue("目標と範囲を確認してください。") }

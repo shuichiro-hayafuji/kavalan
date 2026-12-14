@@ -3,6 +3,7 @@ import SwiftUI
 struct CashNotice: View {
   @Environment(\.scenePhase) private var phase
   let mealsOpen: Bool
+  let chatOpen: Bool
   @State private var show = false
   @State private var cash: Cash?
   @State private var failed = false
@@ -33,8 +34,10 @@ struct CashNotice: View {
         cash?.Planned.firstRisk == nil ? Color.teal.opacity(0.09) : Color.orange.opacity(0.14),
         in: RoundedRectangle(cornerRadius: 14))
     }.buttonStyle(.plain).accessibilityIdentifier("cashNotice")
-      .task(id: LoadKey(active: phase == .active && !mealsOpen && !show, token: reload)) {
-        guard phase == .active && !mealsOpen && !show else { return }
+      .task(
+        id: LoadKey(active: phase == .active && !mealsOpen && !chatOpen && !show, token: reload)
+      ) {
+        guard phase == .active && !mealsOpen && !chatOpen && !show else { return }
         failed = false
         do {
           let fresh = try await Cash.load()
@@ -54,7 +57,7 @@ struct CashNotice: View {
   }
 }
 
-private struct CashScreen: View {
+struct CashScreen: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var cash: Cash
@@ -219,7 +222,7 @@ private struct CashLines: View {
     }
   }
 }
-private struct Deadlines: View {
+struct Deadlines: View {
   let plan: Cash.Plan
   var body: some View {
     if plan.Total == 0 { Text("追加の入金は不要です。") }
@@ -288,8 +291,7 @@ private struct FundingScreen: View {
             }
           }
           if let option = cash.eligible.first(where: { b in !drafts.contains { $0.budgetID == b.ID }
-            })
-          {
+          }) {
             Button("カード払いの仮定を追加") {
               if let last = TransferDraft.date(option.last(cash.start)),
                 let payment = Calendar.current.date(byAdding: .day, value: 1, to: last)

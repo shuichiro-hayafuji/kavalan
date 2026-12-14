@@ -85,11 +85,41 @@ final class DiaryTests: XCTestCase {
     if !first.isHittable { app.swipeUp() }
     first.tap()
     XCTAssertTrue(app.staticTexts["食費"].waitForExistence(timeout: 6))
-    app.navigationBars.buttons.element(boundBy: 0).tap()
+    let back = app.navigationBars.buttons["BackButton"]
+    XCTAssertTrue(back.waitForExistence(timeout: 5))
+    back.tap()
     let tryIt = app.buttons["副業と支払いを試算"]
+    XCTAssertTrue(tryIt.waitForExistence(timeout: 6))
     if !tryIt.isHittable { app.swipeDown() }
     tryIt.tap()
     app.buttons["追加手取りを試算"].tap()
     XCTAssertTrue(app.buttons["条件を変更"].waitForExistence(timeout: 8))
+  }
+
+  @MainActor func testBudgetChat() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    XCTAssertTrue(chat.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["体重を入力"].waitForExistence(timeout: 10))
+    chat.tap()
+    let example = app.buttons["4月15日からの交際費を14800円に"]
+    XCTAssertTrue(example.waitForExistence(timeout: 10))
+    example.tap()
+    let save = app.buttons["予算に反映"]
+    XCTAssertTrue(save.waitForExistence(timeout: 10))
+    let field = app.descendants(matching: .any)["question"]
+    field.tap()
+    field.typeText("15000")
+    app.buttons["送信"].tap()
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "→ 15,000円")).firstMatch
+        .waitForExistence(timeout: 10))
+    if !save.isHittable { app.swipeUp() }
+    save.tap()
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "15,000円に反映しました"))
+        .firstMatch.waitForExistence(timeout: 10))
+    XCTAssertFalse(save.exists)
   }
 }

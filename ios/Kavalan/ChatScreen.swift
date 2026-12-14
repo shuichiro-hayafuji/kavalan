@@ -1,0 +1,262 @@
+import SwiftUI
+
+struct ChatScreen: View {
+  private struct Line: Identifiable {
+    let id = UUID()
+    let text: String
+    var user = false
+    var reply: BudgetChat.Reply?
+  }
+  @Environment(\.dismiss) private var dismiss
+  @State private var session = BudgetChat()
+  @State private var lines = [Line]()
+  @State private var question = ""
+  @State private var busy = false
+  @State private var error = ""
+  @State private var pending: BudgetChat.Selection?
+  @State private var cash: Cash?
+  @State private var flow = false
+  @State private var ready = false
+  @FocusState private var typing: Bool
+  private var enabled: Bool { ready && !busy && pending == nil && error.isEmpty }
+  var body: some View {
+    NavigationStack {
+      VStack(spacing: 0) {
+        if let cash {
+          Button {
+            flow = true
+          } label: {
+            HStack {
+              Text("予算込み ・ " + cash.alert)
+              Spacer()
+              Image(systemName: "chevron.right")
+            }.font(.footnote).padding(12)
+          }.disabled(busy || pending != nil).background(Color.teal.opacity(0.08))
+        }
+        ScrollViewReader { proxy in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+              Text("ローカルの模擬応答 ・ 架空データ専用").font(.caption).foregroundStyle(.secondary)
+              if lines.isEmpty && ready { examples }
+              ForEach(lines) { line in
+                if line.user {
+                  HStack {
+                    Spacer(minLength: 25)
+                    Text(verbatim: line.text).padding(12).background(
+                      Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
+                  }
+                } else {
+                  Text(verbatim: line.text).textSelection(.enabled)
+                  if let reply = line.reply { response(reply, current: line.id == lines.last?.id) }
+                }
+              }
+              if busy { ProgressView(pending == nil ? "確認しています" : "予算に反映しています") }
+              if !error.isEmpty {
+                Text(error).foregroundStyle(.red)
+                if let pending {
+                  Button("反映結果を確認") { Task { await apply(pending) } }.disabled(busy)
+                } else {
+                  Button("最新の予算で相談し直す") { Task { await start() } }.disabled(busy)
+                }
+              }
+              Color.clear.frame(height: 1).id("end")
+            }.frame(maxWidth: .infinity, alignment: .leading).padding()
+          }.scrollDismissesKeyboard(.interactively)
+            .onChange(of: lines.count) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: busy) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: typing) { _, focused in
+              if focused { proxy.scrollTo("end", anchor: .bottom) }
+            }
+        }
+        HStack(alignment: .bottom) {
+          TextField("予算について相談する", text: $question, axis: .vertical).lineLimit(1...6).focused(
+            $typing
+          ).disabled(!enabled).accessibilityIdentifier("question")
+          Button {
+            Task { await send(question) }
+          } label: {
+            Image(systemName: "arrow.up.circle.fill").font(.title)
+          }.accessibilityLabel("送信").disabled(
+            !enabled || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }.padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22)).padding(
+          .horizontal
+        ).padding(.vertical, 8)
+      }.navigationTitle("予算を相談").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("閉じる") { dismiss() }.disabled(busy || pending != nil)
+          }
+          ToolbarItem(placement: .primaryAction) {
+            Button("新しい相談") {
+              question = ""
+              Task { await start() }
+            }.disabled(busy || pending != nil)
+          }
+        }
+        .interactiveDismissDisabled(busy || pending != nil)
+        .task { if !ready && lines.isEmpty { await start() } }
+        .sheet(isPresented: $flow) { if let cash { CashScreen(initial: cash) } }
+    }
+  }
+  @ViewBuilder private var examples: some View {
+    Text("何を優先しますか？").font(.title2.bold())
+    Text("変更したい費目と金額を入力してください。試算しただけでは予算は変わりません。").font(.subheadline)
+    ForEach(
+      ["食費は維持して、交際費を14800円に", "4月15日からの交際費を14800円に", "副業はいつ必要？", "食費で外食に1200円使っていい？"], id: \.self
+    ) { example in
+      Button(example) { Task { await send(example) } }.buttonStyle(.bordered).disabled(!enabled)
+    }
+  }
+  @ViewBuilder private func response(_ r: BudgetChat.Reply, current: Bool) -> some View {
+    if let options = r.Proposals {
+      ForEach(options.indices, id: \.self) { i in
+        let diff = options[i].Result
+        if !diff.Differences.isEmpty {
+          BudgetCard(diff: diff) {
+            if current && session.last?.Version == r.Version && session.revision == r.Revision {
+              Button("予算に反映") {
+                if let selection = session.choose(i) { Task { await apply(selection) } }
+              }.buttonStyle(.borderedProminent).disabled(!enabled)
+            }
+          }
+        }
+      }
+    }
+    if let plans = r.Funding {
+      ForEach(plans.indices, id: \.self) { i in
+        let result = plans[i]
+        funding(result.Current, "現在の予算")
+        if let moves = result.Moves, !moves.isEmpty {
+          ForEach(moves, id: \.BudgetID) { m in
+            Text(m.Payment + " 引落　" + yen(m.Amount) + " ＋ 手数料" + yen(m.Fee))
+          }
+          funding(result.Proposed, "支払日を変更した場合")
+        }
+      }
+    }
+    if let answers = r.Advice {
+      ForEach(answers.indices, id: \.self) { i in
+        let a = answers[i]
+        GroupBox(a.Category + " ・ " + yen(a.Amount)) {
+          VStack(alignment: .leading, spacing: 8) {
+            Text("利用 " + a.Use + "　支払い " + a.Payment)
+            Text("予算残 " + yen(a.Remaining) + " → " + yen(a.After))
+            Text("支払日残高 " + yen(a.BeforePaymentBalance) + " → " + yen(a.PaymentBalance))
+            if !a.FirstGap.isEmpty { Text(a.FirstGap + " から不足 ・ 最大 " + yen(a.Gap)) }
+            if a.DebitFirstGap > 0 { Text("出金が先なら " + yen(a.DebitFirstGap) + "不足") }
+            if !a.Policy.isEmpty { Text("方針　" + a.Policy) }
+            if let later = a.Later {
+              Text(
+                later.Date + " に延期すると支払日残高 " + yen(later.PaymentBalance) + "（給与"
+                  + (later.Confidence == "confirmed" ? "確定" : "見込み") + "）")
+            }
+          }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+    }
+  }
+  @ViewBuilder private func funding(_ plan: Cash.Plan, _ label: String) -> some View {
+    GroupBox(label + " ・ 必要な手取り " + yen(plan.Total)) {
+      VStack(alignment: .leading, spacing: 8) {
+        Deadlines(plan: plan)
+        ForEach(plan.DebitRisks ?? [], id: \.Date) { d in
+          Text(d.Date + " は出金が先なら " + yen(d.Additional) + "不足")
+        }
+      }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+  private func start() async {
+    guard !busy, pending == nil else { return }
+    busy = true
+    defer { busy = false }
+    ready = false
+    error = ""
+    lines = []
+    session = BudgetChat()
+    cash = nil
+    do {
+      try await BudgetChat.check()
+      cash = try await Cash.load()
+      ready = true
+    } catch { self.error = error.localizedDescription }
+  }
+  private func send(_ text: String) async {
+    guard enabled else { return }
+    busy = true
+    defer { busy = false }
+    typing = false
+    question = ""
+    lines.append(Line(text: text, user: true))
+    do {
+      let next = try await session.ask(text)
+      guard let answer = next.last, answer.Version == cash?.Version else {
+        throw API.Issue("予算が更新されました。最新の記録でやり直してください。")
+      }
+      session = next
+      lines.append(Line(text: answer.Text, reply: answer))
+    } catch {
+      question = text
+      self.error = error.localizedDescription
+    }
+  }
+  private func apply(_ selection: BudgetChat.Selection) async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    error = ""
+    pending = selection
+    typing = false
+    do {
+      let result = try await BudgetChat.apply(selection)
+      pending = nil
+      session = BudgetChat()
+      let changes = result.Differences.map {
+        $0.Start + " からの" + $0.Category + "を" + yen($0.After) + "に反映しました。"
+      }.joined(separator: "\n")
+      lines.append(Line(text: changes + "\n続けて入力すると新しい相談になります。"))
+      cash = nil
+      do { cash = try await Cash.load() } catch { self.error = "反映済みです。最新の資金繰りを再取得してください。" }
+    } catch let e as API.Issue {
+      pending = nil
+      error = e.localizedDescription
+    } catch { self.error = "通信が途切れました。同じ操作で結果を確認してください。" }
+  }
+}
+
+private struct BudgetCard<Actions: View>: View {
+  let diff: BudgetChat.Comparison
+  @ViewBuilder let actions: () -> Actions
+  var body: some View {
+    GroupBox("予算案の比較") {
+      VStack(alignment: .leading, spacing: 10) {
+        ForEach(diff.Differences, id: \.ID) { d in
+          Text(d.Start + " 〜 " + d.End).font(.caption)
+          Text(d.Category + "　" + yen(d.Before) + " → " + yen(d.After)).font(.headline)
+          Text("差額 " + (d.Delta > 0 ? "+" : "") + yen(d.Delta))
+        }
+        Text("現行 → 変更案").font(.caption.bold())
+        ForEach(diff.affected, id: \.Start) { period in
+          if let after = diff.Proposed.Forecast.Periods.first(where: { $0.Start == period.Start }) {
+            Text(period.End + " 残高").font(.caption)
+            Text(
+              diff.Current.Forecast.closing(period.End) + " → "
+                + diff.Proposed.Forecast.closing(period.End))
+            Text(
+              "最初の不足日　" + (period.FirstGap.isEmpty ? "なし" : period.FirstGap) + " → "
+                + (after.FirstGap.isEmpty ? "なし" : after.FirstGap))
+            Text("最大不足額　" + yen(period.MaxGap) + " → " + yen(after.MaxGap))
+          }
+        }
+        if !(diff.Proposed.Undated ?? [:]).isEmpty { Text("支払日未定の予算は日末残高に含みません。") }
+        DisclosureGroup("全期間の期末残高") {
+          ForEach(diff.Current.Forecast.Periods, id: \.Start) { p in
+            Text(
+              p.End + "　" + diff.Current.Forecast.closing(p.End) + " → "
+                + diff.Proposed.Forecast.closing(p.End))
+          }
+        }
+        actions()
+      }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}

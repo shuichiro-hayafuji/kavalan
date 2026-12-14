@@ -75,3 +75,53 @@ func TestSixPeriods(t *testing.T) {
 		t.Fatal(data.Planned.Excluded)
 	}
 }
+
+func TestBudgetContextAcrossPeriods(t *testing.T) {
+	b, e := consult.NewBook(sample())
+	if e != nil {
+		t.Fatal(e)
+	}
+	var thread consult.Thread
+	for i, q := range []string{"食費はそのまま、4月15日からの交際費を14800円に", "15000円なら？", "食費と交際費を12000円に", "13000円", "5月の交際費を13000円に", "4月31日の交際費を13000円に", "食費は維持して15000円"} {
+		r, e := thread.Discuss(t.Context(), b.Snapshot(), uint64(i), q, simulate)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if i >= 2 {
+			if len(r.Proposals) != 0 {
+				t.Fatal("ambiguous", i)
+			}
+			continue
+		}
+		if len(r.Proposals) != 1 {
+			t.Fatal(i, r.Text)
+		}
+		d := r.Proposals[0].Result.Differences
+		if len(d) != 1 || d[0].Category != "交際費" || d[0].Start != "2032-04-15" || d[0].After != int64(14800+200*i) || !strings.Contains(r.Text, "2032-04-15") {
+			t.Fatal(i, d)
+		}
+	}
+}
+
+func TestBudgetPreviewRespectsPeriod(t *testing.T) {
+	s := sample()
+	for _, tc := range []struct {
+		question, start string
+		gap             bool
+	}{
+		{"3月15日からの交際費を21000円に", "2032-03-15", true},
+		{"5月15日からの交際費を14800円に", "2032-05-15", false},
+		{"8月15日からの交際費を50000円に", "2032-08-15", true},
+	} {
+		r, e := s.Discuss(t.Context(), tc.question, simulate)
+		if e != nil || len(r.Proposals) != 1 || r.Proposals[0].Result.Differences[0].Start != tc.start || strings.Contains(r.Text, "マイナスになる日があります") != tc.gap {
+			t.Fatal(tc, r.Text, e)
+		}
+	}
+	for _, q := range []string{"副業はいつ必要？", "副業はいつから必要", "副業はいつまでにいくら必要？"} {
+		r, e := s.Discuss(t.Context(), q, simulate)
+		if e != nil || len(r.Funding) != 1 || r.Funding[0].Current.Total != 5200 || len(r.Proposals) != 0 {
+			t.Fatal(q, e)
+		}
+	}
+}

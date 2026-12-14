@@ -18,6 +18,7 @@ struct Diary: View {
   @State private var camera = false
   @State private var picker: PhotosPickerItem?
   @State private var photo: Data?
+  @State private var chat = false
   @State private var health = false
   @State private var mealRoute: MealRoute?
   @State private var viewing: URL?
@@ -37,7 +38,8 @@ struct Diary: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
-          CashNotice(mealsOpen: mealRoute != nil).disabled(editing || photo != nil || retry != nil)
+          CashNotice(mealsOpen: mealRoute != nil, chatOpen: chat).disabled(
+            editing || photo != nil || retry != nil)
           HStack {
             DatePicker("記録日", selection: $date, displayedComponents: .date).labelsHidden()
               .accessibilityLabel("記録日")
@@ -144,6 +146,11 @@ struct Diary: View {
           }
         }.padding()
       }.navigationTitle("日々の記録")
+        .toolbar {
+          Button("予算を相談") { chat = true }.disabled(
+            editing || photo != nil || retry != nil || saving || loading)
+        }
+        .sheet(isPresented: $chat) { ChatScreen() }
         .disabled(saving || loading)
         .task(id: key) { await reload() }
         .onChange(of: picker) { _, item in

@@ -72,8 +72,12 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 	if shoppingQuestion(t.Question) {
 		return shoppingStep(t)
 	}
+	date, q, prior, ok := budgetContext(t)
+	if !ok {
+		return operation("Answer", "どの期間の予算ですか？ 対象の日付を一つ指定してください。例「4月15日からの交際費を15000円に」")
+	}
 	if len(t.History) == 0 {
-		return operation("Query", consult.Query{Kind: "budgets", Start: t.Start, End: t.Start})
+		return operation("Query", consult.Query{Kind: "budgets", Start: date, End: date})
 	}
 	if len(t.History) == 2 {
 		var report consult.Comparison
@@ -84,8 +88,14 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 			return operation("Answer", "現在の予算と同じ金額です。別の金額も試せます。")
 		}
 		d := report.Differences[0]
-		msg := d.Category + "だけを変更して試算しました。"
-		if report.Proposed.Forecast.Periods[0].FirstGap == "" {
+		msg := d.Start + "〜" + d.End + " の" + d.Category + "だけを変更して試算しました。"
+		gap := false
+		for _, period := range report.Proposed.Forecast.Periods {
+			if period.Start <= d.End && period.End >= d.Start && period.FirstGap != "" {
+				gap = true
+			}
+		}
+		if !gap {
 			msg += "この期間に残高がマイナスになる日はありません。"
 		} else {
 			msg += "期間中に残高がマイナスになる日があります。"
@@ -96,7 +106,7 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 	if err := json.Unmarshal([]byte(t.History[0].Result), &selected); err != nil {
 		return "", err
 	}
-	q := strings.ReplaceAll(t.Question, ",", "")
+
 	digits := amount.FindAllString(q, -1)
 	n, err := strconv.ParseInt(amount.FindString(q), 10, 64)
 	if len(digits) != 1 || err != nil || n > 9999999 || strings.ContainsAny(q, "万千百億兆.-−") || strings.Contains(q, "減ら") || strings.Contains(q, "増や") {
@@ -104,17 +114,18 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 	}
 	var target string
 	for _, b := range selected.Budgets {
-		if strings.Contains(q, b.Category) {
+		if strings.Contains(q, b.Category) && !protected(q, b.Category) {
 			if target != "" {
 				return operation("Answer", "変更したい費目を一つだけ指定してください。")
 			}
 			target = b.ID
 		}
 	}
-	if target == "" && len(t.Previous) > 0 && strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(q), "円")) == digits[0] {
-		var past struct{ Alternatives [][]consult.Difference }
-		if json.Unmarshal([]byte(t.Previous[len(t.Previous)-1]), &past) == nil && len(past.Alternatives) == 1 && len(past.Alternatives[0]) == 1 {
-			target = past.Alternatives[0][0].ID
+	if target == "" && prior != "" {
+		for _, b := range selected.Budgets {
+			if b.ID == prior {
+				target = prior
+			}
 		}
 	}
 	if target == "" {

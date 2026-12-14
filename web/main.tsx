@@ -9,8 +9,15 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 
 import { Intake } from "./intake";
-import { type Report, post, final, date, gap, yen } from "./api";
-type Diff = { Category: string; Before: number; After: number; Delta: number };
+import { type Report, post, final, date, yen } from "./api";
+type Diff = {
+  Start: string;
+  End: string;
+  Category: string;
+  Before: number;
+  After: number;
+  Delta: number;
+};
 type Proposal = {
   Result: { Current: Report; Proposed: Report; Differences: Diff[] };
 };
@@ -42,12 +49,20 @@ function Card({
 }) {
   const { Current: a, Proposed: b, Differences: diffs } = proposal.Result;
   if (!diffs.length) return null;
-  const rows = [
-    ...diffs.map((d) => [d.Category, yen(d.Before), yen(d.After)]),
-    ["最初の不足日", date(gap(a).FirstGap), date(gap(b).FirstGap)],
-    ["最大不足額", yen(gap(a).MaxGap), yen(gap(b).MaxGap)],
-    [date(a.Forecast.Periods[0].End) + "残高", final(a), final(b)],
-  ];
+  const rows = diffs.map((d) => [
+    d.Category + "（" + date(d.Start) + "〜" + date(d.End) + "）",
+    yen(d.Before),
+    yen(d.After),
+  ]);
+  for (const [i, p] of a.Forecast.Periods.entries()) {
+    const next = b.Forecast.Periods[i];
+    if (!diffs.some((d) => p.Start <= d.End && d.Start <= p.End)) continue;
+    rows.push(
+      [date(p.End) + "残高", final(a, p.End), final(b, p.End)],
+      ["最初の不足日", date(p.FirstGap), date(next.FirstGap)],
+      ["最大不足額", yen(p.MaxGap), yen(next.MaxGap)],
+    );
+  }
   return (
     <article>
       <h2>予算案の比較</h2>
@@ -205,12 +220,27 @@ function App() {
         {
           text:
             result.Differences.map(
-              (d) => d.Category + "を" + yen(d.After) + "に変更しました。",
+              (d) =>
+                date(d.Start) +
+                "からの" +
+                d.Category +
+                "を" +
+                yen(d.After) +
+                "に変更しました。",
             ).join("") +
-            date(result.Current.Forecast.Periods[0].End) +
-            "の残高見込みは" +
-            final(result.Current) +
-            "です。",
+            result.Current.Forecast.Periods.filter((p) =>
+              result.Differences.some(
+                (d) => p.Start <= d.End && d.Start <= p.End,
+              ),
+            )
+              .map(
+                (p) =>
+                  date(p.End) +
+                  "の残高見込みは" +
+                  final(result.Current, p.End) +
+                  "です。",
+              )
+              .join(""),
         },
       ]);
       await refresh().catch(() =>

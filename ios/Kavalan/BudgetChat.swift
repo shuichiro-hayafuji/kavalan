@@ -1,0 +1,102 @@
+import Foundation
+
+struct BudgetChat {
+  struct Connection: Decodable { let Enabled: Bool }
+  struct Start: Decodable { let ThreadID: String }
+  struct Message: Encodable {
+    let ThreadID, Question: String
+    let Revision: Int
+  }
+  struct Selection: Encodable {
+    let ThreadID, Version, OperationID: String
+    let Revision, Number: Int
+  }
+  struct Difference: Decodable, Equatable {
+    let ID, Category, Start, End: String
+    let Before, After, Delta: Int
+  }
+  struct Period: Decodable {
+    let Start, End, FirstGap, WorstDate: String
+    let MaxGap, Additional: Int
+    func overlaps(_ d: Difference) -> Bool { Start <= d.End && d.Start <= End }
+  }
+  struct Timeline: Decodable {
+    let Periods: [Period]
+    let Days: [Cash.Row]
+    func closing(_ end: String) -> String {
+      Days.first { $0.Date == end }.map { yen($0.Closing) } ?? "未確認"
+    }
+  }
+  struct Scenario: Decodable {
+    let Forecast: Timeline
+    let Undated: [String: Int]?
+  }
+  struct Comparison: Decodable {
+    let Version: String
+    let Current, Proposed: Scenario
+    let Differences: [Difference]
+    var affected: [Period] {
+      Current.Forecast.Periods.filter { p in Differences.contains { p.overlaps($0) } }
+    }
+  }
+  struct Proposal: Decodable { let Result: Comparison }
+  struct Advice: Decodable {
+    struct Other: Decodable {
+      let Date, SalaryDate, Confidence, Policy: String
+      let PaymentBalance, Remaining: Int
+    }
+    let Category, Use, Payment, Policy, FirstGap: String
+    let Amount, Remaining, After, BeforePaymentBalance, PaymentBalance, DebitFirstGap, Gap,
+      PriorGap: Int
+    let Later: Other?
+  }
+  struct Reply: Decodable {
+    let Text, Version: String
+    let Revision: Int
+    let Proposals: [Proposal]?
+    let Funding: [FundingPreview]?
+    let Advice: [Advice]?
+  }
+  struct Saved: Decodable {
+    let Version: String
+    let Differences: [Difference]
+    let Current: Scenario
+  }
+  private(set) var id = ""
+  private(set) var revision = 0
+  private(set) var last: Reply?
+  static func check() async throws {
+    let status: Connection = try await API.request("plan")
+    if status.Enabled { throw API.Issue("ChatGPT連携中の相談には、接続したMacのブラウザを使用してください。") }
+  }
+  func ask(_ question: String) async throws -> BudgetChat {
+    guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      question.utf8.count <= 16384
+    else { throw API.Issue("質問が空か長すぎます。") }
+    var next = self
+    if id.isEmpty {
+      try await Self.check()
+      let start: Start = try await API.request("threads", body: Data("{}".utf8))
+      next.id = start.ThreadID
+    }
+    let input = Message(ThreadID: next.id, Question: question, Revision: revision)
+    let answer: Reply = try await API.request("consult/chat", body: JSONEncoder().encode(input))
+    guard !next.id.isEmpty, answer.Revision == revision + 1, !answer.Version.isEmpty,
+      last == nil || last?.Version == answer.Version
+    else { throw API.Issue("最新の予算から相談し直してください。") }
+    next.revision = answer.Revision
+    next.last = answer
+    return next
+  }
+  func choose(_ index: Int) -> Selection? {
+    guard let last, let options = last.Proposals, options.indices.contains(index),
+      options[index].Result.Version == last.Version, !options[index].Result.Differences.isEmpty
+    else { return nil }
+    return Selection(
+      ThreadID: id, Version: last.Version, OperationID: UUID().uuidString, Revision: revision,
+      Number: index + 1)
+  }
+  static func apply(_ selection: Selection) async throws -> Saved {
+    try await API.request("confirm", body: JSONEncoder().encode(selection))
+  }
+}
