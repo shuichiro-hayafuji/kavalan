@@ -90,6 +90,21 @@ struct ReceiptCheck {
     draft.items[0].kcal = "202"
     draft.card = true
     draft.payment = f.date(from: "2032-05-10")
+    precondition(initial.ForecastStart == "2032-03-15")
+    precondition(initial.outsideForecast("2032-09-15") && !initial.outsideForecast("2032-09-14"))
+    var earlier = draft
+    earlier.bought = f.date(from: "2032-03-14")!
+    do {
+      _ = try earlier.build(before, initial)
+      preconditionFailure("outside purchase")
+    } catch let error as API.Issue {
+      precondition(error.localizedDescription.contains("2032-03-15"))
+    }
+    earlier.mealOnly = true
+    let only = try earlier.build(before, initial)
+    precondition(only.Purchase == nil && only.Food.Lot?.PurchaseID == "")
+    precondition(only.Food.Lot?.Bought == "2032-03-14" && only.Food.Meals.first?.Date == date)
+    precondition(only.Food.Lot?.Prices?[draft.items[0].id] == 180 && earlier.total == "400")
     let id = draft.items[0].id
     func commit(_ payload: MealRequest) async throws {
       let result: MealReview = try await API.request(

@@ -46,7 +46,29 @@ struct Basket: Decodable {
     let Amount: Int
   }
   let Version: String
+  struct Period: Decodable { let Start, End: String }
+  let Periods: [Period]
+  let ForecastStart: String
   let Budgets: [Budget]
+  func foodBudgets(_ day: String) -> [Budget] {
+    guard Periods.contains(where: { $0.Start <= day && day <= $0.End }) else { return [] }
+    return Budgets.filter { $0.Category == "食費" && $0.Start <= day && day <= $0.End }
+  }
+  func hint(_ day: String) -> String {
+    if let first = Periods.first, let last = Periods.last, day < first.Start || day > last.End {
+      return "購入日が家計の対象期間（" + first.Start + " 〜 " + last.End + "）外です。"
+    }
+    let options = foodBudgets(day)
+    if options.count > 1 { return "購入日に食費予算が複数あります。対象を確認できるまで支出は追加できません。" }
+    if let b = options.first {
+      return "食費予算　" + b.Start + " 〜 " + b.End + " ・ 残り" + String(b.Limit - b.Spent) + "円"
+    }
+    if !Budgets.contains(where: { $0.Category == "食費" }) { return "食費予算が未登録です。" }
+    return "購入日に対応する食費予算がありません。"
+  }
+  func outsideForecast(_ day: String) -> Bool {
+    !day.isEmpty && (day < ForecastStart || day > (Periods.last?.End ?? ""))
+  }
   let Purchases: [Purchase]?
 }
 struct MealRequest: Encodable {
@@ -109,7 +131,7 @@ struct MealDraft {
   var bought: Date
   var eaten: Date
   var clock = "", slot = "昼", total = "", stockID = "", portion = "1", existing = ""
-  var card = false, distinct = false
+  var card = false, distinct = false, mealOnly = false
   var payment: Date?
   var photoID = ""
   init(date: Date, photoID: String = "") {
@@ -175,7 +197,7 @@ struct MealDraft {
         }
       }
       var purchaseID = ""
-      if !total.isEmpty {
+      if !total.isEmpty && !mealOnly {
         guard let value = Int(total), value > 0, value <= 999_999_999 else {
           throw API.Issue("支払合計は正の円整数で入力してください。")
         }
@@ -184,11 +206,11 @@ struct MealDraft {
           purchaseID = existing
         } else {
           guard options.isEmpty || distinct else { throw API.Issue("同じ日の同額の購入を確認してください。") }
-          guard
-            let budget = basket.Budgets.first(where: {
-              $0.Category == "食費" && $0.Start <= stamp(bought) && $0.End >= stamp(bought)
-            })
-          else { throw API.Issue("デモの支出は2032年3月15日〜9月14日の購入に対応します。食事だけなら合計を空欄にしてください。") }
+          let day = stamp(bought)
+          let budgets = basket.foodBudgets(day)
+          guard budgets.count == 1, let budget = budgets.first else {
+            throw API.Issue(basket.hint(day) + "食事だけを記録することもできます。")
+          }
           if card && (payment.map(stamp) ?? "") < stamp(bought) {
             throw API.Issue("カードの引落日を選んでください。")
           }

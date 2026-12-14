@@ -1,6 +1,6 @@
 import { FactCoverage } from "./fact-coverage";
 import { useState, useEffect } from "react";
-import { post, yen, type Report, final } from "./api";
+import { calendarRange, post, yen, type Report, final } from "./api";
 import { useMatching, type Pair } from "./reconcile";
 type Item = {
   ID: string;
@@ -54,6 +54,8 @@ type Purchase = {
   BudgetID: string;
 };
 type Ledger = {
+  ForecastStart: string;
+  Periods: { Start: string; End: string }[];
   Version: string;
   Purchases: Purchase[] | null;
   Budgets: {
@@ -111,6 +113,7 @@ export function Meals({
   const [source, setSource] = useState("");
   const [ref, setRef] = useState("");
   const [kind, setKind] = useState("bank");
+  const [mealOnly, setMealOnly] = useState(false);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("debit");
   const [payment, setPayment] = useState("");
@@ -155,8 +158,24 @@ export function Meals({
     l.Items.map((item) => ({ ...item, lot: l })),
   );
   const available = foods.filter((f) => week!.Remaining[f.ID] > 0);
-  const budget = ledger?.Budgets.find(
-    (b) => b.Start <= bought && b.End >= bought && b.Category === "食費",
+  const start = ledger?.Periods[0]?.Start;
+  const end = ledger?.Periods.at(-1)?.End;
+  const inLedger = start && end && start <= bought && bought <= end;
+  const food = ledger?.Budgets.filter((b) => b.Category === "食費") ?? [];
+  const candidates = food.filter((b) => b.Start <= bought && bought <= b.End);
+  const budget =
+    inLedger && candidates.length === 1 ? candidates[0] : undefined;
+  const paymentDay = method === "card" ? payment : bought;
+  const outside =
+    ledger &&
+    end &&
+    paymentDay &&
+    (paymentDay < ledger.ForecastStart || paymentDay > end);
+  const warning = outside && (
+    <p>
+      支払日（{paymentDay}
+      ）は予測期間外です。購入額は食費予算から差し引きます。予測期間中の食費の見込みが減ると、引き落としを含まない分だけ期末残高が増えることがあります。
+    </p>
   );
   const matches =
     ledger?.Purchases?.filter(
@@ -165,7 +184,7 @@ export function Meals({
         p.Amount === Number(amount) &&
         !lots.some((l) => l.PurchaseID === p.ID),
     ) ?? [];
-  const paid = mode === "new" && !!amount;
+  const paid = mode === "new" && !!amount && !mealOnly;
   const chosen = foods.find((f) => f.ID === selected);
   const invalid =
     mode === "new"
@@ -203,6 +222,7 @@ export function Meals({
     setBought(date);
     setClock("");
     setAmount("");
+    setMealOnly(false);
     setSource("");
     setRef("");
     setKind("bank");
@@ -411,6 +431,10 @@ export function Meals({
                       (existing ? "（登録済みの購入に関連付け）" : "")
                     : "支出の追加なし"}
                 </p>
+                {paid && !existing && method === "card" && !outside && (
+                  <p>引落日　{payment}</p>
+                )}
+                {paid && !existing && warning}
                 {paid && !existing && budget && (
                   <p>
                     食費の残り　{yen(budget.Limit - budget.Spent)} →{" "}
@@ -692,11 +716,25 @@ export function Meals({
                         placeholder="空欄なら食事だけ"
                         onChange={(e) => {
                           setAmount(e.target.value);
+                          if (!e.target.value) setMealOnly(false);
                           setExisting("");
                           setDistinct(false);
                         }}
                       />
                     </label>
+                    {amount && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={mealOnly}
+                          onChange={(e) => setMealOnly(e.target.checked)}
+                        />
+                        支出を追加せず食事だけ記録
+                      </label>
+                    )}
+                    {amount && mealOnly && (
+                      <small>支払合計は保存しません。</small>
+                    )}
                     {paid && (
                       <>
                         {matches.length > 0 && (
@@ -717,9 +755,27 @@ export function Meals({
                         )}
                         {!existing && (
                           <>
-                            {!budget && (
+                            {budget ? (
+                              <>
+                                <small>
+                                  食費予算　
+                                  {calendarRange(budget.Start, budget.End)} ・
+                                  残り{yen(budget.Limit - budget.Spent)}
+                                </small>
+                                {warning}
+                              </>
+                            ) : (
                               <p role="alert">
-                                食費予算の対象期間を選んでください。デモの期間は2032年3月15日〜9月14日です。
+                                {!inLedger && start && end
+                                  ? "購入日が家計の対象期間（" +
+                                    calendarRange(start, end) +
+                                    "）外です。"
+                                  : !food.length
+                                    ? "食費予算が未登録です。"
+                                    : candidates.length > 1
+                                      ? "購入日に食費予算が複数あります。"
+                                      : "購入日に対応する食費予算がありません。"}
+                                食事だけを記録することもできます。
                               </p>
                             )}
                             {matches.length > 0 && (

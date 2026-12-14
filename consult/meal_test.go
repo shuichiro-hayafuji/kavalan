@@ -166,3 +166,33 @@ func TestItemPricesAreEvidenceOnly(t *testing.T) {
 		t.Fatal("shared prices")
 	}
 }
+
+func TestMealWithoutFoodBudget(t *testing.T) {
+	s := Snapshot{Version: "v1", Start: "2034-12-15", ForecastStart: "2035-01-02", End: "2035-01-14", Anchor: 15, Opening: 500, AsOf: "2035-01-02T08:00:00+09:00", BalanceSource: "test"}
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	ledger, e := b.Snapshot().Ledger()
+	if e != nil || ledger.Budgets == nil || len(ledger.Budgets) != 0 || ledger.ForecastStart != s.ForecastStart || ledger.Periods[0].Start != s.Start {
+		t.Fatal(e, ledger)
+	}
+	in := lunch("")
+	in.Food.Lot.Bought = "2034-12-14"
+	in.Food.Meals[0].Date = "2035-01-03"
+	in.Purchase.Purchase.Use = in.Food.Lot.Bought
+	in.Purchase.PaymentDate = "2035-01-10"
+	in.Version = s.Version
+	if _, e := b.ReviewFacts(in); !errors.Is(e, ErrCandidate) {
+		t.Fatal(e)
+	}
+	in.Purchase = nil
+	in.Food.Lot.PurchaseID = ""
+	in.Food.Lot.Prices = map[string]int64{"bread": 12}
+	mealCommit(t, b, in)
+	after := b.Snapshot()
+	week, e := after.MealWeek("2035-01-03")
+	if e != nil || week.Kcal != 100 || week.Remaining["bread"] != 500 || week.Lots[0].Prices["bread"] != 12 || len(after.Purchases) != 0 || len(after.Facts) != 0 || after.Opening != s.Opening {
+		t.Fatal(e, week.Kcal)
+	}
+}

@@ -200,3 +200,31 @@ func testDayHandler(f func(string) map[string]int64) http.Handler {
 	q, c, t := msgraph.NewDemo()
 	return newDayHandler(f, q, c, t)
 }
+
+func TestDayEntryAlongsidePlanning(t *testing.T) {
+	h := server()
+	const path = "http://" + addr + "/v1/day"
+	entry := []byte(`{"OperationID":"example","Date":"2034-12-31","Grams":60000,"Revision":0}`)
+	for _, origin := range []string{"", "http://" + addr, "http://" + addr} {
+		r := httptest.NewRequest("POST", path, bytes.NewReader(entry))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if origin == "" {
+			if w.Code != 403 {
+				t.Fatal(w.Code)
+			}
+			continue
+		}
+		if w.Code != 200 || w.Header().Get("Location") != "" {
+			t.Fatal("day entry", w.Code, w.Header().Get("Location"))
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", path+"?date=2034-12-31", nil))
+	var day struct{ Revision, Grams int }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &day) != nil || day.Revision != 1 || day.Grams != 60000 {
+		t.Fatal(w.Code, day)
+	}
+}

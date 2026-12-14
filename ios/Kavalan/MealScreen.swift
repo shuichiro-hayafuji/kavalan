@@ -217,11 +217,16 @@ struct MealScreen: View {
   @ViewBuilder func payment(_ week: MealWeek, _ basket: Basket) -> some View {
     Section("支払い") {
       TextField("支払合計（円・空欄なら食事のみ）", text: $draft.total).keyboardType(.numberPad)
-        .onChange(of: draft.total) { _, _ in
+        .onChange(of: draft.total) { _, value in
+          if value.isEmpty { draft.mealOnly = false }
           draft.existing = ""
           draft.distinct = false
         }
       if !draft.total.isEmpty {
+        Toggle("支出を追加せず食事だけ記録", isOn: $draft.mealOnly)
+        if draft.mealOnly { Text("支払合計は保存しません。品目ごとの金額は残ります。").font(.caption) }
+      }
+      if !draft.total.isEmpty && !draft.mealOnly {
         let matches = draft.matches(basket, week)
         if !matches.isEmpty {
           Picker("同日同額の購入", selection: $draft.existing) {
@@ -232,6 +237,7 @@ struct MealScreen: View {
           if draft.existing.isEmpty { Toggle("別の購入と確認しました", isOn: $draft.distinct) }
         }
         if draft.existing.isEmpty {
+          Text(basket.hint(stamp(draft.bought))).font(.caption)
           Toggle("カード払い", isOn: $draft.card)
           if draft.card {
             if let payment = draft.payment {
@@ -242,8 +248,11 @@ struct MealScreen: View {
               Button("引落日を指定") { draft.payment = draft.bought }
             }
           }
+          let day = draft.card ? draft.payment.map(stamp) ?? "" : stamp(draft.bought)
+          if basket.outsideForecast(day) {
+            Text("支払日が予測期間外のため、この出金は予測残高に含みません。").font(.caption)
+          }
         }
-        Text("デモの支出は2032年3月15日〜9月14日の購入が対象です。").font(.caption)
       }
     }
   }
@@ -288,6 +297,9 @@ struct MealScreen: View {
           if let p = request.Purchase {
             Text("支出合計　" + String(p.Purchase.Amount) + "円")
             if !p.PaymentDate.isEmpty { Text("引落日　" + p.PaymentDate) }
+            if basket?.outsideForecast(p.PaymentDate.isEmpty ? lot.Bought : p.PaymentDate) == true {
+              Text("支払日は予測期間外です。食費予算から差し引きますが、出金は予測残高に含みません。")
+            }
           } else {
             Text(lot.PurchaseID.isEmpty ? "支出の追加なし" : "既存の購入に関連付けます")
           }
