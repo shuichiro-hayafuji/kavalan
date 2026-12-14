@@ -1,11 +1,12 @@
-type Period = { FirstGap: string; MaxGap: number };
+type Period = { Start: string; End: string; FirstGap: string; MaxGap: number };
 export type Report = {
-  Forecast: { Days: { Closing: number }[]; Periods: Period[] };
+  Forecast: { Days: { Date: string; Closing: number }[]; Periods: Period[] };
 };
 export const yen = (n: number) => n.toLocaleString("ja-JP") + "円";
 export const date = (s: string) =>
   s ? Number(s.slice(5, 7)) + "月" + Number(s.slice(8)) + "日" : "なし";
-export const final = (r: Report) => yen(r.Forecast.Days.at(-1)!.Closing);
+export const final = (r: Report, end = r.Forecast.Periods[0].End) =>
+  yen(r.Forecast.Days.find((d) => d.Date === end)!.Closing);
 export const gap = (r: Report) => r.Forecast.Periods[0];
 export async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch("/v1/" + path, {

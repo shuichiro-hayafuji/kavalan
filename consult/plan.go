@@ -96,7 +96,7 @@ func (s Snapshot) base() ([]forecast.Event, error) {
 	return events, nil
 }
 
-func (s Snapshot) scenario(base []forecast.Event, changes []Change) (Scenario, error) {
+func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(Budget, string, int64)) (Scenario, error) {
 	limits := map[string]int64{}
 	for _, c := range changes {
 		_, dup := limits[c.ID]
@@ -125,6 +125,9 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change) (Scenario, e
 		post := func(date string, n int64) {
 			if n == 0 {
 				return
+			}
+			if record != nil {
+				record(b, date, -n)
 			}
 			v := -n
 			events = append(events, forecast.Event{ID: fmt.Sprintf("budget/%s/%s", b.ID, date), Date: date, Yen: &v, Budget: true})
@@ -193,11 +196,11 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 	if err != nil {
 		return Comparison{}, err
 	}
-	current, err := s.scenario(events, nil)
+	current, err := s.scenario(events, nil, nil)
 	if err != nil {
 		return Comparison{}, err
 	}
-	proposed, err := s.scenario(events, changes)
+	proposed, err := s.scenario(events, changes, nil)
 	if err != nil {
 		return Comparison{}, err
 	}

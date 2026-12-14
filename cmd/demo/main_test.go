@@ -58,3 +58,20 @@ func TestLocalOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestSixPeriods(t *testing.T) {
+	data, err := sample().Cashflow()
+	if err != nil || len(data.Planned.Periods) != 6 || len(data.Planned.Days) != 184 {
+		t.Fatal(err, len(data.Planned.Days))
+	}
+	var need int64
+	for _, d := range data.Planned.Days {
+		need += d.Additional
+	}
+	if need != 5200 || data.Planned.Periods[0].FirstGap != "2032-04-10" || data.Required.Periods[0].MaxGap != 0 {
+		t.Fatal(data.Planned.Periods)
+	}
+	if data.Planned.Excluded["fact/pending"] != "日付未確認" {
+		t.Fatal(data.Planned.Excluded)
+	}
+}

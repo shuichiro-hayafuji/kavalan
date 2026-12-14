@@ -1,3 +1,4 @@
+import { Cashflow } from "./cashflow";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
@@ -69,6 +70,9 @@ function Card({
 }
 
 function App() {
+  const [warning, setWarning] = useState("");
+  const [flow, setFlow] = useState<number | null>(null);
+  const [warningIndex, setWarningIndex] = useState(0);
   const [importing, setImporting] = useState(false);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -86,6 +90,35 @@ function App() {
       End: "2032-04-14",
     });
     setBudgets(data.Budgets);
+    const res = await fetch("/v1/cashflow");
+    if (!res.ok) throw new Error();
+    const info: {
+      Planned: {
+        Periods: { Start: string; End: string }[];
+        Days: { Date: string; Closing: number; DebitFirstGap: number }[];
+      };
+    } = await res.json();
+    const day = info.Planned.Days.find(
+      (d) => d.Closing < 0 || d.DebitFirstGap > 0,
+    );
+    setWarningIndex(
+      day
+        ? Math.max(
+            0,
+            info.Planned.Periods.findIndex(
+              (p) => p.Start <= day.Date && day.Date <= p.End,
+            ),
+          )
+        : 0,
+    );
+    setWarning(
+      day
+        ? date(day.Date) +
+            (day.Closing < 0
+              ? "に" + yen(-day.Closing) + "不足する見込みです。"
+              : "は入出金の順序に注意してください。")
+        : "",
+    );
   }
   useEffect(() => {
     refresh().catch(() => setError("予算を取得できませんでした。"));
@@ -160,6 +193,8 @@ function App() {
       setBusy(false);
     }
   }
+  if (flow !== null)
+    return <Cashflow initial={flow} close={() => setFlow(null)} />;
   if (importing)
     return (
       <Intake
@@ -183,11 +218,23 @@ function App() {
       <div className="context">
         <strong>3月15日〜4月14日</strong>
         <span>架空データ・模擬応答</span>
+        <button disabled={busy || !!retry} onClick={() => setFlow(0)}>
+          資金繰り
+        </button>
         <button disabled={busy || !!retry} onClick={() => setImporting(true)}>
           CSV取込
         </button>
       </div>
       <section aria-live="polite">
+        {warning && (
+          <button
+            className="home-warning"
+            disabled={busy || !!retry}
+            onClick={() => setFlow(warningIndex)}
+          >
+            {warning}　詳細 ›
+          </button>
+        )}
         <div className="summary">
           {budgets.map((b) => (
             <div key={b.Category}>

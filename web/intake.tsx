@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { post, final, gap, type Report, yen } from "./api";
+import { post, final, date, type Report, yen } from "./api";
 import "./intake.css";
 
 type Fact = {
@@ -46,7 +46,7 @@ const excluded = (c: Candidate) =>
     ? "残高に反映済み"
     : c.Fact.Confidence === "unknown"
       ? "未確認のため試算対象外"
-      : c.Fact.Date < "2032-03-15" || c.Fact.Date > "2032-04-14"
+      : c.Fact.Date < "2032-03-15" || c.Fact.Date > "2032-09-14"
         ? "期間外のため試算対象外"
         : "";
 const labels = {
@@ -187,8 +187,8 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
         );
         setDone(
           saved.Count +
-            "件を反映しました。4月14日の残高見込みは" +
-            final(saved.Current) +
+            "件を反映しました。9月14日の残高見込みは" +
+            final(saved.Current, "2032-09-14") +
             "です。",
         );
         setReview(undefined);
@@ -223,7 +223,7 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
           相談に戻る
         </button>
       </header>
-      <div className="context">2032年3月15日〜4月14日　・　架空データ専用</div>
+      <div className="context">2032年3月15日〜9月14日　・　架空データ専用</div>
       <section key={review?.ID || done || (batch ? "rows" : "choose")}>
         {done ? (
           <article>
@@ -283,14 +283,28 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
               <tbody>
                 <tr>
                   <th>最大不足額</th>
-                  <td>{yen(gap(review.Before).MaxGap)}</td>
-                  <td>{yen(gap(review.After).MaxGap)}</td>
+                  <td>
+                    {yen(
+                      Math.max(
+                        ...review.Before.Forecast.Periods.map((p) => p.MaxGap),
+                      ),
+                    )}
+                  </td>
+                  <td>
+                    {yen(
+                      Math.max(
+                        ...review.After.Forecast.Periods.map((p) => p.MaxGap),
+                      ),
+                    )}
+                  </td>
                 </tr>
-                <tr>
-                  <th>4月14日残高</th>
-                  <td>{final(review.Before)}</td>
-                  <td>{final(review.After)}</td>
-                </tr>
+                {review.After.Forecast.Periods.map((p) => (
+                  <tr key={p.End}>
+                    <th>{date(p.End)}残高</th>
+                    <td>{final(review.Before, p.End)}</td>
+                    <td>{final(review.After, p.End)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </article>

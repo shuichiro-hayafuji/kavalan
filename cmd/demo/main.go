@@ -20,13 +20,32 @@ const addr = "127.0.0.1:18471"
 func sample() consult.Snapshot {
 	const start, end = "2032-03-15", "2032-04-14"
 	rent := int64(-13800)
-	return consult.Snapshot{Version: "demo", Start: start, End: end, Anchor: 15, Opening: 72900,
+	s := consult.Snapshot{Version: "demo", Start: start, End: "2032-09-14", AsOf: start + "T00:00:00+09:00", BalanceSource: "デモ開始時点", Anchor: 15, Opening: 72900,
 		Facts: []consult.Fact{{ID: "fixed", Category: "固定費", Date: "2032-03-27", Yen: &rent, Confidence: "confirmed"}},
 		Budgets: []consult.Budget{
 			{ID: "food", Category: "食費", Start: start, End: end, Mode: "daily", Limit: 34100},
 			{ID: "home", Category: "日用品", Start: start, End: end, Mode: "dated", Payment: start, Limit: 8500},
 			{ID: "social", Category: "交際費", Start: start, End: end, Mode: "dated", Payment: start, Limit: 21700},
 		}}
+	first, _ := time.Parse(time.DateOnly, start)
+	for month := 1; month < 6; month++ {
+		d := first.AddDate(0, month, 0)
+		salary := int64(81000)
+		id := strconv.Itoa(month)
+		s.Facts = append(s.Facts, consult.Fact{ID: "income" + id, Category: "給与", Date: d.Format(time.DateOnly), Yen: &salary, Confidence: "estimated"}, consult.Fact{ID: "fixed" + id, Category: "固定費", Date: d.AddDate(0, 0, 12).Format(time.DateOnly), Yen: &rent, Confidence: "estimated"})
+		for _, budget := range s.Budgets[:3] {
+			budget.ID += id
+			budget.Start = d.Format(time.DateOnly)
+			budget.End = d.AddDate(0, 1, -1).Format(time.DateOnly)
+			if budget.Payment != "" {
+				budget.Payment = budget.Start
+			}
+			s.Budgets = append(s.Budgets, budget)
+		}
+	}
+	bonus := int64(6000)
+	s.Facts = append(s.Facts, consult.Fact{ID: "pending", Category: "追加収入", Yen: &bonus, Confidence: "unknown"})
+	return s
 }
 
 var amount = regexp.MustCompile("[0-9]+")
@@ -38,7 +57,7 @@ func operation(key string, v any) (string, error) {
 
 func simulate(_ context.Context, t consult.Turn) (string, error) {
 	if len(t.History) == 0 {
-		return operation("Query", consult.Query{Kind: "budgets", Start: t.Start, End: t.End})
+		return operation("Query", consult.Query{Kind: "budgets", Start: t.Start, End: "2032-04-14"})
 	}
 	if len(t.History) == 2 {
 		var report consult.Comparison

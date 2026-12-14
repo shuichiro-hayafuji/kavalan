@@ -41,6 +41,25 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			w.WriteHeader(503)
 			return
 		}
+		if r.URL.Path == "/v1/cashflow" {
+			if r.Method != http.MethodGet {
+				w.Header().Set("Allow", "GET")
+				w.WriteHeader(405)
+				return
+			}
+			if r.URL.RawQuery != "" {
+				w.WriteHeader(400)
+				return
+			}
+			overview, e := b.Snapshot().Cashflow()
+			if e != nil {
+				w.WriteHeader(503)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(overview)
+			return
+		}
 		if !confirm && !start && intake == nil {
 			WithThreads(func(*http.Request) (Snapshot, error) { return b.Snapshot(), nil }, next,
 				func(_ *http.Request, id string) (*Thread, error) { return b.thread(id) }).ServeHTTP(w, r)

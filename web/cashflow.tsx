@@ -1,0 +1,241 @@
+import { useEffect, useState } from "react";
+import { date, yen } from "./api";
+import "./cashflow.css";
+
+type Entry = {
+  Category: string;
+  Confidence: string;
+  Date: string;
+  Source: string;
+  Reason: string;
+  Yen: number | null;
+  Budget: boolean;
+};
+type Day = {
+  Date: string;
+  Closing: number;
+  DebitFirstGap: number;
+  Additional: number;
+};
+type Period = {
+  Start: string;
+  End: string;
+  FirstGap: string;
+  MaxGap: number;
+  WorstDate: string;
+  Additional: number;
+};
+type Report = { Periods: Period[]; Days: Day[] };
+type Overview = {
+  Balance: { Yen: number; AsOf: string };
+  Entries: Entry[];
+  Required: Report;
+  Planned: Report;
+};
+const signed = (n: number | null) =>
+  n === null ? "未確認" : (n > 0 ? "+" : "") + yen(n);
+const md = (s: string) => date(s).replace("月", "/").replace("日", "");
+function Entries({ rows }: { rows: Entry[] }) {
+  return (
+    <>
+      {rows.map((e, i) => (
+        <div className="entry" key={i}>
+          <div>
+            {e.Category}
+            <small>
+              {e.Reason
+                ? (e.Date ? md(e.Date) + "　" : "") + e.Reason
+                : e.Budget
+                  ? "予算"
+                  : e.Confidence === "confirmed"
+                    ? "確定"
+                    : "見込み"}
+              {e.Source && " ・ " + e.Source}
+            </small>
+          </div>
+          <b>{signed(e.Yen)}</b>
+        </div>
+      ))}
+    </>
+  );
+}
+export function Cashflow({
+  close,
+  initial,
+}: {
+  close: () => void;
+  initial: number;
+}) {
+  const [data, set] = useState<Overview>();
+  const [error, fail] = useState(false);
+  const [planned, toggle] = useState(true);
+  const [index, select] = useState(initial);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch("/v1/cashflow", { signal: ctrl.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error();
+        return r.json();
+      })
+      .then(set)
+      .catch(() => {
+        if (!ctrl.signal.aborted) fail(true);
+      });
+    return () => ctrl.abort();
+  }, []);
+  const report = planned ? data?.Planned : data?.Required;
+  const p = report?.Periods[index];
+  const days =
+    report && p
+      ? report.Days.filter((d) => d.Date >= p.Start && d.Date <= p.End)
+      : [];
+  const all = data?.Entries.filter((e) => planned || !e.Budget) ?? [];
+  const excluded = all.filter((e) => e.Reason);
+  const end = days.at(-1);
+  const due = days.filter((d) => d.Additional > 0);
+  const risks = days.filter((d) => d.DebitFirstGap > 0);
+  const start = report?.Days.findIndex((d) => d.Date === p?.Start) ?? 0;
+  const opening =
+    start === 0 ? data?.Balance.Yen : report!.Days[start - 1].Closing;
+  return (
+    <main className="flow">
+      <header>
+        <div>
+          <small>KAVALAN　/　DEMO</small>
+          <h1>資金繰り</h1>
+        </div>
+        <button onClick={close}>相談に戻る</button>
+      </header>
+      <div className="context">
+        <strong>2032年 ・ 架空データ</strong>
+        <span>毎月15日から翌月14日</span>
+      </div>
+      {!data || !report || !p || !end ? (
+        <section>
+          {error ? "資金繰りを取得できませんでした。" : "読み込み中…"}
+        </section>
+      ) : (
+        <>
+          <div className="mode">
+            {[false, true].map((v) => (
+              <button
+                key={String(v)}
+                aria-pressed={v === planned}
+                onClick={() => toggle(v)}
+              >
+                {v ? "予算込み" : "必須支出のみ"}
+              </button>
+            ))}
+          </div>
+          <div className="period">
+            <button
+              aria-label="前の期間"
+              disabled={!index}
+              onClick={() => select(index - 1)}
+            >
+              ‹
+            </button>
+            <strong>
+              {date(p.Start)}〜{date(p.End)}
+            </strong>
+            <button
+              aria-label="次の期間"
+              disabled={index + 1 === report.Periods.length}
+              onClick={() => select(index + 1)}
+            >
+              ›
+            </button>
+          </div>
+          <section key={index + String(planned)}>
+            <div className="overview">
+              <small>期末の残高見込み</small>
+              <h2 className={end.Closing < 0 ? "loss" : ""}>
+                {yen(end.Closing)}
+              </h2>
+              <div className="entry">
+                最初の不足日<b>{date(p.FirstGap)}</b>
+              </div>
+              <div className="entry">
+                最大不足額
+                <b>
+                  {yen(p.MaxGap)}
+                  {p.WorstDate && "（" + date(p.WorstDate) + "）"}
+                </b>
+              </div>
+              <small>期首残高 {yen(opening!)} ・ 補填前の見通し</small>
+            </div>
+            {risks.length > 0 && (
+              <div className="risk" role="status">
+                <b>入出金の順序に注意</b>
+                {risks.map((d) => (
+                  <p key={d.Date}>
+                    {date(d.Date)}は出金が先だと最大{yen(d.DebitFirstGap)}
+                    不足します。
+                  </p>
+                ))}
+                <small>補填前の残高で計算しています。</small>
+              </div>
+            )}
+            <details className="due" open={due.length > 0}>
+              <summary>追加で必要な手取り　{yen(p.Additional)}</summary>
+              <p>
+                各日までに追加で必要な金額です。すでに示した不足分は重ねて数えません。
+              </p>
+              {due.map((d) => (
+                <div className="entry" key={d.Date}>
+                  {date(d.Date)}までに<b>{yen(d.Additional)}</b>
+                </div>
+              ))}
+              {due.length > 0 && (
+                <small>
+                  同日の出金が先になる場合は、前もって入金してください。
+                </small>
+              )}
+            </details>
+            {excluded.length > 0 && (
+              <details>
+                <summary>
+                  日別残高に含めていない項目（全期間 {excluded.length}件）
+                </summary>
+                <Entries rows={excluded} />
+              </details>
+            )}
+            <h2>日ごとの残高</h2>
+            {days.map((d, i) => {
+              const entries = all.filter((e) => e.Date === d.Date && !e.Reason);
+              const before = i === 0 ? opening! : days[i - 1].Closing;
+              return (
+                <details key={d.Date}>
+                  <summary>
+                    <span>
+                      {md(d.Date)}　<small>{entries.length}件</small>
+                    </span>
+                    <span className={d.Closing < 0 ? "loss" : ""}>
+                      {yen(d.Closing)}
+                    </span>
+                  </summary>
+                  {d.DebitFirstGap > 0 && (
+                    <p className="loss">
+                      出金が先なら一時的に{yen(d.DebitFirstGap)}
+                      不足する可能性があります。
+                    </p>
+                  )}
+                  <div className="entry">
+                    開始時点<b>{yen(before)}</b>
+                  </div>
+                  <Entries rows={entries} />
+                  <div className="entry">
+                    日末残高<b>{yen(d.Closing)}</b>
+                  </div>
+                </details>
+              );
+            })}
+            <small>
+              基準日時　{data.Balance.AsOf}　{yen(data.Balance.Yen)}
+            </small>
+          </section>
+        </>
+      )}
+    </main>
+  );
+}
