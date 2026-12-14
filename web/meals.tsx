@@ -195,28 +195,38 @@ export function Meals({
     </p>
   );
   const used = new Set(lots.map((l) => l.PurchaseID));
-  const matches = (ledger?.Purchases ?? [])
-    .filter((p) => p.Use === bought && p.Amount === Number(amount))
-    .map((p, i) => {
-      const key = ledger?.Linked?.[p.PaymentID] ?? p.PaymentID;
-      const payment =
-        ledger?.Automatic[key] ?? ledger?.Payments?.find((f) => f.ID === key);
-      const category =
-        ledger?.Budgets.find((b) => b.ID === p.BudgetID)?.Category ??
-        "費目未確認";
-      const detail = payment
-        ? payment.Date +
-          " " +
-          payment.Category +
-          (payment.Confidence === "confirmed" ? "（確定）" : "（見込み）")
-        : "決済日未確認";
-      const label = [
-        "候補" + (i + 1) + "　" + p.Label + " " + yen(p.Amount),
-        category + " ・ " + (methodLabels[p.Method] ?? "支払方法未確認"),
-        detail,
-      ].join("\n");
-      return { id: p.ID, label, used: used.has(p.ID) };
-    });
+  const [attachment, setAttachment] = useState<{ lot: Lot; label: string }>();
+  const eatenItems = new Set(day?.Meals.map((m) => m.ItemID));
+  const savedLots = lots.filter(
+    (lot) =>
+      lot.Bought === date || lot.Items.some((item) => eatenItems.has(item.ID)),
+  );
+  const choices = (use: string, total?: number) =>
+    (ledger?.Purchases ?? [])
+      .filter(
+        (p) => p.Use === use && (total === undefined || p.Amount === total),
+      )
+      .map((p, i) => {
+        const key = ledger?.Linked?.[p.PaymentID] ?? p.PaymentID;
+        const payment =
+          ledger?.Automatic[key] ?? ledger?.Payments?.find((f) => f.ID === key);
+        const category =
+          ledger?.Budgets.find((b) => b.ID === p.BudgetID)?.Category ??
+          "費目未確認";
+        const detail = payment
+          ? payment.Date +
+            " " +
+            payment.Category +
+            (payment.Confidence === "confirmed" ? "（確定）" : "（見込み）")
+          : "決済日未確認";
+        const label = [
+          "候補" + (i + 1) + "　" + p.Label + " " + yen(p.Amount),
+          category + " ・ " + (methodLabels[p.Method] ?? "支払方法未確認"),
+          detail,
+        ].join("\n");
+        return { id: p.ID, label, used: used.has(p.ID) };
+      });
+  const matches = choices(bought, Number(amount));
   const linked = matches.find((p) => p.id === existing && !p.used);
   const paid = mode === "new" && !!amount && !mealOnly;
   const chosen = foods.find((f) => f.ID === selected);
@@ -292,6 +302,19 @@ export function Meals({
     } finally {
       lock(false);
     }
+  }
+  async function attach(lot: Lot, purchase: { id: string; label: string }) {
+    if (!week || match.active) return;
+    const result = await post<Review>("facts/review", {
+      Version: week.Version,
+      Food: { Link: { LotID: lot.ID, PurchaseID: purchase.id } },
+    });
+    if (!result.ID) {
+      warn("購入を確認できません。最新の候補を確認してください。");
+      return;
+    }
+    setAttachment({ lot, label: purchase.label });
+    setReview(result);
   }
   async function preview(remove?: Meal) {
     if (!week) return;
@@ -372,6 +395,7 @@ export function Meals({
     if (review) await post("facts/discard", { ID: review.ID });
     setReview(undefined);
     setRemoval(undefined);
+    setAttachment(undefined);
   }
   async function confirm() {
     if (!review) return;
@@ -386,8 +410,11 @@ export function Meals({
     setOp("");
     setReview(undefined);
     setRemoval(undefined);
-    reset();
-    setMode("new");
+    setAttachment(undefined);
+    if (!attachment) {
+      reset();
+      setMode("new");
+    }
     setWeek(undefined);
     reload((x) => x + 1);
   }
@@ -417,7 +444,19 @@ export function Meals({
         ) : review ? (
           <article>
             <h2>反映前の確認</h2>
-            {removal ? (
+            {attachment ? (
+              <>
+                <h2>購入との関連付け</h2>
+                <p>
+                  {attachment.lot.Bought}　{attachment.lot.Clock}　
+                  {attachment.lot.Items.map((i) => i.Name).join("・")}
+                </p>
+                <p className="receipt-choice">{attachment.label}</p>
+                <p>
+                  この購入と食品を関連付けます。支出の追加はありません。食事の記録と写真はそのまま残ります。
+                </p>
+              </>
+            ) : removal ? (
               <p>
                 {removal.Date} {removal.Slot}
                 の記録を取り消します。購入は残ります。
@@ -511,6 +550,58 @@ export function Meals({
               {week.Start}〜{week.End}　{summary(week)}
             </small>
             {day.Missing?.length && <p>未記録　{day.Missing.join("・")}</p>}
+            {savedLots.length > 0 && (
+              <article>
+                <h2>保存した食品と購入</h2>
+                {savedLots.map((lot) => {
+                  const options = choices(lot.Bought);
+                  const selected = options.find((p) => p.id === lot.PurchaseID);
+                  return (
+                    <details key={lot.ID}>
+                      <summary>
+                        {lot.Bought}　{lot.Clock}　
+                        {lot.Items.map((i) => i.Name).join("・")}
+                      </summary>
+                      {lot.PhotoID && (
+                        <details>
+                          <summary>レシートを確認</summary>
+                          <img
+                            src={"/v1/day?photo=" + lot.PhotoID}
+                            alt="元のレシート"
+                          />
+                        </details>
+                      )}
+                      {lot.PurchaseID ? (
+                        <p className="receipt-choice">
+                          関連付け済み
+                          <br />
+                          {selected?.label ?? "購入情報を確認できません。"}
+                        </p>
+                      ) : options.length ? (
+                        <fieldset disabled={busy || match.active}>
+                          <legend>
+                            購入日が同じ候補です。金額と支払元を確認して選んでください。
+                          </legend>
+                          {options.map((p) => (
+                            <button
+                              className="receipt-choice"
+                              key={p.id}
+                              disabled={p.used}
+                              onClick={() => run(() => attach(lot, p))}
+                            >
+                              {p.label}
+                              {p.used ? "\n食事に関連付け済み" : ""}
+                            </button>
+                          ))}
+                        </fieldset>
+                      ) : (
+                        <p>この日の購入は未登録です。</p>
+                      )}
+                    </details>
+                  );
+                })}
+              </article>
+            )}
             {day.Meals.map((m) => {
               const item = foods.find((f) => f.ID === m.ItemID);
               return (

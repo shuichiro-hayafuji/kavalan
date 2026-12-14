@@ -192,6 +192,33 @@ struct ReceiptCheck {
     precondition(
       final.Purchases?.count == (initial.Purchases?.count ?? 0) + 1
         && final.Purchases?.first { $0.ID == draft.id }?.Amount == 400)
+    var separate = MealDraft(date: f.date(from: date)!)
+    separate.items = [FoodDraft(name: "追加の食品", kcal: "100")]
+    separate.total = "180"
+    separate.mealOnly = true
+    separate.eaten = next.eaten
+    let item = separate.items[0].id
+    try await commit(separate.build(done, final))
+    let mealOnly: MealWeek = try await API.request(path)
+    let basket: Basket = try await API.request("purchases")
+    precondition(mealOnly.Remaining[item] == 0 && basket.Purchases?.count == final.Purchases?.count)
+    separate.mealOnly = false
+    let payment = try separate.build(mealOnly, basket).Purchase!
+    try await commit(
+      MealRequest(Version: mealOnly.Version, Food: .init(Lot: nil, Meals: []), Purchase: payment))
+    let waiting: MealWeek = try await API.request(path)
+    let updated: Basket = try await API.request("purchases")
+    let choice = updated.choices(use: date, amount: nil, week: waiting).first {
+      $0.id == separate.id && !$0.used
+    }!
+    try await commit(.link(waiting.lot(for: item)!, choice, version: waiting.Version))
+    let attached: MealWeek = try await API.request(path)
+    let result: Basket = try await API.request("purchases")
+    precondition(
+      attached.lot(for: item)?.PurchaseID == separate.id && attached.Remaining[item] == 0)
+    precondition(
+      attached.Kcal == waiting.Kcal && result.Purchases?.count == updated.Purchases?.count)
+    precondition(result.Budgets.map(\.Spent) == updated.Budgets.map(\.Spent))
     print("demo OK")
   }
 }

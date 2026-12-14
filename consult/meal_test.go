@@ -253,3 +253,59 @@ func TestReceiptChoiceSameDaySameAmount(t *testing.T) {
 		t.Fatal("distinct purchase")
 	}
 }
+
+func TestLatePurchaseLink(t *testing.T) {
+	b := spendingBook(t)
+	photo := receiptImage(t)
+	if _, e := b.SaveDay(DayChange{Date: "2032-02-13", OperationID: "photo", Photo: photo}); e != nil {
+		t.Fatal(e)
+	}
+	food := lunch(sum(photo))
+	p := food.Purchase
+	food.Purchase = nil
+	food.Food.Lot.PurchaseID = ""
+	food.Food.Lot.Prices = map[string]int64{"bread": 12}
+	food.Food.Meals = append(food.Food.Meals, Meal{"m2", "bread", "2032-02-14", "朝", 500, false}, Meal{"m3", "cake", "2032-02-14", "夜", 1000, false})
+	mealCommit(t, b, food)
+	mealCommit(t, b, Intake{Purchase: p})
+	other := Purchase{ID: "other", BudgetID: "f", Use: "2032-02-14", Method: "card", PaymentID: "purchase/other", Label: "翌日", Amount: 11}
+	mealCommit(t, b, Intake{Purchase: &PurchaseChange{Purchase: other, PaymentDate: "2032-02-16"}})
+	before := b.Snapshot()
+	link := func(lot, purchase string) Intake {
+		return Intake{Version: before.Version, Food: &FoodChange{Link: &FoodLink{lot, purchase}}}
+	}
+	in := link("lot", "lunch")
+	mixed := link("lot", "lunch")
+	mixed.Food.Remove = []string{"m1"}
+	together := link("lot", "lunch")
+	together.Purchase = p
+	forged := before.Food.Lots[0]
+	forged.PurchaseID = "lunch"
+	for _, bad := range []Intake{mixed, together, link("lot", ""), link("lot", "missing"), link("lot", "other"), link("none", "lunch"), {Version: before.Version, Food: &FoodChange{Lot: &forged}}} {
+		if _, e := b.ReviewFacts(bad); !errors.Is(e, ErrCandidate) {
+			t.Fatal("invalid link", e)
+		}
+	}
+	r, e := b.ReviewFacts(in)
+	if e != nil || r.ID == "" || !reflect.DeepEqual(r.Before, r.After) {
+		t.Fatal(e)
+	}
+	b.Discard(r.ID)
+	if !reflect.DeepEqual(before, b.Snapshot()) {
+		t.Fatal("changed before confirmation")
+	}
+	mealCommit(t, b, in)
+	if _, e := b.ReviewFacts(in); !errors.Is(e, ErrStale) {
+		t.Fatal(e)
+	}
+	after := b.Snapshot()
+	in.Version = after.Version
+	if _, e := b.ReviewFacts(in); !errors.Is(e, ErrCandidate) {
+		t.Fatal("reused link", e)
+	}
+	before.Version = after.Version
+	before.Food.Lots[0].PurchaseID = "lunch"
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("only the purchase reference may change")
+	}
+}

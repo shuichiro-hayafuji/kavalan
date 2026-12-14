@@ -110,6 +110,13 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	}
 	out := clone(s)
 	rev := Review{Version: s.Version, BeforeBalance: basis(s), Before: old.Current}
+	if in.Food != nil && in.Food.Link != nil {
+		if err := out.linkFood(in); err != nil {
+			return Review{}, Snapshot{}, 0, err
+		}
+		rev.AfterBalance, rev.After = rev.BeforeBalance, rev.Before
+		return rev, out, 1, nil
+	}
 	if balance := in.Balance; balance != nil {
 		if balance.Yen == nil || balance.AsOf == "" || strings.TrimSpace(balance.Source) == "" {
 			return Review{}, Snapshot{}, 0, ErrCandidate

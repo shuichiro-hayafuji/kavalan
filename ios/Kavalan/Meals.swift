@@ -83,7 +83,9 @@ struct Basket: Decodable {
   func choices(use: String, amount: Int?, week: MealWeek) -> [Choice] {
     let used = Set((week.Lots ?? []).map(\.PurchaseID))
     let methods = ["debit": "即時払い", "card": "カード引落", "charge": "チャージ", "atm": "ATM出金"]
-    let candidates = (Purchases ?? []).filter { $0.Use == use && $0.Amount == amount }
+    let candidates = (Purchases ?? []).filter {
+      $0.Use == use && (amount == nil || $0.Amount == amount)
+    }
     return candidates.enumerated().map { index, p in
       let id = Linked?[p.PaymentID] ?? p.PaymentID
       let payment = Automatic[id] ?? Payments?.first { $0.ID == id }
@@ -101,9 +103,16 @@ struct Basket: Decodable {
   }
 }
 struct MealRequest: Encodable {
+  struct Link: Encodable { let LotID, PurchaseID: String }
   struct Change: Encodable {
+    var Link: MealRequest.Link? = nil
     let Lot: FoodLot?
     let Meals: [Serving]
+  }
+  static func link(_ lot: FoodLot, _ choice: Basket.Choice, version: String) -> MealRequest {
+    let ref = Link(LotID: lot.ID, PurchaseID: choice.id)
+    return MealRequest(
+      Version: version, Food: Change(Link: ref, Lot: nil, Meals: []), Purchase: nil)
   }
   struct Payment: Encodable {
     let Purchase: Basket.Purchase
@@ -186,7 +195,8 @@ struct MealDraft {
     }
   }
   func matches(_ basket: Basket, _ week: MealWeek) -> [Basket.Choice] {
-    basket.choices(use: stamp(bought), amount: Int(total), week: week)
+    guard let amount = Int(total) else { return [] }
+    return basket.choices(use: stamp(bought), amount: amount, week: week)
   }
   func build(_ week: MealWeek, _ basket: Basket) throws -> MealRequest {
     guard week.Version == basket.Version else { throw API.Issue("記録が更新されました。開き直してください。") }

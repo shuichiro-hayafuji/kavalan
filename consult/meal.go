@@ -28,7 +28,11 @@ type Meal struct {
 	Skipped                bool
 }
 type PaymentRef struct{ Kind, Source, ID string }
+
+// FoodLink は保存済みの食品と購入だけを参照する。写真や食べた量は再送しない。
+type FoodLink struct{ LotID, PurchaseID string }
 type FoodChange struct {
+	Link      *FoodLink
 	Reference *PaymentRef
 	Lot       *Lot
 	Meals     []Meal
@@ -149,6 +153,22 @@ func (s Snapshot) stock() (map[string]Food, map[string]int64, error) {
 	return items, remaining, nil
 }
 
+func (s *Snapshot) linkFood(in Intake) error {
+	f := in.Food
+	link := f.Link
+	if link.LotID == "" || link.PurchaseID == "" || f.Lot != nil || f.Reference != nil || len(f.Meals)+len(f.Remove) > 0 || in.Balance != nil || in.Policy != nil || in.Purchase != nil || len(in.Decisions)+len(in.Rows) > 0 {
+		return ErrCandidate
+	}
+	i := slices.IndexFunc(s.Food.Lots, func(l Lot) bool { return l.ID == link.LotID })
+	if i < 0 || s.Food.Lots[i].PurchaseID != "" {
+		return ErrCandidate
+	}
+	s.Food.Lots[i].PurchaseID = link.PurchaseID
+	// 購入日の一致と他の食品への二重の関連付けは通常の登録と同じ基準で確認する。
+	_, _, err := s.stock()
+	return err
+}
+
 func (s *Snapshot) applyFood(in FoodChange) (int, error) {
 	before := s.Food.clone()
 	if len(in.Meals)+len(in.Remove) > 200 {
@@ -160,7 +180,7 @@ func (s *Snapshot) applyFood(in FoodChange) (int, error) {
 			s.Food.Lots = append(s.Food.Lots, *l)
 		} else {
 			old := s.Food.Lots[ix]
-			if old.PhotoID != "" && old.PhotoID != l.PhotoID || old.PurchaseID != "" && old.PurchaseID != l.PurchaseID {
+			if old.PhotoID != "" && old.PhotoID != l.PhotoID || old.PurchaseID != l.PurchaseID {
 				return 0, ErrCandidate
 			}
 			s.Food.Lots[ix] = *l

@@ -44,6 +44,7 @@ struct MealScreen: View {
               Text(note).font(.footnote)
             }
           }
+          if !saved || linked != nil { purchaseLinks(week, basket) }
           if let linked {
             Section(linked.Bought + " " + linked.Clock) {
               ForEach(linked.Items, id: \.ID) { item in
@@ -62,7 +63,7 @@ struct MealScreen: View {
           VStack(spacing: 6) {
             if busy { ProgressView() }
             if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
-            if !busy && !saved && week != nil {
+            if !busy && (!saved || review != nil) && week != nil {
               Button(action: { Task { await submit() } }) {
                 Text(pending != nil ? "保存結果を確認" : review?.ID.isEmpty == false ? "記録を保存" : "反映結果を確認")
                   .frame(maxWidth: .infinity)
@@ -125,6 +126,43 @@ struct MealScreen: View {
               if !lot.PhotoID.isEmpty {
                 Button("元のレシートを開く") {
                   viewing = URL(string: API.endpoint + "?photo=" + lot.PhotoID)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  @ViewBuilder func purchaseLinks(_ week: MealWeek, _ basket: Basket) -> some View {
+    let day = stamp(route.date)
+    let eaten = Set(week.Days.first { $0.Date == day }?.Meals.map(\.ItemID) ?? [])
+    let lots = (week.Lots ?? []).filter { lot in
+      route.photo.isEmpty
+        ? lot.Bought == day || lot.Items.contains { eaten.contains($0.ID) }
+        : lot.PhotoID == route.photo
+    }
+    if !lots.isEmpty {
+      Section("保存した食品と購入") {
+        ForEach(lots, id: \.ID) { lot in
+          DisclosureGroup(lot.Bought + "　" + lot.Items.map(\.Name).joined(separator: "・")) {
+            let choices = basket.choices(use: lot.Bought, amount: nil, week: week)
+            if !lot.PhotoID.isEmpty {
+              Button("レシートを確認") { viewing = URL(string: API.endpoint + "?photo=" + lot.PhotoID) }
+            }
+            if !lot.PurchaseID.isEmpty {
+              Text("関連付け済み")
+              Text(choices.first { $0.id == lot.PurchaseID }?.label ?? "購入情報を確認できません。")
+            } else {
+              Text("購入日が同じ候補です。金額と支払元を確認して選んでください。").font(.footnote)
+              if choices.isEmpty { Text("この日の購入は未登録です。") }
+              ForEach(choices) { choice in
+                if choice.used {
+                  Text(choice.label + "\n食事に関連付け済み").foregroundStyle(.secondary)
+                } else {
+                  Button(choice.label) {
+                    Task { await submit(.link(lot, choice, version: week.Version)) }
+                  }.buttonStyle(.borderless)
                 }
               }
             }
@@ -277,7 +315,19 @@ struct MealScreen: View {
     }
   }
   @ViewBuilder func confirmation(_ request: MealRequest, _ review: MealReview) -> some View {
-    if let pairs = review.Pairs, !pairs.isEmpty {
+    if let link = request.Food.Link, let week, let basket,
+      let lot = week.Lots?.first(where: { $0.ID == link.LotID })
+    {
+      Section("購入との関連付け") {
+        Text(lot.Bought + " " + lot.Clock)
+        Text(lot.Items.map(\.Name).joined(separator: "・"))
+        Text(
+          basket.choices(use: lot.Bought, amount: nil, week: week).first {
+            $0.id == link.PurchaseID
+          }?.label ?? "")
+        Text("この購入と食品を関連付けます。支出の追加はありません。食事の記録と写真はそのまま残ります。")
+      }
+    } else if let pairs = review.Pairs, !pairs.isEmpty {
       Section("同じ支払いですか？") {
         ForEach(pairs.indices, id: \.self) { i in
           let pair = pairs[i]
@@ -385,7 +435,7 @@ struct MealScreen: View {
       if close { dismiss() }
     } catch { warning = error.localizedDescription }
   }
-  func submit() async {
+  func submit(_ link: MealRequest? = nil) async {
     guard let week, let basket, !busy else { return }
     busy = true
     defer { busy = false }
@@ -397,20 +447,27 @@ struct MealScreen: View {
           ?? Confirmation(ID: review.ID, Version: review.Version, OperationID: UUID().uuidString)
         pending = token
         let _: Ack = try await API.request("facts/confirm", body: JSONEncoder().encode(token))
+        let attached = request?.Food.Link != nil
         pending = nil
         self.review = nil
         request = nil
         saved = true
-        note = "記録を保存しました。"
+        note = attached ? "購入に関連付けました。支出の追加はありません。" : "記録を保存しました。"
+        if attached { draft.eaten = route.date }
         do {
           self.week = try await API.request("meals?date=" + stamp(draft.eaten))
+          if attached {
+            self.linked = self.week?.Lots?.first {
+              !$0.PhotoID.isEmpty && $0.PhotoID == route.photo
+            }
+          }
         } catch {
           self.week = nil
           warning = "保存済みです。最新の集計を取得できませんでした。"
         }
         return
       }
-      var payload = try request ?? draft.build(week, basket)
+      var payload = try link ?? request ?? draft.build(week, basket)
       if let pairs = review?.Pairs {
         guard pairs.indices.allSatisfy({ !(decisions[$0] ?? "").isEmpty }) else {
           throw API.Issue("すべての照合結果を選んでください。")
