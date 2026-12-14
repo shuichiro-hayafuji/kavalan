@@ -11,6 +11,7 @@ type Entry = {
   Reason: string;
   Yen: number | null;
   Budget: boolean;
+  Mode?: string;
 };
 type Day = {
   Date: string;
@@ -36,7 +37,18 @@ type BalanceDay = {
   RequiredRisk?: number;
   PlannedRisk?: number;
 };
+type Impact = {
+  RequiredOpening: number;
+  PlannedOpening: number;
+  Income: number;
+  Expense: number;
+  Allocation: number;
+  BeforeAllocation: number;
+  RequiredPrior: number;
+  PlannedPrior: number;
+};
 type Overview = {
+  Impact: Record<string, Impact>;
   Anchor: number;
   EstimatedIncome: Income[] | null;
   MonthEnds: BalanceDay[] | null;
@@ -63,7 +75,11 @@ function Entries({ rows }: { rows: Entry[] }) {
               {e.Reason
                 ? (e.Date ? md(e.Date) + "　" : "") + e.Reason
                 : e.Budget
-                  ? "予算"
+                  ? e.Mode === "daily"
+                    ? "予算 ・ 日割り"
+                    : e.Mode === "dated"
+                      ? "予算 ・ 一括"
+                      : "予算"
                   : e.Confidence === "confirmed"
                     ? "確定"
                     : "見込み"}
@@ -74,6 +90,73 @@ function Entries({ rows }: { rows: Entry[] }) {
         </div>
       ))}
     </>
+  );
+}
+function DayBreakdown({
+  data,
+  day,
+  planned,
+  entries,
+  excluded,
+}: {
+  data: Overview;
+  day: Day;
+  planned: boolean;
+  entries: Entry[];
+  excluded: Entry[];
+}) {
+  const impact = data.Impact[day.Date];
+  const prior = planned ? impact.PlannedPrior : impact.RequiredPrior;
+  const row = (label: string, value: number) => (
+    <div className="entry">
+      {label}
+      <b>{yen(value)}</b>
+    </div>
+  );
+  return (
+    <div className="day-impact">
+      {row(
+        day.Date === data.Required.Days[0].Date ? "基準残高" : "前日末残高",
+        planned ? impact.PlannedOpening : impact.RequiredOpening,
+      )}
+      {row("当日の入金", impact.Income)}
+      {row("当日の必須支出", impact.Expense)}
+      <div className="lines">
+        <Entries rows={entries.filter((e) => !e.Budget)} />
+      </div>
+      {planned && (
+        <>
+          {row("当日予算を引く前", impact.BeforeAllocation)}
+          {row("当日の予算合計", impact.Allocation)}
+          <div className="lines">
+            <Entries rows={entries.filter((e) => e.Budget)} />
+          </div>
+        </>
+      )}
+      {row("日末残高", day.Closing)}
+      {day.Closing < 0 && (
+        <div className="shortfall">
+          {row("日末の不足額", -day.Closing)}
+          {row("前日までの必要額累計", prior)}
+          {row("この日までの追加手取り", day.Additional)}
+          <small>
+            前日までの必要額をすべて補えたと仮定し、さらに必要な分を示しています。入金予定には加えていません。
+          </small>
+        </div>
+      )}
+      {day.DebitFirstGap > 0 && (
+        <p className="loss">
+          出金が先なら、補填前に一時的に{yen(day.DebitFirstGap)}
+          不足する可能性があります。
+        </p>
+      )}
+      {excluded.length > 0 && (
+        <>
+          <p>当日の計算対象外</p>
+          <Entries rows={excluded} />
+        </>
+      )}
+    </div>
   );
 }
 export function Cashflow({
@@ -109,12 +192,27 @@ export function Cashflow({
       : [];
   const all = data?.Entries.filter((e) => planned || !e.Budget) ?? [];
   const excluded = all.filter((e) => e.Reason);
+  const byDate = new Map<string, Entry[]>();
+  for (const e of all) {
+    const list = byDate.get(e.Date) ?? [];
+    list.push(e);
+    byDate.set(e.Date, list);
+  }
   const end = days.at(-1);
   const due = days.filter((d) => d.Additional > 0);
   const risks = days.filter((d) => d.DebitFirstGap > 0);
-  const start = report?.Days.findIndex((d) => d.Date === p?.Start) ?? 0;
-  const opening =
-    start === 0 ? data?.Balance.Yen : report!.Days[start - 1].Closing;
+  const first = p ? data?.Impact[p.Start] : undefined;
+  const opening = planned ? first?.PlannedOpening : first?.RequiredOpening;
+  const breakdown = (day: Day) =>
+    data && (
+      <DayBreakdown
+        data={data}
+        day={day}
+        planned={planned}
+        entries={(byDate.get(day.Date) ?? []).filter((e) => !e.Reason)}
+        excluded={(byDate.get(day.Date) ?? []).filter((e) => e.Reason)}
+      />
+    );
   if (funding && data)
     return (
       <FundingEditor
@@ -215,9 +313,13 @@ export function Cashflow({
                 各日までに追加で必要な金額です。すでに示した不足分は重ねて数えません。
               </p>
               {due.map((d) => (
-                <div className="entry" key={d.Date}>
-                  {date(d.Date)}までに<b>{yen(d.Additional)}</b>
-                </div>
+                <details key={d.Date} className="deadline">
+                  <summary>
+                    <span>{date(d.Date)}までに</span>
+                    <span>{yen(d.Additional)}</span>
+                  </summary>
+                  {breakdown(d)}
+                </details>
               ))}
               {due.length > 0 && (
                 <small>
@@ -234,9 +336,10 @@ export function Cashflow({
               </details>
             )}
             <h2>日ごとの残高</h2>
-            {days.map((d, i) => {
-              const entries = all.filter((e) => e.Date === d.Date && !e.Reason);
-              const before = i === 0 ? opening! : days[i - 1].Closing;
+            {days.map((d) => {
+              const entries = (byDate.get(d.Date) ?? []).filter(
+                (e) => !e.Reason,
+              );
               return (
                 <details key={d.Date}>
                   <summary>
@@ -247,19 +350,7 @@ export function Cashflow({
                       {yen(d.Closing)}
                     </span>
                   </summary>
-                  {d.DebitFirstGap > 0 && (
-                    <p className="loss">
-                      出金が先なら一時的に{yen(d.DebitFirstGap)}
-                      不足する可能性があります。
-                    </p>
-                  )}
-                  <div className="entry">
-                    開始時点<b>{yen(before)}</b>
-                  </div>
-                  <Entries rows={entries} />
-                  <div className="entry">
-                    日末残高<b>{yen(d.Closing)}</b>
-                  </div>
+                  {breakdown(d)}
                 </details>
               );
             })}

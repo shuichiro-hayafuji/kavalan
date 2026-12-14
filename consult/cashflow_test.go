@@ -124,3 +124,76 @@ func TestPaydayAndAnchorAreIndependent(t *testing.T) {
 		t.Fatal(o.PeriodEnds, e)
 	}
 }
+
+func TestDailyImpactAcrossPeriods(t *testing.T) {
+	s := fundingFixture()
+	s.Budgets = append(s.Budgets, Budget{"food", "食費", s.Start, "2032-02-15", 11, 1, "daily", ""})
+	s.Facts = append(s.Facts, Fact{"due", "必須支出", "2032-02-15", yen(-14), "confirmed"}, Fact{"unchecked", "見込外", "2032-02-15", yen(-100), "unknown"})
+	data, e := s.Cashflow()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(data.Impact) != len(data.Planned.Days) {
+		t.Fatal("missing days")
+	}
+	first := data.Impact[s.Start]
+	if first.PlannedOpening != 10 || first.Allocation != -24 || first.BeforeAllocation != 10 || first.PlannedPrior != 0 {
+		t.Fatal(first)
+	}
+	if data.Impact["2032-02-14"].Allocation != -3 || data.Impact["2032-02-14"].PlannedPrior != 14 {
+		t.Fatal("daily remainder or prior")
+	}
+	next := data.Impact["2032-02-15"]
+	if next.PlannedOpening != -17 || next.RequiredOpening != 10 || next.PlannedPrior != 17 || next.RequiredPrior != 0 || next.Income != 6 || next.Expense != -14 || next.BeforeAllocation != -25 || next.Allocation != -3 {
+		t.Fatal(next)
+	}
+	// 入金前の不足には、前日分・当日の必須支出・当日の食費をすべて含める。
+	if d := data.Planned.Days[2]; d.Closing != -28 || d.Additional != 11 || d.DebitFirstGap != 17+14+3 {
+		t.Fatal(d)
+	}
+	if data.Required.Days[2].Additional != 0 || data.Required.Days[2].DebitFirstGap != 4 {
+		t.Fatal("intraday risk became deadline")
+	}
+	var modes []string
+	for _, row := range data.Entries {
+		if row.Date == s.Start && row.Budget {
+			modes = append(modes, row.Mode)
+		}
+	}
+	if !reflect.DeepEqual(modes, []string{"dated", "daily"}) {
+		t.Fatal(modes)
+	}
+	var prior, required int64
+	for i, p := range data.Planned.Days {
+		r := data.Required.Days[i]
+		d := data.Impact[p.Date]
+		if d.RequiredOpening+d.Expense+d.Income != r.Closing || d.PlannedOpening+d.Expense+d.Income != d.BeforeAllocation || d.BeforeAllocation+d.Allocation != p.Closing {
+			t.Fatal("balance", p.Date, d)
+		}
+		if d.PlannedPrior != prior || d.RequiredPrior != required || p.Additional != max(0, -p.Closing-prior) || r.Additional != max(0, -r.Closing-required) {
+			t.Fatal("funding", p.Date, d)
+		}
+		required += r.Additional
+		prior += p.Additional
+	}
+	if required != data.RequiredFunding.Total || prior != data.PlannedFunding.Total {
+		t.Fatal("funding totals")
+	}
+}
+
+func TestDailyImpactAfterRebase(t *testing.T) {
+	s := evidenceFixture(t)
+	s.ForecastStart = "2032-02-14"
+	s.AsOf = "2032-02-14T10:00:00+09:00"
+	s.Budgets = []Budget{{"food", "食費", s.Start, s.End, 11, 1, "daily", ""}, {"home", "日用品", s.Start, s.End, 5, 2, "dated", s.Start}, {"u", "未定", s.Start, s.End, 7, 0, "unknown", ""}}
+	data, e := s.Cashflow()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(data.Impact) != 3 || data.Impact[s.ForecastStart].Allocation != -7 || data.Impact[s.ForecastStart].Income != 0 || data.Impact[s.ForecastStart].PlannedOpening != 100 || data.Impact["2032-02-15"].Income != 321 {
+		t.Fatal(data.Impact)
+	}
+	if _, ok := data.Impact[s.Start]; ok {
+		t.Fatal("included history")
+	}
+}

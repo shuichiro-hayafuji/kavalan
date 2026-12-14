@@ -113,7 +113,19 @@ struct CashScreen: View {
           }
           Section("補填期限 ・ 全期間") {
             DisclosureGroup("必要な手取り　" + yen(plan.Total)) {
-              Deadlines(plan: plan)
+              if plan.Total == 0 { Text("追加の入金は不要です。") }
+              ForEach(plan.Deadlines ?? [], id: \.Date) { d in
+                if let row = report.Days.first(where: { $0.Date == d.Date }) {
+                  NavigationLink {
+                    CashBreakdown(cash: cash, day: row, planned: planned)
+                  } label: {
+                    VStack(alignment: .leading) {
+                      LabeledContent(d.Date + " まで", value: yen(d.Additional))
+                      Text("累計 " + yen(d.Cumulative)).font(.caption)
+                    }
+                  }.accessibilityIdentifier("deadline-" + d.Date)
+                }
+              }
             }
             Text("日末の不足を基に算出し、前に示した金額は重ねて数えません。出金が先なら事前に入金が必要です。").font(.footnote)
             ForEach(plan.DebitRisks ?? [], id: \.Date) { d in
@@ -180,22 +192,59 @@ struct CashScreen: View {
   }
   func link(_ day: Cash.Row) -> some View {
     NavigationLink {
-      List {
-        Section("補填前の見通し") {
-          let before = report.Days.last { $0.Date < day.Date }?.Closing ?? cash.Balance.Yen
-          LabeledContent("開始時点", value: yen(before))
-          CashLines(rows: cash.included(day.Date, planned), dates: false)
-          LabeledContent("日末残高", value: yen(day.Closing)).bold()
-        }
-        if let warning = day.warning { Text(warning).foregroundStyle(.orange) }
-        if day.Additional > 0 { LabeledContent("この日までの追加手取り", value: yen(day.Additional)) }
-      }.navigationTitle(day.Date)
+      CashBreakdown(cash: cash, day: day, planned: planned)
     } label: {
       VStack(alignment: .leading) {
         LabeledContent(day.Date, value: yen(day.Closing))
         if let warning = day.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
       }
     }.accessibilityIdentifier("cash-" + day.Date)
+  }
+}
+
+private struct CashBreakdown: View {
+  let cash: Cash
+  let day: Cash.Row
+  let planned: Bool
+  private func amount(_ title: String, value: String) -> some View {
+    LabeledContent(title, value: value)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(verbatim: title + "　" + value))
+  }
+  var body: some View {
+    List {
+      if let impact = cash.Impact[day.Date] {
+        let entries = cash.included(day.Date, planned)
+        let prior = planned ? impact.PlannedPrior : impact.RequiredPrior
+        Section(planned ? "予算込み ・ 補填前" : "必須支出のみ ・ 補填前") {
+          amount(
+            day.Date == cash.start ? "基準残高" : "前日末残高",
+            value: yen(planned ? impact.PlannedOpening : impact.RequiredOpening))
+          amount("当日の入金", value: yen(impact.Income))
+          amount("当日の必須支出", value: yen(impact.Expense))
+          CashLines(rows: entries.filter { !$0.Budget }, dates: false)
+          if planned {
+            amount("当日予算を引く前", value: yen(impact.BeforeAllocation))
+            amount("当日の予算合計", value: yen(impact.Allocation))
+            CashLines(rows: entries.filter { $0.Budget }, dates: false)
+          }
+          amount("日末残高", value: yen(day.Closing)).bold()
+        }
+        if day.Closing < 0 {
+          Section("補填の計算") {
+            amount("日末の不足額", value: yen(-day.Closing))
+            amount("前日までの必要額累計", value: yen(prior))
+            amount("この日までの追加手取り", value: yen(day.Additional)).bold()
+            Text("前日までの必要額をすべて補えたと仮定し、さらに必要な分を示しています。入金予定には加えていません。").font(.footnote)
+          }
+        }
+        if day.DebitFirstGap > 0, let warning = day.warning {
+          Text(warning + "（補填前）").foregroundStyle(.orange)
+        }
+        let excluded = cash.excluded(planned).filter { $0.Date == day.Date }
+        if !excluded.isEmpty { Section("当日の計算対象外") { CashLines(rows: excluded, dates: false) } }
+      }
+    }.navigationTitle(day.Date)
   }
 }
 

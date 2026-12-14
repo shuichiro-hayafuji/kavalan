@@ -119,6 +119,34 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-04-14"].exists)
   }
 
+  @MainActor func testDeadlineBreakdown() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let notice = app.buttons["cashNotice"]
+    waitForAction(notice)
+    notice.tap()
+    let disclosure = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "必要な手取り"))
+      .firstMatch
+    if !disclosure.isHittable { app.swipeUp() }
+    waitForAction(disclosure)
+    disclosure.tap()
+    let deadline = app.buttons["deadline-2032-04-11"]
+    waitForAction(deadline)
+    if !deadline.isHittable { app.swipeUp() }
+    deadline.tap()
+    XCTAssertTrue(app.staticTexts["予算 ・ 日割り"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["食費"].exists)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["日末残高　-1,900円"].firstMatch.waitForExistence(timeout: 5))
+    if !app.descendants(matching: .any)["この日までの追加手取り　1,100円"].firstMatch.isHittable {
+      app.swipeUp()
+    }
+    XCTAssertTrue(
+      app.descendants(matching: .any)["前日までの必要額累計　800円"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["この日までの追加手取り　1,100円"].firstMatch.waitForExistence(timeout: 5))
+  }
+
   @MainActor func testCashflow() throws {
     let app = XCUIApplication()
     app.launch()

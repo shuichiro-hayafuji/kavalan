@@ -73,7 +73,7 @@
   color: #155d4c;
   font-size: 18px;
 }
-.flow details[open] summary::before {
+.flow details[open] > summary::before {
   transform: rotate(90deg);
 }
 .flow details[open] {
@@ -120,4 +120,28 @@
   font-size: 12px;
   font-weight: 400;
   background: #f4f8f6;
+}
+
+.flow .day-impact {
+  padding: 8px 2px;
+  color: #203a33;
+  overflow-wrap: anywhere;
+}
+.flow .day-impact .lines:not(:empty) {
+  border-left: 3px solid #b7dacf;
+  margin: 4px 0 8px 6px;
+  padding-left: 10px;
+  color: #3a5c50;
+}
+.flow .shortfall {
+  padding: 10px;
+  border-radius: 12px;
+  background: #fff3e9;
+  color: #79351d;
+  margin-top: 8px;
+}
+.flow .shortfall small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.6;
 }

@@ -8,6 +8,7 @@ import (
 
 // CashEntry は計算に使った1行、または除外理由を示す。
 type CashEntry struct {
+	Mode                                       string `json:",omitempty"`
 	Category, Date, Confidence, Source, Reason string
 	Yen                                        *int64
 	Budget                                     bool
@@ -25,7 +26,17 @@ type BeforePayday struct {
 	Payday, Confidence        string
 	RequiredRisk, PlannedRisk int64
 }
+
+// DailyImpact の出金と予算は負の円額。補填の試算は残高に含めない。
+type DailyImpact struct {
+	RequiredOpening, PlannedOpening int64
+	Income, Expense, Allocation     int64
+	BeforeAllocation                int64
+	RequiredPrior, PlannedPrior     int64
+}
+
 type Overview struct {
+	Impact                          map[string]DailyImpact
 	EstimatedIncome                 []Fact
 	Anchor                          int
 	PeriodEnds                      []MonthEnd
@@ -55,7 +66,7 @@ func (s Snapshot) Cashflow() (Overview, error) {
 		o.Entries = append(o.Entries, CashEntry{Category: f.Category, Date: f.Date, Confidence: f.Confidence, Source: s.Evidence[f.ID].Source, Yen: f.Yen, Reason: required.Excluded["fact/"+f.ID]})
 	}
 	current, err := s.scenario(base, nil, func(b Budget, date string, amount int64) {
-		e := CashEntry{Category: b.Category, Date: date, Confidence: "budget", Budget: true, Yen: &amount}
+		e := CashEntry{Mode: b.Mode, Category: b.Category, Date: date, Confidence: "budget", Budget: true, Yen: &amount}
 		if date < s.since() || date > s.End {
 			e.Reason = "期間外"
 		}
@@ -75,6 +86,7 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	o.RequiredFunding = summarizeFunding(o.Required, "")
 	o.PlannedFunding = summarizeFunding(o.Planned, "")
 	s.addBalanceDates(&o)
+	o.buildImpact(s.Opening)
 	return o, nil
 }
 
@@ -119,5 +131,39 @@ func (s Snapshot) addBalanceDates(o *Overview) {
 				o.BeforePaydays = append(o.BeforePaydays, BeforePayday{balance, payday.Date, status, payday.DebitFirstGap, o.Planned.Days[i+1].DebitFirstGap})
 			}
 		}
+	}
+}
+
+// buildImpact は予測と同じ計上行を使う。期をまたいでも前日までの必要額は引き継ぐ。
+func (o *Overview) buildImpact(opening int64) {
+	o.Impact = make(map[string]DailyImpact, len(o.Planned.Days))
+	for _, entry := range o.Entries {
+		if entry.Reason != "" || entry.Yen == nil {
+			continue
+		}
+		d := o.Impact[entry.Date]
+		switch {
+		case entry.Budget:
+			d.Allocation += *entry.Yen
+		case *entry.Yen > 0:
+			d.Income += *entry.Yen
+		default:
+			d.Expense += *entry.Yen
+		}
+		o.Impact[entry.Date] = d
+	}
+	required, planned := opening, opening
+	var requiredPrior, plannedPrior int64
+	for i, p := range o.Planned.Days {
+		r := o.Required.Days[i]
+		d := o.Impact[p.Date]
+		d.RequiredOpening, d.PlannedOpening = required, planned
+		d.RequiredPrior, d.PlannedPrior = requiredPrior, plannedPrior
+		// 前日までの予算を含めたまま、今日の予算のみを差し引く前の残高。
+		d.BeforeAllocation = p.Closing - d.Allocation
+		o.Impact[p.Date] = d
+		required, planned = r.Closing, p.Closing
+		requiredPrior += r.Additional
+		plannedPrior += p.Additional
 	}
 }

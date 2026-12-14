@@ -15,10 +15,11 @@ struct Cash: Decodable {
   struct Entry: Decodable {
     let Category, Date, Confidence, Source, Reason: String
     let Budget: Bool
+    let Mode: String?
     let Yen: Int?
     var status: String {
       if !Reason.isEmpty { return Reason }
-      if Budget { return "予算" }
+      if Budget { return Mode == "daily" ? "予算 ・ 日割り" : Mode == "dated" ? "予算 ・ 一括" : "予算" }
       return Confidence == "confirmed" ? "確定" : "見込み"
     }
   }
@@ -65,6 +66,11 @@ struct Cash: Decodable {
   let Balance: BalanceLine
   let Required, Planned: Report
   let RequiredFunding, PlannedFunding: Plan
+  struct ImpactRow: Decodable {
+    let RequiredOpening, PlannedOpening, Income, Expense, Allocation, BeforeAllocation,
+      RequiredPrior, PlannedPrior: Int
+  }
+  let Impact: [String: ImpactRow]
   let Entries: [Entry]
   let Budgets: [Budget]?
   let MonthEnds, PeriodEnds, BeforePaydays: [Month]?
