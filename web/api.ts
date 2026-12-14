@@ -17,6 +17,17 @@ export type Report = {
 export const yen = (n: number) => n.toLocaleString("ja-JP") + "円";
 export const date = (s: string) =>
   s ? Number(s.slice(5, 7)) + "月" + Number(s.slice(8)) + "日" : "なし";
+// APIの暦日をそのまま表示し、端末のタイムゾーンで日付がずれるのを防ぐ。
+export const calendarDate = (s: string) =>
+  s
+    ? s.slice(0, 4) + "/" + Number(s.slice(5, 7)) + "/" + Number(s.slice(8))
+    : "なし";
+export const calendarRange = (start: string, end: string) =>
+  calendarDate(start) +
+  "〜" +
+  (start.slice(0, 4) === end.slice(0, 4)
+    ? calendarDate(end).slice(5)
+    : calendarDate(end));
 export const final = (r: Report, end = r.Forecast.Periods[0].End) =>
   yen(r.Forecast.Days.find((d) => d.Date === end)!.Closing);
 export const gap = (r: Report) => r.Forecast.Periods[0];

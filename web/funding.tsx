@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { date, yen, post } from "./api";
+import { calendarDate, calendarRange, yen, post } from "./api";
 
 export type Budget = {
   ID: string;
@@ -65,7 +65,7 @@ function Schedule({ plan, title }: { plan: Plan; title: string }) {
           <tbody>
             {plan.Deadlines.map((d) => (
               <tr key={d.Date}>
-                <th>{date(d.Date)}</th>
+                <th>{calendarDate(d.Date)}</th>
                 <td>{yen(d.Additional)}</td>
                 <td>{yen(d.Cumulative)}</td>
               </tr>
@@ -78,7 +78,8 @@ function Schedule({ plan, title }: { plan: Plan; title: string }) {
           <summary>入出金の順序に注意（{plan.DebitRisks.length}日）</summary>
           {plan.DebitRisks.map((d) => (
             <p key={d.Date}>
-              {date(d.Date)}は出金が先だと補填前に最大{yen(d.Additional)}
+              {calendarDate(d.Date)}は出金が先だと補填前に最大
+              {yen(d.Additional)}
               不足します。
             </p>
           ))}
@@ -118,12 +119,12 @@ export function FundingCard({ data }: { data: Funding }) {
           <tbody>
             <tr>
               <th>最初の不足日</th>
-              <td>{date(a.Deadlines?.[0]?.Date ?? "")}</td>
-              {compare && <td>{date(b.Deadlines?.[0]?.Date ?? "")}</td>}
+              <td>{calendarDate(a.Deadlines?.[0]?.Date ?? "")}</td>
+              {compare && <td>{calendarDate(b.Deadlines?.[0]?.Date ?? "")}</td>}
             </tr>
             {data.AvailableFrom && (
               <tr>
-                <th>{date(data.AvailableFrom)}より前</th>
+                <th>{calendarDate(data.AvailableFrom)}より前</th>
                 <td>{yen(a.BeforeAvailable)}</td>
                 {compare && <td>{yen(b.BeforeAvailable)}</td>}
               </tr>
@@ -146,7 +147,7 @@ export function FundingCard({ data }: { data: Funding }) {
         ))}
         {data.Moves?.map((m) => (
           <p key={m.BudgetID}>
-            {date(m.Payment)}に{yen(m.Amount + m.Fee)}引落（うち手数料
+            {calendarDate(m.Payment)}に{yen(m.Amount + m.Fee)}引落（うち手数料
             {yen(m.Fee)}）
           </p>
         ))}
@@ -162,16 +163,20 @@ export function FundingCard({ data }: { data: Funding }) {
           const q = b.Periods[i];
           const items = [
             ["期末残高", yen(p.Closing), yen(q.Closing)],
-            ["最初の不足", date(p.FirstGap), date(q.FirstGap)],
+            ["最初の不足", calendarDate(p.FirstGap), calendarDate(q.FirstGap)],
             ["最大不足額", yen(p.MaxGap), yen(q.MaxGap)],
-            ["最大不足日", date(p.WorstDate), date(q.WorstDate)],
+            [
+              "最大不足日",
+              calendarDate(p.WorstDate),
+              calendarDate(q.WorstDate),
+            ],
             ["追加手取り", yen(p.Additional), yen(q.Additional)],
             ["必要額の累計", yen(p.Cumulative), yen(q.Cumulative)],
           ];
           return (
             <details key={p.Start}>
               <summary>
-                {date(p.Start)}〜{date(p.End)}　追加{" "}
+                {calendarRange(p.Start, p.End)}　追加{" "}
                 {yen(compare ? q.Additional : p.Additional)}
               </summary>
               <table>
@@ -303,7 +308,10 @@ export function FundingEditor({
         </div>
         <button onClick={close}>資金繰りへ</button>
       </header>
-      <div className="context">予算込み　・　全期間　・　架空データ専用</div>
+      <div className="context">
+        <strong>{calendarRange(start, end)}</strong>
+        <span>予算込み ・ 架空データ専用</span>
+      </div>
       <section key={result ? "result" : "edit"}>
         {result ? (
           <FundingCard data={result} />
@@ -472,7 +480,7 @@ export function FundingEditor({
                               (v, j) => i !== j && v.BudgetID === o.ID,
                             )}
                           >
-                            {date(o.Start)}〜 {o.Category}　
+                            {calendarDate(o.Start)}〜 {o.Category}　
                             {yen(o.Limit - o.Spent)}
                           </option>
                         ))}
@@ -482,7 +490,7 @@ export function FundingEditor({
                       <small>
                         未使用 {yen(b.Limit - b.Spent)}　元の
                         {b.Mode === "dated" ? "支払日" : "配分最終日"}{" "}
-                        {date(last(b))}
+                        {calendarDate(last(b))}
                       </small>
                     )}
                     <label>

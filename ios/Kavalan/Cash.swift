@@ -51,6 +51,9 @@ struct Cash: Decodable {
   struct Period: Decodable {
     let Start, End, FirstGap, WorstDate: String
     let MaxGap, Additional, Closing, Cumulative: Int
+    var label: String {
+      Start + " 〜 " + (Start.prefix(4) == End.prefix(4) ? String(End.suffix(5)) : End)
+    }
     func contains(_ date: String) -> Bool { Start <= date && date <= End }
   }
   struct Due: Decodable {

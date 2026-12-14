@@ -2,7 +2,12 @@ import Foundation
 
 @main struct CashCheck {
   static func main() async throws {
+    let crossing = Cash.Period(
+      Start: "2034-12-15", End: "2035-01-14", FirstGap: "", WorstDate: "",
+      MaxGap: 0, Additional: 0, Closing: 0, Cumulative: 0)
+    precondition(crossing.label == "2034-12-15 〜 2035-01-14")
     let cash = try await Cash.load()
+    precondition(cash.PlannedFunding.Periods.first?.label == "2032-03-15 〜 04-14")
     precondition(cash.PlannedFunding.Periods.count == 6 && cash.MonthEnds?.count == 6)
     precondition(cash.Required.firstRisk == nil && cash.Planned.firstRisk?.Date == "2032-04-10")
     precondition(cash.excluded(true).contains { $0.Date.isEmpty && $0.Reason == "日付未確認" })

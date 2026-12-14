@@ -1,6 +1,6 @@
 import { FundingEditor, type Budget, type Income } from "./funding";
 import { useEffect, useState } from "react";
-import { date, yen } from "./api";
+import { date, yen, calendarRange, calendarDate } from "./api";
 import "./cashflow.css";
 
 type Entry = {
@@ -73,7 +73,7 @@ function Entries({ rows }: { rows: Entry[] }) {
             {e.Category}
             <small>
               {e.Reason
-                ? (e.Date ? md(e.Date) + "　" : "") + e.Reason
+                ? (e.Date ? calendarDate(e.Date) + "　" : "") + e.Reason
                 : e.Budget
                   ? e.Mode === "daily"
                     ? "予算 ・ 日割り"
@@ -164,13 +164,13 @@ export function Cashflow({
   initial,
 }: {
   close: () => void;
-  initial: number;
+  initial: string;
 }) {
   const [funding, setFunding] = useState(false);
   const [data, set] = useState<Overview>();
   const [error, fail] = useState(false);
   const [planned, toggle] = useState(true);
-  const [index, select] = useState(initial);
+  const [selected, select] = useState(initial);
   useEffect(() => {
     const ctrl = new AbortController();
     fetch("/v1/cashflow", { signal: ctrl.signal })
@@ -185,6 +185,12 @@ export function Cashflow({
     return () => ctrl.abort();
   }, []);
   const report = planned ? data?.Planned : data?.Required;
+  const match = selected
+    ? report?.Periods.findIndex(
+        (period) => period.Start <= selected && selected <= period.End,
+      )
+    : 0;
+  const index = Math.max(0, match ?? 0);
   const p = report?.Periods[index];
   const days =
     report && p
@@ -234,7 +240,7 @@ export function Cashflow({
         <button onClick={close}>相談に戻る</button>
       </header>
       <div className="context">
-        <strong>2032年 ・ 架空データ</strong>
+        <strong>架空データ</strong>
         <span>{data && `毎月${data.Anchor}日始まり`}</span>
       </div>
       {!data || !report || !p || !end ? (
@@ -258,35 +264,39 @@ export function Cashflow({
             <button
               aria-label="前の期間"
               disabled={!index}
-              onClick={() => select(index - 1)}
+              onClick={() => select(report.Periods[index - 1].Start)}
             >
               ‹
             </button>
-            <strong>
-              {date(p.Start)}〜{date(p.End)}
-            </strong>
+            <strong aria-live="polite">{calendarRange(p.Start, p.End)}</strong>
             <button
               aria-label="次の期間"
               disabled={index + 1 === report.Periods.length}
-              onClick={() => select(index + 1)}
+              onClick={() => select(report.Periods[index + 1].Start)}
             >
               ›
             </button>
           </div>
           <section key={index + String(planned)}>
+            {match === -1 && (
+              <p role="status">
+                警告の対象日（{calendarDate(selected)}
+                ）は現在の予測期間外です。最初の期間を表示しています。
+              </p>
+            )}
             <div className="overview">
               <small>期末の残高見込み</small>
               <h2 className={end.Closing < 0 ? "loss" : ""}>
                 {yen(end.Closing)}
               </h2>
               <div className="entry">
-                最初の不足日<b>{date(p.FirstGap)}</b>
+                最初の不足日<b>{calendarDate(p.FirstGap)}</b>
               </div>
               <div className="entry">
                 最大不足額
                 <b>
                   {yen(p.MaxGap)}
-                  {p.WorstDate && "（" + date(p.WorstDate) + "）"}
+                  {p.WorstDate && "（" + calendarDate(p.WorstDate) + "）"}
                 </b>
               </div>
               <small>期首残高 {yen(opening!)} ・ 補填前の見通し</small>
@@ -299,7 +309,8 @@ export function Cashflow({
                 <b>入出金の順序に注意</b>
                 {risks.map((d) => (
                   <p key={d.Date}>
-                    {date(d.Date)}は出金が先だと最大{yen(d.DebitFirstGap)}
+                    {calendarDate(d.Date)}は出金が先だと最大
+                    {yen(d.DebitFirstGap)}
                     不足します。
                   </p>
                 ))}
@@ -315,7 +326,7 @@ export function Cashflow({
               {due.map((d) => (
                 <details key={d.Date} className="deadline">
                   <summary>
-                    <span>{date(d.Date)}までに</span>
+                    <span>{calendarDate(d.Date)}までに</span>
                     <span>{yen(d.Additional)}</span>
                   </summary>
                   {breakdown(d)}
@@ -344,7 +355,10 @@ export function Cashflow({
                 <details key={d.Date}>
                   <summary>
                     <span>
-                      {md(d.Date)}　<small>{entries.length}件</small>
+                      {p.Start.slice(0, 4) === p.End.slice(0, 4)
+                        ? md(d.Date)
+                        : calendarDate(d.Date)}
+                      　<small>{entries.length}件</small>
                     </span>
                     <span className={d.Closing < 0 ? "loss" : ""}>
                       {yen(d.Closing)}

@@ -16,7 +16,14 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 
 import { Intake } from "./intake";
-import { type Report, post, final, date, yen } from "./api";
+import {
+  type Report,
+  post,
+  final,
+  calendarRange,
+  calendarDate,
+  yen,
+} from "./api";
 type Diff = {
   ID: string;
   Start: string;
@@ -78,7 +85,7 @@ function Card({
   const { Current: a, Proposed: b, Differences: diffs } = proposal.Result;
   if (!diffs.length) return null;
   const rows = diffs.map((d) => [
-    d.Category + "（" + date(d.Start) + "〜" + date(d.End) + "）",
+    d.Category + "（" + calendarRange(d.Start, d.End) + "）",
     yen(d.Before),
     yen(d.After),
   ]);
@@ -86,8 +93,8 @@ function Card({
     const next = b.Forecast.Periods[i];
     if (!diffs.some((d) => p.Start <= d.End && d.Start <= p.End)) continue;
     rows.push(
-      [date(p.End) + "残高", final(a, p.End), final(b, p.End)],
-      ["最初の不足日", date(p.FirstGap), date(next.FirstGap)],
+      [calendarDate(p.End) + "残高", final(a, p.End), final(b, p.End)],
+      ["最初の不足日", calendarDate(p.FirstGap), calendarDate(next.FirstGap)],
       ["最大不足額", yen(p.MaxGap), yen(next.MaxGap)],
     );
   }
@@ -131,8 +138,8 @@ function App() {
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [warning, setWarning] = useState("");
-  const [flow, setFlow] = useState<number | null>(null);
-  const [warningIndex, setWarningIndex] = useState(0);
+  const [flow, setFlow] = useState<string | null>(null);
+  const [warningDate, setWarningDate] = useState("");
   const [purchases, setPurchases] = useState(false);
   const [diary, setDiary] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -174,19 +181,10 @@ function App() {
     const day = info.Planned.Days.find(
       (d) => d.Closing < 0 || d.DebitFirstGap > 0,
     );
-    setWarningIndex(
-      day
-        ? Math.max(
-            0,
-            info.Planned.Periods.findIndex(
-              (p) => p.Start <= day.Date && day.Date <= p.End,
-            ),
-          )
-        : 0,
-    );
+    setWarningDate(day?.Date ?? "");
     setWarning(
       day
-        ? date(day.Date) +
+        ? calendarDate(day.Date) +
             (day.Closing < 0
               ? "に" + yen(-day.Closing) + "不足する見込みです。"
               : "は入出金の順序に注意してください。")
@@ -273,7 +271,7 @@ function App() {
           text:
             result.Differences.map(
               (d) =>
-                date(d.Start) +
+                calendarDate(d.Start) +
                 "からの" +
                 d.Category +
                 "を" +
@@ -287,7 +285,7 @@ function App() {
             )
               .map(
                 (p) =>
-                  date(p.End) +
+                  calendarDate(p.End) +
                   "の残高見込みは" +
                   final(result.Current, p.End) +
                   "です。",
@@ -379,7 +377,7 @@ function App() {
       <div className="context">
         <strong>
           {period.Start
-            ? date(period.Start) + "〜" + date(period.End)
+            ? calendarRange(period.Start, period.End)
             : "期間を取得中"}
         </strong>
         <span>
@@ -401,7 +399,7 @@ function App() {
         <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
           予定を組む
         </button>
-        <button disabled={busy || !!retry} onClick={() => setFlow(0)}>
+        <button disabled={busy || !!retry} onClick={() => setFlow("")}>
           資金繰り
         </button>
         <button
@@ -417,7 +415,7 @@ function App() {
           <button
             className="home-warning"
             disabled={busy || !!retry}
-            onClick={() => setFlow(warningIndex)}
+            onClick={() => setFlow(warningDate)}
           >
             {warning}　詳細 ›
           </button>

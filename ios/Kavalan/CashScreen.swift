@@ -90,7 +90,7 @@ struct CashScreen: View {
           Text("架空の記録 ・ 見込みの入金を含みます。未確認の予定は除いています。").font(.footnote)
           Picker("期間", selection: $selected) {
             ForEach(plan.Periods, id: \.Start) { p in
-              Text(p.Start + " 〜 " + String(p.End.suffix(5))).tag(p.Start)
+              Text(p.label).tag(p.Start)
             }
           }
           if let p = plan.Periods.first(where: { $0.Start == selected }) {
@@ -99,7 +99,7 @@ struct CashScreen: View {
             LabeledContent(
               "最大不足額",
               value: yen(p.MaxGap)
-                + (p.WorstDate.isEmpty ? "" : " ・ " + String(p.WorstDate.suffix(5))))
+                + (p.WorstDate.isEmpty ? "" : " ・ " + p.WorstDate))
             LabeledContent("追加で必要な手取り", value: yen(p.Additional))
           }
           NavigationLink("期末・月末・給与日前を比較") { BalanceDates(cash: cash) }
@@ -372,7 +372,7 @@ private struct FundingScreen: View {
         Text(d.Date + " は出金が先だと" + yen(d.Additional) + "不足").font(.footnote)
       }
       ForEach(plan.Periods, id: \.Start) { p in
-        DisclosureGroup(p.Start + " 〜 " + String(p.End.suffix(5))) {
+        DisclosureGroup(p.label) {
           LabeledContent("期末残高", value: yen(p.Closing))
           LabeledContent("最初の不足日", value: p.FirstGap.isEmpty ? "なし" : p.FirstGap)
           LabeledContent("最大不足額", value: yen(p.MaxGap))
