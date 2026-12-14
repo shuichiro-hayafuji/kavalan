@@ -1,0 +1,83 @@
+package consult
+
+import (
+	"strings"
+	"time"
+)
+
+// FactIntent は説明から抽出した一件の入力意図。本人が対象を選ぶまでIDは付けない。
+type FactIntent struct {
+	Category, OriginalDate, Date string
+	Yen                          *int64
+	Update                       bool
+}
+type Suggested struct {
+	Version string
+	Options []Fact
+	Rows    []RowReview
+}
+
+// Suggest は検証可能な候補だけを返し、確認用のIDや保存権限を渡さない。
+func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
+	if strings.TrimSpace(intent.Category) == "" || !intent.Update && (target != "" || intent.OriginalDate != "") || intent.Update && intent.Date == "" && intent.Yen == nil {
+		return Suggested{}, ErrCandidate
+	}
+	for _, d := range []string{intent.OriginalDate, intent.Date} {
+		if d != "" {
+			if _, err := time.Parse(time.DateOnly, d); err != nil {
+				return Suggested{}, ErrCandidate
+			}
+		}
+	}
+	answer := Suggested{Version: s.Version}
+	var f Fact
+	if intent.Update {
+		for _, row := range s.Facts {
+			if s.Evidence[row.ID].Included || row.Category != intent.Category || intent.OriginalDate != "" && intent.OriginalDate != row.Date || target != "" && row.ID != target {
+				continue
+			}
+			answer.Options = append(answer.Options, row)
+		}
+		if len(answer.Options) == 0 {
+			return Suggested{}, ErrCandidate
+		}
+		if len(answer.Options) > 1 {
+			return answer, nil
+		}
+		f = answer.Options[0]
+		answer.Options = nil
+		if intent.Yen != nil && f.Yen != nil && (*intent.Yen < 0) != (*f.Yen < 0) {
+			return Suggested{}, ErrCandidate
+		}
+	} else {
+		key, err := identifier()
+		if err != nil {
+			return Suggested{}, err
+		}
+		f = Fact{ID: "manual/" + key, Category: intent.Category}
+	}
+	if intent.Date != "" {
+		f.Date = intent.Date
+	}
+	if intent.Yen != nil {
+		f.Yen = intent.Yen
+	}
+	f.Confidence = "estimated"
+	if f.Yen == nil || f.Date == "" {
+		f.Confidence = "unknown"
+	}
+	if intent.Update {
+		for _, before := range s.Facts {
+			if before.ID == f.ID && before.Date == f.Date && (before.Yen == f.Yen || before.Yen != nil && f.Yen != nil && *before.Yen == *f.Yen) {
+				return Suggested{}, ErrCandidate
+			}
+		}
+	}
+	c := Candidate{Fact: f, Evidence: Evidence{Source: "本人の説明"}}
+	review, _, _, err := s.inspect(Intake{Version: s.Version, Rows: []Candidate{c}})
+	if err != nil {
+		return Suggested{}, err
+	}
+	answer.Rows = review.Rows
+	return answer, nil
+}

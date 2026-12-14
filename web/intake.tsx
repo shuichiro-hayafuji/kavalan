@@ -21,7 +21,12 @@ type Row = {
   Before: Fact | null;
   Matches: string[] | null;
 };
-type Batch = { Rows: Row[]; Version: string; Lines: number[] };
+type Batch = {
+  Manual?: boolean;
+  Rows: Row[];
+  Version: string;
+  Lines: number[];
+};
 type Review = {
   ID: string;
   Before: Report;
@@ -69,6 +74,11 @@ const problem = (e: unknown) => {
 };
 
 export function Intake({ close }: { close: (changed: boolean) => void }) {
+  const [text, setText] = useState("");
+  const [options, setOptions] = useState<{
+    Options: Fact[];
+    Version: string;
+  }>();
   const [batch, setBatch] = useState<Batch>();
   const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
@@ -96,6 +106,47 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
     } finally {
       setBusy(false);
     }
+  }
+  function suggest(message: string, target = "") {
+    return run(async () => {
+      setText(message);
+      try {
+        const data = await post<{
+          Version: string;
+          Rows: Row[] | null;
+          Options: Fact[] | null;
+        }>("facts/suggest", {
+          Text: message,
+          Target: target,
+          Version: target ? options?.Version : "",
+        });
+        if (data.Options?.length) {
+          setOptions({ Options: data.Options, Version: data.Version });
+          return;
+        }
+        if (!data.Rows?.length) throw new Error("422");
+        setOptions(undefined);
+        setBatch({
+          Rows: data.Rows,
+          Version: data.Version,
+          Lines: [],
+          Manual: true,
+        });
+      } catch (e) {
+        setOptions(undefined);
+        if (e instanceof Error && e.message === "422") {
+          setError(
+            "予定を特定できませんでした。例に沿って日付・費目・金額を確認してください。",
+          );
+          return;
+        }
+        if (e instanceof Error && e.message === "409") {
+          setError("家計が更新されました。もう一度候補を作ってください。");
+          return;
+        }
+        throw e;
+      }
+    });
   }
   function read(file?: File) {
     return run(async () => {
@@ -234,39 +285,97 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
             </button>
           </article>
         ) : !batch ? (
-          <article>
-            <h2>明細を選ぶ</h2>
-            <p>共通形式のCSVを使います。デモ用のデータだけを選んでください。</p>
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() => input.current?.click()}
-            >
-              CSVファイルを選ぶ
-            </button>
-            <input
-              type="file"
-              hidden
-              ref={input}
-              accept=".csv,text/csv"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) read(file);
-                e.target.value = "";
-              }}
-            />
-            <button disabled={busy} onClick={() => read()}>
-              サンプルで試す
-            </button>
-          </article>
+          <>
+            <article className="manual">
+              <h2>予定の追加・変更</h2>
+              <p>
+                2032年の架空の予定を1件ずつ入力してください。デモでは次の書き方に対応しています。
+              </p>
+              {[
+                "4月3日に交通費を2400円支払い",
+                "4月5日に副業で8000円入金",
+                "固定費を4月2日に変更",
+              ].map((q) => (
+                <button key={q} disabled={busy} onClick={() => suggest(q)}>
+                  {q}
+                </button>
+              ))}
+              <textarea
+                aria-label="予定の説明"
+                rows={2}
+                maxLength={300}
+                disabled={busy}
+                placeholder="予定を入力"
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setOptions(undefined);
+                  setError("");
+                }}
+              />
+              <button
+                className="primary"
+                disabled={!text.trim() || busy}
+                onClick={() => suggest(text)}
+              >
+                入力候補を作る
+              </button>
+              {options && (
+                <div role="group" aria-label="変更対象">
+                  <h2>どの予定を変更しますか？</h2>
+                  {options.Options.map((f) => (
+                    <button
+                      key={f.ID}
+                      disabled={busy}
+                      onClick={() => suggest(text, f.ID)}
+                    >
+                      {date(f.Date)}　{f.Category}　{format(f.Yen)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </article>
+            <article>
+              <h2>明細を選ぶ</h2>
+              <p>
+                共通形式のCSVを使います。デモ用のデータだけを選んでください。
+              </p>
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => input.current?.click()}
+              >
+                CSVファイルを選ぶ
+              </button>
+              <input
+                type="file"
+                hidden
+                ref={input}
+                accept=".csv,text/csv"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) read(file);
+                  e.target.value = "";
+                }}
+              />
+              <button disabled={busy} onClick={() => read()}>
+                サンプルで試す
+              </button>
+            </article>
+          </>
         ) : review ? (
           <article>
             <h2>反映前の確認</h2>
             {review.Rows.map(({ Candidate: c, Before: b }) => (
               <p key={c.Fact.ID}>
-                {c.Fact.Category}　{c.Fact.Date || "日付未確認"}
+                <b>{c.Fact.Category}</b>
                 <br />
-                {b ? format(b.Yen) + " → " : ""}
+                {b && b.Date !== c.Fact.Date
+                  ? (b.Date || "日付未確認") + " → "
+                  : ""}
+                {c.Fact.Date || "日付未確認"}
+                <br />
+                {b && b.Yen !== c.Fact.Yen ? format(b.Yen) + " → " : ""}
                 {format(c.Fact.Yen)}
                 {" ・ " + confidence(c.Fact)}
                 {excluded(c) && <small>（{excluded(c)}）</small>}
@@ -281,6 +390,22 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
                 </tr>
               </thead>
               <tbody>
+                {batch.Manual &&
+                  review.Rows.flatMap(({ Before: b, Candidate: c }) =>
+                    Array.from(new Set([b?.Date, c.Fact.Date]))
+                      .filter(
+                        (d) =>
+                          d &&
+                          review.After.Forecast.Days.some((v) => v.Date === d),
+                      )
+                      .map((d) => (
+                        <tr key={c.Fact.ID + d}>
+                          <th>{date(d!)}残高</th>
+                          <td>{final(review.Before, d)}</td>
+                          <td>{final(review.After, d)}</td>
+                        </tr>
+                      )),
+                  )}
                 <tr>
                   <th>最大不足額</th>
                   <td>
@@ -310,7 +435,13 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
           </article>
         ) : (
           <>
-            <h2>取り込む行を選択</h2>
+            <h2>{batch.Manual ? "入力候補を確認" : "取り込む行を選択"}</h2>
+            {batch.Manual && (
+              <p>
+                「{text}」<br />
+                チェックを入れると、日付・金額・確度を訂正できます。
+              </p>
+            )}
             <small>入金は正、出金は負の金額を入力してください。</small>
             {batch.Rows.map(
               ({ Candidate: c, Status: status, Before, Matches }, i) => {
@@ -325,7 +456,8 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
                         checked={c.Select}
                         onChange={(e) => edit(i, { Select: e.target.checked })}
                       />
-                      {batch.Lines[i]}行目　{f.Category}
+                      {batch.Manual ? "" : batch.Lines[i] + "行目　"}
+                      {f.Category}
                       <strong>{labels[status]}</strong>
                     </label>
                     <small className="row-meta">
@@ -458,7 +590,7 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
                   setError("");
                 }}
               >
-                ファイルを選び直す
+                {batch.Manual ? "説明を直す" : "ファイルを選び直す"}
               </button>
             </>
           )

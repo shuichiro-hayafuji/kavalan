@@ -113,6 +113,7 @@ func server() http.Handler {
 		panic(err)
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/facts/suggest", suggest(b))
 	mux.Handle("/v1/", consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, simulate))
 	for path, file := range map[string]string{"/{$}": "web/index.html", "/app-icon.svg": "web/app-icon.svg", "/app.js": "web/dist/app.js", "/app.css": "web/dist/app.css"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, file) })

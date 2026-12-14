@@ -79,3 +79,25 @@
   outline: 2px solid #155d4c;
   outline-offset: 2px;
 }
+.manual textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  color: inherit;
+  border: 1px solid #bbccc4;
+  border-radius: 10px;
+  padding: 10px;
+  margin-top: 12px;
+}
+.manual button:not(.primary) {
+  display: block;
+  text-align: left;
+  margin: 6px 0;
+}
+.manual [role="group"] button {
+  width: 100%;
+  padding: 11px;
+}

@@ -222,7 +222,7 @@ function App() {
           資金繰り
         </button>
         <button disabled={busy || !!retry} onClick={() => setImporting(true)}>
-          CSV取込
+          入出金を入力
         </button>
       </div>
       <section aria-live="polite">
