@@ -2,6 +2,8 @@ import SwiftUI
 
 struct BillingScreen: View {
   let basis: FactInput.Basis
+  var recurring = false
+  @State private var series: Billing.Recurrence?
   @Environment(\.dismiss) private var dismiss
   @State private var desk: Billing.Desk?
   @State private var drafts = [Billing.Draft]()
@@ -20,22 +22,27 @@ struct BillingScreen: View {
     NavigationStack {
       Form {
         if let saved {
-          Section("カード請求を反映しました") {
+          Section(recurring ? "継続予定を反映しました" : "カード請求を反映しました") {
             ForEach(saved.Current.Forecast.Periods ?? [], id: \.End) { p in
               LabeledContent(p.End, value: saved.Current.closing(p.End))
             }
           }
         } else if let review {
-          BillingImpact(review: review)
+          if let rule = input?.Rules.first { RuleImpact(rule: rule, review: review) }
+          BillingImpact(review: review, ruleID: input?.Rules.first?.ID)
         } else if !pairs.isEmpty {
           PaymentMatching(pairs: pairs, choices: $choices)
         } else if !unresolved.isEmpty {
           assignments
         } else if let desk {
-          editor(desk)
+          if recurring {
+            RecurrenceEditor(desk: desk, start: basis.Start, series: $series)
+          } else {
+            editor(desk)
+          }
         }
       }.scrollDismissesKeyboard(.interactively).disabled(busy || pending != nil || stale)
-        .navigationTitle("カード請求").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(recurring ? "継続予定" : "カード請求").navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             Button(saved != nil ? "完了" : review == nil ? "閉じる" : "破棄") {
@@ -56,15 +63,20 @@ struct BillingScreen: View {
         if stale {
           Button("閉じて最新の記録を取得") { dismiss() }
         } else if let review {
-          if pending == nil { Button("請求を訂正") { discard(review, close: false) } }
-          Button(pending == nil ? "請求を反映" : "反映結果を確認") { confirm(review) }.buttonStyle(
-            .borderedProminent)
+          if pending == nil {
+            Button(recurring ? "予定を訂正" : "請求を訂正") { discard(review, close: false) }
+          }
+          Button(pending == nil ? (recurring ? "予定を反映" : "請求を反映") : "反映結果を確認") { confirm(review) }
+            .buttonStyle(
+              .borderedProminent)
         } else if let desk {
           if input != nil { Button("入力に戻る") { reset() } }
-          Button("請求の差額と残高を確認") { preview(desk) }.buttonStyle(.borderedProminent)
-            .disabled(
-              drafts.isEmpty || choices.count != pairs.count
-                || unresolved.contains { targets[$0.ID, default: ""].isEmpty })
+          Button(recurring ? "予定と残高を確認" : "請求の差額と残高を確認") { preview(desk) }.buttonStyle(
+            .borderedProminent
+          )
+          .disabled(
+            (recurring ? series == nil : drafts.isEmpty) || choices.count != pairs.count
+              || unresolved.contains { targets[$0.ID, default: ""].isEmpty })
         } else {
           Button("読み直す") { load() }
         }
@@ -142,7 +154,7 @@ struct BillingScreen: View {
   }
   private func preview(_ desk: Billing.Desk) {
     run {
-      var request = try input ?? Billing.input(desk, drafts)
+      var request = try input ?? series?.input(desk) ?? Billing.input(desk, drafts)
       if !unresolved.isEmpty {
         request.Assignments = unresolved.map {
           Billing.Assignment(PurchaseID: $0.ID, Target: targets[$0.ID] ?? "")
@@ -224,6 +236,7 @@ private struct BillEditor: View {
 
 struct BillingImpact: View {
   let review: Billing.Review
+  var ruleID: String? = nil
   var body: some View {
     ForEach(review.BillDifferences ?? [], id: \.After.id) { delta in
       Section(delta.After.Card + "　請求額の差額 " + (delta.Delta > 0 ? "+" : "") + yen(delta.Delta)) {
@@ -233,7 +246,11 @@ struct BillingImpact: View {
     }
     ForEach(review.Assigned ?? [], id: \.ID) { p in Text("請求に含める　" + p.Label + "　" + yen(p.Amount))
     }
-    ForEach((review.Schedule.Lines ?? []).filter { !$0.Card.isEmpty }, id: \.Key) { line in
+    ForEach(
+      (review.Schedule.Lines ?? []).filter {
+        !$0.Card.isEmpty && (ruleID == nil || String($0.Key.dropLast(8)) == ruleID)
+      }, id: \.Key
+    ) { line in
       Section(line.Use + "　" + line.Category) {
         Text(line.Card + " ・ 請求に含む " + yen(line.Covered))
         if line.Review {

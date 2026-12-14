@@ -11,6 +11,7 @@
 		0E02EB02442A06C19A642BF1 /* Kavalan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14CF1ABE8234ED4DC9F455F5 /* Kavalan.swift */; };
 		1D0CEA787E7A0F1D09A5C350 /* LocalAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7823BA70EB717AEB39A03F55 /* LocalAPI.swift */; };
 		1E4121ABE8F715FF34FF965D /* BudgetChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDC0C1FF27BF64E9D491FFA3 /* BudgetChat.swift */; };
+		1FCBF7C6F39A42C2661B2241 /* RecurrenceEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D53069D41BB11E6C011B30C7 /* RecurrenceEditor.swift */; };
 		32B7FF566C13986BF5462A5C /* Meals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8242C99939D9DECECAF51FE9 /* Meals.swift */; };
 		41B2C9828C2D941A18694AF5 /* FactScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAE2C942FF072C810342B2C6 /* FactScreen.swift */; };
 		4A4A2494E3EAECDF79A3C5A4 /* Receipt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 421388122124F44B2A22C920 /* Receipt.swift */; };
@@ -55,6 +56,7 @@
 		BC1609CA57FD647FA2A0942D /* CashScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CashScreen.swift; sourceTree = "<group>"; };
 		CAE2C942FF072C810342B2C6 /* FactScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FactScreen.swift; sourceTree = "<group>"; };
 		CDC0C1FF27BF64E9D491FFA3 /* BudgetChat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BudgetChat.swift; sourceTree = "<group>"; };
+		D53069D41BB11E6C011B30C7 /* RecurrenceEditor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecurrenceEditor.swift; sourceTree = "<group>"; };
 		DBF9368279F644ADF0B9F490 /* Statement.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Statement.swift; sourceTree = "<group>"; };
 		F1726CD4400ABBEAF0CFB1AE /* FactInput.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FactInput.swift; sourceTree = "<group>"; };
 		F2492F5A1B823483772C244E /* StatementScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StatementScreen.swift; sourceTree = "<group>"; };
@@ -100,6 +102,7 @@
 				F2492F5A1B823483772C244E /* StatementScreen.swift */,
 				524B1854A815CF9EEB28A37B /* Billing.swift */,
 				AC35883BBDBDCA83D0BBF546 /* BillingScreen.swift */,
+				D53069D41BB11E6C011B30C7 /* RecurrenceEditor.swift */,
 			);
 			name = Kavalan;
 			path = Kavalan;
@@ -253,6 +256,7 @@
 				574A936C9AC3FE613F577643 /* StatementScreen.swift in Sources */,
 				95BCF5744A5129BA03877A8F /* Billing.swift in Sources */,
 				D112424635E69A1A49089E86 /* BillingScreen.swift in Sources */,
+				1FCBF7C6F39A42C2661B2241 /* RecurrenceEditor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

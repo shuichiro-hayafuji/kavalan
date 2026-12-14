@@ -89,7 +89,7 @@ extension API {
       if path == "facts/lines" { throw Issue("空行を除き、1行300文字、合計10行・1500文字以内で入力してください。") }
       if path == "facts/basis" { throw Issue("基準日時と残高への反映状況を確認してください。") }
       if path == "facts/confirm" { throw Issue("候補を反映できません。最新の記録を確認してください。") }
-      if path == "facts/schedule" { throw Issue("日付、請求総額、内訳、購入や明細との重複を確認してください。") }
+      if path == "facts/schedule" { throw Issue("利用期間と例外の年月、決済日、請求の内訳と重複を確認してください。") }
       if path == "facts/review" { throw Issue("日付、金額、重複の有無、食事の場合は残量も確認してください。") }
       if path == "confirm" { throw Issue("この予算案を適用できません。最新の予算を確認してください。") }
       if path == "health/estimate" { throw Issue("試算対象外です。身長と直近7日の測定を確認してください。") }

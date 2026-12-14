@@ -138,6 +138,7 @@ final class DiaryTests: XCTestCase {
     let example = app.buttons["3月27日の固定費を翌月10日に変更"]
     XCTAssertTrue(example.waitForExistence(timeout: 10))
     example.tap()
+    waitForAction(app.buttons["候補を作る"])
     app.buttons["候補を作る"].tap()
     let toggle = app.buttons["includeFact"].firstMatch
     XCTAssertTrue(toggle.waitForExistence(timeout: 8))
@@ -165,6 +166,7 @@ final class DiaryTests: XCTestCase {
     let example = app.buttons["4月3日に交通費を2400円支払い"]
     XCTAssertTrue(example.waitForExistence(timeout: 10))
     example.tap()
+    waitForAction(app.buttons["候補を作る"])
     app.buttons["候補を作る"].tap()
     let include = app.buttons["includeFact"].firstMatch
     XCTAssertTrue(include.waitForExistence(timeout: 8))
@@ -226,5 +228,27 @@ final class DiaryTests: XCTestCase {
     press("カード請求を更新")
     XCTAssertTrue(app.buttons["デモカード ・ 2032-06-18　6,100円（確定）"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["デモカード ・ 2032-07-18　4,321円（見込み）"].exists)
+  }
+
+  @MainActor func testRecurringPayments() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let button = app.buttons[label]
+      waitForAction(button)
+      button.tap()
+    }
+    press("入出金を入力")
+    press("継続予定を管理")
+    press("架空の定期券で試す")
+    press("予定と残高を確認")
+    XCTAssertTrue(app.staticTexts["2032-06-30 → 2032-07-10　-5,790円"].waitForExistence(timeout: 8))
+    press("予定を訂正")
+    press("予定と残高を確認")
+    press("予定を反映")
+    press("完了")
+    press("継続予定を管理")
+    press("見本定期券　-5,678円 ・ 3か月ごと")
+    XCTAssertTrue(app.textFields["費目"].waitForExistence(timeout: 8))
   }
 }

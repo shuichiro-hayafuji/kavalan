@@ -1,0 +1,147 @@
+import SwiftUI
+
+struct RecurrenceEditor: View {
+  let desk: Billing.Desk
+  let start: String
+  @Binding var series: Billing.Recurrence?
+  var body: some View {
+    if let draft = Binding($series) {
+      RuleForm(desk: desk, draft: draft)
+      Button("一覧に戻る（編集を破棄）") { series = nil }
+    } else {
+      Section("継続する入出金") {
+        Button("継続予定を追加") { series = Billing.Recurrence(nil, start: start) }
+        if start == "2032-03-15" && (desk.Rules ?? []).isEmpty {
+          Button("架空の定期券で試す") {
+            var sample = Billing.Recurrence(nil, start: "2032-03-31")
+            sample.category = "見本定期券"
+            sample.amount = "-5678"
+            sample.every = 3
+            sample.card = "見本カード"
+            sample.byMonth = ["6": "-5790"]
+            sample.last = "2032-06-30"
+            series = sample
+          }
+        }
+        Text("既存の予定を選ぶと、金額・引落日・終了日を変更できます。すべて見込みとして登録します。").font(.footnote)
+      }
+      ForEach(desk.Rules ?? [], id: \.ID) { rule in
+        Section {
+          Button(rule.label) { series = Billing.Recurrence(rule, start: start) }
+          Text(rule.First + " 〜 " + (rule.Last.isEmpty ? "終了日なし" : rule.Last)).font(.caption)
+          if !rule.Card.isEmpty {
+            Text(
+              rule.Card + " ・ " + String(rule.MonthsLater) + "か月後の" + String(rule.PaymentDay)
+                + "日引落"
+            ).font(.caption)
+          }
+        }
+      }
+    }
+  }
+}
+
+private struct RuleForm: View {
+  let desk: Billing.Desk
+  @Binding var draft: Billing.Recurrence
+  var body: some View {
+    Section("利用・入金の予定") {
+      TextField("費目", text: $draft.category)
+      LabeledContent("通常額") {
+        TextField("円", text: $draft.amount).keyboardType(.numbersAndPunctuation)
+      }
+      Text("出金はマイナス、入金はプラスの整数で入力します。").font(.footnote)
+      LabeledContent("初回") {
+        TextField("YYYY-MM-DD", text: $draft.first).keyboardType(.numbersAndPunctuation)
+      }
+      LabeledContent("終了日") {
+        TextField("空欄で継続", text: $draft.last).keyboardType(.numbersAndPunctuation)
+      }
+      Stepper(String(draft.every) + "か月ごと", value: $draft.every, in: 1...120)
+      Text("終了日までの利用分には、終了後の決済も残ります。存在しない日はその月の末日に調整します。").font(.footnote)
+      if draft.existing { Text("通常額や周期の編集は初回から適用されます。1回だけの変更は下の例外を使ってください。").font(.footnote) }
+      if draft.overlaps(desk) { Toggle("同じ費目の予定とは別に登録する", isOn: $draft.separate) }
+    }.onChange(of: draft.category) { _, _ in draft.separate = false }
+    Section("決済") {
+      TextField("カード名（口座なら空欄）", text: $draft.card)
+      if !draft.source.isEmpty {
+        Stepper(
+          draft.later == 0 ? "利用月に引落" : String(draft.later) + "か月後に引落", value: $draft.later,
+          in: 0...12)
+        Stepper("毎月" + String(draft.day) + "日引落", value: $draft.day, in: 1...31)
+      }
+    }.onChange(of: draft.card) { _, _ in
+      if draft.day == 0 {
+        draft.day = 10
+        draft.later = 1
+      }
+    }
+    Section {
+      DisclosureGroup("毎年、指定月だけ金額を変える") {
+        Text("通常額を置き換える金額を、符号を付けて入力してください。").font(.footnote)
+        ForEach(1...12, id: \.self) { m in
+          LabeledContent(String(m) + "月") {
+            TextField(
+              "通常額",
+              text: Binding(
+                get: { draft.byMonth[String(m)] ?? "" }, set: { draft.byMonth[String(m)] = $0 })
+            ).keyboardType(.numbersAndPunctuation)
+          }
+        }
+      }
+      ForEach(draft.byMonth.keys.sorted().filter { draft.byMonth[$0] != "" }, id: \.self) { key in
+        Text("毎年" + key + "月　" + (draft.byMonth[key] ?? "") + "円")
+      }
+    }
+    Section("今回だけ変更") {
+      Text("支払いを先送りするときは決済日を指定します。金額を入力すると毎年の設定より優先されます。").font(.footnote)
+      Button("例外を追加") { draft.changes.append(.init()) }
+    }
+    ForEach($draft.changes) { $change in
+      Section {
+        LabeledContent("利用年月") {
+          TextField("YYYY-MM", text: $change.month).keyboardType(.numbersAndPunctuation)
+        }
+        Toggle("この回の利用・入金なし", isOn: $change.skip)
+        if !change.skip {
+          LabeledContent("金額") {
+            TextField("変更なし", text: $change.amount).keyboardType(.numbersAndPunctuation)
+          }
+          LabeledContent("決済日") {
+            TextField("YYYY-MM-DD", text: $change.payment).keyboardType(.numbersAndPunctuation)
+          }
+        }
+        Button("この例外を外す", role: .destructive) {
+          let key = change.id
+          draft.changes.removeAll { $0.id == key }
+        }
+      }
+    }
+  }
+}
+
+struct RuleImpact: View {
+  let rule: Billing.Rule
+  let review: Billing.Review
+  var body: some View {
+    Section("反映後の継続予定") {
+      Text(rule.label)
+      Text(rule.First + " 〜 " + (rule.Last.isEmpty ? "終了日なし" : rule.Last))
+      ForEach((rule.ByMonth ?? [:]).keys.sorted(), id: \.self) { key in
+        if let n = rule.ByMonth?[key] { Text("毎年" + key + "月　" + yen(n)) }
+      }
+      ForEach((rule.Exceptions ?? [:]).keys.sorted(), id: \.self) { key in
+        if let e = rule.Exceptions?[key] {
+          Text(key + "　" + (e.Skip ? "発生なし" : (e.Yen.map(yen) ?? "") + "　" + e.Payment))
+        }
+      }
+    }
+    Section("利用日 → 決済日 ・ 見込み") {
+      let lines = (review.Schedule.Lines ?? []).filter { String($0.Key.dropLast(8)) == rule.ID }
+      if lines.isEmpty { Text("対象期間に予定はありません。") }
+      ForEach(lines, id: \.Key) { line in
+        Text(line.Use + " → " + line.Payment + "　" + yen(line.Yen))
+      }
+    }
+  }
+}

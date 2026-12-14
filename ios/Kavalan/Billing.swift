@@ -25,6 +25,7 @@ enum Billing {
   }
   struct Desk: Decodable {
     let Version: String
+    let Rules: [Rule]?
     let Bills: [Bill]?
     let Lines: [Line]?
     func bill(_ key: String) -> Bill? { Bills?.first { $0.id == key } }
@@ -51,6 +52,7 @@ enum Billing {
   struct Input: Encodable {
     let Version: String
     let Bills: [Bill]
+    var Rules: [Rule] = []
     var Assignments: [Assignment] = []
     var Decisions: [FactInput.Decision] = []
     func preview() async throws -> Review {
@@ -102,5 +104,94 @@ enum Billing {
       throw API.Issue("同じカードの同じ引落月は1件にまとめてください。")
     }
     return Input(Version: desk.Version, Bills: bills)
+  }
+}
+
+extension Billing {
+  struct Rule: Codable {
+    let ID, Category, First, Last, Card: String
+    let Every, MonthsLater, PaymentDay, Yen: Int
+    let ByMonth: [String: Int]?
+    let Exceptions: [String: Adjustment]?
+    var label: String { Category + "　" + yen(Yen) + " ・ " + String(Every) + "か月ごと" }
+  }
+  struct Adjustment: Codable {
+    let Skip: Bool
+    let Yen: Int?
+    let Payment: String
+  }
+  struct ExceptionDraft: Identifiable {
+    let id = UUID()
+    var month = "", amount = "", payment = ""
+    var skip = false
+  }
+  struct Recurrence {
+    let id: String
+    let existing: Bool
+    var category, first, last, card, amount: String
+    var every, later, day: Int
+    var byMonth: [String: String]
+    var changes: [ExceptionDraft]
+    var separate = false
+    init(_ rule: Rule?, start: String) {
+      id = rule?.ID ?? UUID().uuidString
+      existing = rule != nil
+      category = rule?.Category ?? ""
+      first = rule?.First ?? start
+      last = rule?.Last ?? ""
+      amount = rule.map { String($0.Yen) } ?? ""
+      card = rule?.Card ?? ""
+      every = rule?.Every ?? 1
+      later = rule?.MonthsLater ?? 1
+      day = rule?.PaymentDay ?? 10
+      byMonth = rule?.ByMonth?.mapValues { String($0) } ?? [:]
+      changes = (rule?.Exceptions ?? [:]).sorted { $0.key < $1.key }.map { key, value in
+        ExceptionDraft(
+          month: key, amount: value.Yen.map { String($0) } ?? "", payment: value.Payment,
+          skip: value.Skip)
+      }
+    }
+    var name: String { category.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var source: String { card.trimmingCharacters(in: .whitespacesAndNewlines) }
+    func overlaps(_ desk: Desk) -> Bool {
+      !existing && !name.isEmpty
+        && (desk.Rules ?? []).contains {
+          $0.Category == name && ($0.Last.isEmpty || first <= $0.Last)
+            && (last.isEmpty || last >= $0.First)
+        }
+    }
+    func input(_ desk: Desk) throws -> Input {
+      func money(_ text: String) throws -> Int {
+        guard let n = Int(text), n != 0, n.magnitude <= 999_999_999, source.isEmpty || n < 0 else {
+          throw API.Issue("入金は正、出金は負の整数で入力してください。カード払いは出金のみです。")
+        }
+        return n
+      }
+      guard !name.isEmpty, first.count == 10, last.isEmpty || (last.count == 10 && last >= first)
+      else {
+        throw API.Issue("費目と利用期間を確認してください。")
+      }
+      guard !overlaps(desk) || separate else { throw API.Issue("同じ費目の予定があります。別の予定か確認してください。") }
+      guard source.isEmpty || (1...31).contains(day) else { throw API.Issue("カードの引落日を指定してください。") }
+      let monthly = try byMonth.filter { !$0.value.isEmpty }.mapValues(money)
+      var exceptions = [String: Adjustment]()
+      for c in changes {
+        guard c.month.count == 7, exceptions[c.month] == nil else {
+          throw API.Issue("例外の利用年月を重複のないYYYY-MM形式で入力してください。")
+        }
+        guard c.skip || !c.amount.isEmpty || !c.payment.isEmpty else {
+          throw API.Issue("今回だけ変える金額か決済日を指定してください。")
+        }
+        exceptions[c.month] = Adjustment(
+          Skip: c.skip, Yen: c.skip || c.amount.isEmpty ? nil : try money(c.amount),
+          Payment: c.skip ? "" : c.payment)
+      }
+      let rule = Rule(
+        ID: id, Category: name, First: first, Last: last, Card: source, Every: every,
+        MonthsLater: source.isEmpty ? 0 : later, PaymentDay: source.isEmpty ? 0 : day,
+        Yen: try money(amount), ByMonth: monthly.isEmpty ? nil : monthly,
+        Exceptions: exceptions.isEmpty ? nil : exceptions)
+      return Input(Version: desk.Version, Bills: [], Rules: [rule])
+    }
   }
 }

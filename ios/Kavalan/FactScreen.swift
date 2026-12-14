@@ -4,6 +4,7 @@ struct FactScreen: View {
   @Environment(\.dismiss) private var dismiss
   @State private var basis: FactInput.Basis?
   @State private var billing = false
+  @State private var recurring = false
   @State private var showCSV = false
   @State private var balanceMode = false
   @State private var date = Date()
@@ -97,6 +98,9 @@ struct FactScreen: View {
           }
         }
         .interactiveDismissDisabled(busy || pending != nil || review != nil)
+        .sheet(isPresented: $recurring, onDismiss: { Task { await load(clear: false) } }) {
+          if let basis { BillingScreen(basis: basis, recurring: true) }
+        }
         .sheet(isPresented: $billing, onDismiss: { Task { await load(clear: false) } }) {
           if let basis { BillingScreen(basis: basis) }
         }
@@ -109,7 +113,11 @@ struct FactScreen: View {
   @ViewBuilder private var input: some View {
     Section {
       Button("明細CSVを取り込む") { showCSV = true }
-      Button("カード請求を更新") { billing = true }
+      HStack {
+        Button("カード請求を更新") { billing = true }.frame(maxWidth: .infinity)
+        Divider()
+        Button("継続予定を管理") { recurring = true }.frame(maxWidth: .infinity)
+      }.buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
     }
     Section("1行に1件、最大10件") {
       TextField("例　4月3日に交通費を2400円支払い", text: $text, axis: .vertical).lineLimit(3...10)
