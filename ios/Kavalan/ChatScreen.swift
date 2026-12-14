@@ -105,7 +105,8 @@ struct ChatScreen: View {
     Text("変更したい費目と金額を入力してください。試算しただけでは予算は変わりません。").font(.subheadline)
     ForEach(
       [
-        "食費を維持して、交際費は副業なしでいくら使える？", "翌月の交際費の予算と方針は？", "食費は維持して、交際費を14800円に", "4月15日からの交際費を14800円に",
+        "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "翌月の交際費の予算と方針は？", "食費は維持して、交際費を14800円に",
+        "4月15日からの交際費を14800円に",
         "副業はいつ必要？",
         "食費で外食に1200円使っていい？", "4月14日に食費で1200円買う。カード引落は5月10日", "4月15日から4月16日までの給与の照合結果は？",
         "見込み入金をすべて除くと副業はいくら必要？",
@@ -362,14 +363,36 @@ private struct FactEvidence: View {
   }
 }
 
+private struct DailyRates: View {
+  let title: String
+  let rates: [BudgetChat.DailyRate]
+  var body: some View {
+    VStack(alignment: .leading, spacing: 5) {
+      Text(title).font(.caption.bold())
+      ForEach(rates, id: \.Start) { rate in
+        Text(rate.label).font(.caption).foregroundStyle(.secondary)
+        Text("1日 " + yen(rate.Yen)).font(.headline).monospacedDigit()
+      }
+    }
+  }
+}
+
 private struct SpendingRoomCard: View {
   let room: BudgetChat.Room
   var body: some View {
     GroupBox(room.Category + " ・ " + room.Start + " 〜 " + room.End) {
       VStack(alignment: .leading, spacing: 9) {
+        if let rates = room.BudgetDaily {
+          DailyRates(title: "今の予算を維持 ・ 残り" + yen(room.Remaining), rates: rates)
+          if room.CurrentTotal > 0 {
+            Text("予算を維持するには全期間で手取り" + yen(room.CurrentTotal) + "が必要です（見込み入金を含む）。").font(.caption)
+          }
+          Divider()
+        }
         if room.WithoutIncome != nil { Text("見込み入金を含む場合").bold() }
         if room.Feasible {
           Text("予算内であと使える額　" + yen(room.WithinBudget)).font(.headline)
+          if let rates = room.WithinDaily { DailyRates(title: "追加収入なしで予算内に収める場合", rates: rates) }
           Text("日末残高で見た上限　" + yen(room.Maximum))
           Text("上限を1円超えると " + room.Boundary + " に不足します。")
           if let risk = room.DebitRisk {
@@ -391,6 +414,7 @@ private struct SpendingRoomCard: View {
           Text("見込み入金を除いた場合").bold()
           if alt.Feasible {
             Text("予算内であと使える額　" + yen(alt.WithinBudget)).font(.headline)
+            if let rates = alt.WithinDaily { DailyRates(title: "追加収入なしで予算内に収める場合", rates: rates) }
             Text("日末残高で見た上限　" + yen(alt.Maximum))
             Text("上限を1円超えると " + alt.Boundary + " に不足します。")
             if let risk = alt.DebitRisk {

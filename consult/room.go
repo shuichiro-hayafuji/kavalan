@@ -9,7 +9,28 @@ import (
 // RoomRequest は一つの費目の未使用分だけを変える読み取り専用の試算。
 type RoomRequest struct{ Version, BudgetID string }
 
+// DailyRate は同じ日額が続く区間。Start と End は両方を含む。
+type DailyRate struct {
+	Start, End string
+	Days       int
+	Yen        int64
+}
+
+func dailyRates(from, to time.Time, total int64) []DailyRate {
+	var rates []DailyRate
+	distributeDaily(from, to, total, func(date string, amount int64) {
+		if len(rates) == 0 || rates[len(rates)-1].Yen != amount {
+			rates = append(rates, DailyRate{Start: date, Yen: amount})
+		}
+		last := &rates[len(rates)-1]
+		last.Days++
+		last.End = date
+	})
+	return rates
+}
+
 type SpendingRoom struct {
+	BudgetDaily                                  []DailyRate `json:",omitempty"`
 	Category, Start, End, Through, Mode, Payment string
 	Limit, Spent, Remaining                      int64
 	RoomLimit
@@ -18,6 +39,7 @@ type SpendingRoom struct {
 }
 
 type RoomLimit struct {
+	WithinDaily           []DailyRate `json:",omitempty"`
 	Feasible              bool
 	Maximum, WithinBudget int64
 	Boundary              string
@@ -71,6 +93,8 @@ func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
 		Limit: target.Limit, Spent: target.Spent, Remaining: max(0, target.Limit-target.Spent), EstimatedIncomes: len(estimates)}
 	if target.Mode == "dated" {
 		r.Payment = first
+	} else {
+		r.BudgetDaily = dailyRates(from, to, r.Remaining)
 	}
 	for _, f := range s.Facts {
 		if f.Confidence == "unknown" && (f.Date == "" || f.Date >= s.since() && f.Date <= s.End) && s.linked[f.ID] == "" {
@@ -128,7 +152,10 @@ func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
 			return RoomLimit{}, e
 		}
 		result.Feasible = true
-		result.WithinBudget = min(max(0, target.Limit-target.Spent), result.Maximum)
+		result.WithinBudget = min(r.Remaining, result.Maximum)
+		if target.Mode == "daily" {
+			result.WithinDaily = dailyRates(from, to, result.WithinBudget)
+		}
 		for _, d := range best.Forecast.Days {
 			if d.Closing < 0 {
 				return RoomLimit{}, ErrChange

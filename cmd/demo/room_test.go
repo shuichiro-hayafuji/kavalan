@@ -42,3 +42,17 @@ func TestBudgetRoomComparison(t *testing.T) {
 		}
 	}
 }
+
+func TestDailyFoodDialogue(t *testing.T) {
+	s := sample()
+	for _, q := range []string{"食費は1日いくら使える？", "食費の残りを日割りで教えて", "食費は１日あたりいくら使える？"} {
+		r, err := s.Discuss(t.Context(), q, simulate)
+		if err != nil || len(r.Rooms) != 1 || len(r.Proposals) != 0 {
+			t.Fatal(q, r.Text, err)
+		}
+		a := r.Rooms[0]
+		if len(a.BudgetDaily) != 1 || a.BudgetDaily[0].Yen != 1100 || a.BudgetDaily[0].Days != 31 || a.CurrentTotal != 5200 || len(a.WithinDaily) != 2 || a.WithinDaily[0].Yen != 933 || a.WithinDaily[0].Days != 8 || a.WithinDaily[1].Yen != 932 || a.WithinDaily[1].End != "2032-04-14" || a.WithoutIncome == nil || a.WithoutIncome.Feasible || a.WithoutIncome.WithinDaily != nil {
+			t.Fatal(a)
+		}
+	}
+}

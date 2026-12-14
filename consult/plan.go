@@ -174,14 +174,7 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(
 			if b.Start < s.since() {
 				from, _ = time.Parse(time.DateOnly, s.since())
 			}
-			days := int64(to.Sub(from)/(24*time.Hour)) + 1
-			for i := int64(0); i < days; i++ {
-				n := remaining / days
-				if i < remaining%days {
-					n++
-				}
-				post(from.AddDate(0, 0, int(i)).Format(time.DateOnly), n)
-			}
+			distributeDaily(from, to, remaining, post)
 		case "unknown":
 			if b.Payment != "" {
 				return Scenario{}, errors.New("未配分の支払日が指定されています")
@@ -242,4 +235,16 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 	result.Current.Funding = &FundingSummary{result.Impact.Current, result.Impact.EstimatedIncomes}
 	result.Proposed.Funding = &FundingSummary{result.Impact.Proposed, result.Impact.EstimatedIncomes}
 	return result, nil
+}
+
+// distributeDaily は日付の早い順に端数を1円ずつ配る。残額がない日も呼び出し元に渡す。
+func distributeDaily(from, to time.Time, remaining int64, post func(string, int64)) {
+	days := int64(to.Sub(from)/(24*time.Hour)) + 1
+	for i := int64(0); i < days; i++ {
+		n := remaining / days
+		if i < remaining%days {
+			n++
+		}
+		post(from.AddDate(0, 0, int(i)).Format(time.DateOnly), n)
+	}
 }

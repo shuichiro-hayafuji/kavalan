@@ -1,6 +1,8 @@
-import { yen } from "./api";
+import { calendarRange, calendarDate, yen } from "./api";
 type Gap = { Date: string; Additional: number };
+type DailyRate = { Start: string; End: string; Days: number; Yen: number };
 type RoomLimit = {
+  WithinDaily?: DailyRate[];
   Feasible: boolean;
   Maximum: number;
   WithinBudget: number;
@@ -12,6 +14,7 @@ type RoomLimit = {
   DebitRisk: Gap | null;
 };
 export type SpendingRoom = RoomLimit & {
+  BudgetDaily?: DailyRate[];
   Category: string;
   Start: string;
   End: string;
@@ -20,17 +23,50 @@ export type SpendingRoom = RoomLimit & {
   Payment: string;
   Limit: number;
   Spent: number;
+  Remaining: number;
   WithoutIncome?: RoomLimit;
   EstimatedIncomes: number;
   UnknownFacts: number;
   UndatedBudgets: number;
 };
+function DailyRates({ rates, title }: { rates: DailyRate[]; title: string }) {
+  return (
+    <div>
+      <strong>{title}</strong>
+      {rates.map((d) => (
+        <p key={d.Start}>
+          {d.Start === d.End
+            ? calendarDate(d.Start)
+            : calendarRange(d.Start, d.End)}
+          （{d.Days}日間）
+          <br />
+          <b>1日 {yen(d.Yen)}</b>
+        </p>
+      ))}
+    </div>
+  );
+}
 export function RoomCard({ room: r }: { room: SpendingRoom }) {
   return (
     <article>
       <h3>
         {r.Category} ・ {r.Start} 〜 {r.End}
       </h3>
+      {r.BudgetDaily && (
+        <>
+          <DailyRates
+            rates={r.BudgetDaily}
+            title={"今の予算を維持 ・ 残り" + yen(r.Remaining)}
+          />
+          {r.CurrentTotal > 0 && (
+            <p>
+              予算を維持するには全期間で手取り{yen(r.CurrentTotal)}
+              が必要です（見込み入金を含む）。
+            </p>
+          )}
+          <hr />
+        </>
+      )}
       {r.WithoutIncome && <h4>見込み入金を含む場合</h4>}
       <Limit room={r} />
       {r.WithoutIncome && (
@@ -62,6 +98,12 @@ function Limit({ room: r }: { room: RoomLimit }) {
       {r.Feasible ? (
         <>
           <strong>予算内であと使える額　{yen(r.WithinBudget)}</strong>
+          {r.WithinDaily && (
+            <DailyRates
+              rates={r.WithinDaily}
+              title="追加収入なしで予算内に収める場合"
+            />
+          )}
           <p>
             日末残高で見た上限　{yen(r.Maximum)}
             <br />

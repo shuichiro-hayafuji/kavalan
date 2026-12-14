@@ -72,7 +72,13 @@ struct BudgetChat {
     let FactQuery: BudgetChat.FactQuery?
     let Title, Scope, Detail: String
   }
+  struct DailyRate: Decodable {
+    let Start, End: String
+    let Days, Yen: Int
+    var label: String { (Start == End ? Start : Start + " 〜 " + End) + "（" + String(Days) + "日間）" }
+  }
   struct AlternateRoom: Decodable {
+    let WithinDaily: [DailyRate]?
     let Feasible: Bool
     let Maximum, WithinBudget, MinimumTotal, CurrentTotal: Int
     let Boundary: String
@@ -80,6 +86,7 @@ struct BudgetChat {
     let Deadlines: [Cash.Due]?
   }
   struct Room: Decodable {
+    let BudgetDaily, WithinDaily: [DailyRate]?
     let WithoutIncome: AlternateRoom?
     var previewChoices: [String] {
       guard Feasible else { return [] }

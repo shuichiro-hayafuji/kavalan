@@ -257,6 +257,21 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.staticTexts["残高計算に含む"].exists)
   }
 
+  @MainActor func testDailyFoodRoom() throws {
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["予算を相談", "食費は1日いくら使える？"] {
+      let button = app.buttons[label]
+      waitForAction(button)
+      button.tap()
+    }
+    XCTAssertTrue(app.staticTexts["1日 932円"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.staticTexts["1日 933円"].exists)
+    XCTAssertTrue(app.staticTexts["1日 1,100円"].exists)
+    XCTAssertTrue(app.staticTexts["2032-03-15 〜 2032-03-22（8日間）"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testSpendingRoom() throws {
     let app = XCUIApplication()
     app.launch()
