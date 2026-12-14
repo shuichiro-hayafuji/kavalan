@@ -1,3 +1,4 @@
+import { BudgetReceipt, type Receipt } from "./budget-receipt";
 import { BudgetImpact, type Impact } from "./impact";
 import { RoomCard, type SpendingRoom } from "./room";
 import { FactEvidence, type FactQuery } from "./fact-evidence";
@@ -51,6 +52,7 @@ type Reply = {
   Proposals: Proposal[] | null;
 };
 type Message = {
+  saved?: Receipt;
   user?: boolean;
   text: string;
   reply?: Reply;
@@ -139,6 +141,7 @@ function App() {
     End: "2032-04-14",
   });
   const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [version, setVersion] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -152,12 +155,14 @@ function App() {
     const res = await fetch("/v1/cashflow");
     if (!res.ok) throw new Error();
     const info: {
+      Version: string;
       Budgets: (Budget & { Start: string; End: string })[];
       Planned: {
         Periods: { Start: string; End: string }[];
         Days: { Date: string; Closing: number; DebitFirstGap: number }[];
       };
     } = await res.json();
+    setVersion(info.Version);
     const current = info.Planned.Periods[0];
     setPeriod(current);
     setBudgets(
@@ -253,14 +258,16 @@ function App() {
     setRetry(null);
     setError("");
     try {
-      const result = await post<{ Differences: Diff[]; Current: Report }>(
+      const result = await post<Receipt & { Differences: Diff[] }>(
         "confirm",
         token,
       );
+      setVersion("");
       setThread({ ThreadID: "", Revision: 0 });
       setMessages((m) => [
         ...m,
         {
+          saved: result,
           text:
             result.Differences.map(
               (d) =>
@@ -486,9 +493,10 @@ function App() {
             見込み入金をすべて除くと副業はいくら必要？ ↗
           </button>
         )}
-        {messages.map(({ user, text, reply, connected }, i) => (
+        {messages.map(({ user, text, reply, connected, saved }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
             <p>{text}</p>
+            {saved && <BudgetReceipt saved={saved} version={version} />}
             {reply?.Sources && (
               <details className="consult-sources">
                 <summary>照会と試算（{reply.Sources.length}件）</summary>

@@ -92,6 +92,9 @@ struct BudgetChat {
     let Advice: [Advice]?
   }
   struct Saved: Decodable {
+    let Coverage: Impact.Coverage
+    let EstimatedIncomes: Int?
+    let Payments: [Impact.Payment]?
     let Version: String
     let Differences: [Difference]
     let Current: Scenario

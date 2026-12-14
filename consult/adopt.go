@@ -29,9 +29,12 @@ type Choice struct {
 }
 
 type Adoption struct {
-	Version     string
-	Differences []Difference
-	Current     Scenario
+	Coverage         Coverage
+	EstimatedIncomes *int
+	Payments         []BudgetPayment
+	Version          string
+	Differences      []Difference
+	Current          Scenario
 }
 
 type receipt struct {
@@ -118,8 +121,12 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 			return Adoption{}, ErrConflict
 		}
 		var a Adoption
-		err := json.Unmarshal(done.data, &a)
-		return a, err
+		if err := json.Unmarshal(done.data, &a); err != nil {
+			return Adoption{}, err
+		}
+		// 旧形式の記録も、保存時の日別残高から補填額と期限を復元する。
+		a.Coverage = coverage(a.Current)
+		return a, nil
 	}
 	if c.Version != b.state.Version {
 		return Adoption{}, ErrStale
@@ -164,7 +171,11 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 	if err != nil {
 		return Adoption{}, err
 	}
-	a := Adoption{updated.Version, diffs, report.Current}
+	a := Adoption{
+		Version: updated.Version, Differences: diffs, Current: report.Current,
+		Coverage: report.Impact.Current, EstimatedIncomes: &report.Impact.EstimatedIncomes,
+		Payments: updated.changedPayments(diffs),
+	}
 	data, err := json.Marshal(a)
 	if err != nil {
 		return Adoption{}, err

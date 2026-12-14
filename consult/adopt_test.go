@@ -138,3 +138,101 @@ func TestAmbiguousChoice(t *testing.T) {
 		t.Fatal(b.Snapshot())
 	}
 }
+
+// 試算・保存・別の入出金の反映・復元後の再試行を同じ2案で検証する。
+func TestSavedCoverageAcrossUpdates(t *testing.T) {
+	for _, n := range []int{1, 2} {
+		b, h, c := appFixture(t)
+		c.Number = n
+		backup := privateDir(t)
+		b.journal = openTest(t, privateDir(t), backup).journal
+		before := b.Snapshot()
+		preview, err := before.Discuss(t.Context(), "2案を比較して", twoOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := preview.Proposals[n-1].Result
+		resp := request(h, "confirm", encodeChoice(c))
+		var saved Adoption
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &saved) != nil {
+			t.Fatal(resp.Code)
+		}
+		if !reflect.DeepEqual(saved.Current, want.Proposed) || saved.Coverage != want.Impact.Proposed || !reflect.DeepEqual(saved.Payments, want.Impact.Payments) || saved.EstimatedIncomes == nil || *saved.EstimatedIncomes != want.Impact.EstimatedIncomes || !reflect.DeepEqual(before.Facts, b.Snapshot().Facts) {
+			t.Fatal(n, saved.Coverage)
+		}
+		if n == 1 && saved.Coverage != (Coverage{2, "2032-02-16"}) || n == 2 && saved.Coverage != (Coverage{}) {
+			t.Fatal(n, saved.Coverage)
+		}
+		if _, err = b.Import(stageTest(t, b, -9, "later")); err != nil {
+			t.Fatal(err)
+		}
+		latest := b.Snapshot()
+		current, err := latest.Compare(nil)
+		if err != nil || current.Impact.Current.Total != saved.Coverage.Total+9 {
+			t.Fatal(err, current.Impact)
+		}
+		restored := openTest(t, privateDir(t), backup)
+		for _, book := range []*Book{b, restored} {
+			replay, err := book.Adopt(c)
+			if err != nil || !reflect.DeepEqual(saved, replay) || !reflect.DeepEqual(latest, book.Snapshot()) {
+				t.Fatal("retry", n, err)
+			}
+		}
+		if count, err := records(backup); err != nil || count != 3 {
+			t.Fatal(count, err)
+		}
+	}
+}
+
+func TestReplayLegacyReceipt(t *testing.T) {
+	b, _, c := appFixture(t)
+	c.Number = 1
+	saved, err := b.Adopt(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(struct {
+		Version     string
+		Differences []Difference
+		Current     Scenario
+	}{saved.Version, saved.Differences, saved.Current})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.completed[c.OperationID] = receipt{c, data}
+	replay, err := b.Adopt(c)
+	if err != nil || replay.EstimatedIncomes != nil || replay.Coverage != (Coverage{2, "2032-02-16"}) || !reflect.DeepEqual(saved.Current, replay.Current) {
+		t.Fatal(err, replay.Coverage)
+	}
+}
+
+func TestConcurrentReceiptRetry(t *testing.T) {
+	b, h, c := appFixture(t)
+	primary, backup := privateDir(t), privateDir(t)
+	b.journal = openTest(t, primary, backup).journal
+	type result struct {
+		code int
+		body string
+	}
+	done := make(chan result, 4)
+	for range cap(done) {
+		go func() {
+			w := request(h, "confirm", encodeChoice(c))
+			done <- result{w.Code, w.Body.String()}
+		}()
+	}
+	first := <-done
+	if first.code != 200 {
+		t.Fatal(first.code)
+	}
+	for i := 1; i < cap(done); i++ {
+		if r := <-done; r != first {
+			t.Fatal("再試行で応答が変化", r.code)
+		}
+	}
+	for _, dir := range []string{primary, backup} {
+		if count, e := records(dir); e != nil || count != 2 {
+			t.Fatal(count, e)
+		}
+	}
+}

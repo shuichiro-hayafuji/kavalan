@@ -6,6 +6,7 @@ struct ChatScreen: View {
     let text: String
     var user = false
     var reply: BudgetChat.Reply?
+    var saved: BudgetChat.Saved?
   }
   @Environment(\.dismiss) private var dismiss
   @State private var session = BudgetChat()
@@ -47,6 +48,7 @@ struct ChatScreen: View {
                   }
                 } else {
                   Text(verbatim: line.text).textSelection(.enabled)
+                  if let saved = line.saved { BudgetReceipt(saved: saved, version: cash?.Version) }
                   if let reply = line.reply { response(reply, current: line.id == lines.last?.id) }
                 }
               }
@@ -259,7 +261,7 @@ struct ChatScreen: View {
       let changes = result.Differences.map {
         $0.Start + " からの" + $0.Category + "を" + yen($0.After) + "に反映しました。"
       }.joined(separator: "\n")
-      lines.append(Line(text: changes + "\n続けて入力すると新しい相談になります。"))
+      lines.append(Line(text: changes + "\n続けて入力すると新しい相談になります。", saved: result))
       cash = nil
       do { cash = try await Cash.load() } catch { self.error = "反映済みです。最新の資金繰りを再取得してください。" }
     } catch let e as API.Issue {
@@ -435,6 +437,47 @@ private struct BudgetImpact: View {
       }, id: \.Date
     ) { d in
       Text(label + "　" + d.Date + " までに追加 " + yen(d.Additional))
+    }
+  }
+}
+
+private struct BudgetReceipt: View {
+  let saved: BudgetChat.Saved
+  let version: String?
+  var body: some View {
+    let timeline = saved.Current.Forecast
+    GroupBox("予算反映時点の見通し") {
+      VStack(alignment: .leading, spacing: 8) {
+        if let version, version != saved.Version {
+          Text("反映後に家計が更新されています。最新の残高は資金繰りで確認してください。").foregroundStyle(.orange)
+        }
+        if let last = timeline.Periods.last {
+          Text(last.End + " までの追加手取り　" + yen(saved.Coverage.Total)).bold()
+          Text("最初の補填期限　" + saved.Coverage.deadline)
+          Text(last.End + " の残高見込み　" + timeline.closing(last.End))
+        }
+        if let count = saved.EstimatedIncomes {
+          Text("見込み入金 " + String(count) + "件を含む、補填前の残高です。").font(.caption)
+        }
+        if !(saved.Current.Undated ?? [:]).isEmpty { Text("支払日未定の予算は対象外です。") }
+        ForEach((saved.Payments ?? []).filter { $0.Outside }, id: \.ID) { p in
+          Text(p.Date + " の一括払いは予測期間外です。")
+        }
+        DisclosureGroup("反映後の期末残高と補填期限") {
+          ForEach(timeline.Periods, id: \.Start) { p in
+            VStack(alignment: .leading, spacing: 4) {
+              Text(p.End + "　" + timeline.closing(p.End)).bold()
+              ForEach(
+                timeline.Days.filter {
+                  $0.Date >= p.Start && $0.Date <= p.End && $0.Additional > 0
+                }, id: \.Date
+              ) { d in
+                Text(d.Date + " までに追加 " + yen(d.Additional))
+              }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
+          }
+        }
+      }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 }

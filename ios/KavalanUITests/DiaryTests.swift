@@ -301,6 +301,13 @@ final class DiaryTests: XCTestCase {
       app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "15,000円に反映しました"))
         .firstMatch.waitForExistence(timeout: 10))
     XCTAssertFalse(save.exists)
+    XCTAssertTrue(app.staticTexts["2032-09-14 までの追加手取り　5,200円"].exists)
+    XCTAssertTrue(app.staticTexts["最初の補填期限　2032-04-10"].exists)
+    let receipt = app.buttons["反映後の期末残高と補填期限"]
+    if !receipt.isHittable { app.swipeUp() }
+    receipt.tap()
+    XCTAssertTrue(app.staticTexts["2032-04-10 までに追加 800円"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["2032-09-14　16,000円"].exists)
   }
 
   @MainActor func testConfirmEstimate() throws {

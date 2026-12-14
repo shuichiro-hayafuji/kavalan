@@ -29,8 +29,14 @@ func coverage(s Scenario) Coverage {
 
 func (s Snapshot) impact(c Comparison) Impact {
 	r := Impact{Through: s.End, Current: coverage(c.Current), Proposed: coverage(c.Proposed), EstimatedIncomes: len(s.estimatedIncome(s.since(), s.End, ""))}
+	r.Payments = s.changedPayments(c.Differences)
+	return r
+}
+
+func (s Snapshot) changedPayments(diffs []Difference) []BudgetPayment {
+	var payments []BudgetPayment
 	changed := map[string]bool{}
-	for _, d := range c.Differences {
+	for _, d := range diffs {
 		changed[d.ID] = true
 	}
 	for _, b := range s.Budgets {
@@ -38,7 +44,7 @@ func (s Snapshot) impact(c Comparison) Impact {
 			continue
 		}
 		date := max(b.Payment, s.since())
-		r.Payments = append(r.Payments, BudgetPayment{ID: b.ID, Date: date, Outside: date > s.End})
+		payments = append(payments, BudgetPayment{ID: b.ID, Date: date, Outside: date > s.End})
 	}
-	return r
+	return payments
 }
