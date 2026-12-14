@@ -30,6 +30,7 @@ type Queue struct {
 }
 
 type journal struct {
+	Choices     dayplan.Choices
 	Version     int
 	Batches     map[string]*record
 	Days        map[string]confirmedDay

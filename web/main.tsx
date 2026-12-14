@@ -1,3 +1,4 @@
+import type { Handoff } from "./weekchoice";
 import { Weekly } from "./weekly";
 import { DayPlanner } from "./dayplanner";
 import { Diary } from "./diary";
@@ -94,6 +95,7 @@ function Card({
 }
 
 function App() {
+  const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [warning, setWarning] = useState("");
@@ -262,12 +264,26 @@ function App() {
     }
   }
   if (weekly)
-    return <Weekly initial={period.Start} close={() => setWeekly(false)} />;
+    return (
+      <Weekly
+        open={(v) => {
+          transfer(v);
+          setWeekly(false);
+          setPlanning(true);
+        }}
+        initial={period.Start}
+        close={() => setWeekly(false)}
+      />
+    );
   if (planning)
     return (
       <DayPlanner
+        handoff={handoff}
         ai={!!plan.enabled && plan.ready}
-        close={() => setPlanning(false)}
+        close={() => {
+          transfer(undefined);
+          setPlanning(false);
+        }}
       />
     );
   if (flow !== null)

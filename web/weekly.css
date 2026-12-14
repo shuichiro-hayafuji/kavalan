@@ -54,3 +54,33 @@
 .weekly .context button {
   padding: 8px 10px;
 }
+.week-choice {
+  padding: 14px;
+  border: 1px solid #d9e4df;
+  border-radius: 16px;
+  margin: 18px 0;
+}
+.week-choice fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.week-choice label {
+  font-size: 14px;
+  margin: 10px 0;
+}
+.week-choice input:not([type="checkbox"]),
+.week-choice select {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #cadcd4;
+  border-radius: 10px;
+  font-size: 16px;
+  background: white;
+  color: inherit;
+}
+.week-choice button {
+  margin: 6px 5px 6px 0;
+}

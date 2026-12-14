@@ -1,3 +1,4 @@
+import { WeekChoice, type Handoff } from "./weekchoice";
 import { useState, useEffect } from "react";
 import { post, yen, date } from "./api";
 import "./weekly.css";
@@ -117,12 +118,15 @@ function details(w: Week, area: Area) {
 }
 
 export function Weekly({
+  open,
   initial,
   close,
 }: {
+  open: (v: Handoff) => void;
   initial: string;
   close: () => void;
 }) {
+  const [nextWeek, toggle] = useState(false);
   const [day, setDay] = useState(initial);
   const [w, setWeek] = useState<Week>();
   const [area, setArea] = useState<Area | "">("");
@@ -150,6 +154,7 @@ export function Weekly({
         );
         return;
       }
+      if (target !== day) toggle(false);
       setWeek(v);
       setArea(detail);
       setDay(target);
@@ -244,23 +249,30 @@ export function Weekly({
         </button>
       </div>
       <section>
-        {rows.map(([key, label, text]) => (
-          <article key={key}>
-            <button
-              aria-expanded={area === key}
-              disabled={busy}
-              onClick={() => load(day, area === key ? "" : key)}
-            >
-              <h2>{label}</h2>
-              <span>{area === key ? "閉じる" : "内訳を見る"}</span>
-            </button>
-            <p>{text}</p>
-            {area === key && w && (
-              <div className="weekly-detail">{details(w, key)}</div>
-            )}
-          </article>
-        ))}
         {w && (
+          <button disabled={busy || dirty} onClick={() => toggle(!nextWeek)}>
+            {nextWeek ? "翌週案を閉じる" : "翌週を考える"}
+          </button>
+        )}
+        {w && nextWeek && <WeekChoice end={w.End} open={open} lock={setBusy} />}
+        {!nextWeek &&
+          rows.map(([key, label, text]) => (
+            <article key={key}>
+              <button
+                aria-expanded={area === key}
+                disabled={busy}
+                onClick={() => load(day, area === key ? "" : key)}
+              >
+                <h2>{label}</h2>
+                <span>{area === key ? "閉じる" : "内訳を見る"}</span>
+              </button>
+              <p>{text}</p>
+              {area === key && w && (
+                <div className="weekly-detail">{details(w, key)}</div>
+              )}
+            </article>
+          ))}
+        {w && !nextWeek && (
           <>
             <label>
               今週のメモ

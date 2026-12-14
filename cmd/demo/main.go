@@ -151,6 +151,7 @@ func localHandler(b *consult.Book, c *plan.Connection) http.Handler {
 	mux := http.NewServeMux()
 	q, graph, targets := msgraph.NewDemo()
 	mux.Handle("POST /v1/day/", newDayHandler(b.ActivityBudgets, q, graph, targets))
+	mux.HandleFunc("POST /v1/week/", choiceHandler(b, q))
 	mux.HandleFunc("POST /v1/week/review", weeklyHandler(b, q))
 	mux.HandleFunc("POST /v1/week/reflection", weeklyHandler(b, q))
 	mux.HandleFunc("POST /v1/facts/suggest", suggest(b))

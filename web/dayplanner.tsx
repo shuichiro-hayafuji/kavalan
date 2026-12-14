@@ -1,3 +1,4 @@
+import type { Handoff } from "./weekchoice";
 import { DayTasks } from "./daytasks";
 import { DayPreferences, RuleSummary, type Applied } from "./daypreferences";
 import { ActivityBudget } from "./activitybudget";
@@ -169,14 +170,28 @@ function DayInput({
     </details>
   );
 }
-export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
-  const [date, setDate] = useState("2032-03-15");
-  const [free, setFree] = useState<Slot[]>([{ Start: 540, End: 660 }]);
-  const [rows, setRows] = useState<Row[]>([
-    blank("読書"),
-    blank("打ち合わせ", "high", 30, { Start: 570, End: 600 }),
-    blank("散歩", "low", 45),
+export function DayPlanner({
+  close,
+  ai,
+  handoff,
+}: {
+  handoff?: Handoff;
+  close: () => void;
+  ai: boolean;
+}) {
+  const [date, setDate] = useState(handoff?.Date ?? "2032-03-15");
+  const [free, setFree] = useState<Slot[]>([
+    handoff ? { Start: NaN, End: NaN } : { Start: 540, End: 660 },
   ]);
+  const [rows, setRows] = useState<Row[]>(
+    handoff
+      ? [blank(handoff.Title, "medium", handoff.Minutes)]
+      : [
+          blank("読書"),
+          blank("打ち合わせ", "high", 30, { Start: 570, End: 600 }),
+          blank("散歩", "low", 45),
+        ],
+  );
   const [draft, setDraft] = useState<Draft>();
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [editing, setEditing] = useState(false);
@@ -401,6 +416,11 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
                 }}
               />
               <h2>空き時間</h2>
+              {handoff && (
+                <small>
+                  翌週案から活動と所要時間を引き継ぎました。この日の空き時間を指定してください。
+                </small>
+              )}
               <label>
                 日付（日本時間）
                 <input
@@ -635,6 +655,15 @@ export function DayPlanner({ close, ai }: { close: () => void; ai: boolean }) {
           <button
             disabled={busy}
             onClick={() => {
+              if (
+                !draft &&
+                free.some(
+                  (s) => !Number.isFinite(s.Start) || !Number.isFinite(s.End),
+                )
+              ) {
+                setError("空き時間の開始と終了を指定してください。");
+                return;
+              }
               if (!draft)
                 run("preview", {
                   Links: Object.fromEntries(
