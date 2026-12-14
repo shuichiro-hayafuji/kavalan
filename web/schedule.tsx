@@ -21,6 +21,13 @@ type Rule = {
   > | null;
 };
 export type Invoice = {
+  Service: "myjcb" | "amex";
+  ScreenVerified: boolean;
+  MissingUse: number;
+  MissingAmount: number;
+  Changed: number;
+  SkipCount: number;
+  SkipYen: number;
   Card: string;
   Payment: string;
   Amount: number;
@@ -583,14 +590,44 @@ export function ScheduleEditor({
       >
         {invoice && bill && (
           <article>
-            <h2>アメックスの確定請求 ・ 未反映</h2>
+            <h2>
+              {invoice.Service === "myjcb" ? "MyJCB" : "アメックス"}の確定請求
+              ・ 未反映
+            </h2>
             <p>
               {invoice.Card}　{invoice.Payment}　{yen(invoice.Amount)}
             </p>
-            <p>
-              照合した明細 {invoice.Count}件（返金 {invoice.Refunds}
-              件、前回分の入金 {invoice.PriorPayments}件）
-            </p>
+            {invoice.Service === "myjcb" ? (
+              <>
+                <p>
+                  支払明細 {invoice.Count}件 ・ 利用日なし {invoice.MissingUse}
+                  件 ・ 利用額なし {invoice.MissingAmount}件
+                </p>
+                {invoice.Changed > 0 && (
+                  <p>
+                    支払方法変更 {invoice.Changed}
+                    件は今回の請求額に含めていません。変更先の支払月を確認してください。
+                  </p>
+                )}
+                {invoice.ScreenVerified ? (
+                  <p>
+                    会員画面と照合済み
+                    <br />
+                    スキップ払い {invoice.SkipCount}件 ・ 今回支払分{" "}
+                    {yen(invoice.SkipYen)}
+                  </p>
+                ) : (
+                  <p>
+                    CSVの合計と一致。会員画面との照合とスキップ払いの内訳は未確認です。
+                  </p>
+                )}
+              </>
+            ) : (
+              <p>
+                照合した明細 {invoice.Count}件（返金 {invoice.Refunds}
+                件、前回分の入金 {invoice.PriorPayments}件）
+              </p>
+            )}
             <small>
               請求総額を1件だけ反映します。カード名と登録済みの内訳を確認してください。
             </small>

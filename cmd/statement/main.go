@@ -59,18 +59,13 @@ func run(args []string, w io.Writer) error {
 	}
 	reason := rejected
 	t := statement.Transfer{Report: statement.Report{Run: r, Outcome: args[2]}}
-	if args[2] == "saved" || args[2] == "smbc_csv" || args[2] == "amex_csv" {
+	if args[2] == "saved" || args[2] == "smbc_csv" || args[2] == "amex_csv" || args[2] == "myjcb_csv" {
 		name, maxSize := "statement.csv", int64(256*1024)
-		if args[2] == "smbc_csv" {
-			if r.Service != "smbc" {
+		if args[2] != "saved" {
+			if args[2] != r.Service+"_csv" {
 				return invalid
 			}
-			name, maxSize = "smbc.csv", 1024*1024
-		} else if args[2] == "amex_csv" {
-			if r.Service != "amex" {
-				return invalid
-			}
-			name, maxSize = "amex.csv", 1024*1024
+			name, maxSize = r.Service+".csv", 1024*1024
 		}
 		data, mtime, err := read(dir, name, maxSize)
 		t.Report.Outcome = "saved"
@@ -78,10 +73,14 @@ func run(args []string, w io.Writer) error {
 			switch args[2] {
 			case "smbc_csv":
 				t.CSV, err = r.SMBC(data)
-			case "amex_csv":
+			case "amex_csv", "myjcb_csv":
 				screen, stamp, e := read(dir, "bill.json", 256*1024)
-				if e != nil || stamp.Before(r.Started) || stamp.After(time.Now()) {
+				if r.Service == "myjcb" && errors.Is(e, os.ErrNotExist) {
+					t.CSV, err = r.MyJCB(data, nil)
+				} else if e != nil || stamp.Before(r.Started) || stamp.After(time.Now()) {
 					err = invalid
+				} else if r.Service == "myjcb" {
+					t.CSV, err = r.MyJCB(data, screen)
 				} else {
 					t.CSV, err = r.Amex(data, screen)
 				}
@@ -119,7 +118,10 @@ func run(args []string, w io.Writer) error {
 func read(dir, name string, max int64) ([]byte, time.Time, error) {
 	path := filepath.Join(dir, name)
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > max {
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > max {
 		return nil, time.Time{}, invalid
 	}
 	f, err := os.Open(path)

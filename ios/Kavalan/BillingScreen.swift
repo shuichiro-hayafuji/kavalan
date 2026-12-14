@@ -107,12 +107,30 @@ struct BillingScreen: View {
   }
   @ViewBuilder private func editor(_ desk: Billing.Desk) -> some View {
     if let invoice {
-      Section("アメックスの確定請求 ・ 未反映") {
+      Section((invoice.Service == "myjcb" ? "MyJCB" : "アメックス") + "の確定請求 ・ 未反映") {
         Text(invoice.Card + "　" + invoice.Payment + "　" + yen(invoice.Amount))
-        Text(
-          "照合した明細 " + String(invoice.Count) + "件（返金 " + String(invoice.Refunds) + "件、前回分の入金 "
-            + String(invoice.PriorPayments) + "件）"
-        ).font(.footnote)
+        if invoice.Service == "myjcb" {
+          Text(
+            "支払明細 " + String(invoice.Count) + "件 ・ 利用日なし " + String(invoice.MissingUse)
+              + "件 ・ 利用額なし " + String(invoice.MissingAmount) + "件"
+          ).font(.footnote)
+          if invoice.Changed > 0 {
+            Text("支払方法変更 " + String(invoice.Changed) + "件は今回の請求額に含めていません。変更先の支払月を確認してください。").font(
+              .footnote
+            ).foregroundStyle(.orange)
+          }
+          if invoice.ScreenVerified {
+            Text("会員画面と照合済み")
+            Text("スキップ払い " + String(invoice.SkipCount) + "件 ・ 今回支払分 " + yen(invoice.SkipYen))
+          } else {
+            Text("CSVの合計と一致。会員画面との照合とスキップ払いの内訳は未確認です。").foregroundStyle(.orange)
+          }
+        } else {
+          Text(
+            "照合した明細 " + String(invoice.Count) + "件（返金 " + String(invoice.Refunds) + "件、前回分の入金 "
+              + String(invoice.PriorPayments) + "件）"
+          ).font(.footnote)
+        }
         Text("請求総額を1件だけ反映します。カード名と登録済みの内訳を確認してください。").font(.footnote)
       }
     }

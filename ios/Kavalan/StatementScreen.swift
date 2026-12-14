@@ -62,7 +62,8 @@ struct StatementScreen: View {
                 .footnote)
               Button("追加認証で停止した例") { sample(false) }
               Button("週次取得に成功した例") { sample(true) }
-              Button("確定請求の照合例") { sample(true, card: true) }
+              Button("確定請求の照合例") { sample(true, service: "amex") }
+              Button("MyJCBのスキップ払いの例") { sample(true, service: "myjcb") }
             }
             Section("共通形式の明細") {
               Button("架空のCSVで試す") { read(nil) }
@@ -239,19 +240,23 @@ struct StatementScreen: View {
       statement = try await Statement.parse(basis.Version, csv)
     }
   }
-  private func sample(_ success: Bool, card: Bool = false) {
+  private func sample(_ success: Bool, service: String = "smbc") {
     run {
       acquisition = nil
+      let card = service != "smbc"
+      let alias = service == "myjcb" ? "demo-jcb" : "demo-card"
       let csv =
-        card
-        ? "invoice,card,payment,amount,count,refunds,prior_payments\namex,demo-card,2032-08-10,127,4,1,1\n"
-        : success
-          ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,\(basis.Start),83,見本入金,confirmed,false"
-          : ""
+        service == "myjcb"
+        ? "invoice,card,payment,amount,count,refunds,missing_use,missing_amount,verified,skip_count,skip_yen,changed\nmyjcb,demo-jcb,2032-08-10,144,3,0,1,1,true,1,40,1\n"
+        : card
+          ? "invoice,card,payment,amount,count,refunds,prior_payments\namex,demo-card,2032-08-10,127,4,1,1\n"
+          : success
+            ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,\(basis.Start),83,見本入金,confirmed,false"
+            : ""
       let hash = SHA256.hash(data: Data(csv.utf8)).map { String(format: "%02x", $0) }.joined()
       let report = WeeklyStatement.Acquisition(
         ID: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
-        Service: card ? "amex" : "smbc", Alias: card ? "demo-card" : "weekly",
+        Service: service, Alias: card ? alias : "weekly",
         From: card ? "2032-08-01" : basis.Start, Through: card ? "2032-08-31" : basis.Start,
         Started: "2020-01-01T00:00:00Z", Finished: "2020-01-01T00:01:00Z",
         Outcome: success ? "saved" : "auth_required", Digest: success ? hash : "",
