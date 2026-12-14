@@ -268,6 +268,7 @@ func (v ScheduleData) clone() ScheduleData {
 
 // ScheduleInput は指定した繰り返しと請求月だけをまとめて再計算する。
 type ScheduleInput struct {
+	StatementKey  string
 	InvoiceSource *InvoiceSource
 	monthly       map[string]string
 	Assignments   []Assignment
@@ -309,6 +310,10 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		return ScheduleReview{}, ErrSchedule
 	}
 	// カードの一部の月だけ更新しても既存の請求と他のルールを保持する。
+	receipt, err := b.validateStatement(in.StatementKey, in.InvoiceSource, nil)
+	if err != nil {
+		return ScheduleReview{}, err
+	}
 	merged := s.Schedule
 	if in.InvoiceSource != nil {
 		if err := merged.linkInvoice(in); err != nil {
@@ -470,7 +475,7 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 	if len(review.Assigned) == 0 && reflect.DeepEqual(merged, b.state.Schedule) && maps.Equal(s.linked, b.state.linked) {
 		return review, nil
 	}
-	review.ID, err = b.stage(s, len(review.Changes))
+	review.ID, err = b.stageStatement(s, len(review.Changes), receipt)
 	return review, err
 }
 

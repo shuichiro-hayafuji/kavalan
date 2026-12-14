@@ -28,13 +28,14 @@ type Candidate struct {
 	Distinct bool
 }
 type Intake struct {
-	Food      *FoodChange
-	Policy    *PolicyChange
-	Purchase  *PurchaseChange
-	Decisions []Decision
-	Version   string
-	Balance   *Balance
-	Rows      []Candidate
+	StatementKey string
+	Food         *FoodChange
+	Policy       *PolicyChange
+	Purchase     *PurchaseChange
+	Decisions    []Decision
+	Version      string
+	Balance      *Balance
+	Rows         []Candidate
 }
 type RowReview struct {
 	AmountDelta    *int64 `json:",omitempty"`
@@ -61,8 +62,9 @@ type Imported struct {
 	Current Scenario
 }
 type pendingImport struct {
-	state Snapshot
-	count int
+	statement *StatementReceipt
+	state     Snapshot
+	count     int
 }
 type importReceipt struct {
 	request ConfirmImport
@@ -305,6 +307,13 @@ func (b *Book) ReviewFacts(in Intake) (Review, error) {
 			return Review{}, ErrCandidate
 		}
 	}
+	if in.StatementKey != "" && (in.Balance != nil || in.Purchase != nil || in.Policy != nil || in.Food != nil) {
+		return Review{}, ErrCandidate
+	}
+	receipt, err := b.validateStatement(in.StatementKey, nil, in.Rows)
+	if err != nil {
+		return Review{}, err
+	}
 	rev, out, count, err := clone(b.state).inspect(in)
 	if err != nil {
 		return Review{}, err
@@ -312,11 +321,14 @@ func (b *Book) ReviewFacts(in Intake) (Review, error) {
 	if out.Version == "" || count == 0 && reflect.DeepEqual(rev.BeforeBalance, rev.AfterBalance) {
 		return rev, nil
 	}
-	rev.ID, err = b.stage(out, count)
+	rev.ID, err = b.stageStatement(out, count, receipt)
 	return rev, err
 }
 
 func (b *Book) stage(out Snapshot, count int) (string, error) {
+	return b.stageStatement(out, count, nil)
+}
+func (b *Book) stageStatement(out Snapshot, count int, receipt *StatementReceipt) (string, error) {
 	if len(b.pending) >= 32 {
 		return "", ErrLimit
 	}
@@ -327,7 +339,7 @@ func (b *Book) stage(out Snapshot, count int) (string, error) {
 	if b.pending == nil {
 		b.pending = map[string]pendingImport{}
 	}
-	b.pending[id] = pendingImport{clone(out), count}
+	b.pending[id] = pendingImport{receipt, clone(out), count}
 	return id, nil
 }
 
@@ -375,13 +387,17 @@ func (b *Book) Import(c ConfirmImport) (Imported, error) {
 	if err != nil {
 		return Imported{}, err
 	}
-	if err = b.journal.save(entry{State: p.state, Import: &c, Response: data}); err != nil {
+	if p.statement != nil {
+		p.statement.Confirmed = time.Now().UTC()
+	}
+	if err = b.journal.save(entry{Statement: p.statement, State: p.state, Import: &c, Response: data}); err != nil {
 		return Imported{}, err
 	}
 	if b.imports == nil {
 		b.imports = map[string]importReceipt{}
 	}
 	b.imports[c.OperationID] = importReceipt{c, data}
+	b.rememberStatement(p.statement)
 	b.state = p.state
 	b.threads = map[string]*Thread{}
 	b.pending = nil

@@ -20,7 +20,22 @@ type Rule = {
     { Skip: boolean; Payment: string; Yen: number | null }
   > | null;
 };
-export type Invoice = {
+export type Trace = {
+  StatementKey?: string;
+  LastImport?: { Confirmed: string; Selected: number };
+};
+export function PreviousImport({ LastImport }: Trace) {
+  return LastImport ? (
+    <p>
+      このファイルの前回の反映　
+      {new Date(LastImport.Confirmed).toLocaleString("ja-JP", {
+        timeZone: "Asia/Tokyo",
+      })}
+      （日本時間）・選択 {LastImport.Selected}件
+    </p>
+  ) : null;
+}
+export type Invoice = Trace & {
   Preferred: string;
   Targets: { Card: string; New: boolean; ExistingMonth: boolean }[];
   Service: "myjcb" | "amex";
@@ -523,6 +538,7 @@ export function ScheduleEditor({
         Decisions: match.choices,
         ...(invoice
           ? {
+              StatementKey: invoice.StatementKey,
               InvoiceSource: {
                 Service: invoice.Service,
                 Alias: invoice.Card,
@@ -610,8 +626,9 @@ export function ScheduleEditor({
           <article>
             <h2>
               {invoice.Service === "myjcb" ? "MyJCB" : "アメックス"}の確定請求
-              ・ 未反映
+              ・ 今回は未反映
             </h2>
+            <PreviousImport {...invoice} />
             <p>
               {invoice.Card}　{invoice.Payment}　{yen(invoice.Amount)}
             </p>

@@ -1,6 +1,25 @@
 import Foundation
 
+struct PreviousImport: Decodable {
+  let Confirmed: String
+  let Selected: Int
+  var summary: String {
+    let parser = ISO8601DateFormatter()
+    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "ja_JP")
+    formatter.timeZone = TimeZone(identifier: "Asia/Tokyo")
+    formatter.dateFormat = "yyyy/MM/dd HH:mm"
+    let date =
+      (parser.date(from: Confirmed) ?? ISO8601DateFormatter().date(from: Confirmed)).map {
+        formatter.string(from: $0)
+      } ?? Confirmed
+    return "このファイルの前回の反映　" + date + "（日本時間）・選択 " + String(Selected) + "件"
+  }
+}
 struct Statement: Decodable {
+  let StatementKey: String?
+  let LastImport: PreviousImport?
   let Version, AsOf, BasisDate: String
   let Rows: [FactInput.Row]
   let Lines: [Int]
@@ -78,7 +97,8 @@ struct Statement: Decodable {
       return row
     }
     let body = try JSONEncoder().encode(
-      FactInput.Intake(Version: Version, Rows: rows, Decisions: decisions))
+      FactInput.Intake(
+        Version: Version, Rows: rows, Decisions: decisions, StatementKey: StatementKey))
     guard body.count <= 512 * 1024 else { throw API.Issue("選択した行が多すぎます。数回に分けてください。") }
     return try await API.request("facts/review", body: body)
   }
@@ -130,6 +150,8 @@ struct WeeklyStatement: Decodable {
       let New, ExistingMonth: Bool
     }
     let Targets: [Target]
+    let StatementKey: String?
+    let LastImport: PreviousImport?
     let Preferred: String
     let Service: String
     let ScreenVerified: Bool

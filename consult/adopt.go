@@ -11,14 +11,17 @@ import (
 
 // Book は本人一人分の家計。NewBook はメモリのみ、OpenLocalBook は復元用の記録を持つ。
 type Book struct {
-	daily     dayLog
-	journal   *journal
-	imports   map[string]importReceipt
-	pending   map[string]pendingImport
-	mu        sync.Mutex
-	state     Snapshot
-	threads   map[string]*Thread
-	completed map[string]receipt
+	statementOrder  []string
+	statementDrafts map[string]statementDraft
+	lastStatements  map[string]StatementReceipt
+	daily           dayLog
+	journal         *journal
+	imports         map[string]importReceipt
+	pending         map[string]pendingImport
+	mu              sync.Mutex
+	state           Snapshot
+	threads         map[string]*Thread
+	completed       map[string]receipt
 }
 
 type Choice struct {

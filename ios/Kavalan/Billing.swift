@@ -52,6 +52,7 @@ enum Billing {
   }
   struct InvoiceSource: Encodable { let Service, Alias, Payment: String }
   struct Input: Encodable {
+    var StatementKey: String?
     var InvoiceSource: Billing.InvoiceSource?
     let Version: String
     let Bills: [Bill]

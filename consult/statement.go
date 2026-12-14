@@ -36,7 +36,7 @@ func (s Snapshot) previewStatement(in statementInput) (statementResult, error) {
 			return statementResult{}, CSVProblem{1, "引落日が基準日より前のため、今後の請求には追加できません"}
 		}
 		targets, preferred := s.Schedule.targets(InvoiceSource{invoice.Service, invoice.Card, invoice.Payment})
-		return statementResult{Report: r, Invoice: &invoicePreview{*invoice, targets, preferred}}, nil
+		return statementResult{Report: r, Invoice: &invoicePreview{Invoice: *invoice, Targets: targets, Preferred: preferred}}, nil
 	}
 	b, err := s.ParseCSV(CSVInput{s.Version, in.Transfer.CSV})
 	if err != nil {

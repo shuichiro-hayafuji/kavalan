@@ -21,7 +21,8 @@ type journal struct {
 }
 
 type entry struct {
-	Day       *DayChange `json:",omitempty"`
+	Statement *StatementReceipt `json:",omitempty"`
+	Day       *DayChange        `json:",omitempty"`
 	Format    int
 	Sequence  int
 	Previous  string
@@ -136,6 +137,9 @@ func (b *Book) replay(e entry) error {
 	if _, err := s.Compare(nil); err != nil {
 		return ErrRecovery
 	}
+	if r := e.Statement; r != nil && (e.Import == nil || len(r.Key) != 64 || r.Confirmed.IsZero() || r.Selected <= 0) {
+		return ErrRecovery
+	}
 	if e.Sequence == 1 {
 		if e.Import != nil || e.Choice != nil || string(e.Response) != "null" {
 			return ErrRecovery
@@ -164,6 +168,7 @@ func (b *Book) replay(e entry) error {
 			return ErrRecovery
 		}
 		if e.Import != nil {
+			b.rememberStatement(e.Statement)
 			b.imports[op] = importReceipt{*e.Import, e.Response}
 		} else {
 			b.completed[op] = receipt{*e.Choice, e.Response}

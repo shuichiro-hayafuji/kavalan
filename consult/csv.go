@@ -16,6 +16,7 @@ import (
 
 type CSVInput struct{ Version, CSV string }
 type CSVReview struct {
+	statementTrace
 	BasisDate       string
 	AsOf            string
 	Version         string

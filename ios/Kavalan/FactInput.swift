@@ -105,6 +105,7 @@ enum FactInput {
     let Version: String
     let Rows: [Candidate]
     var Decisions: [Decision] = []
+    var StatementKey: String?
   }
   struct Scenario: Decodable {
     struct FundingSummary: Decodable {

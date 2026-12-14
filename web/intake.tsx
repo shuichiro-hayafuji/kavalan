@@ -3,7 +3,12 @@ import { FactCoverage } from "./fact-coverage";
 import { MatchHistory } from "./match-history";
 import { Monthly } from "./monthly";
 import { Basis } from "./basis";
-import { ScheduleEditor, type Invoice } from "./schedule";
+import {
+  ScheduleEditor,
+  PreviousImport,
+  type Trace,
+  type Invoice,
+} from "./schedule";
 import { MatchedPayments, useMatching, type Pair } from "./reconcile";
 import { useState, useRef } from "react";
 import { calendarRange, post, final, date, type Report, yen } from "./api";
@@ -53,7 +58,7 @@ type Acquisition = {
   Through: string;
   Outcome: keyof typeof outcomes;
 };
-type Batch = {
+type Batch = Trace & {
   BasisDate?: string;
   SourceLines?: string[];
   AsOf?: string;
@@ -342,6 +347,7 @@ export function Intake({
       if (!batch) return;
       const data = await post<Review>("facts/review", {
         Version: batch.Version,
+        StatementKey: batch.StatementKey,
         Decisions: match.choices,
         Rows: selected.map((r) => r.Candidate),
       });
@@ -471,6 +477,7 @@ export function Intake({
               })}
               （日本時間）
             </p>
+            {batch && !done && <PreviousImport {...batch} />}
             <p>
               {outcomes[report.Outcome]}
               <br />

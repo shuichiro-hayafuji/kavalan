@@ -547,6 +547,7 @@ final class DiaryTests: XCTestCase {
     press("完了")
     press("明細CSVを取り込む")
     press("確定請求の照合例")
+    XCTAssertTrue(app.staticTexts["previousImport"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["demo-card → デモカード"].waitForExistence(timeout: 10))
     press("請求の差額と残高を確認")
     XCTAssertTrue(app.staticTexts["変更はありません。"].waitForExistence(timeout: 10))

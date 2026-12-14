@@ -34,6 +34,9 @@ struct StatementScreen: View {
                 Text(acquisition.From + " 〜 " + acquisition.Through)
                 Text("起動　" + acquisition.startedInJapan + "（日本時間）").font(.footnote)
                 Text(acquisition.status).font(.footnote).foregroundStyle(.secondary)
+                if saved == nil, let last = statement?.LastImport {
+                  Text(last.summary).font(.footnote)
+                }
                 if acquisition.Outcome != "saved" {
                   Text("未取得のため明細は反映していません。").foregroundStyle(.orange)
                 } else if saved != nil {
@@ -255,7 +258,7 @@ struct StatementScreen: View {
             : ""
       let hash = SHA256.hash(data: Data(csv.utf8)).map { String(format: "%02x", $0) }.joined()
       let report = WeeklyStatement.Acquisition(
-        ID: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
+        ID: String(hash.prefix(32)),
         Service: service, Alias: card ? alias : "weekly",
         From: card ? "2032-08-01" : basis.Start, Through: card ? "2032-08-31" : basis.Start,
         Started: "2020-01-01T00:00:00Z", Finished: "2020-01-01T00:01:00Z",

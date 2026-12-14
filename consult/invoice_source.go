@@ -16,6 +16,7 @@ type invoiceTarget struct {
 }
 type invoicePreview struct {
 	statement.Invoice
+	statementTrace
 	Targets   []invoiceTarget
 	Preferred string
 }

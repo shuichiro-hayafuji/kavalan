@@ -32,7 +32,7 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 	case *ScheduleInput:
 		result, err = b.ReviewSchedule(*req)
 	case *statementInput:
-		result, err = b.Snapshot().previewStatement(*req)
+		result, err = b.statementReview(*req)
 	case *CSVInput:
 		result, err = b.Snapshot().ParseCSV(*req)
 	case *Intake:

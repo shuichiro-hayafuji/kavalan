@@ -110,7 +110,10 @@ struct BillingScreen: View {
   }
   @ViewBuilder private func editor(_ desk: Billing.Desk) -> some View {
     if let invoice {
-      Section((invoice.Service == "myjcb" ? "MyJCB" : "アメックス") + "の確定請求 ・ 未反映") {
+      Section((invoice.Service == "myjcb" ? "MyJCB" : "アメックス") + "の確定請求 ・ 今回は未反映") {
+        if let last = invoice.LastImport {
+          Text(last.summary).font(.footnote).accessibilityIdentifier("previousImport")
+        }
         Text(invoice.Card + "　" + invoice.Payment + "　" + yen(invoice.Amount))
         if invoice.Service == "myjcb" {
           Text(
@@ -266,6 +269,7 @@ struct BillingScreen: View {
     run {
       var request = try input ?? series?.input(desk) ?? Billing.input(desk, drafts)
       if let invoice {
+        request.StatementKey = invoice.StatementKey
         request.InvoiceSource = .init(
           Service: invoice.Service, Alias: invoice.Card, Payment: invoice.Payment)
       }
