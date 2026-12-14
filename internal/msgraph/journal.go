@@ -22,8 +22,9 @@ var (
 const maxJournal = 16 << 20
 
 type Queue struct {
-	dir string
-	now func() time.Time
+	dir  string
+	now  func() time.Time
+	demo *memoryJournal
 }
 
 type journal struct {
@@ -49,15 +50,18 @@ func InitQueue(dir string) (*Queue, error) {
 	if !filepath.IsAbs(dir) || os.Mkdir(dir, 0700) != nil {
 		return nil, ErrJournal
 	}
-	q := &Queue{dir, time.Now}
+	q := &Queue{dir: dir, now: time.Now}
 	return q, q.locked(true, func(j *journal, save func() error) error { return save() })
 }
 func OpenQueue(dir string) (*Queue, error) {
-	q := &Queue{dir, time.Now}
+	q := &Queue{dir: dir, now: time.Now}
 	return q, q.locked(false, func(*journal, func() error) error { return nil })
 }
 
 func (q *Queue) locked(init bool, fn func(*journal, func() error) error) error {
+	if q.demo != nil {
+		return q.demo.locked(fn)
+	}
 	info, err := os.Lstat(q.dir)
 	if !filepath.IsAbs(q.dir) || err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
 		return ErrJournal

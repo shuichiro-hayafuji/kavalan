@@ -1,3 +1,4 @@
+import { DayPlanner } from "./dayplanner";
 import { Diary } from "./diary";
 import { usePlan } from "./plan";
 import { FundingCard, type Funding } from "./funding";
@@ -92,6 +93,7 @@ function Card({
 }
 
 function App() {
+  const [planning, setPlanning] = useState(false);
   const [warning, setWarning] = useState("");
   const [flow, setFlow] = useState<number | null>(null);
   const [warningIndex, setWarningIndex] = useState(0);
@@ -257,6 +259,7 @@ function App() {
       setBusy(false);
     }
   }
+  if (planning) return <DayPlanner close={() => setPlanning(false)} />;
   if (flow !== null)
     return <Cashflow initial={flow} close={() => setFlow(null)} />;
   if (purchases)
@@ -313,6 +316,9 @@ function App() {
         </span>
         <button disabled={busy || !!retry} onClick={() => setDiary(true)}>
           日々の記録
+        </button>
+        <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
+          予定を組む
         </button>
         <button disabled={busy || !!retry} onClick={() => setFlow(0)}>
           資金繰り

@@ -1,0 +1,128 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
+)
+
+type dayInput struct {
+	Day             dayplan.Day
+	Key, Digest, ID string
+	Missed          bool
+	Edits           *[]dayplan.Placement
+	Keep            map[string]bool
+}
+
+func newDayHandler() http.Handler {
+	q, c, targets := msgraph.NewDemo()
+	var mu sync.Mutex
+	drafts := map[string]msgraph.DayDraft{}
+	var keys []string
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in dayInput
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
+			w.WriteHeader(400)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		var response any
+		switch strings.TrimPrefix(r.URL.Path, "/v1/day/") {
+		case "preview":
+			var d msgraph.DayDraft
+			if in.Key == "" {
+				if in.Edits != nil || in.Keep != nil {
+					w.WriteHeader(422)
+					return
+				}
+				h, err := q.History()
+				if err != nil {
+					w.WriteHeader(500)
+					return
+				}
+				for i := range in.Day.Activities {
+					a := &in.Day.Activities[i]
+					if a.Optional {
+						w.WriteHeader(422)
+						return
+					}
+					a.Title = strings.TrimSpace(a.Title)
+					id := sha256.Sum256([]byte(a.Title))
+					a.ID = hex.EncodeToString(id[:])
+				}
+				var b [16]byte
+				if _, err := rand.Read(b[:]); err != nil {
+					w.WriteHeader(500)
+					return
+				}
+				d = msgraph.DayDraft{Day: in.Day, History: h, Calendar: targets.Calendar, List: targets.ToDo, Key: hex.EncodeToString(b[:])}
+			} else {
+				var ok bool
+				d, ok = drafts[in.Key]
+				if !ok {
+					w.WriteHeader(409)
+					return
+				}
+				d.Edits = in.Edits
+				d.Keep = in.Keep
+			}
+			p, err := d.Preview()
+			if err != nil {
+				w.WriteHeader(422)
+				return
+			}
+			if in.Key == "" {
+				if len(keys) >= 64 {
+					delete(drafts, keys[0])
+					keys = keys[1:]
+				}
+				keys = append(keys, d.Key)
+			}
+			drafts[d.Key] = d
+			response = struct {
+				Key     string
+				Preview msgraph.Preview
+			}{d.Key, p}
+		case "confirm":
+			d, ok := drafts[in.Key]
+			if !ok || q.ConfirmDay(d, in.Digest) != nil {
+				w.WriteHeader(409)
+				return
+			}
+			if q.Recover(r.Context(), c) != nil {
+				w.WriteHeader(503)
+				return
+			}
+		case "missed":
+			if q.SetMissed(in.Key, in.ID, in.Missed) != nil {
+				w.WriteHeader(422)
+				return
+			}
+		case "history":
+		default:
+			w.WriteHeader(404)
+			return
+		}
+		if response == nil {
+			days, err := q.Days()
+			if err != nil {
+				w.WriteHeader(500)
+				return
+			}
+			response = days
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(response)
+	})
+}
