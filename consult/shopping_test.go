@@ -16,7 +16,7 @@ func TestAdviceCashflow(t *testing.T) {
 	initial := clone(s)
 	q := Shopping{"v", "food", s.Start, s.Start, 8}
 	r, e := s.Assess(q)
-	if e != nil || r.Remaining != 10 || r.After != 2 || r.Gap != 3 || r.PaymentBalance != -3 || r.FirstGap != s.Start || r.Policy != "外食は控える" || r.Later == nil || r.Later.Date != "2032-02-16" || r.Later.Remaining != 4 || r.Later.Confidence != "estimated" || r.Later.Policy != "昼食を優先" || r.Later.PriorGap != 0 {
+	if e != nil || r.Remaining != 10 || r.After != 2 || r.Gap != 3 || r.PaymentBalance != -3 || r.FirstGap != s.Start || r.Policy != "外食は控える" || r.Later == nil || r.Later.Date != "2032-02-16" || r.Later.Remaining != 1 || r.Later.Confidence != "estimated" || r.Later.Policy != "昼食を優先" || r.Later.PriorGap != 0 {
 		t.Fatal(r, e)
 	}
 	q.Payment = "2032-02-15"
@@ -115,5 +115,60 @@ func TestPolicySelection(t *testing.T) {
 	r, e := s.Select(Query{"policies", s.Start, s.Start, "x"})
 	if e != nil || len(r.Policies) != 1 || r.Policies["a"] != "対象" || len(r.Budgets) != 1 || len(r.Remaining) != 1 || r.Remaining["a"] != 2 {
 		t.Fatal(r, e)
+	}
+}
+
+func TestFutureDailyPurchase(t *testing.T) {
+	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-03-15", End: "2032-03-18", Opening: 5,
+		Budgets: []Budget{{ID: "food", Category: "食費", Start: "2032-03-15", End: "2032-03-17", Limit: 12, Spent: 2, Mode: "daily"}}}
+	initial := clone(s)
+	// 残り10円を4、3、3円に配分。最終日の買い物では先の7円を使わない。
+	for _, amount := range []int64{2, 3, 5} {
+		a, e := s.Assess(Shopping{"v", "food", "2032-03-17", "2032-03-18", amount})
+		if e != nil || a.DailyBeforeUse != 7 || a.PriorGap != 2 || a.Remaining != 3 || a.After != 3-amount || a.BeforePaymentBalance != -5 || a.PaymentBalance != -5-max(0, amount-3) || !reflect.DeepEqual(initial, s) {
+			t.Fatal(amount, a, e)
+		}
+	}
+	s.ForecastStart = "2032-03-16"
+	s.AsOf = "2032-03-16T00:00:00+09:00"
+	s.BalanceSource = "test"
+	a, e := s.Assess(Shopping{"v", "food", "2032-03-17", "2032-03-17", 5})
+	if e != nil || a.DailyBeforeUse != 5 || a.Remaining != 5 || a.PaymentBalance != -5 {
+		t.Fatal(a, e)
+	}
+}
+
+func TestBudgetRefDayAndScope(t *testing.T) {
+	s := fixture()
+	s.Policies = map[string]string{"s": "private"}
+	if _, e := s.Select(Query{"budget_refs", s.Start, s.End, "social"}); e == nil {
+		t.Fatal("multiple days")
+	}
+	for _, tc := range []struct {
+		day, category string
+		count         int
+	}{
+		{s.Start, "social", 1}, {s.Start, "", 2}, {s.End, "social", 0}, {s.Start, "soc", 0},
+	} {
+		r, e := s.Select(Query{"budget_refs", tc.day, tc.day, tc.category})
+		if e != nil || len(r.Refs) != tc.count || len(r.Budgets)+len(r.Policies)+len(r.Facts)+len(r.Remaining) != 0 {
+			t.Fatal(tc, r, e)
+		}
+	}
+}
+
+func TestDelayProtectsPriorDailyBudget(t *testing.T) {
+	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-03-15", End: "2032-03-18", Opening: 0,
+		Budgets: []Budget{{ID: "food", Category: "食費", Start: "2032-03-15", End: "2032-03-18", Limit: 40, Mode: "daily"}},
+		Facts:   []Fact{{"pay", "給与", "2032-03-17", yen(100), "confirmed"}}}
+	// 給与の翌日は最終日。先に3日分を確保すると10円だけ残る。
+	for _, n := range []int64{10, 11} {
+		a, e := s.Assess(Shopping{"v", "food", s.Start, s.Start, n})
+		if e != nil || (a.Later != nil) != (n == 10) {
+			t.Fatal(n, a, e)
+		}
+		if a.Later != nil && (a.Later.Remaining != 0 || a.Later.PriorGap != 20) {
+			t.Fatal(a.Later)
+		}
 	}
 }

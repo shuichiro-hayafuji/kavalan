@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/shuichiro-hayafuji/kavalan/forecast"
 )
 
 // PolicyChange は特定の予算期間・費目にだけ適用する本人の方針。空文字で解除する。
@@ -41,6 +43,7 @@ type Shopping struct {
 	Amount                          int64
 }
 type Advice struct {
+	DailyBeforeUse                                                                int64
 	PriorGap                                                                      int64
 	Category, Use, Payment, Policy                                                string
 	Amount, Remaining, After, BeforePaymentBalance, PaymentBalance, DebitFirstGap int64
@@ -61,6 +64,22 @@ func (s Snapshot) trial(q Shopping) (Advice, error) {
 	if _, _, e := dates(q.Use, q.Payment); e != nil || q.Use < s.since() || q.Payment > s.End || q.Amount <= 0 {
 		return Advice{}, ErrCandidate
 	}
+	base, err := s.base()
+	if err != nil {
+		return Advice{}, err
+	}
+	// 利用日前の日割り額を固定し、利用日以降の残りだけを再配分する。
+	var prefix []forecast.Event
+	var reserved int64
+	before, e := s.scenario(base, nil, func(b Budget, date string, yen int64) {
+		if b.ID == q.BudgetID && b.Mode == "daily" && date < q.Use {
+			reserved -= yen
+			prefix = append(prefix, forecast.Event{ID: "reserved/" + date, Date: date, Yen: &yen, Budget: true})
+		}
+	})
+	if e != nil {
+		return Advice{}, e
+	}
 	updated := clone(s)
 	var out Advice
 	for i, b := range updated.Budgets {
@@ -70,30 +89,31 @@ func (s Snapshot) trial(q Shopping) (Advice, error) {
 		if b.Spent > math.MaxInt64-q.Amount {
 			return Advice{}, ErrCandidate
 		}
+		if b.Mode == "daily" {
+			updated.Budgets[i].Start = q.Use
+			updated.Budgets[i].Limit -= reserved
+		}
 		updated.Budgets[i].Spent += q.Amount
-		out = Advice{Category: b.Category, Use: q.Use, Payment: q.Payment, Policy: s.Policies[b.ID], Amount: q.Amount, Remaining: b.Limit - b.Spent, After: b.Limit - b.Spent - q.Amount}
+		out = Advice{Category: b.Category, Use: q.Use, Payment: q.Payment, Policy: s.Policies[b.ID], Amount: q.Amount, DailyBeforeUse: reserved, Remaining: b.Limit - b.Spent - reserved, After: b.Limit - b.Spent - reserved - q.Amount}
 		break
 	}
 	if out.Category == "" {
 		return Advice{}, ErrCandidate
 	}
-	before, e := s.Compare(nil)
-	if e != nil {
-		return Advice{}, e
-	}
 	cost := -q.Amount
-	updated.Facts = append(updated.Facts, Fact{"trial/" + q.BudgetID, out.Category, q.Payment, &cost, "estimated"})
-	after, e := updated.Compare(nil)
+	events := append(base, prefix...)
+	events = append(events, forecast.Event{ID: "trial/" + q.BudgetID, Date: q.Payment, Yen: &cost})
+	after, e := updated.scenario(events, nil, nil)
 	if e != nil {
 		return Advice{}, e
 	}
-	for i, d := range after.Current.Forecast.Days {
+	for i, d := range after.Forecast.Days {
 		if d.Date < q.Use && d.Closing < 0 {
 			out.PriorGap = max(out.PriorGap, -d.Closing)
 		}
 		if d.Date == q.Payment {
 			out.PaymentBalance = d.Closing
-			out.BeforePaymentBalance = before.Current.Forecast.Days[i].Closing
+			out.BeforePaymentBalance = before.Forecast.Days[i].Closing
 			out.DebitFirstGap = d.DebitFirstGap
 		}
 		if d.Date >= q.Use && d.Closing < 0 && out.FirstGap == "" {
@@ -125,7 +145,7 @@ func (s Snapshot) Assess(q Shopping) (Advice, error) {
 				continue
 			}
 			test, err := s.trial(Shopping{s.Version, b.ID, later, later, q.Amount})
-			if err != nil || test.FirstGap != "" || test.DebitFirstGap > 0 {
+			if err != nil || test.After < 0 || test.FirstGap != "" || test.DebitFirstGap > 0 {
 				continue
 			}
 			out.Later = &LaterPurchase{Date: later, SalaryDate: salary.Date, Confidence: salary.Confidence, Policy: test.Policy, Remaining: test.After, PaymentBalance: test.PaymentBalance, PriorGap: test.PriorGap}

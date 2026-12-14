@@ -19,7 +19,10 @@ var ErrUnauthorized = errors.New("認証が必要です")
 type Query struct {
 	Kind, Start, End, Category string
 }
+type BudgetRef struct{ ID, Category string }
+
 type Selection struct {
+	Refs                []BudgetRef `json:",omitempty"`
 	Version, Start, End string
 	Excluded            map[string]string `json:",omitempty"`
 	Facts               []Fact
@@ -55,6 +58,15 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 				case f.Date < s.since():
 					r.Excluded[f.ID] = "予測期間外"
 				}
+			}
+		}
+	case "budget_refs":
+		if q.Start != q.End {
+			return Selection{}, errors.New("予算の検索日を一つ指定してください")
+		}
+		for _, b := range s.Budgets {
+			if match(b.Category) && b.Start <= q.Start && b.End >= q.Start {
+				r.Refs = append(r.Refs, BudgetRef{b.ID, b.Category})
 			}
 		}
 	case "budgets", "policies":

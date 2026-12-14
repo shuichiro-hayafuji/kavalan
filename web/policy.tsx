@@ -112,6 +112,7 @@ export function PolicyEditor({
 }
 
 export type Advice = {
+  DailyBeforeUse: number;
   PriorGap: number;
   Category: string;
   Use: string;
@@ -142,6 +143,9 @@ export function ShoppingCard({ a }: { a: Advice }) {
       <h2>
         {date(a.Use)}　{a.Category}から{yen(a.Amount)}
       </h2>
+      {a.DailyBeforeUse > 0 && (
+        <p>購入前日までの日割り分{yen(a.DailyBeforeUse)}を確保した場合の予算残です。</p>
+      )}
       {a.Policy && <p>今期の方針　{a.Policy}</p>}
       <table>
         <thead>

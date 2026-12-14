@@ -68,14 +68,14 @@ func policyStep(t consult.Turn) (string, error) {
 		return ask("今月か翌月のどちらかを指定してください。")
 	}
 	if len(t.History) == 0 {
-		return query("budgets", t.Start, "")
+		return query("budget_refs", t.Start, "")
 	}
 	var first consult.Selection
 	if err := json.Unmarshal([]byte(t.History[0].Result), &first); err != nil {
 		return "", err
 	}
 	category := ""
-	for _, b := range first.Budgets {
+	for _, b := range first.Refs {
 		if strings.Contains(q, b.Category) {
 			if category != "" {
 				return ask("確認したい費目を一つ指定してください。")

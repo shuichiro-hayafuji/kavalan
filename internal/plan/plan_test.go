@@ -363,3 +363,57 @@ func TestPlanningExtractScope(t *testing.T) {
 		})
 	}
 }
+
+func TestScopedCardPurchase(t *testing.T) {
+	const day = "2031-03-15"
+	s := consult.Snapshot{Version: "v", Start: day, End: "2031-05-14", Anchor: 15, Opening: 10000,
+		Budgets: []consult.Budget{
+			{ID: "chosen", Category: "food", Start: day, End: "2031-04-14", Mode: "daily", Limit: 900},
+			{ID: "unrelated", Category: "hobby", Start: day, End: "2031-04-14", Mode: "daily", Limit: 200},
+			{ID: "later", Category: "food", Start: "2031-04-15", End: "2031-05-14", Mode: "daily", Limit: 700}},
+		Policies: map[string]string{"chosen": "policy-for-use", "later": "later-note", "unrelated": "other-note"}}
+	b, e := consult.NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock-access", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		var body struct{ Input []struct{ Content string } }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 {
+			t.Fatal(err)
+		}
+		var turn consult.Turn
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 {
+			t.Fatal(err)
+		}
+		switch calls {
+		case 1:
+			return response(200, delta(`{"Query":{"Kind":"budget_refs","Start":"2031-04-14","End":"2031-04-14","Category":"food"}}`)+done)
+		case 2:
+			var result consult.Selection
+			raw := turn.History[0].Result
+			if json.Unmarshal([]byte(raw), &result) != nil || len(result.Refs) != 1 || result.Refs[0].ID != "chosen" || strings.Contains(raw, "Limit") || strings.Contains(raw, "Spent") || strings.Contains(raw, "Policies") || strings.Contains(raw, "Payment") {
+				t.Fatal(raw)
+			}
+			return response(200, delta(`{"Shopping":{"Version":"v","BudgetID":"chosen","Use":"2031-04-14","Payment":"2031-05-10","Amount":30}}`)+done)
+		case 3:
+			raw := turn.History[1].Result
+			if !strings.Contains(raw, "policy-for-use") || strings.Contains(raw, "later-note") || strings.Contains(raw, "other-note") {
+				t.Fatal(raw)
+			}
+			return response(200, delta(`{"Answer":"ok"}`)+done)
+		default:
+			t.Fatal("unexpected request")
+			return nil
+		}
+	})
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"food"}`)
+	if w.Code != 200 || calls != 3 || b.Snapshot().Budgets[0].Spent != 0 {
+		t.Fatal(w.Code, calls)
+	}
+}

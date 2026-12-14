@@ -81,7 +81,7 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 		return operation("Answer", "どの期間の予算ですか？ 対象の日付を一つ指定してください。例「4月15日からの交際費を15000円に」")
 	}
 	if len(t.History) == 0 {
-		return operation("Query", consult.Query{Kind: "budgets", Start: date, End: date})
+		return operation("Query", consult.Query{Kind: "budget_refs", Start: date, End: date})
 	}
 	if len(t.History) == 2 {
 		var report consult.Comparison
@@ -117,7 +117,7 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 		return operation("Answer", "このデモでは、変更したい費目と変更後の金額を数字で入力してください。例「交際費を14800円に」")
 	}
 	var target string
-	for _, b := range selected.Budgets {
+	for _, b := range selected.Refs {
 		if strings.Contains(q, b.Category) && !protected(q, b.Category) {
 			if target != "" {
 				return operation("Answer", "変更したい費目を一つだけ指定してください。")
@@ -126,7 +126,7 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 		}
 	}
 	if target == "" && prior != "" {
-		for _, b := range selected.Budgets {
+		for _, b := range selected.Refs {
 			if b.ID == prior {
 				target = prior
 			}

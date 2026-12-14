@@ -39,6 +39,8 @@ func selectionSource(q Query, r Selection) Source {
 			detail += fmt.Sprintf("日付未定の%d件を含みます。", undated)
 		}
 		return Source{"入出金予定", scope, detail}
+	case "budget_refs":
+		return Source{"予算の検索", scope, fmt.Sprintf("該当%d件。費目名と予算IDのみ。", len(r.Refs))}
 	case "policies":
 		return Source{"予算残と支出方針", scope, fmt.Sprintf("該当予算%d件、記入済みの方針%d件。", len(r.Budgets), len(r.Policies))}
 	default:

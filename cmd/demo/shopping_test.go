@@ -36,3 +36,23 @@ func TestShoppingDemo(t *testing.T) {
 		}
 	}
 }
+
+func TestCardUsePeriodScope(t *testing.T) {
+	s := sample()
+	s.Policies = map[string]string{"food": "利用月", "food1": "引落月"}
+	for _, tc := range []struct{ q, scope, policy string }{
+		{"4月14日に食費で1200円買う。カード引落は5月10日", "食費 ・ 2032-04-14", "利用月"},
+		{"4月15日に食費で1200円買う。カード引落は5月10日", "食費 ・ 2032-04-15", "引落月"},
+	} {
+		r, e := s.Discuss(t.Context(), tc.q, simulate)
+		if e != nil || len(r.Sources) != 2 || r.Sources[0].Scope != tc.scope || r.Sources[0].Title != "予算の検索" || len(r.Advice) != 1 || r.Advice[0].Policy != tc.policy || r.Advice[0].Payment != "2032-05-10" {
+			t.Fatal(tc, r, e)
+		}
+	}
+	for _, q := range []string{"食費で100円買う。カード払い", "食費と交際費で100円買う", "来月に食費で100円買う", "3月31日に食費で100円買う。カード引落は3月20日", "100円買う", "食費で0円買う"} {
+		r, e := s.Discuss(t.Context(), q, simulate)
+		if e != nil || len(r.Sources) != 0 || len(r.Advice) != 0 || r.Text == "" {
+			t.Fatal(q, r, e)
+		}
+	}
+}

@@ -102,6 +102,22 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.buttons["条件を変更"].waitForExistence(timeout: 8))
   }
 
+  @MainActor func testFutureShopping() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    let example = app.buttons["4月14日に食費で1200円買う。カード引落は5月10日"]
+    waitForAction(example)
+    if !example.isHittable { app.swipeUp() }
+    example.tap()
+    XCTAssertTrue(app.staticTexts["購入前日までの日割り分 33,000円 を確保しています。"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["予算残 1,100円 → -100円"].exists)
+    XCTAssertTrue(app.staticTexts["利用 2032-04-14　支払い 2032-05-10"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testBudgetPolicy() throws {
     let app = XCUIApplication()
     app.launch()

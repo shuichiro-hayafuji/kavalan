@@ -29,14 +29,7 @@ func shoppingQuestion(q string) bool {
 func shoppingStep(t consult.Turn) (string, error) {
 	q := strings.ReplaceAll(t.Question, ",", "")
 	answer := func(text string) (string, error) { return operation("Answer", text) }
-	if len(t.History) == 0 {
-		return operation("Query", consult.Query{Kind: "budgets", Start: t.Start, End: t.End})
-	}
-	if len(t.History) == 1 {
-		var data consult.Selection
-		if e := json.Unmarshal([]byte(t.History[0].Result), &data); e != nil {
-			return "", e
-		}
+	if len(t.History) < 2 {
 		amounts := shopAmount.FindAllString(q, -1)
 		if len(amounts) != 1 || strings.ContainsAny(q, "万千百億兆.-−") {
 			return answer("購入額を円単位の数字で1つ書いてください。")
@@ -46,6 +39,9 @@ func shoppingStep(t consult.Turn) (string, error) {
 			return answer("購入額を確認してください。")
 		}
 		dates := shopDate.FindAllStringSubmatch(q, -1)
+		if strings.ContainsAny(shopDate.ReplaceAllString(q, ""), "月年") || strings.Contains(q, "明日") || strings.Contains(q, "来週") || strings.Contains(q, "昨日") {
+			return answer("利用日を月日で指定してください。カード払いの場合は引落日も必要です。")
+		}
 		if len(dates) > 2 || len(amount.FindAllString(shopDate.ReplaceAllString(q, ""), -1)) != 1 {
 			return answer("利用日、購入額、カードなら引落日の順に書いてください。")
 		}
@@ -66,17 +62,37 @@ func shoppingStep(t consult.Turn) (string, error) {
 			}
 			pay = value
 		}
-		var target string
-		for _, b := range data.Budgets {
-			if b.Start <= use && use <= b.End && strings.Contains(q, b.Category) {
-				if target != "" {
+		// デモの費目が明示されていれば、利用日のその費目だけを検索する。
+		category := ""
+		for _, name := range []string{"食費", "日用品", "交際費"} {
+			if strings.Contains(q, name) {
+				if category != "" {
 					return answer("費目を1つに絞ってください。")
+				}
+				category = name
+			}
+		}
+		if category == "" {
+			return answer("食費・日用品・交際費のどれから使いますか？ 購入額も一緒に書いてください。")
+		}
+		if len(t.History) == 0 {
+			return operation("Query", consult.Query{Kind: "budget_refs", Start: use, End: use, Category: category})
+		}
+		var data consult.Selection
+		if e := json.Unmarshal([]byte(t.History[0].Result), &data); e != nil {
+			return "", e
+		}
+		var target string
+		for _, b := range data.Refs {
+			if b.Category == category {
+				if target != "" {
+					return answer("利用日の予算を一つに特定できません。費目と日付を確認してください。")
 				}
 				target = b.ID
 			}
 		}
 		if target == "" {
-			return answer("食費・日用品・交際費のどれから使いますか？ 購入額も一緒に書いてください。")
+			return answer("利用日の予算にある費目と購入額を一緒に書いてください。")
 		}
 		return operation("Shopping", consult.Shopping{Version: t.Version, BudgetID: target, Amount: n, Use: use, Payment: pay})
 	}

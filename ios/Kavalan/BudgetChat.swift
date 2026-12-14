@@ -46,6 +46,7 @@ struct BudgetChat {
       let PaymentBalance, Remaining: Int
     }
     let Category, Use, Payment, Policy, FirstGap: String
+    let DailyBeforeUse: Int?
     let Amount, Remaining, After, BeforePaymentBalance, PaymentBalance, DebitFirstGap, Gap,
       PriorGap: Int
     let Later: Other?

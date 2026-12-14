@@ -20,10 +20,11 @@ func fundingStep(t consult.Turn) (string, error) {
 		case "副業はいつまでにいくら必要", "副業はいくら必要", "副業はいつ必要", "副業はいつから必要":
 			return operation("Funding", consult.FundingRequest{Version: t.Version})
 		}
-		if !moveQuestion.MatchString(q) {
+		m := moveQuestion.FindStringSubmatch(q)
+		if m == nil {
 			return operation("Answer", "「副業はいくら必要？」または「日用品の5200円を5月10日払いにしたら副業は？」と入力してください。最短入金日や手数料は資金繰り画面で指定できます。")
 		}
-		return operation("Query", consult.Query{Kind: "budgets", Start: t.Start, End: t.Start})
+		return operation("Query", consult.Query{Kind: "budgets", Category: m[1], Start: t.Start, End: t.Start})
 	}
 	var r consult.FundingResult
 	last := t.History[len(t.History)-1]

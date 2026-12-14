@@ -104,7 +104,7 @@ struct ChatScreen: View {
     ForEach(
       [
         "翌月の交際費の予算と方針は？", "食費は維持して、交際費を14800円に", "4月15日からの交際費を14800円に", "副業はいつ必要？",
-        "食費で外食に1200円使っていい？",
+        "食費で外食に1200円使っていい？", "4月14日に食費で1200円買う。カード引落は5月10日",
       ], id: \.self
     ) { example in
       Button(example) { Task { await send(example) } }.buttonStyle(.bordered).disabled(!enabled)
@@ -159,9 +159,13 @@ struct ChatScreen: View {
         GroupBox(a.Category + " ・ " + yen(a.Amount)) {
           VStack(alignment: .leading, spacing: 8) {
             Text("利用 " + a.Use + "　支払い " + a.Payment)
+            if let reserved = a.DailyBeforeUse, reserved > 0 {
+              Text("購入前日までの日割り分 " + yen(reserved) + " を確保しています。")
+            }
             Text("予算残 " + yen(a.Remaining) + " → " + yen(a.After))
             Text("支払日残高 " + yen(a.BeforePaymentBalance) + " → " + yen(a.PaymentBalance))
-            if !a.FirstGap.isEmpty { Text(a.FirstGap + " から不足 ・ 最大 " + yen(a.Gap)) }
+            if a.PriorGap > 0 { Text("購入前の不足は最大 " + yen(a.PriorGap)) }
+            if !a.FirstGap.isEmpty { Text("購入日以降の最初の不足 " + a.FirstGap + " ・ " + yen(a.Gap)) }
             if a.DebitFirstGap > 0 { Text("出金が先なら " + yen(a.DebitFirstGap) + "不足") }
             if !a.Policy.isEmpty { Text("方針　" + a.Policy) }
             if let later = a.Later {
