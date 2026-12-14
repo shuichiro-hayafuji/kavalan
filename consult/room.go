@@ -133,3 +133,39 @@ func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
 	}
 	return r, nil
 }
+
+// previewRoom は同じ家計版で直前に一つだけ照会した予算を再計算する。
+func (s Snapshot) previewRoom(id string) (Reply, error) {
+	r := Reply{Version: s.Version, LocalPreview: true, Sources: []Source{}}
+	if id == "" {
+		r.Text = "先に費目と期間を指定して、追加収入なしで使える上限を一つ確認してください。"
+		return r, nil
+	}
+	room, err := s.SpendingLimit(RoomRequest{s.Version, id})
+	if err != nil {
+		return Reply{}, err
+	}
+	if !room.Feasible {
+		return Reply{}, ErrChange
+	}
+	limit := room.Spent + room.Maximum
+	r.Sources = append(r.Sources, source("日末残高で見た上限を再計算", room.Category+" ・ "+sourcePeriod(room.Start, room.End), "利用済み額に、他の予算を維持して使える上限を加算。見込み入金を含めて"+room.Through+"まで確認。"))
+	if limit == room.Limit {
+		r.Text = "現在の予算がすでに上限と一致しています。"
+		return r, nil
+	}
+	p := Preview{Version: s.Version, Changes: []Change{{ID: id, Limit: &limit}}}
+	c, err := s.Compare(p.Changes)
+	if err != nil {
+		return Reply{}, err
+	}
+	r.Proposals = []Proposal{{p, c}}
+	r.Text = room.Category + "の利用済み額に、日末残高で見た上限を加えた予算案です。まだ反映していません。"
+	if limit > room.Limit {
+		r.Text += "現在の予算より増額する案です。"
+	}
+	if room.DebitRisk != nil {
+		r.Text += "出金が先なら" + room.DebitRisk.Date + "に一時的な不足が生じます。"
+	}
+	return r, nil
+}

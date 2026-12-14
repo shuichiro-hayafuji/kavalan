@@ -116,7 +116,8 @@ struct ChatScreen: View {
     if let sources = r.Sources, let count = r.PreviousCount {
       DisclosureGroup("照会と試算（\(sources.count)件）") {
         VStack(alignment: .leading, spacing: 10) {
-          Text("ローカルの模擬応答です。外部AIへの送信はありません。")
+          Text(
+            r.LocalPreview == true ? "アプリ内で再計算しました。外部AIへの送信はありません。" : "ローカルの模擬応答です。外部AIへの送信はありません。")
           if count > 0 { Text("過去の会話を\(count)往復分含みます。") }
           ForEach(sources.indices, id: \.self) { i in
             let source = sources[i]
@@ -132,6 +133,12 @@ struct ChatScreen: View {
     }
     if let rooms = r.Rooms {
       ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i]) }
+      if current && rooms.count == 1 && rooms[0].Feasible && (r.Proposals ?? []).isEmpty
+        && rooms[0].Spent + rooms[0].Maximum != rooms[0].Limit
+      {
+        Button("この上限で試算して") { Task { await send("この上限で試算して") } }.buttonStyle(.bordered).disabled(
+          !enabled || !question.isEmpty)
+      }
     }
     if let options = r.Proposals {
       ForEach(options.indices, id: \.self) { i in

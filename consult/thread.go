@@ -3,6 +3,7 @@ package consult
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 )
 
@@ -33,6 +34,7 @@ type Thread struct {
 	version  string
 	revision uint64
 	previous []string
+	lastRoom string
 }
 
 type historyItem struct {
@@ -46,9 +48,17 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
+	lastRoom := t.lastRoom
 	previous := append([]string(nil), t.previous...)
 	t.mu.Unlock()
-	reply, err := s.discuss(ctx, question, next, previous)
+	var reply Reply
+	var err error
+	switch strings.TrimRight(strings.TrimSpace(question), "？?。") {
+	case "この上限で試算して", "その上限で試算して", "この上限で予算を比較":
+		reply, err = s.previewRoom(lastRoom)
+	default:
+		reply, err = s.discuss(ctx, question, next, previous)
+	}
 	if err != nil {
 		return Reply{}, err
 	}
@@ -73,6 +83,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.previous = append(t.previous[:1], t.previous[2:]...)
 	}
 	t.previous = append(t.previous, string(b))
+	t.lastRoom = ""
+	if len(reply.Rooms) == 1 && len(reply.Proposals) == 0 && reply.Rooms[0].Feasible {
+		t.lastRoom = reply.roomID
+	}
 	t.version = s.Version
 	t.revision++
 	reply.Revision = t.revision

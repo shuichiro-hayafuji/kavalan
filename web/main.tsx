@@ -27,6 +27,7 @@ type Proposal = {
   Result: { Current: Report; Proposed: Report; Differences: Diff[] };
 };
 type Reply = {
+  LocalPreview?: boolean;
   PreviousCount: number;
   Sources: {
     Title: string;
@@ -207,7 +208,11 @@ function App() {
       setThread({ ThreadID: id, Revision: reply.Revision });
       setMessages((m) => [
         ...m,
-        { text: reply.Text, reply, connected: plan.enabled },
+        {
+          text: reply.Text,
+          reply,
+          connected: plan.enabled && !reply.LocalPreview,
+        },
       ]);
     } catch (e) {
       if (
@@ -474,9 +479,11 @@ function App() {
               <details className="consult-sources">
                 <summary>照会と試算（{reply.Sources.length}件）</summary>
                 <p>
-                  {connected
-                    ? "ChatGPTに質問と照会条件を送りました。"
-                    : "ローカルの模擬応答です。外部AIへの送信はありません。"}
+                  {reply.LocalPreview
+                    ? "アプリ内で再計算しました。外部AIへの送信はありません。"
+                    : connected
+                      ? "ChatGPTに質問と照会条件を送りました。"
+                      : "ローカルの模擬応答です。外部AIへの送信はありません。"}
                   {reply.PreviousCount > 0 &&
                     ` 過去の会話を${reply.PreviousCount}往復分含みます。`}
                   {connected &&
@@ -505,6 +512,22 @@ function App() {
             {reply?.Rooms?.map((r, j) => (
               <RoomCard key={j} room={r} />
             ))}
+            {reply?.Rooms?.length === 1 &&
+              reply.Rooms[0].Feasible &&
+              reply.Rooms[0].Spent + reply.Rooms[0].Maximum !==
+                reply.Rooms[0].Limit &&
+              !reply.Proposals?.length &&
+              i === messages.length - 1 && (
+                <button
+                  className="example"
+                  disabled={
+                    busy || !!error || !!retry || !plan.ready || !!input
+                  }
+                  onClick={() => send("この上限で試算して")}
+                >
+                  この上限で試算して
+                </button>
+              )}
             {reply?.Funding?.map((r, j) => (
               <FundingCard key={j} data={r} />
             ))}

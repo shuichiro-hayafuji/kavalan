@@ -65,6 +65,7 @@ struct BudgetChat {
     let EstimatedIncomes, UnknownFacts, UndatedBudgets: Int
   }
   struct Reply: Decodable {
+    let LocalPreview: Bool?
     let Rooms: [Room]?
     let Sources: [Source]?
     let PreviousCount: Int?

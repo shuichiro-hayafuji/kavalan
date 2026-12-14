@@ -48,6 +48,8 @@ type Proposal struct {
 }
 
 type Reply struct {
+	roomID        string
+	LocalPreview  bool           `json:",omitempty"`
 	Rooms         []SpendingRoom `json:",omitempty"`
 	PreviousCount int
 	Sources       []Source
@@ -144,6 +146,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, err
 			}
 			reply.Rooms = append(reply.Rooms, room)
+			reply.roomID = action.Room.BudgetID
 			reply.Sources = append(reply.Sources, source("追加収入なしで使える金額", room.Category+" ・ "+sourcePeriod(room.Start, room.End), "他の予算と入出金を維持し、"+room.Through+"までの日末残高を確認。"))
 			result = room
 		} else if action.Funding != nil {
