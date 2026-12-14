@@ -49,6 +49,10 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			w.WriteHeader(503)
 			return
 		}
+		if r.URL.Path == "/v1/meals" {
+			b.mealsHTTP(w, r)
+			return
+		}
 		if r.URL.Path == "/v1/day" {
 			b.dayHTTP(w, r)
 			return

@@ -26,6 +26,7 @@ type Candidate struct {
 	Distinct bool
 }
 type Intake struct {
+	Food      *FoodChange
 	Policy    *PolicyChange
 	Purchase  *PurchaseChange
 	Decisions []Decision
@@ -98,7 +99,7 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	if s.Version != in.Version {
 		return Review{}, Snapshot{}, 0, ErrStale
 	}
-	if len(in.Rows) > 1000 || len(in.Rows) == 0 && in.Balance == nil && in.Purchase == nil && in.Policy == nil {
+	if len(in.Rows) > 1000 || len(in.Rows) == 0 && in.Balance == nil && in.Purchase == nil && in.Policy == nil && in.Food == nil {
 		return Review{}, Snapshot{}, 0, ErrCandidate
 	}
 	old, err := s.Compare(nil)
@@ -194,6 +195,23 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		}
 		count += n
 	}
+	if in.Food != nil && in.Food.Reference != nil {
+		ref := in.Food.Reference
+		if in.Purchase == nil || in.Food.Lot == nil || in.Purchase.Remove || in.Purchase.Purchase.PaymentID != "purchase/"+in.Purchase.Purchase.ID ||
+			(ref.Kind != "bank" && ref.Kind != "card_payment") || strings.TrimSpace(ref.Source) == "" || strings.TrimSpace(ref.ID) == "" || strings.ContainsRune(ref.ID+ref.Source, 0) {
+			return Review{}, Snapshot{}, 0, ErrCandidate
+		}
+		key := sourceID(ref.Kind, strings.TrimSpace(ref.Source), strings.TrimSpace(ref.ID))
+		if out.Food.Refs == nil {
+			out.Food.Refs = map[string]string{}
+		}
+		for k, v := range out.Food.Refs {
+			if v == key || k == in.Purchase.Purchase.PaymentID {
+				return Review{}, Snapshot{}, 0, ErrCandidate
+			}
+		}
+		out.Food.Refs[in.Purchase.Purchase.PaymentID] = key
+	}
 	rev.Pairs, err = out.reconcile(in.Decisions)
 	if err != nil {
 		return Review{}, Snapshot{}, 0, err
@@ -223,6 +241,13 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		rev.BeforeLedger = &prev
 		rev.AfterLedger = &updated
 	}
+	if in.Food != nil {
+		n, e := out.applyFood(*in.Food)
+		if e != nil {
+			return Review{}, Snapshot{}, 0, e
+		}
+		count += n
+	}
 	result, err := out.Compare(nil)
 	if err != nil {
 		return Review{}, Snapshot{}, 0, ErrCandidate
@@ -235,6 +260,15 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 func (b *Book) ReviewFacts(in Intake) (Review, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if in.Food != nil && in.Food.Lot != nil {
+		l := in.Food.Lot
+		if l.PhotoID != "" && b.daily.originals[l.PhotoID] == nil {
+			return Review{}, ErrCandidate
+		}
+		if in.Purchase != nil && (l.PurchaseID != in.Purchase.Purchase.ID || in.Purchase.Remove) {
+			return Review{}, ErrCandidate
+		}
+	}
 	rev, out, count, err := clone(b.state).inspect(in)
 	if err != nil {
 		return Review{}, err

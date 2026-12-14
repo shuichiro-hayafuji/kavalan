@@ -10,6 +10,7 @@ import (
 )
 
 type Snapshot struct {
+	Food                Pantry
 	ForecastStart       string
 	Policies            map[string]string
 	Purchases           []Purchase
@@ -70,6 +71,11 @@ func dates(start, end string) (time.Time, time.Time, error) {
 func (s Snapshot) base() ([]forecast.Event, error) {
 	if s.Version == "" {
 		return nil, errors.New("版がありません")
+	}
+	if len(s.Food.Lots)+len(s.Food.Meals) > 0 {
+		if _, _, err := s.stock(); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.validatePurchases(); err != nil {
 		return nil, err

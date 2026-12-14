@@ -1,3 +1,4 @@
+import { Meals } from "./meals";
 import { useEffect, useRef, useState } from "react";
 import { post } from "./api";
 import "./diary.css";
@@ -31,7 +32,9 @@ function encode(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
-export function Diary({ close }: { close: () => void }) {
+export function Diary({ close }: { close: (changed: boolean) => void }) {
+  const [meals, setMeals] = useState(false);
+  const [changed, mark] = useState(false);
   const [date, changeDay] = useState(today);
   const [day, setDay] = useState<Day>();
   const [refresh, reload] = useState(0);
@@ -122,6 +125,17 @@ export function Diary({ close }: { close: () => void }) {
       lock(false);
     }
   }
+  if (meals && day)
+    return (
+      <Meals
+        date={date}
+        photos={day.Photos.map((p) => p.ID)}
+        close={(v) => {
+          if (v) mark(true);
+          setMeals(false);
+        }}
+      />
+    );
   return (
     <main className="intake diary">
       <header>
@@ -129,7 +143,7 @@ export function Diary({ close }: { close: () => void }) {
           <small>KAVALAN　/　DEMO</small>
           <h1>日々の記録</h1>
         </div>
-        <button disabled={waiting || editing} onClick={close}>
+        <button disabled={waiting || editing} onClick={() => close(changed)}>
           予算を相談
         </button>
       </header>
@@ -196,6 +210,16 @@ export function Diary({ close }: { close: () => void }) {
                   </div>
                 </fieldset>
               )}
+            </article>
+            <article>
+              <h2>食事</h2>
+              <button
+                className="primary"
+                disabled={waiting || editing}
+                onClick={() => setMeals(true)}
+              >
+                食事と購入を記録
+              </button>
             </article>
             <article>
               <h2>レシート</h2>

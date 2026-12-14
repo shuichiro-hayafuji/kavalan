@@ -40,6 +40,7 @@ type receipt struct {
 }
 
 func clone(s Snapshot) Snapshot {
+	s.Food = s.Food.clone()
 	s.Policies = maps.Clone(s.Policies)
 	s.decisions = maps.Clone(s.decisions)
 	s.linked = maps.Clone(s.linked)

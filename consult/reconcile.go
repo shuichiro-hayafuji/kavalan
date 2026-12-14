@@ -45,6 +45,11 @@ func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
 		}
 		input[k] = d.Choice == "same"
 	}
+	// 本人が指定した取得元と取引IDが一致し、日付と金額も一致するときだけ自動で照合する。
+	refs := map[string]string{}
+	for payment, id := range s.Food.Refs {
+		refs[id] = payment
+	}
 	prior := map[string][]Fact{}
 	indexed := map[payment][]Fact{}
 	for _, f := range s.Facts {
@@ -91,6 +96,9 @@ func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
 				same, ok = s.decisions[id]
 			}
 			canLink := f.Confidence != "unknown" && bill.Confidence != "unknown" && (bill.Confidence != "confirmed" || f.Confidence == "confirmed")
+			if !ok && canLink && f.Confidence == "confirmed" && refs[f.ID] == bill.ID {
+				same, ok = true, true
+			}
 			if old, exists := s.decisions[id]; exists && old != same && (!old || canLink) {
 				return nil, ErrCandidate
 			}

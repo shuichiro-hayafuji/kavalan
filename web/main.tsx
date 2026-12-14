@@ -238,7 +238,15 @@ function App() {
         }}
       />
     );
-  if (diary) return <Diary close={() => setDiary(false)} />;
+  if (diary)
+    return (
+      <Diary
+        close={(changed) => {
+          setDiary(false);
+          if (changed) reset();
+        }}
+      />
+    );
   if (importing)
     return (
       <Intake

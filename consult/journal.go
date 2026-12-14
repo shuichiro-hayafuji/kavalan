@@ -128,6 +128,11 @@ func (b *Book) replay(e entry) error {
 	if s.Version == "" || s.Version == b.state.Version {
 		return ErrRecovery
 	}
+	for _, l := range s.Food.Lots {
+		if l.PhotoID != "" && b.daily.originals[l.PhotoID] == nil {
+			return ErrRecovery
+		}
+	}
 	if _, err := s.Compare(nil); err != nil {
 		return ErrRecovery
 	}

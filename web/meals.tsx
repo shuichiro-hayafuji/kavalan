@@ -1,0 +1,877 @@
+import { useState, useEffect } from "react";
+import { post, yen, type Report, final } from "./api";
+import { useMatching, type Pair } from "./reconcile";
+type Item = {
+  ID: string;
+  Name: string;
+  Unit: string;
+  Units: number;
+  Kcal: number | null;
+};
+type Lot = {
+  ID: string;
+  PhotoID: string;
+  PurchaseID: string;
+  Bought: string;
+  Clock: string;
+  Items: Item[];
+};
+type Meal = {
+  ID: string;
+  ItemID: string;
+  Date: string;
+  Slot: string;
+  Units: number;
+  Skipped: boolean;
+};
+type Day = {
+  Date: string;
+  Kcal: number;
+  Partial: boolean;
+  Known: boolean;
+  Missing: string[] | null;
+  Meals: Meal[];
+};
+type Week = {
+  Version: string;
+  Start: string;
+  End: string;
+  Lots: Lot[] | null;
+  Remaining: Record<string, number>;
+  Days: Day[];
+  Kcal: number;
+  Partial: boolean;
+  Known: boolean;
+  Estimates: Record<string, number>;
+};
+type Purchase = {
+  ID: string;
+  Use: string;
+  Amount: number;
+  Label: string;
+  BudgetID: string;
+};
+type Ledger = {
+  Version: string;
+  Purchases: Purchase[] | null;
+  Budgets: {
+    Limit: number;
+    Spent: number;
+    ID: string;
+    Category: string;
+    Start: string;
+    End: string;
+  }[];
+};
+type Review = {
+  Version: string;
+  ID: string;
+  Pairs: Pair[] | null;
+  Before: Report;
+  After: Report;
+};
+type Draft = Item & { Eat: number };
+const id = () => crypto.randomUUID();
+const blank = (): Draft => ({
+  ID: id(),
+  Name: "",
+  Unit: "個",
+  Units: 1000,
+  Kcal: null,
+  Eat: 1000,
+});
+const slots = ["朝", "昼", "夜", "間食"];
+const summary = (v: Day | Week) =>
+  !v.Known
+    ? "Meals" in v && !v.Meals.length
+      ? "食事は未記録"
+      : "摂取量は未確認"
+    : v.Kcal + " kcal" + (v.Partial ? "（記録した分のみ）" : "");
+const units = (value: string) => Math.round(Number(value) * 1000);
+export function Meals({
+  date,
+  photos,
+  close,
+}: {
+  date: string;
+  photos: string[];
+  close: (changed: boolean) => void;
+}) {
+  const [week, setWeek] = useState<Week>();
+  const [ledger, setLedger] = useState<Ledger>();
+  const [mode, setMode] = useState<"new" | "stock" | "skip" | "edit">("new");
+  const [slot, setSlot] = useState("昼");
+  const [bought, setBought] = useState(date);
+  const [clock, setClock] = useState("");
+  const [eaten, setEaten] = useState(date);
+  const [photo, setPhoto] = useState("");
+  const [drafts, setDrafts] = useState<Draft[]>(() => [blank()]);
+  const [source, setSource] = useState("");
+  const [ref, setRef] = useState("");
+  const [kind, setKind] = useState("bank");
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState("debit");
+  const [payment, setPayment] = useState("");
+  const [existing, setExisting] = useState("");
+  const [distinct, setDistinct] = useState(false);
+  const [selected, setSelected] = useState("");
+  const [qty, setQty] = useState(1000);
+  const [correction, setCorrection] = useState<number | null>(null);
+  const [edit, setEdit] = useState<Meal>();
+  const [review, setReview] = useState<Review>();
+  const [error, warn] = useState("");
+  const [busy, lock] = useState(false);
+  const [op, setOp] = useState("");
+  const [changed, setChanged] = useState(false);
+  const [revision, reload] = useState(0);
+  const [lotID, setLotID] = useState(id);
+  const match = useMatching();
+  useEffect(() => {
+    let active = true;
+    const get = async (path: string) => {
+      const r = await fetch("/v1/" + path);
+      if (!r.ok) throw Error();
+      return r.json();
+    };
+    Promise.all([get("meals?date=" + date), get("purchases")])
+      .then(([v, l]) => {
+        if (!active) return;
+        if (v.Version !== l.Version) throw Error();
+        setWeek(v);
+        setLedger(l);
+      })
+      .catch(() => {
+        if (active) warn("記録を取得できません。開き直してください。");
+      });
+    return () => {
+      active = false;
+    };
+  }, [date, revision]);
+  const day = week?.Days.find((d) => d.Date === date);
+  const lots = week?.Lots ?? [];
+  const foods = lots.flatMap((l) =>
+    l.Items.map((item) => ({ ...item, lot: l })),
+  );
+  const available = foods.filter((f) => week!.Remaining[f.ID] > 0);
+  const budget = ledger?.Budgets.find(
+    (b) => b.Start <= bought && b.End >= bought && b.Category === "食費",
+  );
+  const matches =
+    ledger?.Purchases?.filter(
+      (p) =>
+        p.Use === bought &&
+        p.Amount === Number(amount) &&
+        !lots.some((l) => l.PurchaseID === p.ID),
+    ) ?? [];
+  const paid = mode === "new" && !!amount;
+  const chosen = foods.find((f) => f.ID === selected);
+  const invalid =
+    mode === "new"
+      ? !bought ||
+        drafts.some(
+          (d) =>
+            !d.Name.trim() ||
+            !d.Unit.trim() ||
+            d.Units <= 0 ||
+            d.Eat < 0 ||
+            d.Eat > d.Units ||
+            (d.Kcal !== null && (!Number.isSafeInteger(d.Kcal) || d.Kcal < 0)),
+        ) ||
+        (drafts.some((d) => d.Eat > 0) && eaten < bought) ||
+        (paid &&
+          (!Number.isSafeInteger(Number(amount)) ||
+            Number(amount) < 1 ||
+            (!existing &&
+              (!budget ||
+                !!source.trim() !== !!ref.trim() ||
+                (method === "card" && payment < bought) ||
+                (!!matches.length && !distinct)))))
+      : mode === "skip"
+        ? false
+        : !chosen ||
+          qty <= 0 ||
+          qty > (week?.Remaining[selected] ?? 0) + (edit?.Units ?? 0) ||
+          eaten < chosen.lot.Bought;
+  function reset() {
+    setEdit(undefined);
+    setSelected("");
+    setQty(1000);
+    setSlot("昼");
+    setEaten(date);
+    setBought(date);
+    setClock("");
+    setAmount("");
+    setSource("");
+    setRef("");
+    setKind("bank");
+    setPayment("");
+    setMethod("debit");
+    setExisting("");
+    setPhoto("");
+    setDistinct(false);
+    setDrafts([blank()]);
+    setLotID(id());
+    match.reset();
+    warn("");
+  }
+  function update(i: number, v: Partial<Draft>) {
+    setDrafts(drafts.map((d, j) => (i === j ? { ...d, ...v } : d)));
+  }
+  async function run(fn: () => Promise<void>) {
+    if (busy) return;
+    lock(true);
+    warn("");
+    try {
+      await fn();
+    } catch (e) {
+      const code = e instanceof Error ? e.message : "";
+      warn(
+        code === "409"
+          ? "記録が更新されました。開き直してください。"
+          : code === "422"
+            ? "量・食事区分・支払いを確認してください。食べなかった記録と食事は同時に登録できません。"
+            : "通信できません。同じ操作を再試行してください。",
+      );
+    } finally {
+      lock(false);
+    }
+  }
+  async function preview(remove?: Meal) {
+    if (!week) return;
+    const food: { Lot?: Lot; Meals: Meal[]; Remove?: string[] } = { Meals: [] };
+    let purchase;
+    const meal = (ItemID: string, Units: number): Meal => ({
+      ID: edit?.ID ?? id(),
+      ItemID,
+      Date: eaten,
+      Slot: slot,
+      Units,
+      Skipped: mode === "skip",
+    });
+    if (remove) food.Remove = [remove.ID];
+    else if (mode === "skip") food.Meals = [meal("", 0)];
+    else if (mode === "new") {
+      const purchaseID = paid ? existing || lotID : "";
+      food.Lot = {
+        ID: lotID,
+        PhotoID: photo,
+        PurchaseID: purchaseID,
+        Bought: bought,
+        Clock: clock,
+        Items: drafts.map(({ Eat, ...item }) => item),
+      };
+      food.Meals = drafts
+        .filter((d) => d.Eat > 0)
+        .map((d) => meal(d.ID, d.Eat));
+      if (paid && !existing)
+        purchase = {
+          Purchase: {
+            ID: lotID,
+            Use: bought,
+            BudgetID: budget?.ID,
+            PaymentID: "purchase/" + lotID,
+            Label: "食費",
+            Method: method,
+            Amount: Number(amount),
+          },
+          PaymentDate: payment,
+          Distinct: distinct,
+        };
+    } else {
+      food.Meals = [meal(selected, qty)];
+      if (edit && chosen && correction !== chosen.Kcal) {
+        food.Lot = {
+          ...chosen.lot,
+          Items: chosen.lot.Items.map((item) =>
+            item.ID === selected ? { ...item, Kcal: correction } : item,
+          ),
+        };
+      }
+    }
+    const result = await post<Review>("facts/review", {
+      Version: week.Version,
+      Food: {
+        ...food,
+        ...(purchase && ref.trim()
+          ? { Reference: { Kind: kind, Source: source, ID: ref } }
+          : {}),
+      },
+      Purchase: purchase,
+      Decisions: match.choices,
+    });
+    if (result.Pairs?.length) {
+      match.reset(result.Pairs);
+      return;
+    }
+    if (!result.ID) {
+      warn("変更はありません。");
+      return;
+    }
+    setReview(result);
+    setRemoval(remove);
+  }
+  const [removal, setRemoval] = useState<Meal>();
+  async function discard() {
+    if (review) await post("facts/discard", { ID: review.ID });
+    setReview(undefined);
+    setRemoval(undefined);
+  }
+  async function confirm() {
+    if (!review) return;
+    const key = op || id();
+    setOp(key);
+    await post("facts/confirm", {
+      ID: review.ID,
+      OperationID: key,
+      Version: review.Version,
+    });
+    setChanged(true);
+    setOp("");
+    setReview(undefined);
+    setRemoval(undefined);
+    reset();
+    setMode("new");
+    setWeek(undefined);
+    reload((x) => x + 1);
+  }
+  return (
+    <main className="intake diary">
+      <header>
+        <div>
+          <small>KAVALAN　/　{date}</small>
+          <h1>食事と購入</h1>
+        </div>
+        <button
+          disabled={busy || !!op}
+          onClick={() =>
+            run(async () => {
+              await discard();
+              close(changed);
+            })
+          }
+        >
+          記録に戻る
+        </button>
+      </header>
+      <section key={review?.ID || (match.active ? "match" : mode + revision)}>
+        {match.view(busy || !!review)}
+        {!week || !day ? (
+          <p>読み込み中…</p>
+        ) : review ? (
+          <article>
+            <h2>反映前の確認</h2>
+            {removal ? (
+              <p>
+                {removal.Date} {removal.Slot}
+                の記録を取り消します。購入は残ります。
+              </p>
+            ) : (
+              <>
+                <p>
+                  {eaten}　{slot}
+                </p>
+                {mode === "new" ? (
+                  drafts.map((d) => (
+                    <p key={d.ID}>
+                      {d.Name}　
+                      {d.Eat > 0
+                        ? d.Eat / 1000 +
+                          d.Unit +
+                          " ・ " +
+                          (d.Kcal === null
+                            ? "未確認"
+                            : Math.round((d.Kcal * d.Eat) / 1000) + " kcal")
+                        : "後で食べる"}
+                    </p>
+                  ))
+                ) : mode === "skip" ? (
+                  <p>食べなかった</p>
+                ) : (
+                  <p>
+                    {chosen?.Name}　{qty / 1000}
+                    {chosen?.Unit}
+                    {edit && correction !== chosen?.Kcal && (
+                      <>
+                        <br />1{chosen?.Unit}の概算を
+                        {correction === null ? "未確認" : correction + " kcal"}
+                        に訂正します。別の日に食べた分も更新します。
+                      </>
+                    )}
+                  </p>
+                )}
+                <p>
+                  {paid
+                    ? bought +
+                      " " +
+                      clock +
+                      " ・ " +
+                      yen(Number(amount)) +
+                      (existing ? "（登録済みの購入に関連付け）" : "")
+                    : "支出の追加なし"}
+                </p>
+                {paid && !existing && budget && (
+                  <p>
+                    食費の残り　{yen(budget.Limit - budget.Spent)} →{" "}
+                    {yen(budget.Limit - budget.Spent - Number(amount))}
+                  </p>
+                )}
+                {paid && !existing && (
+                  <p>
+                    予測最終日の残高　
+                    {final(
+                      review.Before,
+                      review.Before.Forecast.Periods.at(-1)!.End,
+                    )}{" "}
+                    →{" "}
+                    {final(
+                      review.After,
+                      review.After.Forecast.Periods.at(-1)!.End,
+                    )}
+                  </p>
+                )}
+              </>
+            )}
+          </article>
+        ) : (
+          <>
+            <h2>{summary(day)}</h2>
+            <small>
+              {week.Start}〜{week.End}　{summary(week)}
+            </small>
+            {day.Missing?.length && <p>未記録　{day.Missing.join("・")}</p>}
+            {day.Meals.map((m) => {
+              const item = foods.find((f) => f.ID === m.ItemID);
+              return (
+                <article key={m.ID}>
+                  <h2>
+                    {m.Slot} ・ {m.Skipped ? "食べなかった" : item?.Name}
+                  </h2>
+                  {item && (
+                    <p>
+                      {m.Units / 1000}
+                      {item.Unit}　
+                      {item.Kcal === null
+                        ? "未確認"
+                        : Math.round((item.Kcal * m.Units) / 1000) +
+                          " kcal（概算）"}
+                    </p>
+                  )}
+                  {item?.lot.PhotoID && (
+                    <details>
+                      <summary>元のレシートを開く</summary>
+                      <img
+                        src={"/v1/day?photo=" + item.lot.PhotoID}
+                        alt="元のレシート"
+                      />
+                    </details>
+                  )}
+                  {!m.Skipped && (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        reset();
+                        setMode("edit");
+                        setEdit(m);
+                        setCorrection(item?.Kcal ?? null);
+                        setSelected(m.ItemID);
+                        setQty(m.Units);
+                        setSlot(m.Slot);
+                      }}
+                    >
+                      食べた日・量・kcalを訂正
+                    </button>
+                  )}
+                  <button
+                    disabled={busy || match.active}
+                    onClick={() => run(() => preview(m))}
+                  >
+                    取り消しを確認
+                  </button>
+                </article>
+              );
+            })}
+            <article>
+              <fieldset
+                disabled={busy}
+                onChange={() => {
+                  match.reset();
+                  warn("");
+                }}
+              >
+                <label>
+                  入力方法
+                  <select
+                    value={mode}
+                    onChange={(e) => {
+                      reset();
+                      setMode(e.target.value as typeof mode);
+                    }}
+                  >
+                    <option value="new">新しい食事・まとめ買い</option>
+                    <option value="stock">購入済みの食品から選ぶ</option>
+                    <option value="skip">食べなかった</option>
+                    {edit && <option value="edit">食事の訂正</option>}
+                  </select>
+                </label>
+                <label>
+                  食べた日
+                  <input
+                    type="date"
+                    value={eaten}
+                    onChange={(e) => setEaten(e.target.value)}
+                  />
+                </label>
+                <label>
+                  区分
+                  <select
+                    value={slot}
+                    onChange={(e) => setSlot(e.target.value)}
+                  >
+                    {slots.map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
+                {mode === "new" ? (
+                  <>
+                    <label>
+                      購入日・用意した日
+                      <input
+                        type="date"
+                        value={bought}
+                        onChange={(e) => {
+                          setBought(e.target.value);
+                          setExisting("");
+                          setDistinct(false);
+                        }}
+                      />
+                    </label>
+                    <label>
+                      購入時刻（任意）
+                      <input
+                        type="time"
+                        value={clock}
+                        onChange={(e) => setClock(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      レシート
+                      <select
+                        value={photo}
+                        onChange={(e) => setPhoto(e.target.value)}
+                      >
+                        <option value="">なし</option>
+                        {photos.map((p, i) => (
+                          <option
+                            key={p}
+                            value={p}
+                            disabled={lots.some((l) => l.PhotoID === p)}
+                          >
+                            写真 {i + 1}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {photo && (
+                      <img src={"/v1/day?photo=" + photo} alt="レシート" />
+                    )}
+                    {drafts.map((d, i) => (
+                      <fieldset key={d.ID}>
+                        <legend>品目 {i + 1}</legend>
+                        <label>
+                          料理・食品名
+                          <input
+                            list="examples"
+                            value={d.Name}
+                            onChange={(e) =>
+                              update(i, {
+                                Name: e.target.value,
+                                Kcal:
+                                  d.Unit === "個"
+                                    ? (week.Estimates[e.target.value] ?? null)
+                                    : null,
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          単位
+                          <input
+                            value={d.Unit}
+                            onChange={(e) =>
+                              update(i, { Unit: e.target.value, Kcal: null })
+                            }
+                          />
+                        </label>
+                        <label>
+                          用意した量
+                          <input
+                            type="number"
+                            step=".001"
+                            value={d.Units / 1000 || ""}
+                            onChange={(e) =>
+                              update(i, { Units: units(e.target.value) })
+                            }
+                          />
+                        </label>
+                        <label>
+                          今回食べた量（0なら後日）
+                          <input
+                            type="number"
+                            step=".001"
+                            value={d.Eat / 1000}
+                            onChange={(e) =>
+                              update(i, { Eat: units(e.target.value) })
+                            }
+                          />
+                        </label>
+                        <label>
+                          1{d.Unit}の概算kcal
+                          <input
+                            type="number"
+                            placeholder="未確認"
+                            value={d.Kcal ?? ""}
+                            onChange={(e) =>
+                              update(i, {
+                                Kcal:
+                                  e.target.value === ""
+                                    ? null
+                                    : Number(e.target.value),
+                              })
+                            }
+                          />
+                        </label>
+                        <small>
+                          食べた分　
+                          {d.Eat === 0
+                            ? "後で記録"
+                            : d.Kcal === null
+                              ? "未確認"
+                              : Math.round((d.Kcal * d.Eat) / 1000) +
+                                " kcal（概算）"}
+                        </small>
+                        {drafts.length > 1 && (
+                          <button
+                            onClick={() => {
+                              match.reset();
+                              setDrafts(drafts.filter((x) => x.ID !== d.ID));
+                            }}
+                          >
+                            この品目を外す
+                          </button>
+                        )}
+                      </fieldset>
+                    ))}
+                    <datalist id="examples">
+                      {Object.keys(week.Estimates).map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </datalist>
+                    <button
+                      onClick={() => {
+                        match.reset();
+                        setDrafts([...drafts, blank()]);
+                      }}
+                    >
+                      品目を追加
+                    </button>
+                    <label>
+                      支払合計（円・任意）
+                      <input
+                        type="number"
+                        value={amount}
+                        placeholder="空欄なら食事だけ"
+                        onChange={(e) => {
+                          setAmount(e.target.value);
+                          setExisting("");
+                          setDistinct(false);
+                        }}
+                      />
+                    </label>
+                    {paid && (
+                      <>
+                        {matches.length > 0 && (
+                          <label>
+                            同日同額の購入
+                            <select
+                              value={existing}
+                              onChange={(e) => setExisting(e.target.value)}
+                            >
+                              <option value="">新しい購入</option>
+                              {matches.map((p) => (
+                                <option key={p.ID} value={p.ID}>
+                                  {p.Label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        {!existing && (
+                          <>
+                            {!budget && (
+                              <p role="alert">
+                                食費予算の対象期間を選んでください。デモの期間は2032年3月15日〜9月14日です。
+                              </p>
+                            )}
+                            {matches.length > 0 && (
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  checked={distinct}
+                                  onChange={(e) =>
+                                    setDistinct(e.target.checked)
+                                  }
+                                />
+                                別の購入と確認しました
+                              </label>
+                            )}
+                            <label>
+                              支払い
+                              <select
+                                value={method}
+                                onChange={(e) => setMethod(e.target.value)}
+                              >
+                                <option value="debit">即時払い</option>
+                                <option value="card">カード</option>
+                              </select>
+                            </label>
+                            <details>
+                              <summary>明細と照合する（任意）</summary>
+                              <small>
+                                共通CSVの取得元と取引IDが分かる場合のみ入力してください。日付・金額も一致した確定明細とまとめます。
+                              </small>
+                              <label>
+                                明細の種類
+                                <select
+                                  value={kind}
+                                  onChange={(e) => setKind(e.target.value)}
+                                >
+                                  <option value="bank">銀行</option>
+                                  <option value="card_payment">
+                                    カード引落
+                                  </option>
+                                </select>
+                              </label>
+                              <label>
+                                取得元
+                                <input
+                                  value={source}
+                                  onChange={(e) => setSource(e.target.value)}
+                                />
+                              </label>
+                              <label>
+                                取引ID
+                                <input
+                                  value={ref}
+                                  onChange={(e) => setRef(e.target.value)}
+                                />
+                              </label>
+                            </details>
+                            {method === "card" && (
+                              <label>
+                                引落日
+                                <input
+                                  type="date"
+                                  value={payment}
+                                  onChange={(e) => setPayment(e.target.value)}
+                                />
+                              </label>
+                            )}
+                          </>
+                        )}
+                      </>
+                    )}
+                  </>
+                ) : mode !== "skip" ? (
+                  <>
+                    {edit ? (
+                      <>
+                        <p>{chosen?.Name}</p>
+                        <label>
+                          1{chosen?.Unit}の概算kcal
+                          <input
+                            type="number"
+                            value={correction ?? ""}
+                            placeholder="未確認"
+                            onChange={(e) =>
+                              setCorrection(
+                                e.target.value === ""
+                                  ? null
+                                  : Number(e.target.value),
+                              )
+                            }
+                          />
+                        </label>
+                        <small>
+                          同じ品目を分けて食べた日の合計も更新します。
+                        </small>
+                      </>
+                    ) : (
+                      <label>
+                        残っている食品
+                        <select
+                          value={selected}
+                          onChange={(e) => {
+                            setSelected(e.target.value);
+                            setQty(week.Remaining[e.target.value] ?? 0);
+                          }}
+                        >
+                          <option value="">選択してください</option>
+                          {available.map((f) => (
+                            <option key={f.ID} value={f.ID}>
+                              {f.lot.Bought} {f.Name} 残り
+                              {week.Remaining[f.ID] / 1000}
+                              {f.Unit}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {chosen && (
+                      <label>
+                        食べた量（{chosen.Unit}）
+                        <input
+                          type="number"
+                          step=".001"
+                          value={qty / 1000 || ""}
+                          onChange={(e) => setQty(units(e.target.value))}
+                        />
+                      </label>
+                    )}
+                  </>
+                ) : (
+                  <p>0 kcalの記録として扱います。</p>
+                )}
+              </fieldset>
+            </article>
+          </>
+        )}
+      </section>
+      <footer>
+        {error && <p role="alert">{error}</p>}
+        {review ? (
+          <>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => run(confirm)}
+            >
+              {op ? "反映結果を確認" : "記録を保存"}
+            </button>
+            <button disabled={busy || !!op} onClick={() => run(discard)}>
+              訂正する
+            </button>
+          </>
+        ) : (
+          <button
+            className="primary"
+            disabled={busy || !week || invalid || match.incomplete}
+            onClick={() => run(() => preview())}
+          >
+            反映結果を確認
+          </button>
+        )}
+      </footer>
+    </main>
+  );
+}

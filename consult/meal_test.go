@@ -1,0 +1,143 @@
+package consult
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+)
+
+func mealCommit(t *testing.T, b *Book, in Intake) Imported {
+	t.Helper()
+	before := b.Snapshot()
+	in.Version = before.Version
+	review, e := b.ReviewFacts(in)
+	if e != nil || review.ID == "" || !reflect.DeepEqual(before, b.Snapshot()) {
+		t.Fatal("review", e, len(review.Pairs))
+	}
+	req := ConfirmImport{review.ID, review.Version, "op" + review.Version}
+	saved, e := b.Import(req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	again, e := b.Import(req)
+	if e != nil || again.Version != saved.Version {
+		t.Fatal("retry")
+	}
+	return saved
+}
+func lunch(photo string) Intake {
+	p := Purchase{"lunch", "f", "2032-02-13", "card", "purchase/lunch", "bakery", 12}
+	l := Lot{ID: "lot", PhotoID: photo, PurchaseID: p.ID, Bought: p.Use, Clock: "11:35", Items: []Food{{"bread", "パン", "個", 1000, yen(200)}, {"cake", "ケーキ", "個", 1000, nil}}}
+	return Intake{Food: &FoodChange{Lot: &l, Meals: []Meal{{"m1", "bread", p.Use, "夜", 500, false}}}, Purchase: &PurchaseChange{Purchase: p, PaymentDate: "2032-02-15"}}
+}
+func TestReceiptBothOrders(t *testing.T) {
+	for _, first := range []bool{false, true} {
+		for _, automatic := range []bool{false, true} {
+			b := spendingBook(t)
+			photo := receiptImage(t)
+			if _, err := b.SaveDay(DayChange{Date: "2032-02-13", OperationID: "photo", Photo: photo}); err != nil {
+				t.Fatal(err)
+			}
+			food := lunch(sum(photo))
+			if automatic {
+				food.Food.Reference = &PaymentRef{"card_payment", "sample", "a"}
+			}
+			csvID := sourceID("card_payment", "sample", "a")
+			csv := Intake{Rows: []Candidate{{Fact: Fact{csvID, "card", "2032-02-15", yen(-12), "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}}
+			a, z := food, csv
+			if first {
+				a, z = z, a
+			}
+			mealCommit(t, b, a)
+			if !automatic {
+				z.Version = b.Snapshot().Version
+				r, e := b.ReviewFacts(z)
+				if e != nil || r.ID != "" || len(r.Pairs) != 1 {
+					t.Fatal("ambiguous", e)
+				}
+				z.Decisions = []Decision{{csvID, "purchase/lunch", "same"}}
+			}
+			mealCommit(t, b, z)
+			mealCommit(t, b, Intake{Food: &FoodChange{Meals: []Meal{{"m2", "bread", "2032-02-14", "朝", 500, false}}}})
+			s := b.Snapshot()
+			if len(s.Purchases) != 1 || s.Budgets[0].Spent != 17 || s.linked["purchase/lunch"] != csvID {
+				t.Fatal("duplicated purchase")
+			}
+			events, e := s.base()
+			if e != nil {
+				t.Fatal(e)
+			}
+			count := 0
+			for _, f := range events {
+				if f.Yen != nil && *f.Yen == -12 {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatal("duplicated debit", count)
+			}
+			week, e := s.MealWeek("2032-02-13")
+			if e != nil || week.Kcal != 200 || week.Remaining["bread"] != 0 || week.Remaining["cake"] != 1000 || !week.Partial || week.Lots[0].PhotoID != sum(photo) || week.Lots[0].Clock != "11:35" {
+				t.Fatal("week", week, e)
+			}
+			for _, d := range week.Days {
+				if d.Date == "2032-02-13" || d.Date == "2032-02-14" {
+					if d.Kcal != 100 {
+						t.Fatal(d)
+					}
+				}
+			}
+			if _, e = b.ReviewFacts(Intake{Version: s.Version, Food: &FoodChange{Meals: []Meal{{"more", "bread", "2032-02-14", "朝", 1, false}}}}); !errors.Is(e, ErrCandidate) {
+				t.Fatal("overuse")
+			}
+		}
+	}
+}
+func TestMealsMissingAndCorrection(t *testing.T) {
+	p, z := privateDir(t), privateDir(t)
+	b := openTest(t, p, z)
+	before := b.Snapshot()
+	day := "2032-02-16"
+	l := Lot{ID: "home", Bought: day, Items: []Food{{"home", "自宅", "食", 1000, nil}}}
+	meals := []Meal{{"a", "", day, "朝", 0, true}, {"b", "home", day, "昼", 1000, false}, {"c", "", day, "夜", 0, true}}
+	mealCommit(t, b, Intake{Food: &FoodChange{Lot: &l, Meals: meals}})
+	s := b.Snapshot()
+	week, e := s.MealWeek(day)
+	if e != nil || !week.Days[0].Partial || len(week.Days[0].Missing) != 0 || week.Days[0].Meals[1].Skipped || !reflect.DeepEqual(before.Facts, s.Facts) || len(s.Purchases) != 0 {
+		t.Fatal("unknown", e)
+	}
+	l.Items[0].Kcal = yen(317)
+	mealCommit(t, b, Intake{Food: &FoodChange{Lot: &l}})
+	b = openTest(t, privateDir(t), z)
+	week, e = b.Snapshot().MealWeek(day)
+	if e != nil || week.Days[0].Partial || week.Days[0].Kcal != 317 || !week.Partial {
+		t.Fatal("skipped or missing", e)
+	}
+	for _, m := range []Meal{{"x", "", day, "昼", 0, true}, {"x", "home", day, "間食", 0, false}, {"x", "home", "2032-02-15", "間食", 100, false}, {"x", "", day, "夜", 0, true}} {
+		if _, e := b.ReviewFacts(Intake{Version: b.Snapshot().Version, Food: &FoodChange{Meals: []Meal{m}}}); !errors.Is(e, ErrCandidate) {
+			t.Fatal("invalid meal", m)
+		}
+	}
+	mealCommit(t, b, Intake{Food: &FoodChange{Remove: []string{"a", "b"}}})
+	week, _ = b.Snapshot().MealWeek(day)
+	if week.Kcal != 0 || !week.Days[0].Partial || week.Remaining["home"] != 1000 {
+		t.Fatal("stock")
+	}
+}
+func TestMealWithoutOriginalAndDuplicate(t *testing.T) {
+	b := spendingBook(t)
+	in := lunch("missing")
+	in.Version = b.Snapshot().Version
+	if _, e := b.ReviewFacts(in); !errors.Is(e, ErrCandidate) {
+		t.Fatal("unknown photo")
+	}
+	photo := receiptImage(t)
+	if _, e := b.SaveDay(DayChange{Date: "2032-02-13", OperationID: "photo", Photo: photo}); e != nil {
+		t.Fatal(e)
+	}
+	mealCommit(t, b, lunch(sum(photo)))
+	in = Intake{Version: b.Snapshot().Version, Food: &FoodChange{Lot: &Lot{ID: "other", Bought: "2032-02-13", PhotoID: sum(photo), Items: []Food{{"x", "別", "個", 1000, nil}}}}}
+	if _, e := b.ReviewFacts(in); !errors.Is(e, ErrCandidate) {
+		t.Fatal("reused photo")
+	}
+}
