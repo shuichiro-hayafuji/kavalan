@@ -90,3 +90,67 @@ func TestConfirmEstimateCollision(t *testing.T) {
 		t.Fatal(rev.ID, e)
 	}
 }
+
+func TestFundingBeforeConfirmingDelayedIncome(t *testing.T) {
+	s := fundingFixture()
+	s.Budgets[0].Payment = "2032-02-15"
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suggested, err := s.Suggest(FactIntent{Category: "給与", Update: true, Confirm: true, OriginalDate: "2032-02-15", Date: "2032-02-16", Yen: yen(7)}, "pay")
+	if err != nil || len(suggested.Rows) != 1 {
+		t.Fatal(err)
+	}
+	row := suggested.Rows[0].Candidate
+	row.Select = true
+	in := Intake{Version: s.Version, Rows: []Candidate{row}}
+	for _, save := range []bool{false, true} {
+		rev, err := b.ReviewFacts(in)
+		if err != nil || rev.ID == "" || !reflect.DeepEqual(b.Snapshot(), s) {
+			t.Fatal(err)
+		}
+		before, after := rev.Before.Funding, rev.After.Funding
+		if before == nil || after == nil || *before != (FundingSummary{Coverage{9, "2032-02-15"}, 1}) || *after != (FundingSummary{Coverage{10, "2032-02-15"}, 0}) {
+			t.Fatal(before, after)
+		}
+		if rev.Before.Forecast.Days[2].Additional != 4 || rev.After.Forecast.Days[2].Additional != 10 || rev.After.Forecast.Periods[2].Additional != 0 {
+			t.Fatal("期限ごとの追加額")
+		}
+		c := ConfirmImport{rev.ID, rev.Version, "confirm-income"}
+		if !save {
+			b.Discard(rev.ID)
+			if _, err = b.Import(c); !errors.Is(err, ErrCandidate) || !reflect.DeepEqual(b.Snapshot(), s) {
+				t.Fatal(err)
+			}
+			continue
+		}
+		saved, err := b.Import(c)
+		if err != nil || !reflect.DeepEqual(saved.Current, rev.After) {
+			t.Fatal(err)
+		}
+		replay, err := b.Import(c)
+		if err != nil || !reflect.DeepEqual(replay, saved) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestFundingDeadlineMovesAcrossAnchor(t *testing.T) {
+	s := fundingFixture()
+	s.Facts[1].Yen = yen(-7)
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Candidate{Fact: Fact{"csv/test", "入金", "2032-02-13", yen(10), "confirmed"}, Evidence: Evidence{Source: "テスト明細"}, Select: true}
+	r, err := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{c}})
+	if err != nil || r.ID == "" || r.Before.Funding.FirstDeadline != s.Start || r.After.Funding.Coverage != (Coverage{1, "2032-03-15"}) {
+		t.Fatal(err)
+	}
+	c.Fact.Yen = yen(11)
+	r, err = b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{c}})
+	if err != nil || r.ID == "" || r.After.Funding.Coverage != (Coverage{}) {
+		t.Fatal(err)
+	}
+}

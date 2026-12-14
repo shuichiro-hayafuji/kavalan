@@ -1,3 +1,4 @@
+import { FactCoverage } from "./fact-coverage";
 import { PolicyEditor } from "./policy";
 import { useMatching, type Pair } from "./reconcile";
 import { useEffect, useState } from "react";
@@ -300,6 +301,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
                   ))}
                 </tbody>
               </table>
+              <FactCoverage before={review.Before} after={review.After} />
             </article>
           </>
         ) : draft ? (

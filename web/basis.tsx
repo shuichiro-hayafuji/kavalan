@@ -1,3 +1,4 @@
+import { FactCoverage } from "./fact-coverage";
 import { useState, useEffect } from "react";
 import { post, yen, date, final, type Report } from "./api";
 
@@ -226,6 +227,7 @@ export function Basis({ close }: { close: (saved: boolean) => void }) {
                   ))}
                 </tbody>
               </table>
+              <FactCoverage before={review.Before} after={review.After} />
             </article>
           </>
         ) : (

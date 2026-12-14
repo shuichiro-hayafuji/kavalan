@@ -1,3 +1,4 @@
+import { FactCoverage } from "./fact-coverage";
 import { MatchHistory } from "./match-history";
 import { Monthly } from "./monthly";
 import { Basis } from "./basis";
@@ -657,6 +658,7 @@ export function Intake({
                 ))}
               </tbody>
             </table>
+            <FactCoverage before={review.Before} after={review.After} />
           </article>
         ) : (
           <>

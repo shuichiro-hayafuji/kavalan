@@ -45,7 +45,13 @@ type Change struct {
 	Limit *int64
 }
 
+type FundingSummary struct {
+	Coverage
+	EstimatedIncomes int
+}
+
 type Scenario struct {
+	Funding  *FundingSummary `json:",omitempty"`
 	Forecast forecast.Report
 	Undated  map[string]int64
 }
@@ -233,5 +239,7 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 	s.explain(proposed.Forecast)
 	result := Comparison{Differences: s.differences(changes), Version: s.Version, Required: required, Current: current, Proposed: proposed}
 	result.Impact = s.impact(result)
+	result.Current.Funding = &FundingSummary{result.Impact.Current, result.Impact.EstimatedIncomes}
+	result.Proposed.Funding = &FundingSummary{result.Impact.Proposed, result.Impact.EstimatedIncomes}
 	return result, nil
 }

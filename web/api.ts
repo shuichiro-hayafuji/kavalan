@@ -7,6 +7,7 @@ type Period = {
   MaxGap: number;
 };
 export type Report = {
+  Funding?: { Total: number; FirstDeadline: string; EstimatedIncomes: number };
   Undated?: Record<string, number>;
   Forecast: {
     Days: { Date: string; Closing: number; Additional: number }[];

@@ -159,3 +159,21 @@ func TestBasisLinkedCSV(t *testing.T) {
 		t.Fatal("二重計上", e)
 	}
 }
+
+func TestRebaseFundingOnlyCoversRemainingDates(t *testing.T) {
+	s := fundingFixture()
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := b.ReviewBasis(Rebase{Version: s.Version, Balance: Balance{AsOf: "2032-02-16T10:00:00+09:00", Yen: yen(3), Source: "テスト"}})
+	if err != nil || review.ID == "" {
+		t.Fatal(err)
+	}
+	if *review.Before.Funding != (FundingSummary{Coverage{10, s.Start}, 1}) || *review.After.Funding != (FundingSummary{Coverage{2, "2032-03-15"}, 0}) {
+		t.Fatal(review.Before.Funding, review.After.Funding)
+	}
+	if review.After.Forecast.Days[0].Date != "2032-02-16" || !reflect.DeepEqual(s, b.Snapshot()) {
+		t.Fatal("基準日更新の試算")
+	}
+}

@@ -27,101 +27,101 @@ struct FactScreen: View {
   var day: String { String(FactInput.format(date).prefix(10)) }
   var body: some View {
     NavigationStack {
-      Form {
-        if let saved {
-          Section("反映しました") {
-            Text(balanceMode ? "基準残高を更新しました。" : String(saved.Count) + "件の入出金予定を更新しました。")
-            ForEach(saved.Current.Forecast.Periods ?? [], id: \.End) { period in
-              LabeledContent(period.End + " の残高見込み", value: saved.Current.closing(period.End))
-            }
-            Button("続けて入力") { Task { await load(clear: true) } }
-          }
-        } else if let review {
-          Impact(
-            review: review, balanceMode: balanceMode, date: day)
-        } else if let basis {
-          if drafts.isEmpty && batch == nil {
-            Picker("入力内容", selection: $balanceMode) {
-              Text("入出金予定").tag(false)
-              Text("基準残高").tag(true)
-            }.pickerStyle(.segmented).onChange(of: balanceMode) { _, _ in warning = "" }
-            Text("架空データ専用 ・ " + basis.Start + " 〜 " + basis.End).font(.footnote)
-          }
-          if balanceMode {
-            balanceEditor(basis)
-          } else if !pairs.isEmpty {
-            Button("候補に戻る") {
-              pairs = []
-              matches = [:]
-            }
-            PaymentMatching(pairs: pairs, choices: $matches)
-          } else if !drafts.isEmpty {
-            Section("選んだ行だけを反映します") {
-              Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
-              Button("説明に戻る") {
-                drafts = []
-                warning = ""
+      VStack(spacing: 0) {
+        Form {
+          if let saved {
+            Section("反映しました") {
+              Text(balanceMode ? "基準残高を更新しました。" : String(saved.Count) + "件の入出金予定を更新しました。")
+              ForEach(saved.Current.Forecast.Periods ?? [], id: \.End) { period in
+                LabeledContent(period.End + " の残高見込み", value: saved.Current.closing(period.End))
               }
+              Button("続けて入力") { Task { await load(clear: true) } }
             }
-            ForEach($drafts) { $draft in
-              FactEditor(draft: $draft, start: basis.Start, end: basis.End)
+          } else if let review {
+            Impact(
+              review: review, balanceMode: balanceMode, date: day)
+          } else if let basis {
+            if drafts.isEmpty && batch == nil {
+              Picker("入力内容", selection: $balanceMode) {
+                Text("入出金予定").tag(false)
+                Text("基準残高").tag(true)
+              }.pickerStyle(.segmented).onChange(of: balanceMode) { _, _ in warning = "" }
+              Text("架空データ専用 ・ " + basis.Start + " 〜 " + basis.End).font(.footnote)
             }
-          } else if let batch {
-            pick(batch)
-          } else {
-            input
-          }
-        }
-      }.disabled(busy || pending != nil || stale).scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
-          VStack(spacing: 8) {
-            if busy { ProgressView() }
-            if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
-            if !busy && saved == nil {
-              if stale || basis == nil {
-                Button("最新の記録を取得") { Task { await load(clear: false) } }
-              } else if let review {
-                if pending == nil {
-                  Button("訂正する") { Task { await discard(review, close: false) } }
+            if balanceMode {
+              balanceEditor(basis)
+            } else if !pairs.isEmpty {
+              Button("候補に戻る") {
+                pairs = []
+                matches = [:]
+              }
+              PaymentMatching(pairs: pairs, choices: $matches)
+            } else if !drafts.isEmpty {
+              Section("選んだ行だけを反映します") {
+                Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
+                Button("説明に戻る") {
+                  drafts = []
+                  warning = ""
                 }
-                Button(pending == nil ? "家計に反映" : "反映結果を確認") { Task { await confirm(review) } }
-                  .buttonStyle(.borderedProminent)
-              } else if balanceMode || !drafts.isEmpty {
-                Button("反映前の残高を確認") { Task { await preview() } }.buttonStyle(.borderedProminent)
-                  .disabled(
-                    matches.count != pairs.count
-                      || (!balanceMode && !drafts.contains { $0.value.Select }))
-              } else if let batch {
-                Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent)
-              } else {
-                Button("候補を作る") { Task { await extract() } }.buttonStyle(.borderedProminent)
-                  .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
               }
+              ForEach($drafts) { $draft in
+                FactEditor(draft: $draft, start: basis.Start, end: basis.End)
+              }
+            } else if let batch {
+              pick(batch)
+            } else {
+              input
             }
-          }.frame(maxWidth: .infinity).padding(12).background(.regularMaterial)
-        }
-        .navigationTitle(review == nil ? "入出金を入力" : "反映前の確認").navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            Button(saved != nil ? "完了" : review == nil ? "閉じる" : "破棄") {
-              if let review { Task { await discard(review, close: true) } } else { dismiss() }
-            }.disabled(busy || pending != nil)
           }
+        }.disabled(busy || pending != nil || stale).scrollDismissesKeyboard(.interactively)
+        VStack(spacing: 8) {
+          if busy { ProgressView() }
+          if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
+          if !busy && saved == nil {
+            if stale || basis == nil {
+              Button("最新の記録を取得") { Task { await load(clear: false) } }
+            } else if let review {
+              if pending == nil {
+                Button("訂正する") { Task { await discard(review, close: false) } }
+              }
+              Button(pending == nil ? "家計に反映" : "反映結果を確認") { Task { await confirm(review) } }
+                .buttonStyle(.borderedProminent)
+            } else if balanceMode || !drafts.isEmpty {
+              Button("反映前の残高を確認") { Task { await preview() } }.buttonStyle(.borderedProminent)
+                .disabled(
+                  matches.count != pairs.count
+                    || (!balanceMode && !drafts.contains { $0.value.Select }))
+            } else if let batch {
+              Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent)
+            } else {
+              Button("候補を作る") { Task { await extract() } }.buttonStyle(.borderedProminent)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+          }
+        }.frame(maxWidth: .infinity).padding(12).background(.regularMaterial)
+      }
+      .navigationTitle(review == nil ? "入出金を入力" : "反映前の確認").navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button(saved != nil ? "完了" : review == nil ? "閉じる" : "破棄") {
+            if let review { Task { await discard(review, close: true) } } else { dismiss() }
+          }.disabled(busy || pending != nil)
         }
-        .interactiveDismissDisabled(busy || pending != nil || review != nil)
-        .sheet(isPresented: $recurring, onDismiss: { Task { await load(clear: false) } }) {
-          if let basis { BillingScreen(basis: basis, recurring: true) }
-        }
-        .sheet(isPresented: $billing, onDismiss: { Task { await load(clear: false) } }) {
-          if let basis { BillingScreen(basis: basis) }
-        }
-        .sheet(isPresented: $showMatches, onDismiss: { Task { await load(clear: false) } }) {
-          MatchHistory()
-        }
-        .sheet(isPresented: $showCSV, onDismiss: { Task { await load(clear: false) } }) {
-          if let basis { StatementScreen(basis: basis) }
-        }
-        .task { if basis == nil { await load(clear: false) } }
+      }
+      .interactiveDismissDisabled(busy || pending != nil || review != nil)
+      .sheet(isPresented: $recurring, onDismiss: { Task { await load(clear: false) } }) {
+        if let basis { BillingScreen(basis: basis, recurring: true) }
+      }
+      .sheet(isPresented: $billing, onDismiss: { Task { await load(clear: false) } }) {
+        if let basis { BillingScreen(basis: basis) }
+      }
+      .sheet(isPresented: $showMatches, onDismiss: { Task { await load(clear: false) } }) {
+        MatchHistory()
+      }
+      .sheet(isPresented: $showCSV, onDismiss: { Task { await load(clear: false) } }) {
+        if let basis { StatementScreen(basis: basis) }
+      }
+      .task { if basis == nil { await load(clear: false) } }
     }
   }
   @ViewBuilder private var input: some View {
@@ -437,13 +437,50 @@ struct Impact: View {
   }
 }
 struct ForecastImpact: View {
+  @State private var showDates = false
   let dates: [String]
   let before, after: FactInput.Scenario
+  private var dueDates: [String] {
+    Set(
+      ((before.Forecast.Days ?? []) + (after.Forecast.Days ?? [])).filter { $0.Additional > 0 }.map(
+        \.Date)
+    ).sorted()
+  }
+  private func amount(_ scenario: FactInput.Scenario, _ day: String) -> String {
+    scenario.Forecast.Days?.first { $0.Date == day }.map { yen($0.Additional) } ?? "期間外"
+  }
   var body: some View {
     Section("日末残高 ・ 反映前 → 反映後") {
       if dates.isEmpty { Text("日付が未確認のため変更はありません。") }
       ForEach(dates, id: \.self) { d in
         Text(d + "　" + before.closing(d) + " → " + after.closing(d))
+      }
+    }
+    if let a = before.Funding, let b = after.Funding, let last = after.Forecast.Periods?.last {
+      Section("必要な追加手取り ・ 反映前 → 反映後") {
+        Text(last.End + " まで　" + yen(a.Total) + " → " + yen(b.Total)).bold()
+        Text("最初の補填期限　" + a.deadline + " → " + b.deadline)
+        Text("見込み入金　" + String(a.EstimatedIncomes) + "件 → " + String(b.EstimatedIncomes) + "件")
+        Text("予算を含む日末残高で計算し、同じ不足は一度だけ数えます。").font(.caption)
+        if !(before.Undated ?? [:]).isEmpty || !(after.Undated ?? [:]).isEmpty {
+          Text("支払日未定の予算は対象外です。")
+        }
+        if a.Total > 0 || b.Total > 0 {
+          Button {
+            showDates.toggle()
+          } label: {
+            HStack {
+              Text("期限ごとの追加手取り")
+              Spacer()
+              Image(systemName: showDates ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+            }.contentShape(Rectangle())
+          }.accessibilityValue(showDates ? "展開中" : "折りたたみ中")
+          if showDates {
+            ForEach(dueDates, id: \.self) { d in
+              Text(d + "　" + amount(before, d) + " → " + amount(after, d))
+            }
+          }
+        }
       }
     }
     Section("期末残高と最大不足額 ・ 予算込み") {

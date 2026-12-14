@@ -1,3 +1,4 @@
+import { FactCoverage } from "./fact-coverage";
 import { useState, useEffect } from "react";
 import { post, yen, type Report, final } from "./api";
 import { useMatching, type Pair } from "./reconcile";
@@ -429,6 +430,10 @@ export function Meals({
                       review.After.Forecast.Periods.at(-1)!.End,
                     )}
                   </p>
+                )}
+
+                {paid && !existing && (
+                  <FactCoverage before={review.Before} after={review.After} />
                 )}
               </>
             )}

@@ -1,3 +1,4 @@
+import { FactCoverage } from "./fact-coverage";
 import { useEffect, useState } from "react";
 import { date, final, post, yen, type Report } from "./api";
 import type { Pair } from "./reconcile";
@@ -170,6 +171,8 @@ export function MatchHistory({ close }: { close: (saved: boolean) => void }) {
                 {p.FirstGap && "　最初の不足日 " + date(p.FirstGap)}
               </p>
             ))}
+
+            <FactCoverage before={review.Before} after={review.After} />
             <button className="primary" disabled={busy} onClick={confirm}>
               {operation ? "反映結果を確認" : "照合の訂正を反映"}
             </button>

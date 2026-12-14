@@ -106,6 +106,13 @@ enum FactInput {
     var Decisions: [Decision] = []
   }
   struct Scenario: Decodable {
+    struct FundingSummary: Decodable {
+      let Total, EstimatedIncomes: Int
+      let FirstDeadline: String
+      var deadline: String { FirstDeadline.isEmpty ? "なし" : FirstDeadline }
+    }
+    let Funding: FundingSummary?
+    let Undated: [String: Int]?
     struct ForecastView: Decodable {
       let Days: [Cash.Row]?
       let Periods: [BudgetChat.Period]?

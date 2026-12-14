@@ -328,6 +328,17 @@ final class DiaryTests: XCTestCase {
     app.buttons["反映前の残高を確認"].tap()
     XCTAssertTrue(app.staticTexts["入出金額の差 +1,000円"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["2032-04-16　給与　+82,000円 ・ 確定"].exists)
+    let deadlines = app.buttons["期限ごとの追加手取り"]
+    if !deadlines.isHittable || deadlines.frame.maxY >= app.buttons["訂正する"].frame.minY {
+      app.swipeUp(velocity: .slow)
+    }
+    XCTAssertTrue(app.staticTexts["2032-09-14 まで　5,200円 → 36,537円"].exists)
+    XCTAssertTrue(app.staticTexts["見込み入金　5件 → 4件"].exists)
+    XCTAssertLessThan(deadlines.frame.maxY, app.buttons["訂正する"].frame.minY)
+    deadlines.tap()
+    let extra = app.staticTexts["2032-04-15　0円 → 31,337円"]
+    if !extra.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(extra.waitForExistence(timeout: 5))
     app.buttons["破棄"].tap()
   }
 
@@ -365,7 +376,9 @@ final class DiaryTests: XCTestCase {
     app.launch()
     waitForAction(app.buttons["入出金を入力"])
     app.buttons["入出金を入力"].tap()
+    XCTAssertTrue(app.buttons["3月27日の固定費を翌月10日に変更"].waitForExistence(timeout: 10))
     let example = app.buttons["4月3日に交通費を2400円支払い"]
+    if !example.exists || !example.isHittable { app.swipeUp(velocity: .slow) }
     XCTAssertTrue(example.waitForExistence(timeout: 10))
     example.tap()
     waitForAction(app.buttons["候補を作る"])

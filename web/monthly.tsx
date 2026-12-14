@@ -1,3 +1,4 @@
+import { FactCoverage } from "./fact-coverage";
 import { useRef, useState } from "react";
 import { post, final, yen, type Report } from "./api";
 import { useMatching, type Pair } from "./reconcile";
@@ -294,6 +295,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                 ))}
               </tbody>
             </table>
+            <FactCoverage before={review.Before} after={review.After} />
           </>
         ) : (
           <>

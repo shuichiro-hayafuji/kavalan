@@ -1,3 +1,4 @@
+import { FactCoverage } from "./fact-coverage";
 import { useEffect, useState } from "react";
 import { post, final, date, yen, type Report } from "./api";
 import { MatchedPayments, useMatching, type Pair } from "./reconcile";
@@ -594,6 +595,7 @@ export function ScheduleEditor({
                   ))}
                 </tbody>
               </table>
+              <FactCoverage before={review.Before} after={review.After} />
             </article>
             <article>
               <h2>入出金の予定</h2>
