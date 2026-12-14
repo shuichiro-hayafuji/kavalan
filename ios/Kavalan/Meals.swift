@@ -95,7 +95,10 @@ extension API {
     switch (response as? HTTPURLResponse)?.statusCode {
     case 200: return try JSONDecoder().decode(T.self, from: data)
     case 409: throw Issue("記録が更新されました。閉じて最新の内容を確認してください。")
-    case 422: throw Issue("食事区分の重複、残量、購入日や引落日を確認してください。")
+    case 422:
+      if path == "health/estimate" { throw Issue("試算対象外です。身長と直近7日の測定を確認してください。") }
+      if path == "day" { throw Issue("目標と範囲を確認してください。") }
+      throw Issue("食事区分の重複、残量、購入日や引落日を確認してください。")
     default: throw URLError(.badServerResponse)
     }
   }

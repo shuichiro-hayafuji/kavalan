@@ -49,6 +49,14 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			w.WriteHeader(503)
 			return
 		}
+		if r.URL.Path == "/v1/health/estimate" {
+			b.estimateHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/v1/health" {
+			b.healthHTTP(w, r)
+			return
+		}
 		if r.URL.Path == "/v1/meals" {
 			b.mealsHTTP(w, r)
 			return

@@ -21,6 +21,7 @@ type DayChange struct {
 	Revision                        int
 	Grams                           int
 	Photo                           []byte
+	Goal                            *HealthGoal `json:",omitempty"`
 }
 type PhotoRef struct{ ID, Type string }
 type DayView struct {
@@ -29,6 +30,7 @@ type DayView struct {
 	Photos          []PhotoRef
 }
 type dayLog struct {
+	goals      map[string]HealthGoal
 	revision   int
 	weights    map[string]int
 	photos     map[string][]PhotoRef
@@ -74,7 +76,11 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		return 0, ErrStale
 	}
 	var photo PhotoRef
-	if d.Photo != nil {
+	if d.Goal != nil {
+		if d.Photo != nil || d.Grams != 0 || d.OriginalDate != "" || !d.Goal.valid() {
+			return 0, ErrCandidate
+		}
+	} else if d.Photo != nil {
 		if d.Grams != 0 || d.OriginalDate != "" {
 			return 0, ErrCandidate
 		}
@@ -111,7 +117,12 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		log.photos = map[string][]PhotoRef{}
 		log.originals = map[string][]byte{}
 	}
-	if d.Photo != nil {
+	if d.Goal != nil {
+		if log.goals == nil {
+			log.goals = map[string]HealthGoal{}
+		}
+		log.goals[d.Date] = *d.Goal
+	} else if d.Photo != nil {
 		log.photos[d.Date] = append(log.photos[d.Date], photo)
 		log.originals[photo.ID] = bytes.Clone(d.Photo)
 	} else {

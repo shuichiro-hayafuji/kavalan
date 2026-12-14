@@ -18,6 +18,7 @@ struct Diary: View {
   @State private var camera = false
   @State private var picker: PhotosPickerItem?
   @State private var photo: Data?
+  @State private var health = false
   @State private var mealRoute: MealRoute?
   @State private var viewing: URL?
   @State private var saving = false
@@ -135,6 +136,7 @@ struct Diary: View {
             } label: {
               Label("食事と購入を記録", systemImage: "fork.knife").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent).disabled(editing || photo != nil)
+            Button("週の振り返り") { health = true }.disabled(editing || photo != nil)
             Text("ローカルデモ ・ 架空の記録専用").font(.footnote).foregroundStyle(.secondary)
           } else if loading {
             ProgressView()
@@ -161,6 +163,9 @@ struct Diary: View {
               accept(encoded)
             } catch { self.error = "写真を読み込めませんでした。" }
           }
+        }
+        .sheet(isPresented: $health, onDismiss: { Task { await reload() } }) {
+          HealthScreen(date: date)
         }
         .sheet(item: $mealRoute) { route in MealScreen(route: route) }
         .fullScreenCover(isPresented: $camera) {

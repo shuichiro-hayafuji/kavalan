@@ -1,3 +1,4 @@
+import { HealthView } from "./health";
 import { Meals } from "./meals";
 import { useEffect, useRef, useState } from "react";
 import { post } from "./api";
@@ -33,6 +34,7 @@ function encode(file: File): Promise<string> {
   });
 }
 export function Diary({ close }: { close: (changed: boolean) => void }) {
+  const [health, showHealth] = useState(false);
   const [meals, setMeals] = useState(false);
   const [changed, mark] = useState(false);
   const [date, changeDay] = useState(today);
@@ -125,6 +127,17 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
       lock(false);
     }
   }
+  if (health)
+    return (
+      <HealthView
+        date={date}
+        close={(d) => {
+          changeDay(d);
+          reload((v) => v + 1);
+          showHealth(false);
+        }}
+      />
+    );
   if (meals && day)
     return (
       <Meals
@@ -163,6 +176,12 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
         <small>架空の記録専用です。写真はローカルデモに保存します。</small>
         {day && day.Date === date && (
           <>
+            <button
+              disabled={waiting || editing}
+              onClick={() => showHealth(true)}
+            >
+              週の振り返り
+            </button>
             <article>
               <h2>体重</h2>
               <strong>{day.Grams ? day.Grams / 1000 + " kg" : "未測定"}</strong>

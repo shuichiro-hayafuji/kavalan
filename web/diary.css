@@ -31,3 +31,51 @@
   padding-block: 12px;
   color: #155d4c;
 }
+.health .summary {
+  margin: 8px 0 18px;
+}
+.health section > details {
+  border-bottom: 1px solid #edf2ef;
+  font-variant-numeric: tabular-nums;
+}
+.health section > details summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.25fr auto;
+  align-items: center;
+  font-size: 14px;
+}
+.health section > details summary span:not(:first-child) {
+  text-align: right;
+}
+.health section > details summary:after {
+  content: "＋";
+  margin-left: 6px;
+}
+.health section > details[open] summary:after {
+  content: "−";
+}
+.health section > details button {
+  margin: 10px 0;
+}
+.health .proposal {
+  display: block;
+  background: #f3f7f5;
+  padding: 10px;
+  border-radius: 12px;
+}
+.health .finding {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin-top: 14px;
+  align-items: center;
+  font-size: 14px;
+}
+.health .finding progress {
+  width: 100%;
+  height: 9px;
+  accent-color: #19735c;
+}
+.health .finding small {
+  text-align: right;
+}

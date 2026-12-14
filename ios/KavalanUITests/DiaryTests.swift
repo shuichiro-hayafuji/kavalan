@@ -41,4 +41,32 @@ final class DiaryTests: XCTestCase {
     open.tap()
     XCTAssertTrue(app.staticTexts["昼 ・ demo"].waitForExistence(timeout: 5))
   }
+
+  @MainActor func testWeeklyGoal() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let open = app.buttons["週の振り返り"]
+    XCTAssertTrue(open.waitForExistence(timeout: 10))
+    if !open.isHittable { app.swipeUp() }
+    open.tap()
+    let start = app.buttons["目標を設定"]
+    XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 10))
+    if !start.isHittable { app.swipeUp() }
+    start.tap()
+    for (key, value) in [
+      ("下限（kg）", "61"), ("上限（kg）", "66"), ("身長（cm）", "170"), ("推定消費量（kcal/日）", "2150"),
+      ("摂取目標（kcal/日）", "2050"),
+    ] {
+      let field = app.textFields[key]
+      if !field.isHittable { app.swipeUp() }
+      field.tap()
+      field.typeText(value)
+      app.buttons["入力完了"].tap()
+    }
+    let save = app.buttons["目標を確定"]
+    if !save.isHittable { app.swipeUp() }
+    save.tap()
+    XCTAssertTrue(app.buttons["目標を変更"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["推定消費 2150 ／ 摂取目標 2050 kcal"].exists)
+  }
 }
