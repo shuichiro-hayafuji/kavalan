@@ -79,6 +79,27 @@ struct Cash: Decodable {
   }
   let Version: String
   let Balance: BalanceLine
+  struct IncomeDifference: Decodable {
+    let Date: String
+    let Current, Without: Int
+    var difference: String { yen(Without - Current) }
+  }
+  struct IncomeImpact: Decodable {
+    let FirstExtra, FirstDebit: IncomeDifference?
+    let CurrentTotal, Total: Int
+    let Periods: [Period]
+    let Deadlines: [Due]?
+    var notice: String? {
+      if let d = FirstExtra { return "見込み入金を除くと " + d.Date + " までにさらに" + d.difference + "必要" }
+      if let d = FirstDebit { return "見込み入金を除くと " + d.Date + " の出金先行時にさらに" + d.difference + "不足" }
+      return nil
+    }
+  }
+  struct IncomeComparison: Decodable {
+    let Count: Int
+    let Required, Planned: IncomeImpact
+  }
+  let WithoutIncome: IncomeComparison?
   let RequiredAlerts, PlannedAlerts: Alerts
   let Required, Planned: Report
   let RequiredFunding, PlannedFunding: Plan
@@ -105,7 +126,8 @@ struct Cash: Decodable {
     Entries.filter { $0.Date == date && $0.Reason.isEmpty && (planned || !$0.Budget) }
   }
   var alert: String {
-    PlannedAlerts.text
+    if let note = WithoutIncome?.Planned.notice { return PlannedAlerts.text + "\n" + note }
+    return PlannedAlerts.text
   }
   static func load() async throws -> Cash {
     let v: Cash = try await API.request("cashflow")

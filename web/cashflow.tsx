@@ -1,3 +1,4 @@
+import { IncomeComparison, type Comparison } from "./income-comparison";
 import { FundingEditor, type Budget, type Income } from "./funding";
 import { useEffect, useState } from "react";
 import { date, yen, calendarRange, calendarDate } from "./api";
@@ -48,6 +49,7 @@ type Impact = {
   PlannedPrior: number;
 };
 type Overview = {
+  WithoutIncome?: Comparison;
   Impact: Record<string, Impact>;
   Anchor: number;
   EstimatedIncome: Income[] | null;
@@ -163,8 +165,10 @@ export function Cashflow({
   close,
   initial,
   initialPlanned,
+  compare = false,
 }: {
   initialPlanned: boolean;
+  compare?: boolean;
   close: () => void;
   initial: string;
 }) {
@@ -307,6 +311,15 @@ export function Cashflow({
                 警告の対象日（{calendarDate(selected)}
                 ）は現在の予測期間外です。最初の期間を表示しています。
               </p>
+            )}
+            {data.WithoutIncome ? (
+              <IncomeComparison
+                data={data.WithoutIncome}
+                planned={planned}
+                expanded={compare}
+              />
+            ) : (
+              compare && <p>現在の見通しに見込み入金はありません。</p>
             )}
             <div className="overview">
               <small>期末の残高見込み</small>

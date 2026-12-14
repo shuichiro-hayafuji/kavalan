@@ -117,17 +117,7 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 	var delays []DelayedIncome
 	excluded := 0
 	if q.ExcludeEstimatedIncome {
-		// 一括試算は対象の件数だけを返し、明細や識別子を相談に送らない。
-		skip := map[string]bool{}
-		for _, f := range s.estimatedIncome(s.since(), s.End, "") {
-			skip["fact/"+f.ID] = true
-		}
-		for i, event := range base {
-			if skip[event.ID] {
-				base[i].Yen = nil
-				excluded++
-			}
-		}
+		excluded = omitEstimatedIncome(base, s.estimatedIncome(s.since(), s.End, ""))
 	} else if len(q.Delays) > 0 {
 		candidates := map[string]Fact{}
 		for _, f := range s.estimatedIncome(s.since(), s.End, "") {

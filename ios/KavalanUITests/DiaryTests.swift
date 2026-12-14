@@ -169,6 +169,30 @@ final class DiaryTests: XCTestCase {
       app.descendants(matching: .any)["この日までの追加手取り　1,100円"].firstMatch.waitForExistence(timeout: 5))
   }
 
+  @MainActor func testIncomeComparison() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let notice = app.buttons["cashNotice"]
+    let loaded = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label CONTAINS %@", "見込み入金を除くと"), object: notice)
+    XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 15), .completed)
+    notice.tap()
+    func compare(_ expected: String) {
+      let button = app.buttons["incomeComparison"]
+      waitForAction(button)
+      if !button.isHittable { app.swipeUp() }
+      button.tap()
+      let total = app.descendants(matching: .any)["incomeTotal"].firstMatch
+      XCTAssertTrue(total.waitForExistence(timeout: 8))
+      XCTAssertTrue(
+        total.label.contains(expected) || String(describing: total.value).contains(expected))
+      app.navigationBars.buttons["BackButton"].tap()
+    }
+    compare("395,700円")
+    app.buttons["必須支出のみ"].tap()
+    compare("9,900円")
+  }
+
   @MainActor func testCashflow() throws {
     let app = XCUIApplication()
     app.launch()
@@ -182,8 +206,9 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(notice.label.contains("出金が先なら"))
     notice.tap()
     let first = app.buttons["cash-2032-04-10"].firstMatch
-    XCTAssertTrue(first.waitForExistence(timeout: 8))
-    if !first.isHittable { app.swipeUp() }
+    waitForAction(app.buttons["incomeComparison"])
+    if !first.exists || !first.isHittable { app.swipeUp() }
+    waitForAction(first)
     first.tap()
     XCTAssertTrue(app.staticTexts["食費"].waitForExistence(timeout: 6))
     let back = app.navigationBars.buttons["BackButton"]

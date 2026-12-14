@@ -1,3 +1,7 @@
+import {
+  incomeNotices,
+  type Comparison as IncomeComparison,
+} from "./income-comparison";
 import { BudgetReceipt, type Receipt } from "./budget-receipt";
 import { BudgetImpact, type Impact } from "./impact";
 import { RoomCard, type SpendingRoom } from "./room";
@@ -135,7 +139,12 @@ function Card({
 
 type AlertDay = { Date: string; Closing: number; DebitFirstGap: number };
 type Alerts = { FirstClosing: AlertDay | null; FirstDebit: AlertDay | null };
-type Notice = { date: string; planned: boolean; text: string };
+type Notice = {
+  comparison?: boolean;
+  date: string;
+  planned: boolean;
+  text: string;
+};
 function notices(
   { FirstClosing: gap, FirstDebit: debit }: Alerts,
   planned: boolean,
@@ -174,9 +183,11 @@ function App() {
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [warnings, setWarnings] = useState<Notice[]>([]);
-  const [flow, setFlow] = useState<{ date: string; planned: boolean } | null>(
-    null,
-  );
+  const [flow, setFlow] = useState<{
+    comparison?: boolean;
+    date: string;
+    planned: boolean;
+  } | null>(null);
   const request = useRef(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [purchases, setPurchases] = useState(false);
@@ -206,6 +217,7 @@ function App() {
       const info: {
         Version: string;
         Budgets: (Budget & { Start: string; End: string })[] | null;
+        WithoutIncome?: IncomeComparison;
         RequiredAlerts: Alerts;
         PlannedAlerts: Alerts;
         Planned: {
@@ -216,6 +228,7 @@ function App() {
       setWarnings([
         ...notices(info.PlannedAlerts, true),
         ...notices(info.RequiredAlerts, false),
+        ...incomeNotices(info.WithoutIncome),
       ]);
       setRefreshFailed(false);
       setVersion(info.Version);
@@ -391,6 +404,7 @@ function App() {
       <Cashflow
         initial={flow.date}
         initialPlanned={flow.planned}
+        compare={flow.comparison}
         close={() => {
           setFlow(null);
           void refresh().catch(() => {});

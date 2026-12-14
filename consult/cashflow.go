@@ -59,6 +59,7 @@ func cashAlerts(days []forecast.Day) CashAlerts {
 }
 
 type Overview struct {
+	WithoutIncome                   *IncomeComparison `json:",omitempty"`
 	RequiredAlerts, PlannedAlerts   CashAlerts
 	Impact                          map[string]DailyImpact
 	EstimatedIncome                 []Fact
@@ -113,6 +114,12 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	o.PlannedFunding = summarizeFunding(o.Planned, "")
 	s.addBalanceDates(&o)
 	o.buildImpact(s.Opening)
+	if len(o.EstimatedIncome) > 0 {
+		o.WithoutIncome, err = s.withoutIncome(base, o)
+		if err != nil {
+			return Overview{}, err
+		}
+	}
 	return o, nil
 }
 
