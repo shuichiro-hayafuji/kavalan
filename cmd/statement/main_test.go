@@ -20,8 +20,12 @@ const sample = "kind,source,id,date,yen,category,confidence,included\nbank,alpha
 
 func begin(t *testing.T) string {
 	t.Helper()
+	return beginRange(t, "2032-02-14", "2032-02-16")
+}
+func beginRange(t *testing.T, from, through string) string {
+	t.Helper()
 	var b bytes.Buffer
-	if run([]string{"begin", t.TempDir(), "smbc", "alpha", "2032-02-14", "2032-02-16"}, &b) != nil {
+	if run([]string{"begin", t.TempDir(), "smbc", "alpha", from, through}, &b) != nil {
 		t.Fatal("begin")
 	}
 	return strings.TrimSpace(b.String())
@@ -85,7 +89,8 @@ func TestStopped(t *testing.T) {
 		})
 	}
 }
-func TestHandoff(t *testing.T) {
+func handoff(t *testing.T) (*consult.Book, func(string, any, any, int), func(statement.Transfer, int) *consult.CSVReview) {
+	t.Helper()
 	b, err := consult.NewBook(consult.Snapshot{Version: "v1", Start: "2032-02-13", End: "2032-02-16", Anchor: 15, Opening: 200})
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +113,11 @@ func TestHandoff(t *testing.T) {
 		post("statement", map[string]any{"Version": b.Snapshot().Version, "Transfer": tr}, &result, code)
 		return result.Batch
 	}
+	return b, post, preview
+}
+
+func TestHandoff(t *testing.T) {
+	b, post, preview := handoff(t)
 	if preview(finish(t, begin(t), "locked", "locked"), 200) != nil {
 		t.Fatal("unexpected batch")
 	}

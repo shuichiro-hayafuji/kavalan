@@ -22,7 +22,7 @@ var rejected = errors.New("新しいCSVを確認できなかったため、未�
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		if errors.Is(err, rejected) {
-			fmt.Fprintln(os.Stderr, rejected)
+			fmt.Fprintln(os.Stderr, err)
 		} else {
 			fmt.Fprintln(os.Stderr, "取得結果を作成できませんでした。引数、保存先、完了済みの実行かどうかを確認してください。")
 		}
@@ -57,11 +57,27 @@ func run(args []string, w io.Writer) error {
 	if err != nil || json.Unmarshal(data, &r) != nil || !r.Valid(time.Now()) || filepath.Base(dir) != r.ID {
 		return invalid
 	}
+	reason := rejected
 	t := statement.Transfer{Report: statement.Report{Run: r, Outcome: args[2]}}
-	if args[2] == "saved" {
-		data, mtime, err := read(dir, "statement.csv", 256*1024)
+	if args[2] == "saved" || args[2] == "smbc_csv" {
+		name, maxSize := "statement.csv", int64(256*1024)
+		if args[2] == "smbc_csv" {
+			if r.Service != "smbc" {
+				return invalid
+			}
+			name, maxSize = "smbc.csv", 1024*1024
+		}
+		data, mtime, err := read(dir, name, maxSize)
+		t.Report.Outcome = "saved"
 		t.Report.Finished = time.Now().UTC()
-		t.CSV = string(data)
+		if args[2] == "smbc_csv" && err == nil {
+			t.CSV, err = r.SMBC(data)
+			if err != nil {
+				reason = fmt.Errorf("%w %v", rejected, err)
+			}
+		} else {
+			t.CSV = string(data)
+		}
 		t.Report.Saved = &mtime
 		t.Report.Digest = statement.Digest(t.CSV)
 		if err != nil || !t.Valid(time.Now()) {
@@ -79,7 +95,7 @@ func run(args []string, w io.Writer) error {
 	}
 	_, err = fmt.Fprintln(w, t.Report.Outcome)
 	if t.Report.Outcome == "invalid_file" {
-		return rejected
+		return reason
 	}
 	return err
 }
