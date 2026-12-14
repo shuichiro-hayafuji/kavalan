@@ -29,6 +29,7 @@ type Queue struct {
 type journal struct {
 	Version int
 	Batches map[string]*record
+	Days    map[string]confirmedDay
 }
 
 type record struct {
@@ -71,7 +72,7 @@ func (q *Queue) locked(init bool, fn func(*journal, func() error) error) error {
 	}
 	defer syscall.Flock(int(d.Fd()), syscall.LOCK_UN)
 	path := filepath.Join(q.dir, "journal")
-	j := journal{1, map[string]*record{}}
+	j := journal{Version: 1, Batches: map[string]*record{}}
 	if !init {
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() > maxJournal {

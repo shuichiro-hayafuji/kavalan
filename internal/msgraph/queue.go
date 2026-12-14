@@ -56,33 +56,40 @@ func (q *Queue) Confirm(b Batch) error {
 		return ErrConflict
 	}
 	return q.locked(false, func(j *journal, save func() error) error {
-		if old, ok := j.Batches[b.Key]; ok {
-			a, _ := json.Marshal(old.Plan)
-			v, err := json.Marshal(b)
-			if err != nil || string(a) != string(v) {
-				return ErrConflict
-			}
-			return nil
+		if err := j.add(b); err != nil {
+			return err
 		}
-		used := map[string]bool{}
-		for _, r := range j.Batches {
-			for _, e := range r.Plan.Entries {
-				used[e.OperationID] = true
-			}
-		}
-		r := &record{Plan: b}
-		for _, e := range b.Entries {
-			if used[e.OperationID] {
-				return ErrConflict
-			}
-			r.Writes = append(r.Writes, progress{Unchecked, Unchecked, ""})
-		}
-		for range b.Remove {
-			r.Deletes = append(r.Deletes, Unchecked)
-		}
-		j.Batches[b.Key] = r
 		return save()
 	})
+}
+
+func (j *journal) add(b Batch) error {
+	if old, ok := j.Batches[b.Key]; ok {
+		a, _ := json.Marshal(old.Plan)
+		v, err := json.Marshal(b)
+		if err != nil || string(a) != string(v) {
+			return ErrConflict
+		}
+		return nil
+	}
+	used := map[string]bool{}
+	for _, r := range j.Batches {
+		for _, e := range r.Plan.Entries {
+			used[e.OperationID] = true
+		}
+	}
+	r := &record{Plan: b}
+	for _, e := range b.Entries {
+		if used[e.OperationID] {
+			return ErrConflict
+		}
+		r.Writes = append(r.Writes, progress{Unchecked, Unchecked, ""})
+	}
+	for range b.Remove {
+		r.Deletes = append(r.Deletes, Unchecked)
+	}
+	j.Batches[b.Key] = r
+	return nil
 }
 
 func (r *record) report() Report {

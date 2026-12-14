@@ -1,0 +1,178 @@
+//go:build darwin || linux
+
+package msgraph
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+)
+
+func draft() DayDraft {
+	edits := []dayplan.Placement{{ID: "change", Slot: dayplan.Slot{Start: 480, End: 540}}}
+	return DayDraft{
+		Key: "day-confirmation-01",
+		Day: dayplan.Day{Date: "2032-02-29", Free: []dayplan.Slot{{Start: 480, End: 540}}, Activities: []dayplan.Activity{
+			{ID: "read", Title: "読書", Priority: dayplan.Medium, Minutes: 30, Due: "2032-03-01"},
+			{ID: "walk", Title: "fixture", Priority: dayplan.Low, Minutes: 30},
+			{ID: "change", Title: "運動", Priority: dayplan.Low, Optional: true, Minutes: 60},
+		}},
+		Calendar: target(Event), List: target(Task),
+		Selected: []string{"change"}, Edits: &edits, Keep: map[string]bool{"read": true},
+		Sources: map[string][]dayplan.Source{"walk": {{ListID: target(Task).ID, TaskID: "source", Title: "fixture", Revision: "v1"}}},
+	}
+}
+
+func TestDayReplay(t *testing.T) {
+	q, _ := fixture(t, Event)
+	d := draft()
+	p, b, err := d.prepare()
+	if err != nil || len(b) != 2 || len(p.Review.Events) != 1 || len(p.Review.Delete) != 1 || len(p.Review.Create) != 1 {
+		t.Fatal(err)
+	}
+	if !b[0].Entries[0].Start.Equal(sample(Event).Start) || b[1].Entries[0].Due != "2032-03-01" {
+		t.Fatal("date")
+	}
+	if days, e := q.Days(); e != nil || len(days) != 0 {
+		t.Fatal("draft persisted")
+	}
+	if err = q.ConfirmDay(d, p.Digest); err != nil {
+		t.Fatal(err)
+	}
+	q, err = OpenQueue(q.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = q.ConfirmDay(d, p.Digest); err != nil {
+		t.Fatal(err)
+	}
+	days, err := q.Days()
+	if err != nil || len(days) != 1 || days[d.Key].Preview.Digest != p.Digest || days[d.Key].Tasks == nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err = q.Recover(ctx, New("")); err != nil {
+		t.Fatal(err)
+	}
+	days, err = q.Days()
+	if err != nil || !days[d.Key].Events.NeedsLogin || !days[d.Key].Tasks.NeedsLogin {
+		t.Fatal("sign in")
+	}
+	var steps []step
+	if b[0].Key > b[1].Key {
+		b[0], b[1] = b[1], b[0]
+	}
+	for _, batch := range b {
+		k := batch.Kind
+		data := result(batch.Entries[0], k)
+		check := calendarOK
+		if k == Task {
+			check = listOK
+		}
+		path := target(k).path()
+		steps = append(steps, check, step{"POST", path, 201, data}, step{"GET", path + "/external", 200, data})
+		if k == Event {
+			steps = append(steps, listOK, original, step{"DELETE", sourcePath, 204, ""})
+		}
+	}
+	c, posts := mock(t, steps...)
+	for i := 0; i < 2; i++ {
+		if err = q.Recover(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(*posts) != 2 {
+		t.Fatal("duplicate")
+	}
+	days, err = q.Days()
+	s := days[d.Key]
+	if err != nil || s.Events.Deletes[0] != Confirmed || s.Tasks.Writes[0].Outcome != Confirmed || s.Events.Writes[0].Outcome != Confirmed {
+		t.Fatal("incomplete")
+	}
+	if q.SetMissed(d.Key, "walk", true) != ErrConflict {
+		t.Fatal("deferred")
+	}
+	for _, missed := range []bool{true, true, false} {
+		if q.SetMissed(d.Key, "change", missed) != nil || q.ConfirmDay(d, p.Digest) != nil {
+			t.Fatal("missed")
+		}
+		h, e := q.History()
+		if e != nil || h["walk"].Deferred != 1 || h["read"].Deferred != 1 || (h["change"].Missed == 1) != missed {
+			t.Fatal(h)
+		}
+	}
+}
+func TestDayConfirmationMismatch(t *testing.T) {
+	q, _ := fixture(t, Event)
+	d := draft()
+	p, err := d.Preview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func(*DayDraft){
+		func(v *DayDraft) { v.Calendar.ID = "other" },
+		func(v *DayDraft) { v.Sources["walk"][0].Revision = "v2" },
+		func(v *DayDraft) { v.Keep["read"] = false },
+		func(v *DayDraft) { v.List.ID = "other" },
+		func(v *DayDraft) { v.Calendar.Eligibility = Denied },
+		func(v *DayDraft) { v.Edits = nil },
+	} {
+		v := draft()
+		mutate(&v)
+		if q.ConfirmDay(v, p.Digest) == nil {
+			t.Fatal("stale")
+		}
+	}
+	if r, e := q.Reports(); e != nil || len(r) != 0 {
+		t.Fatal("unexpected registration")
+	}
+	if q.ConfirmDay(d, p.Digest) != nil {
+		t.Fatal("confirm")
+	}
+	d.Calendar.ID = "other"
+	updated, _ := d.Preview()
+	if q.ConfirmDay(d, updated.Digest) != ErrConflict {
+		t.Fatal("key collision")
+	}
+}
+func TestAtomicDay(t *testing.T) {
+	q, _ := fixture(t, Task)
+	d := draft()
+	p, b, err := d.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Confirm(b[1]); err != nil {
+		t.Fatal(err)
+	}
+	if q.ConfirmDay(d, p.Digest) != ErrConflict {
+		t.Fatal("conflict")
+	}
+	reports, e := q.Reports()
+	if e != nil || len(reports) != 1 || len(reports[b[0].Key].Writes) != 0 {
+		t.Fatal("partial")
+	}
+	if h, e := q.History(); e != nil || len(h) != 0 {
+		t.Fatal(h)
+	}
+}
+func TestTechnicalSkipDoesNotCount(t *testing.T) {
+	q, _ := fixture(t, Event)
+	d := draft()
+	d.Keep["read"] = false
+	p, e := d.Preview()
+	if e != nil || q.ConfirmDay(d, p.Digest) != nil {
+		t.Fatal(e)
+	}
+	q.now = func() time.Time { return sample(Event).End }
+	c, _ := mock(t, listOK, original, step{"DELETE", sourcePath, 204, ""})
+	if err := q.Recover(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	h, e := q.History()
+	if e != nil || h["change"] != (dayplan.Count{}) || len(h) != 2 {
+		t.Fatal(h)
+	}
+}
