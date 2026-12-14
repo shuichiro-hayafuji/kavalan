@@ -51,6 +51,12 @@ struct BudgetChat {
     let Payments: [Payment]?
   }
   struct DailyConversion: Decodable {
+    struct Adjustment: Decodable {
+      let Category, Payment: String
+      let Reduction, BeforePayment: Int
+      let DailyOnly: Impact.Coverage
+    }
+    let Offset: Adjustment?
     let Start, End: String
     let Days, Yen, Spent, Limit: Int
     var formula: String {

@@ -64,3 +64,40 @@ func TestDailyBudgetDates(t *testing.T) {
 		t.Fatal(err, r.Text)
 	}
 }
+
+func TestDailyOffsetFollowUp(t *testing.T) {
+	s := sample()
+	book, e := consult.NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	id, e := book.StartThread()
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := consult.App(func(*http.Request, bool) (*consult.Book, error) { return book, nil }, simulate)
+	for i, q := range []string{"食費を1日1,200円にして交際費で調整", "1000円なら？"} {
+		body, _ := json.Marshal(map[string]any{"ThreadID": id, "Question": q, "Revision": i})
+		req := httptest.NewRequest("POST", "/v1/consult/chat", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		var r consult.Reply
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Proposals) != 1 {
+			t.Fatal(q, w.Code, r.Text)
+		}
+		c := r.Proposals[0].Result
+		if c.Daily == nil || c.Daily.Offset == nil || c.Daily.Offset.Reduction != []int64{8300, 2100}[i] || c.Impact.Proposed.Total != 0 || !reflect.DeepEqual(s, book.Snapshot()) {
+			t.Fatal(q, c.Daily, c.Impact)
+		}
+	}
+	if _, e := book.Adopt(consult.Choice{ThreadID: id, Revision: 2, Version: s.Version, Number: 1, OperationID: "offset"}); e != nil {
+		t.Fatal(e)
+	}
+	after := book.Snapshot()
+	s.Budgets[0].Limit = 31000
+	s.Budgets[2].Limit = 19600
+	if !reflect.DeepEqual(s.Budgets, after.Budgets) || !reflect.DeepEqual(s.Facts, after.Facts) {
+		t.Fatal("wrong adoption")
+	}
+}

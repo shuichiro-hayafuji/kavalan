@@ -70,7 +70,7 @@ func TestDailyPreviewWithoutIncome(t *testing.T) {
 	s := fundingFixture()
 	s.Budgets[0].Mode = "daily"
 	s.Budgets[0].Payment = ""
-	p, err := s.dailyPreview(DailyPreview{s.Version, "home", yen(4)})
+	p, err := s.dailyPreview(DailyPreview{s.Version, "home", yen(4), ""})
 	if err != nil {
 		t.Fatal(err)
 	}

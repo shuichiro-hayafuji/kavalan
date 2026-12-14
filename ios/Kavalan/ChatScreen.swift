@@ -106,6 +106,7 @@ struct ChatScreen: View {
     ForEach(
       [
         "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "食費を1日1,200円にしたい", "翌月の交際費の予算と方針は？",
+        "食費を1日1,200円にして交際費で調整",
         "食費は維持して、交際費を14800円に",
         "4月15日からの交際費を14800円に",
         "副業はいつ必要？",
@@ -282,6 +283,11 @@ private struct BudgetCard<Actions: View>: View {
         if let daily = diff.Daily {
           Text("日割りの対象　" + daily.Start + " 〜 " + daily.End).font(.caption)
           Text(daily.formula).monospacedDigit()
+          if let o = daily.Offset {
+            Text("日額だけを変えた場合の追加手取り　" + yen(o.DailyOnly.Total))
+            Text(o.Category + "の減額　" + yen(o.Reduction)).bold()
+            Text(o.Payment + " の支払いより前に必要な手取り　" + yen(o.BeforePayment))
+          }
         }
         ForEach(diff.Differences, id: \.ID) { d in
           Text(d.Start + " 〜 " + d.End).font(.caption)

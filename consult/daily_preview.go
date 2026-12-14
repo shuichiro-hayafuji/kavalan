@@ -9,11 +9,19 @@ import (
 type DailyPreview struct {
 	Version, BudgetID string
 	Yen               *int64
+	OffsetBudgetID    string `json:",omitempty"`
 }
 
 type DailyConversion struct {
 	BudgetID, Category, Start, End string
 	Days, Yen, Spent, Limit        int64
+	Offset                         *BudgetOffset `json:",omitempty"`
+}
+
+type BudgetOffset struct {
+	BudgetID, Category, Payment string
+	Reduction, BeforePayment    int64
+	DailyOnly                   Coverage
 }
 
 func (s Snapshot) dailyPreview(q DailyPreview) (Proposal, error) {
@@ -47,7 +55,46 @@ func (s Snapshot) dailyPreview(q DailyPreview) (Proposal, error) {
 			return Proposal{}, e
 		}
 		result.Daily = &DailyConversion{BudgetID: b.ID, Category: b.Category, Start: start, End: b.End, Days: days, Yen: *q.Yen, Spent: b.Spent, Limit: limit}
-		return Proposal{p, result}, nil
+		proposal := Proposal{p, result}
+		if q.OffsetBudgetID != "" {
+			return s.offsetDaily(proposal, b, q.OffsetBudgetID)
+		}
+		return proposal, nil
+	}
+	return Proposal{}, ErrChange
+}
+
+// 一括払いを減らすと支払日以降の日末残高だけが同額上がる。
+// 支払日前に必要な手取りを下限に、必要額を減らせる分だけ調整する。
+func (s Snapshot) offsetDaily(p Proposal, daily Budget, id string) (Proposal, error) {
+	for _, b := range s.Budgets {
+		if b.ID != id {
+			continue
+		}
+		if b.Mode != "dated" || b.Start != daily.Start || b.End != daily.End || b.Payment > s.End || (b.Payment < s.since() && s.ForecastStart == "") {
+			return Proposal{}, ErrChange
+		}
+		d := p.Result.Daily
+		o := &BudgetOffset{BudgetID: id, Category: b.Category, Payment: max(b.Payment, s.since()), DailyOnly: p.Result.Impact.Proposed}
+		for _, day := range p.Result.Proposed.Forecast.Days {
+			if day.Date >= o.Payment {
+				break
+			}
+			o.BeforePayment += day.Additional
+		}
+		o.Reduction = min(max(0, b.Limit-b.Spent), o.DailyOnly.Total-o.BeforePayment)
+		d.Offset = o
+		if o.Reduction == 0 {
+			return p, nil
+		}
+		limit := b.Limit - o.Reduction
+		p.Input.Changes = append(p.Input.Changes, Change{ID: id, Limit: &limit})
+		c, err := s.Compare(p.Input.Changes)
+		if err != nil {
+			return Proposal{}, err
+		}
+		c.Daily = d
+		return Proposal{p.Input, c}, nil
 	}
 	return Proposal{}, ErrChange
 }

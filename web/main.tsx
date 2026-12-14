@@ -40,6 +40,13 @@ type Diff = {
 type Proposal = {
   Result: {
     Daily?: {
+      Offset?: {
+        Category: string;
+        Payment: string;
+        Reduction: number;
+        BeforePayment: number;
+        DailyOnly: Impact["Proposed"];
+      };
       Start: string;
       End: string;
       Days: number;
@@ -123,6 +130,19 @@ function Card({
             利用済み{yen(daily.Spent)} ＋ {yen(daily.Yen)} × {daily.Days}日 ＝{" "}
             {yen(daily.Limit)}
           </p>
+          {daily.Offset && (
+            <p>
+              日額だけを変えた場合の追加手取り　
+              {yen(daily.Offset.DailyOnly.Total)}
+              <br />
+              <strong>
+                {daily.Offset.Category}の減額　{yen(daily.Offset.Reduction)}
+              </strong>
+              <br />
+              {daily.Offset.Payment} の支払いより前に必要な手取り　
+              {yen(daily.Offset.BeforePayment)}
+            </p>
+          )}
           <strong>
             {delta === 0
               ? "必要な手取りは変わりません"
@@ -582,6 +602,15 @@ function App() {
             onClick={() => send("食費を1日1,200円にしたい")}
           >
             食費を1日1,200円にしたい ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("食費を1日1,200円にして交際費で調整")}
+          >
+            食費を1日1,200円にして交際費で調整 ↗
           </button>
         )}
         {!messages.length && (

@@ -151,7 +151,11 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			}
 			d := proposal.Result.Daily
 			reply.Proposals = append(reply.Proposals, proposal)
-			reply.Sources = append(reply.Sources, source("日額から予算を試算", d.Category+" ・ "+sourcePeriod(d.Start, d.End), fmt.Sprintf("利用済み%d円に1日%d円の%d日分を加算。ほかの予算と入出金は維持。", d.Spent, d.Yen, d.Days)))
+			detail := fmt.Sprintf("利用済み%d円に1日%d円の%d日分を加算。", d.Spent, d.Yen, d.Days)
+			if o := d.Offset; o != nil {
+				detail += fmt.Sprintf("%sの未使用分から、%s以降の必要手取りを減らせる%d円を調整。", o.Category, o.Payment, o.Reduction)
+			}
+			reply.Sources = append(reply.Sources, source("日額から予算を試算", d.Category+" ・ "+sourcePeriod(d.Start, d.End), detail+"ほかの予算と入出金は維持。"))
 			result = proposal.Result
 		} else if action.Room != nil {
 			room, err := s.SpendingLimit(*action.Room)
