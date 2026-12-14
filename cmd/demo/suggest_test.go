@@ -51,19 +51,20 @@ func TestExplanation(t *testing.T) {
 }
 
 func TestNextMonth(t *testing.T) {
+	window := consult.ForecastWindow{Start: "2032-01-01", End: "2032-12-31"}
 	for _, tc := range []struct{ q, from, to string }{
 		{"３月２７日の固定費の引き落としを翌月に変更", "2032-03-27", "2032-04-27"},
 		{"3月27日の固定費を翌月10日に延期", "2032-03-27", "2032-04-10"},
 		{"12月31日の固定費を翌月にずらす", "2032-12-31", "2033-01-31"},
 		{"1月29日の固定費を翌月に変更", "2032-01-29", "2032-02-29"},
 	} {
-		v, e := parse(tc.q)
+		v, e := parse(tc.q, window)
 		if e != nil || !v.Update || v.OriginalDate != tc.from || v.Date != tc.to || v.Category != "固定費" || v.Yen != nil {
 			t.Fatal(tc, v, e)
 		}
 	}
 	for _, q := range []string{"固定費を翌月に変更", "1月31日の固定費を翌月に変更", "1月3日の固定費を翌月30日に変更", "2月31日の固定費を翌月に変更"} {
-		if _, e := parse(q); e == nil {
+		if _, e := parse(q, window); e == nil {
 			t.Fatal(q)
 		}
 	}
@@ -83,7 +84,7 @@ func TestConfirmExistingEstimate(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := b.Snapshot()
-		intent, err := parse(tc.line)
+		intent, err := parse(tc.line, before.Window())
 		if err != nil {
 			t.Fatal(tc, err)
 		}
@@ -140,7 +141,7 @@ func TestConfirmExistingEstimate(t *testing.T) {
 }
 func TestRejectUnclearConfirmation(t *testing.T) {
 	for _, line := range []string{"4月15日の給与は未確定", "4月15日の給与は確定？", "4月15日の給与は80000円出金で確定", "3月27日の固定費を確定", "給与を確定", "4月15日の給与は4月31日に確定", "4月15日の給与は0円入金で確定"} {
-		if v, e := parse(line); e == nil && len(choices(sample(), v)) > 0 {
+		if v, e := parse(line, sample().Window()); e == nil && len(choices(sample(), v)) > 0 {
 			t.Fatal(line)
 		}
 	}

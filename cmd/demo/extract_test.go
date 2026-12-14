@@ -104,11 +104,11 @@ func TestSourceQuotes(t *testing.T) {
 		{"交通費を3月1日から4月2日に変更", fields{Action: "update", Category: "交通費", OriginalDate: "4月2日", Date: "3月1日"}},
 		{"交通費を500円と200円", fields{Action: "add", Category: "交通費", Amount: "500円", Direction: "out"}},
 	} {
-		if _, e := anchored(test.line, &test.f); e == nil {
+		if _, e := anchored(test.line, &test.f, sample().Window()); e == nil {
 			t.Errorf("accepted %s", test.line)
 		}
 	}
-	v, e := anchored("固定費を2032-03-27から4/2に変更", &fields{Action: "update", Category: "固定費", OriginalDate: "2032-03-27", Date: "4/2"})
+	v, e := anchored("固定費を2032-03-27から4/2に変更", &fields{Action: "update", Category: "固定費", OriginalDate: "2032-03-27", Date: "4/2"}, sample().Window())
 	if e != nil || v.Date != "2032-04-02" || v.OriginalDate != "2032-03-27" || !v.Update {
 		t.Fatal(v, e)
 	}

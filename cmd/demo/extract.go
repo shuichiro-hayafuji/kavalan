@@ -44,28 +44,19 @@ func narrow(s string) string {
 		return r
 	}, s)
 }
+
+// 予定とタスクの期限は西暦の指定が必須。
 func readDate(raw string) (string, error) {
-	if raw == "" {
-		return "", nil
-	}
-	m := dateParts.FindStringSubmatch(narrow(raw))
-	if m == nil {
-		return "", consult.ErrCandidate
-	}
-	d := monthDay(m[2], m[3])
-	if m[1] != "" {
-		d = m[1] + d[4:]
-	}
-	if _, err := time.Parse(time.DateOnly, d); err != nil {
-		return "", consult.ErrCandidate
-	}
-	return d, nil
+	return factDate(raw, consult.ForecastWindow{})
 }
 
+var exactDate = regexp.MustCompile("^" + dateToken + "$")
+var relativeYear = regexp.MustCompile(`一昨年|再来年|今年|昨年|去年|来年|翌年|前年|本年`)
+var incompleteDate = regexp.MustCompile(`[0-9]+(?:年|月|日)|[0-9]+[-/]|[-/][0-9]+`)
 var incoming = regexp.MustCompile(`入金|振り込まれ|受け取`)
 var outgoing = regexp.MustCompile(`出金|支払|引き落と|引落|払う`)
 
-func anchored(line string, f *fields) (consult.FactIntent, error) {
+func anchored(line string, f *fields, window consult.ForecastWindow) (consult.FactIntent, error) {
 	bad := consult.ErrCandidate
 	var v consult.FactIntent
 	if f == nil || strings.TrimSpace(f.Category) == "" || utf8.RuneCountInString(f.Category) > 48 || !strings.Contains(line, f.Category) || f.Action != "add" && f.Action != "update" {
@@ -73,7 +64,13 @@ func anchored(line string, f *fields) (consult.FactIntent, error) {
 	}
 	v.Category = f.Category
 	v.Update = f.Action == "update"
+	if relativeYear.MatchString(line) {
+		return v, errSpecifyYear
+	}
 	dates := calendar.FindAllString(line, -1)
+	if incompleteDate.MatchString(narrow(calendar.ReplaceAllString(line, ""))) {
+		return v, errSpecifyYear
+	}
 	var quoted []string
 	if f.OriginalDate != "" {
 		if !v.Update {
@@ -84,14 +81,19 @@ func anchored(line string, f *fields) (consult.FactIntent, error) {
 	if f.Date != "" {
 		quoted = append(quoted, f.Date)
 	}
+	for _, d := range dates {
+		if exactDate.FindString(narrow(d)) == "" {
+			return v, bad
+		}
+	}
 	if !slices.Equal(dates, quoted) {
 		return v, bad
 	}
 	var e error
-	if v.Date, e = readDate(f.Date); e != nil {
+	if v.Date, e = factDate(f.Date, window); e != nil {
 		return v, e
 	}
-	if v.OriginalDate, e = readDate(f.OriginalDate); e != nil {
+	if v.OriginalDate, e = factDate(f.OriginalDate, window); e != nil {
 		return v, e
 	}
 	amounts := paid.FindAllString(line, -1)
@@ -203,16 +205,18 @@ func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
 			var v consult.FactIntent
 			var e error
 			// 確定は本人が明記した書式に限り、モデルによる追加扱いを防ぐ。
-			if extract == nil || strings.Contains(line, "確定") {
-				v, e = parse(line)
+			if extract == nil || strings.Contains(line, "確定") || strings.Contains(line, "翌月") {
+				v, e = parse(line, s.Window())
 			} else {
-				v, e = anchored(line, items[i])
+				v, e = anchored(line, items[i], s.Window())
 			}
 			g := group{Line: i + 1}
 			if e == nil {
 				g.Choices = choices(s, v)
 			}
-			if len(g.Choices) == 0 {
+			if errors.Is(e, errSpecifyYear) || errors.Is(e, errInvalidDate) {
+				g.Problem = e.Error()
+			} else if len(g.Choices) == 0 {
 				g.Problem = "予定を特定できません。費目・日付・入出金の向きを確認してください。"
 			}
 			result.Groups = append(result.Groups, g)

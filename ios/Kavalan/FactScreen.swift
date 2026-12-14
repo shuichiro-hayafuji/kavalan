@@ -90,7 +90,8 @@ struct FactScreen: View {
                   matches.count != pairs.count
                     || (!balanceMode && !drafts.contains { $0.value.Select }))
             } else if let batch {
-              Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent)
+              Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent).disabled(
+                !choices.values.contains { $0 >= 0 })
             } else {
               Button("候補を作る") { Task { await extract() } }.buttonStyle(.borderedProminent)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -135,7 +136,7 @@ struct FactScreen: View {
     Section("1行に1件、最大10件") {
       TextField("例　4月3日に交通費を2400円支払い", text: $text, axis: .vertical).lineLimit(3...10)
         .accessibilityIdentifier("explanation")
-      Text("デモの年は2032年です。Mac上で書式を読み取り、外部AIには送信しません。").font(.footnote)
+      Text("年は予測期間内で一つに決まる場合だけ補います。外部AIへの送信はありません。").font(.footnote)
     }
     Section("例を入力欄に入れる") {
       ForEach(

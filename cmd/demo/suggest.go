@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -16,70 +15,82 @@ import (
 
 type explanation struct{ Text, Target, Version string }
 
-var add = regexp.MustCompile(`^(?:([0-9]{1,2})月([0-9]{1,2})日[にの]?)?([ぁ-んァ-ヶ一-龠ー]{1,24}?)(?:を|が|で)?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円(?:の|を)?(入金|出金|支払い|支払う|入る|引き落とし)(?:予定|する)?[。？]?$`)
-var confirmEstimate = regexp.MustCompile(`^([0-9]{1,2})月([0-9]{1,2})日の([ぁ-んァ-ヶ一-龠ー]{1,24}?)(?:を|は|が)(?:([0-9]{1,2})月([0-9]{1,2})日に)?(?:([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円(入金|出金|支払い|引き落とし)で)?確定(?:した|する)?[。]?$`)
-var nextMonth = regexp.MustCompile(`^([0-9]{1,2})月([0-9]{1,2})日の([ぁ-んァ-ヶ一-龠ー]{1,24}?)(?:の引き落とし|の引落)?を翌月(?:([0-9]{1,2})日)?に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
-var move = regexp.MustCompile(`^(?:([0-9]{1,2})月([0-9]{1,2})日の)?([ぁ-んァ-ヶ一-龠ー]{1,24}?)を([0-9]{1,2})月([0-9]{1,2})日に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
+const dateToken = `((?:[0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}日|(?:[0-9]{4}/)?[0-9]{1,2}/[0-9]{1,2}|(?:[0-9]{4}-)?[0-9]{1,2}-[0-9]{1,2})`
+const categoryToken = `([ぁ-んァ-ヶ一-龠ー]{1,24}?)`
+const amountToken = `([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円`
 
-func monthDay(month, day string) string {
-	if month == "" {
-		return ""
-	}
-	m, _ := strconv.Atoi(month)
-	d, _ := strconv.Atoi(day)
-	return fmt.Sprintf("2032-%02d-%02d", m, d)
-}
-func parse(text string) (consult.FactIntent, error) {
-	text = narrow(strings.Join(strings.Fields(text), ""))
-	if strings.Contains(text, "確定") {
-		v := confirmEstimate.FindStringSubmatch(text)
-		if v == nil {
-			return consult.FactIntent{}, consult.ErrCandidate
-		}
-		intent := consult.FactIntent{Category: v[3], OriginalDate: monthDay(v[1], v[2]), Date: monthDay(v[4], v[5]), Update: true, Confirm: true}
-		if v[6] != "" {
-			n, e := strconv.ParseInt(strings.ReplaceAll(v[6], ",", ""), 10, 64)
-			if e != nil || n < 1 || n > 999999999 {
-				return consult.FactIntent{}, consult.ErrCandidate
-			}
-			if v[7] != "入金" {
-				n = -n
-			}
-			intent.Yen = &n
-		}
-		return intent, nil
-	}
-	if v := nextMonth.FindStringSubmatch(text); v != nil {
-		original := monthDay(v[1], v[2])
-		t, e := time.Parse(time.DateOnly, original)
-		if e != nil {
-			return consult.FactIntent{}, consult.ErrCandidate
-		}
-		d := t.Day()
-		if v[4] != "" {
-			d, _ = strconv.Atoi(v[4])
-		}
-		next := time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-		if d < 1 || d > next.AddDate(0, 1, -1).Day() {
-			return consult.FactIntent{}, consult.ErrCandidate
-		}
-		return consult.FactIntent{Category: v[3], OriginalDate: original, Date: next.AddDate(0, 0, d-1).Format(time.DateOnly), Update: true}, nil
-	}
-	if v := move.FindStringSubmatch(text); v != nil {
-		return consult.FactIntent{Category: v[3], OriginalDate: monthDay(v[1], v[2]), Date: monthDay(v[4], v[5]), Update: true}, nil
-	}
-	match := add.FindStringSubmatch(text)
-	if match == nil {
-		return consult.FactIntent{}, consult.ErrCandidate
-	}
-	n, err := strconv.ParseInt(strings.ReplaceAll(match[4], ",", ""), 10, 64)
+var add = regexp.MustCompile(`^(?:` + dateToken + `[にの]?)?` + categoryToken + `(?:を|が|で)?` + amountToken + `(?:の|を)?(入金|出金|支払い|支払う|入る|引き落とし)(?:予定|する)?[。？]?$`)
+var confirmEstimate = regexp.MustCompile(`^` + dateToken + `の` + categoryToken + `(?:を|は|が)(?:` + dateToken + `に)?(?:` + amountToken + `(入金|出金|支払い|引き落とし)で)?確定(?:した|する)?[。]?$`)
+var nextMonth = regexp.MustCompile(`^` + dateToken + `の` + categoryToken + `(?:の引き落とし|の引落)?を翌月(?:([0-9]{1,2})日)?に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
+var move = regexp.MustCompile(`^(?:` + dateToken + `の)?` + categoryToken + `を` + dateToken + `に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
+
+func signedAmount(raw, direction string) (*int64, error) {
+	n, err := strconv.ParseInt(strings.ReplaceAll(raw, ",", ""), 10, 64)
 	if err != nil || n < 1 || n > 999999999 {
-		return consult.FactIntent{}, consult.ErrCandidate
+		return nil, consult.ErrCandidate
 	}
-	if match[5] != "入金" && match[5] != "入る" {
+	if direction != "入金" && direction != "入る" {
 		n = -n
 	}
-	return consult.FactIntent{Category: match[3], Date: monthDay(match[1], match[2]), Yen: &n}, nil
+	return &n, nil
+}
+
+func parse(text string, window consult.ForecastWindow) (consult.FactIntent, error) {
+	text = narrow(strings.Join(strings.Fields(text), ""))
+	var intent consult.FactIntent
+	if relativeYear.MatchString(text) {
+		return intent, errSpecifyYear
+	}
+	var err error
+	if v := add.FindStringSubmatch(text); v != nil && !strings.Contains(text, "確定") {
+		intent.Category = v[2]
+		intent.Date, err = factDate(v[1], window)
+		if err != nil {
+			return intent, err
+		}
+		intent.Yen, err = signedAmount(v[3], v[4])
+		return intent, err
+	}
+	intent.Update = true
+	if v := nextMonth.FindStringSubmatch(text); v != nil && !strings.Contains(text, "確定") {
+		intent.Category = v[2]
+		intent.OriginalDate, err = factDate(v[1], window)
+		if err != nil {
+			return intent, err
+		}
+		t, _ := time.Parse(time.DateOnly, intent.OriginalDate)
+		d := t.Day()
+		if v[3] != "" {
+			d, _ = strconv.Atoi(v[3])
+		}
+		next := time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+		if d < 1 || d > next.AddDate(0, 1, -1).Day() || next.Year() > 9999 {
+			return intent, errInvalidDate
+		}
+		intent.Date = next.AddDate(0, 0, d-1).Format(time.DateOnly)
+		return intent, nil
+	}
+	v := move.FindStringSubmatch(text)
+	if strings.Contains(text, "確定") {
+		intent.Confirm = true
+		v = confirmEstimate.FindStringSubmatch(text)
+	}
+	if v == nil {
+		return intent, consult.ErrCandidate
+	}
+	intent.Category = v[2]
+	intent.OriginalDate, err = factDate(v[1], window)
+	if err != nil {
+		return intent, err
+	}
+	intent.Date, err = factDate(v[3], window)
+	if err != nil {
+		return intent, err
+	}
+	if intent.Confirm && v[4] != "" {
+		intent.Yen, err = signedAmount(v[4], v[5])
+	}
+	return intent, err
 }
 
 func suggest(b *consult.Book) http.HandlerFunc {
@@ -100,7 +111,7 @@ func suggest(b *consult.Book) http.HandlerFunc {
 			w.WriteHeader(409)
 			return
 		}
-		intent, err := parse(in.Text)
+		intent, err := parse(in.Text, s.Window())
 		if err != nil {
 			w.WriteHeader(422)
 			return
