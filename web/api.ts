@@ -46,7 +46,9 @@ export async function post<T>(
   });
   if (!res.ok) {
     if (
-      (path === "facts/csv" || path === "facts/monthly") &&
+      (path === "facts/csv" ||
+        path === "facts/statement" ||
+        path === "facts/monthly") &&
       res.status === 422
     ) {
       const problem = await res.json();

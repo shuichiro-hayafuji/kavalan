@@ -31,6 +31,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			intake = &Rebase{}
 		case "/v1/facts/schedule":
 			intake = &ScheduleInput{}
+		case "/v1/facts/statement":
+			intake = &statementInput{}
 		case "/v1/facts/csv":
 			intake = &CSVInput{}
 		case "/v1/facts/review":

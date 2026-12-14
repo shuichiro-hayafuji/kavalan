@@ -6,7 +6,7 @@ import { Basis } from "./basis";
 import { ScheduleEditor } from "./schedule";
 import { MatchedPayments, useMatching, type Pair } from "./reconcile";
 import { useState, useRef } from "react";
-import { post, final, date, type Report, yen } from "./api";
+import { calendarRange, post, final, date, type Report, yen } from "./api";
 import "./intake.css";
 
 type Fact = {
@@ -36,6 +36,21 @@ type Extraction = {
   Version: string;
   AsOf: string;
   Groups: Group[];
+};
+const outcomes = {
+  locked: "端末ロックのため認証前に停止",
+  auth_required: "追加認証が必要です",
+  auth_failed: "認証に失敗しました",
+  save_failed: "認証後に保存できませんでした",
+  invalid_file: "認証後に新しいファイルを確認できませんでした",
+  saved: "認証・保存済み",
+};
+type Acquisition = {
+  Service: "smbc" | "myjcb" | "amex";
+  Started: string;
+  From: string;
+  Through: string;
+  Outcome: keyof typeof outcomes;
 };
 type Batch = {
   SourceLines?: string[];
@@ -116,6 +131,7 @@ export function Intake({
   const [extracted, setExtracted] = useState<Extraction>();
   const [targets, setTargets] = useState<Record<number, number>>({});
   const lines = text.trim().split("\n");
+  const [report, setReport] = useState<Acquisition>();
   const [batch, setBatch] = useState<Batch>();
   const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
@@ -179,6 +195,7 @@ export function Intake({
       setError("変更する予定を選んでください。");
       return;
     }
+    setReport(undefined);
     setBatch({
       Rows: rows,
       Version: data.Version,
@@ -225,7 +242,11 @@ export function Intake({
   }
   function read(file?: File, example = sample) {
     return run(async () => {
-      if (file && file.size > 262144)
+      setReport(undefined);
+      const handoff = file?.name.endsWith(".statement");
+      if (handoff && file && file.size > 524288)
+        throw new Error("CSV:取得結果は512 KiB以内にしてください。");
+      if (!handoff && file && file.size > 262144)
         throw new Error("CSV:256 KiB以内のファイルを選んでください。");
       const CSV = file
         ? new TextDecoder("utf-8", { fatal: true }).decode(
@@ -242,6 +263,21 @@ export function Intake({
         await response.json();
       setStart(Start);
       setEnd(End);
+      if (handoff) {
+        let Transfer: unknown;
+        try {
+          Transfer = JSON.parse(CSV);
+        } catch {
+          throw new Error("CSV:取得結果を読み取れません。");
+        }
+        const result = await post<{ Report: Acquisition; Batch: Batch | null }>(
+          "facts/statement",
+          { Version, Transfer },
+        );
+        setReport(result.Report);
+        setBatch(result.Batch ?? undefined);
+        return;
+      }
       const data = await post<Batch>("facts/csv", { Version, CSV });
       setBatch(data);
     });
@@ -385,6 +421,40 @@ export function Intake({
           (match.active ? "pairs" : batch ? "rows" : "choose")
         }
       >
+        {report && !batch?.Manual && (
+          <article role="status">
+            <h2>
+              {
+                { smbc: "三井住友銀行", myjcb: "MyJCB", amex: "アメックス" }[
+                  report.Service
+                ]
+              }
+              の取得結果
+            </h2>
+            <p>
+              {calendarRange(report.From, report.Through)}
+              <br />
+              起動　
+              {new Date(report.Started).toLocaleString("ja-JP", {
+                timeZone: "Asia/Tokyo",
+              })}
+              （日本時間）
+            </p>
+            <p>
+              {outcomes[report.Outcome]}
+              <br />
+              {report.Outcome !== "saved"
+                ? "未取得のため明細は反映していません。"
+                : done
+                  ? "本人確認済み・反映完了"
+                  : pending
+                    ? "受け渡し済み・反映結果を確認中"
+                    : batch
+                      ? "受け渡し済み・本人の確認待ち（未反映）"
+                      : "受け渡し済み・確認を中止（未反映）"}
+            </p>
+          </article>
+        )}
         {match.view(busy || !!review)}
         {done ? (
           <article>
@@ -525,20 +595,20 @@ export function Intake({
             <article>
               <h2>明細を選ぶ</h2>
               <p>
-                共通形式のCSVを使います。デモ用のデータだけを選んでください。
+                共通CSVまたは週次の取得結果（.statement）を使います。デモ用のデータだけを選んでください。
               </p>
               <button
                 className="primary"
                 disabled={busy}
                 onClick={() => input.current?.click()}
               >
-                CSVファイルを選ぶ
+                CSVファイルを選ぶ・取得結果を開く
               </button>
               <input
                 type="file"
                 hidden
                 ref={input}
-                accept=".csv,text/csv"
+                accept=".csv,text/csv,.statement"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) read(file);

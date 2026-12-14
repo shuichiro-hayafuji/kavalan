@@ -189,3 +189,20 @@ CSVの読み込み前に `GET /v1/forecast-window` で家計の版と予測の�
 - 例文の月日は架空のデモ用。予定・タスクの期限には引き続き西暦が必要。
 
 保存結果が届かなければ、画面を開いたまま同じ操作IDで再試行する。保存履歴を有効にした場合はサーバー再起動後も同じ結果を取得できる。画面を閉じた後の操作IDの復元は未対応。
+
+## 週次取得から明細を受け取る（E2-07 → E2-06）
+
+取得元ごとの処理は認証前に `begin` を呼び、標準出力に返る今回専用のディレクトリを使う。次はデモ用の架空例。保存先はリポジトリの外に置く。
+
+```sh
+root=$(mktemp -d)
+dir=$(go run ./cmd/statement begin "$root" smbc alpha 2032-04-01 2032-04-30)
+printf 'kind,source,id,date,yen,category,confidence,included\nbank,alpha,ref,2032-04-15,97,架空,confirmed,false\n' > "$dir/statement.csv"
+go run ./cmd/statement finish "$dir" saved
+```
+
+- 引数は保存先、取得元（smbc・myjcb・amex）、固定の別名、入出金日の開始日と終了日。別名は口座やカードを通して一意の英数字・ハイフン・下線と仮定し、実際の口座番号を使わない。smbc は bank、残りは card_payment。カードの利用明細を請求額に置き換えない。
+- 起動時に run.json を作成する。端末ロックなら locked、追加認証で停止したら auth_required、認証失敗なら auth_failed、認証後の保存失敗なら save_failed を saved の代わりに指定する。これらの結果にはCSVを含めない。再実行は新しい begin から始める。
+- 取得側は今回の公式出力の新規保存を確認し、共通形式に変換したファイルを閉じてから saved を渡す。今回のディレクトリにある statement.csv のみを検査する。欠落、古い更新日時、未来日時、空、サイズ超過、リンク、読込中の変更などは invalid_file として記録し、異常終了する。同じ実行の結果は上書きしない。
+- Webの「入出金を入力」で result.statement を選ぶ。POST /v1/facts/statement に Version と Transfer（結果のJSON）を渡すと、日時とSHA-256、取得元と期間、CSV形式を検査する。失敗記録は Report だけを表示し、Batch は null。成功時も候補は未選択で、本人が訂正・確認した後に通常の review と confirm を使う。再送は同じ取引IDで照合する。過去の共通CSVを手動で選ぶ操作は従来どおり。
+- 仮定として認証結果は取得側の申告を信頼する。日時やハッシュでは、古い内容を新規に書き直した場合や意図的な改変の真正性は検証できない。結果は平文で、明細を含むため共有しない。確認と反映の進捗表示は画面内のみ。家計の変更は既存の反映記録に従う。取得履歴と反映記録の永続的な関連付け、公式ファイルの変換、定期起動との接続は未実装。
