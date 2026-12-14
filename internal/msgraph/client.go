@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -56,7 +57,7 @@ func New(token string) *Client {
 }
 
 func validID(id string) bool {
-	return id != "" && id != "." && id != ".." && len(id) <= 2048 && !strings.ContainsAny(id, "/\\?#%\x00\r\n\t ")
+	return utf8.ValidString(id) && id != "" && id != "." && id != ".." && len(id) <= 2048 && !strings.ContainsAny(id, "/\\?#%\x00\r\n\t ")
 }
 
 // 応答の本文やURLに個人情報が含まれるので、呼び出し元には状態だけ返す。
@@ -102,11 +103,14 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) S
 	case http.StatusTooManyRequests:
 		return Unavailable
 	}
+	if method == http.MethodDelete && resp.StatusCode == http.StatusNoContent {
+		return Ready
+	}
 	want := http.StatusOK
 	if method == http.MethodPost {
 		want = http.StatusCreated
 	}
-	if resp.StatusCode != want {
+	if method == http.MethodDelete || resp.StatusCode != want {
 		return failure
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))

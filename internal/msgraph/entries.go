@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 )
 
+const Skipped State = "skipped"
+
 type Entry struct {
 	OperationID, Title string
 	Start, End         time.Time
@@ -113,6 +115,9 @@ func (i item) matches(want item) bool {
 
 // Create は確定済み1件を一度だけ送信する。再送判断は呼び出し側の操作記録に委ねる。
 func (c *Client) Create(ctx context.Context, d Destination, e Entry) Result {
+	return c.create(ctx, d, e, time.Now)
+}
+func (c *Client) create(ctx context.Context, d Destination, e Entry, now func() time.Time) Result {
 	r := Result{Write: Unchecked, ReadBack: Unchecked}
 	body, ok := e.payload(d.Kind)
 	if !ok || !d.valid() {
@@ -130,6 +135,10 @@ func (c *Client) Create(ctx context.Context, d Destination, e Entry) Result {
 	}
 	if fresh.ID != d.ID {
 		r.Write = Mismatch
+		return r
+	}
+	if d.Kind == Event && !now().Before(e.Start) {
+		r.Write = Skipped
 		return r
 	}
 	var created item
