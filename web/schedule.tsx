@@ -123,8 +123,16 @@ const blankBill = (): Bill => ({
   Included: null,
 });
 const month = (s: string) => s.slice(0, 7);
-function RuleForm({ r, update }: { r: Rule; update: (r: Rule) => void }) {
-  const [key, setKey] = useState(month(r.First));
+function RuleForm({
+  r,
+  update,
+  selected,
+}: {
+  r: Rule;
+  update: (r: Rule) => void;
+  selected?: string;
+}) {
+  const [key, setKey] = useState(selected ?? month(r.First));
   const change = (fields: Partial<Rule>) => update({ ...r, ...fields });
   const ex = r.Exceptions?.[key] ?? { Skip: false, Payment: "", Yen: null };
   const exception = (v: typeof ex) => {
@@ -239,7 +247,7 @@ function RuleForm({ r, update }: { r: Rule; update: (r: Rule) => void }) {
           </label>
         ))}
       </details>
-      <details>
+      <details open={!!selected}>
         <summary>今回だけ休止・支払日や金額を変更</summary>
         {Object.keys(r.Exceptions ?? {}).map((k) => (
           <button key={k} onClick={() => setKey(k)}>
@@ -396,6 +404,13 @@ export function ScheduleEditor({
   const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<Data>();
   const [explanation, setExplanation] = useState("");
+  const [selectedLine, selectLine] = useState("");
+  const [instruction, instruct] = useState("");
+  const [change, setChange] = useState<{
+    Before: Line;
+    After: Line;
+    Text: string;
+  }>();
   const [usedAI, setUsedAI] = useState(false);
   const [source, setSource] = useState("");
   const [separate, setSeparate] = useState(false);
@@ -479,7 +494,10 @@ export function ScheduleEditor({
       bill.Card !== d.Card
     )
       setChoices({});
-    if (!d) setSource("");
+    if (!d) {
+      setSource("");
+      setChange(undefined);
+    }
     setSeparate(false);
     setDraft(d);
     match.reset();
@@ -505,6 +523,26 @@ export function ScheduleEditor({
       setBusy(false);
     }
   };
+  const adjust = () =>
+    run(async () => {
+      if (!data || !selectedLine) return;
+      const c = await post<{
+        Rule: Rule;
+        Before: Line;
+        After: Line;
+        Question: string;
+      }>("facts/adjustment-input", {
+        Version: data.Version,
+        Key: selectedLine,
+        Text: instruction,
+      });
+      if (c.Question) {
+        setError(c.Question);
+        return;
+      }
+      setChange({ Before: c.Before, After: c.After, Text: instruction });
+      edit(c.Rule);
+    });
   const suggest = (external = false) =>
     run(async () => {
       if (!data) return;
@@ -868,6 +906,22 @@ export function ScheduleEditor({
         ) : invoice && !bill?.Card ? null : draft ? (
           <article>
             <h2>{"ID" in draft ? "繰り返し予定" : "カード請求"}</h2>
+            {change && (
+              <>
+                <strong>1回だけの変更候補 ・ 見込み</strong>
+                <p>
+                  {change.Text}　利用日 {change.Before.Use}
+                </p>
+                <p>
+                  変更前　{change.Before.Payment}　{yen(change.Before.Yen)}
+                  <br />
+                  当初の候補　{change.After.Payment}　{yen(change.After.Yen)}
+                </p>
+                <p>
+                  訂正は「今回だけ休止・支払日や金額を変更」で行います。通常額を変えると他の月にも反映されます。
+                </p>
+              </>
+            )}
             {source && (
               <>
                 <strong>
@@ -895,7 +949,11 @@ export function ScheduleEditor({
             )}
             <fieldset disabled={busy}>
               {"ID" in draft ? (
-                <RuleForm r={draft} update={edit} />
+                <RuleForm
+                  r={draft}
+                  update={edit}
+                  selected={change && month(change.Before.Use)}
+                />
               ) : (
                 <>
                   <BillForm
@@ -990,6 +1048,52 @@ export function ScheduleEditor({
               </button>
             </article>
             <article>
+              {!!data.Lines?.length && (
+                <details>
+                  <summary>1回だけ入出金日や金額を変える</summary>
+                  <fieldset disabled={busy}>
+                    <label>
+                      利用日 → 入出金日
+                      <select
+                        value={selectedLine}
+                        onChange={(e) => {
+                          selectLine(e.target.value);
+                          instruct("");
+                          setError("");
+                        }}
+                      >
+                        <option value="">変更する回を選ぶ</option>
+                        {data.Lines.map((l) => (
+                          <option key={l.Key} value={l.Key}>
+                            {l.Category}　{l.Use} → {l.Payment}　{yen(l.Yen)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p>
+                      翌月は現在の入出金日を基準にします。金額は変更後の総額を入力します。
+                    </p>
+                    <label>
+                      変更内容
+                      <input
+                        value={instruction}
+                        disabled={!selectedLine}
+                        placeholder="翌月15日、5200円に変更"
+                        onChange={(e) => {
+                          instruct(e.target.value);
+                          setError("");
+                        }}
+                      />
+                    </label>
+                    <button
+                      disabled={!selectedLine || !instruction.trim()}
+                      onClick={adjust}
+                    >
+                      この回の変更候補を作る
+                    </button>
+                  </fieldset>
+                </details>
+              )}
               <h2>説明から毎月の予定を作る</h2>
               <fieldset disabled={busy}>
                 <label>

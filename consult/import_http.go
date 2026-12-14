@@ -29,6 +29,8 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 		result, err = b.ReviewMonthly(*req)
 	case *Rebase:
 		result, err = b.ReviewBasis(*req)
+	case *adjustmentInput:
+		result, err = b.Snapshot().adjustment(*req)
 	case *recurringInput:
 		result, err = b.Snapshot().recurring(*req)
 	case *ScheduleInput:

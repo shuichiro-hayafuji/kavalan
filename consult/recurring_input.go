@@ -39,15 +39,7 @@ func (s Snapshot) recurring(q recurringInput) (recurringDraft, error) {
 	if len(q.Text) > 1024 {
 		return recurringDraft{}, ErrLimit
 	}
-	line := strings.Map(func(r rune) rune {
-		if r >= '０' && r <= '９' {
-			return '0' + r - '０'
-		}
-		if r == '，' {
-			return ','
-		}
-		return r
-	}, strings.TrimSpace(q.Text))
+	line := narrowNumbers(q.Text)
 	if splitNumber.MatchString(line) {
 		return ask("日付や金額の数字の間に空白があります。数字を確認してください。")
 	}
@@ -103,4 +95,16 @@ func (s Snapshot) recurring(q recurringInput) (recurringDraft, error) {
 		d.ByMonth[key] = sign * special
 	}
 	return d, nil
+}
+
+func narrowNumbers(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '０' && r <= '９' {
+			return '0' + r - '０'
+		}
+		if r == '，' {
+			return ','
+		}
+		return r
+	}, strings.TrimSpace(text))
 }

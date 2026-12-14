@@ -7,13 +7,20 @@ struct RecurrenceEditor: View {
   @Binding var explanation: String
   @Binding var sourceText: String
   let suggest: () -> Void
+  let adjust: (String, String) -> Void
+  @State private var selected = ""
+  @State private var instruction = ""
   let findMonthly: () -> Void
   var body: some View {
     if let draft = series {
       if !sourceText.isEmpty {
-        Section("説明から作った新規候補 ・ 見込み") {
+        Section(draft.existing ? "1回だけの変更候補 ・ 見込み" : "説明から作った新規候補 ・ 見込み") {
           Text(sourceText)
-          Text("初回は予測開始日以降の最初の該当日です。終了日は未指定です。").font(.footnote)
+          if draft.existing {
+            Text("訂正は「今回だけ変更」で行います。通常額を変えると他の月にも反映されます。").font(.footnote)
+          } else {
+            Text("初回は予測開始日以降の最初の該当日です。終了日は未指定です。").font(.footnote)
+          }
         }
       }
       RuleForm(
@@ -44,11 +51,29 @@ struct RecurrenceEditor: View {
         }
         Text("既存の予定を選ぶと、金額・引落日・終了日を変更できます。すべて見込みとして登録します。").font(.footnote)
       }
-      Section("説明から毎月の予定を作る") {
-        TextField("毎月の口座入出金を1件入力", text: $explanation, axis: .vertical)
-        Button("架空の教材費を入力") { explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
-        Text("指定月の金額は毎年の総額です。差額なら「増額」と付けてください。").font(.caption)
-        Button("説明から候補を作る", action: suggest).disabled(explanation.isEmpty)
+      if let lines = desk.Lines, !lines.isEmpty {
+        Section {
+          DisclosureGroup("1回だけ入出金日や金額を変える") {
+            Text("利用日 → 入出金日。翌月は現在の入出金日を基準にします。").font(.footnote)
+            if let line = lines.first(where: { $0.Key == selected }) {
+              Text(line.Category + "　" + line.Use + " → " + line.Payment + "　" + yen(line.Yen))
+              TextField("例　翌月15日、5200円に変更", text: $instruction)
+              Button("翌月15日を入力") { instruction = "翌月15日" }
+              Button("この回の変更候補を作る") { adjust(selected, instruction) }.disabled(instruction.isEmpty)
+              Button("選び直す") {
+                selected = ""
+                instruction = ""
+              }
+            } else {
+              ForEach(lines, id: \.Key) { line in
+                Button(line.Category + "　" + line.Use + " → " + line.Payment + "　" + yen(line.Yen))
+                {
+                  selected = line.Key
+                }
+              }
+            }
+          }
+        }
       }
       ForEach(desk.Rules ?? [], id: \.ID) { rule in
         Section {
@@ -61,6 +86,12 @@ struct RecurrenceEditor: View {
             ).font(.caption)
           }
         }
+      }
+      Section("説明から毎月の予定を作る") {
+        TextField("毎月の口座入出金を1件入力", text: $explanation, axis: .vertical)
+        Button("架空の教材費を入力") { explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
+        Text("指定月の金額は毎年の総額です。差額なら「増額」と付けてください。").font(.caption)
+        Button("説明から候補を作る", action: suggest).disabled(explanation.isEmpty)
       }
     }
   }

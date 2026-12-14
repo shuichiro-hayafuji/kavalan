@@ -51,7 +51,7 @@ struct BillingScreen: View {
           } else if recurring {
             RecurrenceEditor(
               desk: desk, start: basis.Start, series: $series, explanation: $explanation,
-              sourceText: $sourceText, suggest: suggest
+              sourceText: $sourceText, suggest: suggest, adjust: adjust
             ) {
               finding = true
               warning = ""
@@ -243,6 +243,23 @@ struct BillingScreen: View {
         ]
       }
       desk = data
+    }
+  }
+  private struct ProposedChange: Decodable {
+    let Rule: Billing.Rule?
+    let Before, After: Billing.Line?
+    let Question: String
+  }
+  private func adjust(_ key: String, _ text: String) {
+    run {
+      let body = try JSONEncoder().encode(["Version": basis.Version, "Key": key, "Text": text])
+      let proposal: ProposedChange = try await API.request("facts/adjustment-input", body: body)
+      guard let rule = proposal.Rule, let a = proposal.Before, let b = proposal.After else {
+        throw API.Issue(proposal.Question)
+      }
+      sourceText = text + "\n利用日 " + a.Use + "\n変更前 " + a.Payment + "　" + yen(a.Yen)
+      sourceText += "\n当初の候補 " + b.Payment + "　" + yen(b.Yen)
+      series = Billing.Recurrence(rule, start: basis.Start)
     }
   }
   private struct SuggestedRule: Decodable {
