@@ -31,8 +31,7 @@ type dayInput struct {
 	Preferences     *dayplan.Preferences
 }
 
-func newDayHandler(balances func(string) map[string]int64) http.Handler {
-	q, c, targets := msgraph.NewDemo()
+func newDayHandler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgraph.Client, targets msgraph.Check) http.Handler {
 	var mu sync.Mutex
 	drafts := map[string]msgraph.DayDraft{}
 	var keys []string

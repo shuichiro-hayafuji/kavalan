@@ -13,10 +13,12 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // 日別の変更は家計と同じ連番で保存する。写真の本体は登録した版だけに含める。
 type DayChange struct {
+	Reflection                      *string `json:",omitempty"`
 	OperationID, Date, OriginalDate string
 	Revision                        int
 	Grams                           int
@@ -30,12 +32,13 @@ type DayView struct {
 	Photos          []PhotoRef
 }
 type dayLog struct {
-	goals      map[string]HealthGoal
-	revision   int
-	weights    map[string]int
-	photos     map[string][]PhotoRef
-	originals  map[string][]byte
-	operations map[string]dayReceipt
+	reflections map[string]string
+	goals       map[string]HealthGoal
+	revision    int
+	weights     map[string]int
+	photos      map[string][]PhotoRef
+	originals   map[string][]byte
+	operations  map[string]dayReceipt
 }
 type dayReceipt struct {
 	digest   string
@@ -76,7 +79,12 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		return 0, ErrStale
 	}
 	var photo PhotoRef
-	if d.Goal != nil {
+	if d.Reflection != nil {
+		date, _ := time.Parse(time.DateOnly, d.Date)
+		if date.Weekday() != time.Monday || d.Photo != nil || d.Goal != nil || d.Grams != 0 || d.OriginalDate != "" || utf8.RuneCountInString(*d.Reflection) > 1000 || strings.ContainsRune(*d.Reflection, 0) {
+			return 0, ErrCandidate
+		}
+	} else if d.Goal != nil {
 		if d.Photo != nil || d.Grams != 0 || d.OriginalDate != "" || !d.Goal.valid() {
 			return 0, ErrCandidate
 		}
@@ -117,7 +125,12 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		log.photos = map[string][]PhotoRef{}
 		log.originals = map[string][]byte{}
 	}
-	if d.Goal != nil {
+	if d.Reflection != nil {
+		if log.reflections == nil {
+			log.reflections = map[string]string{}
+		}
+		log.reflections[d.Date] = strings.TrimSpace(*d.Reflection)
+	} else if d.Goal != nil {
 		if log.goals == nil {
 			log.goals = map[string]HealthGoal{}
 		}

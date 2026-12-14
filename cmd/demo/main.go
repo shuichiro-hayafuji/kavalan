@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/plan"
 )
 
@@ -148,7 +149,10 @@ func localHandler(b *consult.Book, c *plan.Connection) http.Handler {
 		next = c.Next
 	}
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/day/", newDayHandler(b.ActivityBudgets))
+	q, graph, targets := msgraph.NewDemo()
+	mux.Handle("POST /v1/day/", newDayHandler(b.ActivityBudgets, q, graph, targets))
+	mux.HandleFunc("POST /v1/week/review", weeklyHandler(b, q))
+	mux.HandleFunc("POST /v1/week/reflection", weeklyHandler(b, q))
 	mux.HandleFunc("POST /v1/facts/suggest", suggest(b))
 	mux.HandleFunc("POST /v1/day/task-line", taskText(nil))
 	mux.HandleFunc("POST /v1/day/lines", dayText(nil))

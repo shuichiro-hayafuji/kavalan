@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -70,7 +71,7 @@ func TestPlanDayDemo(t *testing.T) {
 
 func TestDayOptIn(t *testing.T) {
 	reads := 0
-	h := newDayHandler(func(date string) map[string]int64 {
+	h := testDayHandler(func(date string) map[string]int64 {
 		reads++
 		if date != "2032-03-15" {
 			t.Fatal(date)
@@ -120,7 +121,7 @@ func TestDayOptIn(t *testing.T) {
 }
 
 func TestTaskToSchedule(t *testing.T) {
-	h := newDayHandler(nil)
+	h := testDayHandler(nil)
 	call := func(path string, in dayInput, status int, out any) {
 		t.Helper()
 		b, _ := json.Marshal(in)
@@ -193,4 +194,9 @@ func TestTaskToSchedule(t *testing.T) {
 		t.Fatal("cleanup")
 	}
 	call("preview", in, 409, nil)
+}
+
+func testDayHandler(f func(string) map[string]int64) http.Handler {
+	q, c, t := msgraph.NewDemo()
+	return newDayHandler(f, q, c, t)
 }

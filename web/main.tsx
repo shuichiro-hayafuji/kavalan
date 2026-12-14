@@ -1,3 +1,4 @@
+import { Weekly } from "./weekly";
 import { DayPlanner } from "./dayplanner";
 import { Diary } from "./diary";
 import { usePlan } from "./plan";
@@ -93,6 +94,7 @@ function Card({
 }
 
 function App() {
+  const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [warning, setWarning] = useState("");
   const [flow, setFlow] = useState<number | null>(null);
@@ -259,6 +261,8 @@ function App() {
       setBusy(false);
     }
   }
+  if (weekly)
+    return <Weekly initial={period.Start} close={() => setWeekly(false)} />;
   if (planning)
     return (
       <DayPlanner
@@ -322,6 +326,9 @@ function App() {
         </span>
         <button disabled={busy || !!retry} onClick={() => setDiary(true)}>
           日々の記録
+        </button>
+        <button disabled={busy || !!retry} onClick={() => setWeekly(true)}>
+          週の振り返り
         </button>
         <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
           予定を組む
