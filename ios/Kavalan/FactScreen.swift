@@ -1,0 +1,401 @@
+import SwiftUI
+
+struct FactScreen: View {
+  @Environment(\.dismiss) private var dismiss
+  @State private var basis: FactInput.Basis?
+  @State private var balanceMode = false
+  @State private var date = Date()
+  @State private var balance = ""
+  @State private var source = ""
+  @State private var status = [String: String]()
+  @State private var text = ""
+  @State private var batch: FactInput.Batch?
+  @State private var choices = [Int: Int]()
+  @State private var drafts = [FactInput.Draft]()
+  @State private var review: FactInput.Review?
+  @State private var pending: FactInput.Token?
+  @State private var saved: FactInput.Result?
+  @State private var busy = false
+  @State private var warning = ""
+  @State private var stale = false
+  var day: String { String(FactInput.format(date).prefix(10)) }
+  var body: some View {
+    NavigationStack {
+      Form {
+        if let saved {
+          Section("反映しました") {
+            Text(balanceMode ? "基準残高を更新しました。" : String(saved.Count) + "件の入出金予定を更新しました。")
+            ForEach(saved.Current.Forecast.Periods ?? [], id: \.End) { period in
+              LabeledContent(period.End + " の残高見込み", value: saved.Current.closing(period.End))
+            }
+            Button("続けて入力") { Task { await load(clear: true) } }
+          }
+        } else if let review {
+          Impact(
+            review: review, balanceMode: balanceMode, date: day)
+        } else if let basis {
+          if drafts.isEmpty && batch == nil {
+            Picker("入力内容", selection: $balanceMode) {
+              Text("入出金予定").tag(false)
+              Text("基準残高").tag(true)
+            }.pickerStyle(.segmented).onChange(of: balanceMode) { _, _ in warning = "" }
+            Text("架空データ専用 ・ " + basis.Start + " 〜 " + basis.End).font(.footnote)
+          }
+          if balanceMode {
+            balanceEditor(basis)
+          } else if !drafts.isEmpty {
+            Section("選んだ行だけを反映します") {
+              Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
+              Button("説明に戻る") {
+                drafts = []
+                warning = ""
+              }
+            }
+            ForEach($drafts) { $draft in
+              FactEditor(draft: $draft, start: basis.Start, end: basis.End)
+            }
+          } else if let batch {
+            pick(batch)
+          } else {
+            input
+          }
+        }
+      }.disabled(busy || pending != nil || stale).scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+          VStack(spacing: 8) {
+            if busy { ProgressView() }
+            if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
+            if !busy && saved == nil {
+              if stale || basis == nil {
+                Button("最新の記録を取得") { Task { await load(clear: false) } }
+              } else if let review {
+                if pending == nil {
+                  Button("訂正する") { Task { await discard(review, close: false) } }
+                }
+                Button(pending == nil ? "家計に反映" : "反映結果を確認") { Task { await confirm(review) } }
+                  .buttonStyle(.borderedProminent)
+              } else if balanceMode || !drafts.isEmpty {
+                Button("反映前の残高を確認") { Task { await preview() } }.buttonStyle(.borderedProminent)
+                  .disabled(!balanceMode && !drafts.contains { $0.value.Select })
+              } else if let batch {
+                Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent)
+              } else {
+                Button("候補を作る") { Task { await extract() } }.buttonStyle(.borderedProminent)
+                  .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+              }
+            }
+          }.frame(maxWidth: .infinity).padding(12).background(.regularMaterial)
+        }
+        .navigationTitle(review == nil ? "入出金を入力" : "反映前の確認").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(saved != nil ? "完了" : review == nil ? "閉じる" : "破棄") {
+              if let review { Task { await discard(review, close: true) } } else { dismiss() }
+            }.disabled(busy || pending != nil)
+          }
+        }
+        .interactiveDismissDisabled(busy || pending != nil || review != nil)
+        .task { if basis == nil { await load(clear: false) } }
+    }
+  }
+  @ViewBuilder private var input: some View {
+    Section("1行に1件、最大10件") {
+      TextField("例　4月3日に交通費を2400円支払い", text: $text, axis: .vertical).lineLimit(3...10)
+        .accessibilityIdentifier("explanation")
+      Text("デモの年は2032年です。Mac上で書式を読み取り、外部AIには送信しません。").font(.footnote)
+    }
+    Section("例を入力欄に入れる") {
+      ForEach(["3月27日の固定費を翌月10日に変更", "4月3日に交通費を2400円支払い", "副業で8000円入金", "固定費を4月2日に変更"], id: \.self)
+      { example in
+        Button(example) { text += (text.isEmpty ? "" : "\n") + example }
+      }
+    }
+  }
+  @ViewBuilder private func pick(_ b: FactInput.Batch) -> some View {
+    Button("説明を修正") {
+      batch = nil
+      warning = ""
+    }
+    ForEach(b.Groups, id: \.Line) { g in
+      Section(String(g.Line) + "行目") {
+        let lines = text.trimmingCharacters(in: .whitespacesAndNewlines).components(
+          separatedBy: "\n")
+        if lines.indices.contains(g.Line - 1) { Text(lines[g.Line - 1]) }
+        if let options = g.Choices, !options.isEmpty {
+          Picker(
+            "変更する予定",
+            selection: Binding(get: { choices[g.Line] ?? -1 }, set: { choices[g.Line] = $0 })
+          ) {
+            Text("対象外").tag(-1)
+            ForEach(options.indices, id: \.self) { i in
+              Text(options[i].Before?.label ?? options[i].Candidate.Fact.label).tag(i)
+            }
+          }.pickerStyle(.inline)
+        } else {
+          Text(g.Problem + " この行は含めません。").foregroundStyle(.secondary)
+        }
+      }
+    }
+  }
+  @ViewBuilder private func balanceEditor(_ b: FactInput.Basis) -> some View {
+    Section("現在の基準") {
+      Text(b.Balance.AsOf + "　" + yen(b.Balance.Yen))
+      Text(b.Balance.Source)
+    }
+    Section("新しい基準") {
+      DatePicker("基準日時（日本時間）", selection: $date, displayedComponents: [.date, .hourAndMinute])
+        .environment(\.timeZone, FactInput.jst)
+        .onChange(of: date) { _, _ in status = [:] }
+      TextField("残高（円）", text: $balance).keyboardType(.numbersAndPunctuation)
+        .accessibilityIdentifier("balanceAmount")
+      TextField("根拠・取得元", text: $source)
+      Text("基準日を進めると以前の日付には戻せません。残高がマイナスなら先頭に - を付けます。").font(.footnote)
+    }
+    ForEach(b.on(day), id: \.ID) { item in
+      Section(item.Category + "　" + (item.Yen.map(yen) ?? "未確認")) {
+        Picker(
+          "基準残高に含まれますか？",
+          selection: Binding(get: { status[item.ID] ?? "" }, set: { status[item.ID] = $0 })
+        ) {
+          Text("未選択").tag("")
+          Text("反映済み").tag("included")
+          Text("これから").tag("pending")
+        }.pickerStyle(.segmented)
+      }
+    }
+  }
+  private func load(clear: Bool) async {
+    busy = true
+    defer { busy = false }
+    warning = ""
+    stale = false
+    if clear { text = "" }
+    basis = nil
+    batch = nil
+    drafts = []
+    choices = [:]
+    status = [:]
+    review = nil
+    saved = nil
+    pending = nil
+    balance = ""
+    source = ""
+    do {
+      let b: FactInput.Basis = try await API.request("basis")
+      guard let stamp = ISO8601DateFormatter().date(from: b.Balance.AsOf) else {
+        throw API.Issue("基準日時を確認してください。")
+      }
+      date = stamp
+      basis = b
+    } catch { warning = error.localizedDescription }
+  }
+  private func extract() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    warning = ""
+    choices = [:]
+    do {
+      let b = try await FactInput.extract(text)
+      guard b.Version == basis?.Version else {
+        stale = true
+        throw API.Issue("記録が更新されました。再取得してください。")
+      }
+      for g in b.Groups where g.Choices?.count == 1 { choices[g.Line] = 0 }
+      if choices.count == b.Groups.count { open(b) } else { batch = b }
+    } catch { warning = error.localizedDescription }
+  }
+  private func open(_ b: FactInput.Batch) {
+    let rows = b.Groups.compactMap { g -> FactInput.Draft? in
+      guard let i = choices[g.Line], let options = g.Choices, options.indices.contains(i) else {
+        return nil
+      }
+      return FactInput.Draft(options[i])
+    }
+    guard !rows.isEmpty else {
+      warning = "変更する予定を選んでください。"
+      return
+    }
+    warning = ""
+    batch = nil
+    drafts = rows
+  }
+  private func preview() async {
+    guard let basis, !busy else { return }
+    busy = true
+    defer { busy = false }
+    warning = ""
+    do {
+      let r: FactInput.Review
+      if balanceMode {
+        r = try await FactInput.rebase(basis, date, balance, source, status)
+      } else {
+        r = try await FactInput.review(basis.Version, drafts)
+      }
+      if r.ID.isEmpty {
+        let blocked = Set(
+          (r.Rows ?? []).filter { $0.Status == "review" }.map { $0.Candidate.Fact.ID })
+        for i in drafts.indices { drafts[i].duplicate = blocked.contains(drafts[i].value.Fact.ID) }
+        warning = blocked.isEmpty ? "反映する変更はありません。" : "同日同額の予定があります。重複なら選択を外し、別の取引なら確認してください。"
+        return
+      }
+      review = r
+    } catch {
+      warning = error.localizedDescription
+      stale = (error as? API.Issue)?.conflict == true
+    }
+  }
+  private func discard(_ r: FactInput.Review, close: Bool) async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      try await FactInput.discard(r)
+      review = nil
+      warning = ""
+      if close { dismiss() }
+    } catch { warning = "候補を破棄できませんでした。もう一度お試しください。" }
+  }
+  private func confirm(_ r: FactInput.Review) async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    warning = ""
+    let token =
+      pending ?? FactInput.Token(ID: r.ID, Version: r.Version, OperationID: UUID().uuidString)
+    pending = token
+    do {
+      saved = try await FactInput.confirm(token)
+      pending = nil
+      review = nil
+    } catch let e as API.Issue {
+      pending = nil
+      warning = e.localizedDescription
+      stale = e.conflict
+    } catch { warning = "通信が途切れました。同じ操作で結果を確認してください。" }
+  }
+}
+
+private struct FactEditor: View {
+  @Binding var draft: FactInput.Draft
+  let start, end: String
+  var body: some View {
+    Section(draft.before == nil ? "追加" : "変更") {
+      if let before = draft.before { Text("変更前　" + before.label).font(.footnote) }
+      Button {
+        draft.value.Select.toggle()
+      } label: {
+        Label(
+          draft.value.Select ? "反映対象から外す" : "反映対象に選ぶ",
+          systemImage: draft.value.Select ? "checkmark.circle.fill" : "circle"
+        )
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+      }.accessibilityValue(draft.value.Select ? "選択済み" : "未選択").accessibilityIdentifier(
+        "includeFact")
+      TextField("費目", text: $draft.value.Fact.Category)
+      Picker("入出金", selection: $draft.income) {
+        Text("入金").tag(true)
+        Text("出金").tag(false)
+      }.pickerStyle(.segmented)
+      TextField("金額（円・空欄は未確認）", text: $draft.amount).keyboardType(.numberPad)
+        .accessibilityIdentifier("factAmount")
+      if let d = TransferDraft.date(draft.value.Fact.Date) {
+        DatePicker(
+          "日付", selection: Binding(get: { d }, set: { draft.value.Fact.Date = stamp($0) }),
+          displayedComponents: .date)
+        Button("日付を未確認に戻す") {
+          draft.value.Fact.Date = ""
+          draft.value.Fact.Confidence = "unknown"
+        }
+      } else {
+        Button("日付を指定（現在は未確認）") { draft.value.Fact.Date = start }
+      }
+      Picker("確度", selection: $draft.value.Fact.Confidence) {
+        Text("確定").tag("confirmed")
+        Text("見込み").tag("estimated")
+        Text("未確認").tag("unknown")
+      }.pickerStyle(.segmented)
+      LabeledContent("根拠") { TextField("取得元", text: $draft.value.Evidence.Source) }
+      if draft.value.Fact.Confidence == "unknown" {
+        Text("未確認のため残高には含めません。").font(.footnote)
+      } else if draft.value.Fact.Date < start || draft.value.Fact.Date > end {
+        Text("計算期間外の予定です。").font(.footnote)
+      }
+      if draft.value.Fact.Date == start && draft.value.Fact.Confidence == "confirmed" {
+        Toggle("基準残高に反映済み", isOn: $draft.value.Evidence.Included)
+      }
+      if draft.duplicate { Toggle("同日同額の別の取引と確認しました", isOn: $draft.value.Distinct) }
+    }
+    .onChange(of: draft.value.Fact.Date) { _, _ in reset() }
+    .onChange(of: draft.income) { _, _ in reset() }
+    .onChange(of: draft.amount) { _, _ in reset() }
+    .onChange(of: draft.value.Fact.Confidence) { _, _ in draft.value.Evidence.Included = false }
+  }
+  func reset() {
+    draft.value.Distinct = false
+    draft.duplicate = false
+    draft.value.Evidence.Included = false
+  }
+}
+
+private struct Impact: View {
+  let review: FactInput.Review
+  let balanceMode: Bool
+  let date: String
+  var body: some View {
+    if balanceMode {
+      Section("基準残高を更新") {
+        Text(review.BeforeBalance.AsOf + "　" + yen(review.BeforeBalance.Yen))
+        if let after = review.AfterBalance {
+          Text("変更後　" + after.AsOf + "　" + yen(after.Yen) + " ・ " + after.Source)
+        }
+        Text("基準日を進めると以前の日付には戻せません。").font(.footnote)
+      }
+      if let past = review.PastPending, !past.isEmpty {
+        Section("新しい基準日より前の未確定分 ・ 計算対象外") {
+          ForEach(past, id: \.ID) { item in
+            Text(item.Date + "　" + item.Category + "　" + (item.Yen.map(yen) ?? "金額未確認"))
+          }
+        }
+      }
+      ForEach(review.Items ?? [], id: \.ID) { item in
+        LabeledContent(
+          item.Category + "　" + (item.Yen.map(yen) ?? "金額未確認"),
+          value: item.Evidence.Included ? "反映済み" : "これから")
+      }
+    } else {
+      ForEach(review.Rows ?? [], id: \.Candidate.Fact.ID) { row in
+        Section(row.Status == "registered" ? "登録済み" : row.Before == nil ? "追加" : "変更") {
+          if let before = row.Before { Text("変更前　" + before.label) }
+          Text(row.Candidate.Fact.label)
+          Text("根拠　" + row.Candidate.Evidence.Source).font(.footnote)
+          if row.Candidate.Evidence.Included {
+            Text("基準残高に反映済み")
+          } else if row.Candidate.Fact.Confidence == "unknown" {
+            Text("未確認 ・ 残高に含めません")
+          } else if review.After.closing(row.Candidate.Fact.Date) == "期間外" {
+            Text("期間外 ・ 残高に含めません")
+          }
+        }
+      }
+    }
+    Section("日末残高 ・ 反映前 → 反映後") {
+      let dates = balanceMode ? [date] : review.dates
+      if dates.isEmpty { Text("日付が未確認のため変更はありません。") }
+      ForEach(dates, id: \.self) { d in
+        Text(d + "　" + review.Before.closing(d) + " → " + review.After.closing(d))
+      }
+    }
+    Section("期末残高と最大不足額 ・ 予算込み") {
+      ForEach(review.After.Forecast.Periods ?? [], id: \.End) { p in
+        VStack(alignment: .leading, spacing: 4) {
+          Text(p.End + "　" + review.Before.closing(p.End) + " → " + review.After.closing(p.End))
+          if let before = review.Before.Forecast.Periods?.first(where: { $0.End == p.End }) {
+            Text("最大不足　" + yen(before.MaxGap) + " → " + yen(p.MaxGap)).font(.footnote)
+          }
+          if !p.FirstGap.isEmpty { Text("反映後の最初の不足日　" + p.FirstGap).font(.footnote) }
+        }
+      }
+    }
+  }
+}

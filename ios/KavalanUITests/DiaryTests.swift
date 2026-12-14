@@ -1,6 +1,12 @@
 import XCTest
 
 final class DiaryTests: XCTestCase {
+  @MainActor private func waitForAction(_ button: XCUIElement) {
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND enabled == true"), object: button)
+    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+  }
+
   @MainActor func testSaveAndReopen() throws {
     let app = XCUIApplication()
     app.launch()
@@ -101,7 +107,7 @@ final class DiaryTests: XCTestCase {
     app.launch()
     let chat = app.buttons["予算を相談"]
     XCTAssertTrue(chat.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.buttons["体重を入力"].waitForExistence(timeout: 10))
+    waitForAction(chat)
     chat.tap()
     let example = app.buttons["4月15日からの交際費を14800円に"]
     XCTAssertTrue(example.waitForExistence(timeout: 10))
@@ -121,5 +127,60 @@ final class DiaryTests: XCTestCase {
       app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "15,000円に反映しました"))
         .firstMatch.waitForExistence(timeout: 10))
     XCTAssertFalse(save.exists)
+  }
+
+  @MainActor func testFactPreview() throws {
+    let app = XCUIApplication()
+    app.launch()
+    waitForAction(app.buttons["入出金を入力"])
+    let open = app.buttons["入出金を入力"]
+    open.tap()
+    let example = app.buttons["3月27日の固定費を翌月10日に変更"]
+    XCTAssertTrue(example.waitForExistence(timeout: 10))
+    example.tap()
+    app.buttons["候補を作る"].tap()
+    let toggle = app.buttons["includeFact"].firstMatch
+    XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["反映前の残高を確認"].isEnabled)
+    toggle.tap()
+    XCTAssertTrue(app.buttons["反映前の残高を確認"].isEnabled)
+    app.buttons["反映前の残高を確認"].tap()
+    let back = app.buttons["訂正する"]
+    XCTAssertTrue(back.waitForExistence(timeout: 8))
+    back.tap()
+    let preview = app.buttons["反映前の残高を確認"]
+    XCTAssertTrue(preview.waitForExistence(timeout: 8))
+    preview.tap()
+    let discard = app.buttons["破棄"]
+    XCTAssertTrue(discard.waitForExistence(timeout: 8))
+    discard.tap()
+    XCTAssertTrue(open.waitForExistence(timeout: 8))
+  }
+
+  @MainActor func testFactSave() throws {
+    let app = XCUIApplication()
+    app.launch()
+    waitForAction(app.buttons["入出金を入力"])
+    app.buttons["入出金を入力"].tap()
+    let example = app.buttons["4月3日に交通費を2400円支払い"]
+    XCTAssertTrue(example.waitForExistence(timeout: 10))
+    example.tap()
+    app.buttons["候補を作る"].tap()
+    let include = app.buttons["includeFact"].firstMatch
+    XCTAssertTrue(include.waitForExistence(timeout: 8))
+    include.tap()
+    let amount = app.textFields["factAmount"]
+    amount.tap()
+    amount.typeText("0")
+    let preview = app.buttons["反映前の残高を確認"]
+    preview.tap()
+    let confirm = app.buttons["家計に反映"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "24,000円")).firstMatch
+        .exists)
+    confirm.tap()
+    XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 8))
+    app.buttons["完了"].tap()
   }
 }

@@ -19,7 +19,11 @@ enum API {
   static let endpoint = origin + "/v1/day"
   struct Issue: LocalizedError {
     let errorDescription: String?
-    init(_ text: String) { errorDescription = text }
+    let conflict: Bool
+    init(_ text: String, conflict: Bool = false) {
+      errorDescription = text
+      self.conflict = conflict
+    }
   }
   static func read(_ date: String) async throws -> Day {
     let (data, response) = try await URLSession.shared.data(
@@ -69,8 +73,12 @@ extension API {
     case 401: throw Issue("接続状態を確認してください。")
     case 404: throw Issue("相談や候補の期限が切れています。最新の記録を確認してください。")
     case 429: throw Issue("利用上限に達しました。時間をおいてお試しください。")
-    case 409: throw Issue("記録が更新されました。閉じて最新の内容を確認してください。")
+    case 409: throw Issue("記録が更新されました。最新の内容を確認してください。", conflict: true)
     case 422:
+      if path == "facts/lines" { throw Issue("空行を除き、1行300文字、合計10行・1500文字以内で入力してください。") }
+      if path == "facts/basis" { throw Issue("基準日時と残高への反映状況を確認してください。") }
+      if path == "facts/confirm" { throw Issue("候補を反映できません。最新の記録を確認してください。") }
+      if path == "facts/review" { throw Issue("日付、金額、重複の有無、食事の場合は残量も確認してください。") }
       if path == "confirm" { throw Issue("この予算案を適用できません。最新の予算を確認してください。") }
       if path == "health/estimate" { throw Issue("試算対象外です。身長と直近7日の測定を確認してください。") }
       if path == "consult/funding" { throw Issue("振り替える金額と手数料、引落日を確認してください。") }

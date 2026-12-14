@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
@@ -16,6 +17,7 @@ import (
 type explanation struct{ Text, Target, Version string }
 
 var add = regexp.MustCompile(`^(?:([0-9]{1,2})月([0-9]{1,2})日[にの]?)?([ぁ-んァ-ヶ一-龠ー]{1,24}?)(?:を|が|で)?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円(?:の|を)?(入金|出金|支払い|支払う|入る|引き落とし)(?:予定|する)?[。？]?$`)
+var nextMonth = regexp.MustCompile(`^([0-9]{1,2})月([0-9]{1,2})日の([ぁ-んァ-ヶ一-龠ー]{1,24}?)(?:の引き落とし|の引落)?を翌月(?:([0-9]{1,2})日)?に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
 var move = regexp.MustCompile(`^(?:([0-9]{1,2})月([0-9]{1,2})日の)?([ぁ-んァ-ヶ一-龠ー]{1,24}?)を([0-9]{1,2})月([0-9]{1,2})日に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
 
 func monthDay(month, day string) string {
@@ -27,7 +29,23 @@ func monthDay(month, day string) string {
 	return fmt.Sprintf("2032-%02d-%02d", m, d)
 }
 func parse(text string) (consult.FactIntent, error) {
-	text = strings.Join(strings.Fields(text), "")
+	text = narrow(strings.Join(strings.Fields(text), ""))
+	if v := nextMonth.FindStringSubmatch(text); v != nil {
+		original := monthDay(v[1], v[2])
+		t, e := time.Parse(time.DateOnly, original)
+		if e != nil {
+			return consult.FactIntent{}, consult.ErrCandidate
+		}
+		d := t.Day()
+		if v[4] != "" {
+			d, _ = strconv.Atoi(v[4])
+		}
+		next := time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+		if d < 1 || d > next.AddDate(0, 1, -1).Day() {
+			return consult.FactIntent{}, consult.ErrCandidate
+		}
+		return consult.FactIntent{Category: v[3], OriginalDate: original, Date: next.AddDate(0, 0, d-1).Format(time.DateOnly), Update: true}, nil
+	}
 	if v := move.FindStringSubmatch(text); v != nil {
 		return consult.FactIntent{Category: v[3], OriginalDate: monthDay(v[1], v[2]), Date: monthDay(v[4], v[5]), Update: true}, nil
 	}

@@ -1,0 +1,68 @@
+import Foundation
+
+@main struct FactCheck {
+  static func main() async throws {
+    guard CommandLine.arguments.contains("--demo") else { return }
+    let first = try await Cash.load()
+    precondition(first.Version == "demo")
+    let batch = try await FactInput.extract(
+      "3月27日の固定費を翌月10日に変更\n副業で8000円入金\n4月3日に交通費を2400円支払い\n固定費を5月1日に移動\n未解決")
+    precondition(batch.Groups[3].Choices?.count == 6 && !batch.Groups[4].Problem.isEmpty)
+    var rows = batch.Groups.prefix(3).map { FactInput.Draft($0.Choices![0]) }
+    rows[0].value.Select = true
+    rows[1].value.Select = true
+    precondition(rows[1].value.Fact.Confidence == "unknown" && rows[1].value.Fact.Date.isEmpty)
+    let trial = try await FactInput.review(batch.Version, rows)
+    precondition(
+      !trial.ID.isEmpty && trial.Rows?.count == 2 && trial.dates == ["2032-03-27", "2032-04-10"])
+    precondition(
+      trial.Before.closing("2032-03-27") != trial.After.closing("2032-03-27")
+        && trial.Before.closing("2032-04-10") == trial.After.closing("2032-04-10"))
+    try await FactInput.discard(trial)
+    let old = FactInput.Token(ID: trial.ID, Version: trial.Version, OperationID: "discard")
+    do {
+      _ = try await FactInput.confirm(old)
+      preconditionFailure()
+    } catch is API.Issue {}
+    let same = try await Cash.load()
+    precondition(same.Version == first.Version)
+    rows[2].value.Select = true
+    rows[2].amount = "2100"
+    rows[2].value.Fact.Confidence = "confirmed"
+    let review = try await FactInput.review(batch.Version, rows)
+    let token = FactInput.Token(
+      ID: review.ID, Version: review.Version, OperationID: UUID().uuidString)
+    let result = try await FactInput.confirm(token)
+    let retry = try await FactInput.confirm(token)
+    precondition(result.Count == 3 && result.Version == retry.Version)
+    let after = try await Cash.load()
+    precondition(after.Planned.Days.map(\.Closing) == review.After.Forecast.Days?.map(\.Closing))
+    precondition(
+      after.included("2032-03-27", false).isEmpty && after.included("2032-04-10", false).count == 1
+        && after.excluded(true).contains { $0.Category == "副業" })
+    let repeatInput = try await FactInput.extract("4月3日に交通費を2100円支払い")
+    var dup = FactInput.Draft(repeatInput.Groups[0].Choices![0])
+    dup.value.Select = true
+    let blocked = try await FactInput.review(after.Version, [dup])
+    precondition(blocked.ID.isEmpty && blocked.Rows![0].Status == "review")
+    let basis: FactInput.Basis = try await API.request("basis")
+    let date = ISO8601DateFormatter().date(from: "2032-04-02T20:00:00Z")!
+    precondition(FactInput.format(date).hasPrefix("2032-04-03"))
+    do {
+      _ = try await FactInput.rebase(basis, date, "42000", "テスト", [:])
+      preconditionFailure()
+    } catch is API.Issue {}
+    let item = basis.on("2032-04-03")[0]
+    let changed = try await FactInput.rebase(basis, date, "42000", "テスト", [item.ID: "included"])
+    precondition(
+      changed.AfterBalance?.AsOf == "2032-04-03T05:00:00+09:00"
+        && changed.AfterBalance?.Yen == 42000)
+    let saved = try await FactInput.confirm(
+      .init(ID: changed.ID, Version: changed.Version, OperationID: UUID().uuidString))
+    let rebased = try await Cash.load()
+    precondition(
+      rebased.start == "2032-04-03" && rebased.Required.Days[0].Closing == 42000
+        && rebased.Version == saved.Version)
+    print("facts OK")
+  }
+}

@@ -49,3 +49,22 @@ func TestExplanation(t *testing.T) {
 		request(explanation{Text: q}, 422)
 	}
 }
+
+func TestNextMonth(t *testing.T) {
+	for _, tc := range []struct{ q, from, to string }{
+		{"３月２７日の固定費の引き落としを翌月に変更", "2032-03-27", "2032-04-27"},
+		{"3月27日の固定費を翌月10日に延期", "2032-03-27", "2032-04-10"},
+		{"12月31日の固定費を翌月にずらす", "2032-12-31", "2033-01-31"},
+		{"1月29日の固定費を翌月に変更", "2032-01-29", "2032-02-29"},
+	} {
+		v, e := parse(tc.q)
+		if e != nil || !v.Update || v.OriginalDate != tc.from || v.Date != tc.to || v.Category != "固定費" || v.Yen != nil {
+			t.Fatal(tc, v, e)
+		}
+	}
+	for _, q := range []string{"固定費を翌月に変更", "1月31日の固定費を翌月に変更", "1月3日の固定費を翌月30日に変更", "2月31日の固定費を翌月に変更"} {
+		if _, e := parse(q); e == nil {
+			t.Fatal(q)
+		}
+	}
+}
