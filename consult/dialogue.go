@@ -33,6 +33,7 @@ type Exchange struct {
 }
 
 type step struct {
+	Room     *RoomRequest
 	Funding  *FundingRequest
 	Shopping *Shopping
 	Query    *Query
@@ -47,6 +48,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	Rooms         []SpendingRoom `json:",omitempty"`
 	PreviousCount int
 	Sources       []Source
 	Funding       []FundingResult
@@ -68,6 +70,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.Room != nil {
+		n++
+	}
 	if op.Funding != nil {
 		n++
 	}
@@ -133,7 +138,15 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
-		if action.Funding != nil {
+		if action.Room != nil {
+			room, err := s.SpendingLimit(*action.Room)
+			if err != nil {
+				return Reply{}, err
+			}
+			reply.Rooms = append(reply.Rooms, room)
+			reply.Sources = append(reply.Sources, source("追加収入なしで使える金額", room.Category+" ・ "+sourcePeriod(room.Start, room.End), "他の予算と入出金を維持し、"+room.Through+"までの日末残高を確認。"))
+			result = room
+		} else if action.Funding != nil {
 			plan, err := s.Funding(*action.Funding)
 			if err != nil {
 				return Reply{}, err

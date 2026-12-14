@@ -60,6 +60,9 @@ func operation(key string, v any) (string, error) {
 }
 
 func simulate(_ context.Context, t consult.Turn) (string, error) {
+	if m := roomQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
+		return roomStep(t, m)
+	}
 	if isEvidenceQuestion(t.Question) {
 		return evidenceStep(t)
 	}

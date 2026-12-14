@@ -229,6 +229,20 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.staticTexts["残高計算に含む"].exists)
   }
 
+  @MainActor func testSpendingRoom() throws {
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["予算を相談", "食費を維持して、交際費は副業なしでいくら使える？"] {
+      let button = app.buttons[label]
+      waitForAction(button)
+      button.tap()
+    }
+    XCTAssertTrue(app.staticTexts["予算内であと使える額　16,500円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["上限を1円超えると 2032-04-14 に不足します。"].exists)
+    XCTAssertTrue(app.staticTexts["現行予算で必要な手取り　5,200円"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testBudgetPolicy() throws {
     let app = XCUIApplication()
     app.launch()

@@ -103,7 +103,8 @@ struct ChatScreen: View {
     Text("変更したい費目と金額を入力してください。試算しただけでは予算は変わりません。").font(.subheadline)
     ForEach(
       [
-        "翌月の交際費の予算と方針は？", "食費は維持して、交際費を14800円に", "4月15日からの交際費を14800円に", "副業はいつ必要？",
+        "食費を維持して、交際費は副業なしでいくら使える？", "翌月の交際費の予算と方針は？", "食費は維持して、交際費を14800円に", "4月15日からの交際費を14800円に",
+        "副業はいつ必要？",
         "食費で外食に1200円使っていい？", "4月14日に食費で1200円買う。カード引落は5月10日", "4月15日から4月16日までの給与の照合結果は？",
         "見込み入金をすべて除くと副業はいくら必要？",
       ], id: \.self
@@ -128,6 +129,9 @@ struct ChatScreen: View {
           }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
       }.font(.footnote)
+    }
+    if let rooms = r.Rooms {
+      ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i]) }
     }
     if let options = r.Proposals {
       ForEach(options.indices, id: \.self) { i in
@@ -350,5 +354,42 @@ private struct FactEvidence: View {
     } catch let issue as API.Issue where issue.conflict {
       warning = "家計が更新されました。最新の記録で相談し直してください。"
     } catch { warning = "内訳を読み込めませんでした。もう一度お試しください。" }
+  }
+}
+
+private struct SpendingRoomCard: View {
+  let room: BudgetChat.Room
+  var body: some View {
+    GroupBox(room.Category + " ・ " + room.Start + " 〜 " + room.End) {
+      VStack(alignment: .leading, spacing: 9) {
+        if room.Feasible {
+          Text("予算内であと使える額　" + yen(room.WithinBudget)).font(.headline)
+          Text("日末残高で見た上限　" + yen(room.Maximum))
+          Text("上限を1円超えると " + room.Boundary + " に不足します。")
+          if let risk = room.DebitRisk {
+            Text("上限まで使い、出金が先なら " + risk.Date + " に一時的に" + yen(risk.Additional) + "不足します。")
+              .foregroundStyle(.orange)
+          }
+        } else {
+          Text("残りを使わなくても必要な手取り　" + yen(room.MinimumTotal)).font(.headline)
+          DisclosureGroup("不足を補う期限") {
+            ForEach(room.Deadlines ?? [], id: \.Date) { d in
+              Text(d.Date + " までに追加 " + yen(d.Additional))
+            }
+          }
+        }
+        Divider()
+        Text("予算 " + yen(room.Limit) + " ・ 利用済み " + yen(room.Spent))
+        Text("現行予算で必要な手取り　" + yen(room.CurrentTotal))
+        if !room.CurrentDeadline.isEmpty { Text("最初の不足日　" + room.CurrentDeadline) }
+        Text(
+          (room.Mode == "daily" ? "日割り" : room.Payment + " に一括") + "で計算。他の予算を維持して " + room.Through
+            + " まで確認しました。")
+        Text(
+          "見込み入金 " + String(room.EstimatedIncomes) + "件を含む。未確認の入出金 " + String(room.UnknownFacts)
+            + "件、支払日未定の予算 " + String(room.UndatedBudgets) + "件は対象外です。"
+        ).font(.footnote).foregroundStyle(.secondary)
+      }.frame(maxWidth: .infinity, alignment: .leading).font(.subheadline)
+    }
   }
 }

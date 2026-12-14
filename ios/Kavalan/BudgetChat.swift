@@ -56,7 +56,16 @@ struct BudgetChat {
     let FactQuery: BudgetChat.FactQuery?
     let Title, Scope, Detail: String
   }
+  struct Room: Decodable {
+    let Category, Start, End, Through, Mode, Payment, Boundary, CurrentDeadline: String
+    let Limit, Spent, Remaining, Maximum, WithinBudget, CurrentTotal, MinimumTotal: Int
+    let Feasible: Bool
+    let Deadlines: [Cash.Due]?
+    let DebitRisk: Cash.Due?
+    let EstimatedIncomes, UnknownFacts, UndatedBudgets: Int
+  }
   struct Reply: Decodable {
+    let Rooms: [Room]?
     let Sources: [Source]?
     let PreviousCount: Int?
     let Text, Version: String

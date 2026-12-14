@@ -1,3 +1,4 @@
+import { RoomCard, type SpendingRoom } from "./room";
 import { FactEvidence, type FactQuery } from "./fact-evidence";
 import type { Handoff } from "./weekchoice";
 import { Weekly } from "./weekly";
@@ -33,6 +34,7 @@ type Reply = {
     Detail: string;
     FactQuery?: FactQuery;
   }[];
+  Rooms?: SpendingRoom[];
   Funding: Funding[] | null;
   Advice: Advice[] | null;
   Revision: number;
@@ -404,6 +406,17 @@ function App() {
           <button
             className="example"
             disabled={busy || !plan.ready}
+            onClick={() =>
+              send("食費を維持して、交際費は副業なしでいくら使える？")
+            }
+          >
+            食費を維持して、交際費は副業なしでいくら使える？ ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
             onClick={() => send("交際費を14,800円にしたら？")}
           >
             交際費を14,800円にしたら？ ↗
@@ -489,6 +502,9 @@ function App() {
                 </ol>
               </details>
             )}
+            {reply?.Rooms?.map((r, j) => (
+              <RoomCard key={j} room={r} />
+            ))}
             {reply?.Funding?.map((r, j) => (
               <FundingCard key={j} data={r} />
             ))}
