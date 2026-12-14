@@ -46,7 +46,21 @@ type Week = {
   Known: boolean;
   Estimates: Record<string, number>;
 };
+type Payment = {
+  ID: string;
+  Date: string;
+  Category: string;
+  Confidence: string;
+};
+const methodLabels: Record<string, string> = {
+  debit: "即時払い",
+  card: "カード引落",
+  charge: "チャージ",
+  atm: "ATM出金",
+};
 type Purchase = {
+  Method: string;
+  PaymentID: string;
   ID: string;
   Use: string;
   Amount: number;
@@ -54,6 +68,9 @@ type Purchase = {
   BudgetID: string;
 };
 type Ledger = {
+  Linked?: Record<string, string>;
+  Automatic: Record<string, Payment>;
+  Payments: Payment[] | null;
   ForecastStart: string;
   Periods: { Start: string; End: string }[];
   Version: string;
@@ -177,13 +194,30 @@ export function Meals({
       ）は予測期間外です。購入額は食費予算から差し引きます。予測期間中の食費の見込みが減ると、引き落としを含まない分だけ期末残高が増えることがあります。
     </p>
   );
-  const matches =
-    ledger?.Purchases?.filter(
-      (p) =>
-        p.Use === bought &&
-        p.Amount === Number(amount) &&
-        !lots.some((l) => l.PurchaseID === p.ID),
-    ) ?? [];
+  const used = new Set(lots.map((l) => l.PurchaseID));
+  const matches = (ledger?.Purchases ?? [])
+    .filter((p) => p.Use === bought && p.Amount === Number(amount))
+    .map((p, i) => {
+      const key = ledger?.Linked?.[p.PaymentID] ?? p.PaymentID;
+      const payment =
+        ledger?.Automatic[key] ?? ledger?.Payments?.find((f) => f.ID === key);
+      const category =
+        ledger?.Budgets.find((b) => b.ID === p.BudgetID)?.Category ??
+        "費目未確認";
+      const detail = payment
+        ? payment.Date +
+          " " +
+          payment.Category +
+          (payment.Confidence === "confirmed" ? "（確定）" : "（見込み）")
+        : "決済日未確認";
+      const label = [
+        "候補" + (i + 1) + "　" + p.Label + " " + yen(p.Amount),
+        category + " ・ " + (methodLabels[p.Method] ?? "支払方法未確認"),
+        detail,
+      ].join("\n");
+      return { id: p.ID, label, used: used.has(p.ID) };
+    });
+  const linked = matches.find((p) => p.id === existing && !p.used);
   const paid = mode === "new" && !!amount && !mealOnly;
   const chosen = foods.find((f) => f.ID === selected);
   const invalid =
@@ -202,6 +236,7 @@ export function Meals({
         (paid &&
           (!Number.isSafeInteger(Number(amount)) ||
             Number(amount) < 1 ||
+            (!!existing && !linked) ||
             (!existing &&
               (!budget ||
                 !!source.trim() !== !!ref.trim() ||
@@ -431,6 +466,13 @@ export function Meals({
                       (existing ? "（登録済みの購入に関連付け）" : "")
                     : "支出の追加なし"}
                 </p>
+                {paid && linked && (
+                  <p className="receipt-choice">
+                    {linked.label}
+                    <br />
+                    支出の追加なし
+                  </p>
+                )}
                 {paid && !existing && method === "card" && !outside && (
                   <p>引落日　{payment}</p>
                 )}
@@ -738,20 +780,43 @@ export function Meals({
                     {paid && (
                       <>
                         {matches.length > 0 && (
-                          <label>
-                            同日同額の購入
-                            <select
-                              value={existing}
-                              onChange={(e) => setExisting(e.target.value)}
-                            >
-                              <option value="">新しい購入</option>
-                              {matches.map((p) => (
-                                <option key={p.ID} value={p.ID}>
-                                  {p.Label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
+                          <fieldset>
+                            <legend>同日同額の購入</legend>
+                            <small>
+                              同じ購入を選ぶと支出を追加しません。判断できない場合は食事だけ記録できます。
+                            </small>
+                            {matches.map((p) => (
+                              <button
+                                type="button"
+                                key={p.id}
+                                className="receipt-choice"
+                                disabled={p.used}
+                                aria-pressed={p.id === existing}
+                                onClick={() => {
+                                  setExisting(p.id);
+                                  setDistinct(false);
+                                }}
+                              >
+                                {p.label}
+                                {p.used
+                                  ? "\n食事に関連付け済み"
+                                  : p.id === existing
+                                    ? "\n選択中"
+                                    : ""}
+                              </button>
+                            ))}
+                            {existing && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setExisting("");
+                                  setDistinct(false);
+                                }}
+                              >
+                                選択を解除して新しく登録
+                              </button>
+                            )}
+                          </fieldset>
                         )}
                         {!existing && (
                           <>

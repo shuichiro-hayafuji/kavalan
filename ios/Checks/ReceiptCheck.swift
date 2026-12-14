@@ -65,9 +65,68 @@ struct ReceiptCheck {
         result.clock == "12:31", "seen", result.items.map(\.name), result.total as Any)
     }
 
+    try checkChoices()
     if CommandLine.arguments.contains("--demo") {
       try await verify(fixture(cases[0].0, size: cases[0].4))
     }
+  }
+
+  static func checkChoices() throws {
+    let bought = "2034-12-30"
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    let purchases = ["a", "b"].map { id in
+      Basket.Purchase(
+        ID: id, Use: bought, Label: "昼食", BudgetID: "food", Method: "card",
+        PaymentID: "purchase/" + id, Amount: 120)
+    }
+    let ledger = Basket(
+      Version: "v", Periods: [.init(Start: "2034-12-15", End: "2035-01-14")],
+      ForecastStart: "2034-12-15",
+      Budgets: [
+        .init(
+          ID: "food", Category: "食費", Start: "2034-12-15", End: "2035-01-14", Limit: 800, Spent: 240
+        )
+      ],
+      Purchases: purchases, Linked: ["purchase/b": "csv/b"],
+      Automatic: [
+        "purchase/a": .init(
+          ID: "purchase/a", Category: "昼食", Date: "2035-01-10", Confidence: "estimated"),
+        "purchase/b": .init(
+          ID: "purchase/b", Category: "元の予定", Date: "2035-01-11", Confidence: "estimated"),
+      ],
+      Payments: [.init(ID: "csv/b", Category: "引落明細", Date: "2035-01-11", Confidence: "confirmed")])
+    func week(_ ids: [String]) -> MealWeek {
+      let lots = ids.map {
+        FoodLot(
+          ID: $0, PhotoID: "", PurchaseID: $0, Bought: bought, Clock: "", Items: [], Prices: nil)
+      }
+      return MealWeek(
+        Version: "v", Start: bought, End: "2035-01-05", Known: false, Partial: true, Kcal: 0,
+        Days: [], Lots: lots, Remaining: [:], Estimates: [:])
+    }
+    var draft = MealDraft(date: f.date(from: bought)!)
+    draft.items[0].name = "昼食"
+    draft.total = "120"
+    let options = draft.matches(ledger, week(["a"]))
+    precondition(options.count == 2 && options[0].used && !options[1].used)
+    precondition(options[0].label.contains("2035-01-10 昼食（見込み）"))
+    precondition(options[1].label.contains("2035-01-11 引落明細（確定）"))
+    draft.existing = "b"
+    let request = try draft.build(week(["a"]), ledger)
+    precondition(request.Purchase == nil && request.Food.Lot?.PurchaseID == "b")
+    for id in ["", "b", "missing"] {
+      draft.existing = id
+      do {
+        _ = try draft.build(week(["a", "b"]), ledger)
+        preconditionFailure("missing confirmation")
+      } catch is API.Issue {}
+    }
+    draft.existing = ""
+    draft.distinct = true
+    let distinct = try draft.build(week(["a", "b"]), ledger)
+    precondition(distinct.Purchase?.Distinct == true)
   }
 
   static func verify(_ image: Data) async throws {

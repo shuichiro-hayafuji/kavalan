@@ -229,12 +229,32 @@ struct MealScreen: View {
       if !draft.total.isEmpty && !draft.mealOnly {
         let matches = draft.matches(basket, week)
         if !matches.isEmpty {
-          Picker("同日同額の購入", selection: $draft.existing) {
-            Text("新しく登録").tag("")
-            ForEach(matches, id: \.ID) { p in Text(p.Label + " " + String(p.Amount) + "円").tag(p.ID)
+          Text("同日同額の購入").font(.headline)
+          Text("同じ購入を選ぶと支出を追加しません。判断できない場合は食事だけ記録できます。").font(.footnote)
+          ForEach(matches) { option in
+            if option.used {
+              Text(option.label + "\n食事に関連付け済み").foregroundStyle(.secondary)
+            } else {
+              Button {
+                draft.existing = option.id
+                draft.distinct = false
+              } label: {
+                Label(
+                  option.label,
+                  systemImage: draft.existing == option.id ? "checkmark.circle.fill" : "circle"
+                )
+                .multilineTextAlignment(.leading)
+              }.buttonStyle(.borderless)
             }
           }
-          if draft.existing.isEmpty { Toggle("別の購入と確認しました", isOn: $draft.distinct) }
+          if draft.existing.isEmpty {
+            Toggle("別の購入と確認しました", isOn: $draft.distinct)
+          } else {
+            Button("選択を解除して新しく登録") {
+              draft.existing = ""
+              draft.distinct = false
+            }
+          }
         }
         if draft.existing.isEmpty {
           Text(basket.hint(stamp(draft.bought))).font(.caption)
@@ -301,7 +321,14 @@ struct MealScreen: View {
               Text("支払日は予測期間外です。食費予算から差し引きますが、出金は予測残高に含みません。")
             }
           } else {
-            Text(lot.PurchaseID.isEmpty ? "支出の追加なし" : "既存の購入に関連付けます")
+            if let basket, let week,
+              let choice = draft.matches(basket, week).first(where: { $0.id == lot.PurchaseID })
+            {
+              Text("既存の購入に関連付けます。支出の追加なし")
+              Text(choice.label)
+            } else {
+              Text("支出の追加なし")
+            }
           }
         }
       }

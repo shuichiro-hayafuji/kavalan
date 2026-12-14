@@ -196,3 +196,60 @@ func TestMealWithoutFoodBudget(t *testing.T) {
 		t.Fatal(e, week.Kcal)
 	}
 }
+
+func TestReceiptChoiceSameDaySameAmount(t *testing.T) {
+	b := spendingBook(t)
+	photo := receiptImage(t)
+	if _, err := b.SaveDay(DayChange{Date: "2032-02-13", OperationID: "photo", Photo: photo}); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{"a", "b"} {
+		p := Purchase{ID: id, BudgetID: "f", Use: "2032-02-13", Method: "card", PaymentID: "purchase/" + id, Label: "昼食", Amount: 12}
+		mealCommit(t, b, Intake{Purchase: &PurchaseChange{Purchase: p, PaymentDate: []string{"2032-02-15", "2032-02-16"}[i], Distinct: i > 0}})
+	}
+	csv := Candidate{Fact: Fact{"csv/b", "引落明細", "2032-02-16", yen(-12), "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}
+	mealCommit(t, b, Intake{Rows: []Candidate{csv}, Decisions: []Decision{{"csv/b", "purchase/b", "same"}}})
+	before := b.Snapshot()
+	ledger, err := before.Ledger()
+	if err != nil || ledger.Linked["purchase/b"] != "csv/b" || ledger.Automatic["purchase/a"].Date != "2032-02-15" {
+		t.Fatal(err)
+	}
+	in := lunch(sum(photo))
+	in.Version = before.Version
+	if _, err := b.ReviewFacts(in); !errors.Is(err, ErrCandidate) {
+		t.Fatal("unconfirmed duplicate", err)
+	}
+	in.Purchase = nil
+	in.Food.Lot.PurchaseID = "b"
+	in.Food.Meals[0].Date = "2032-02-14"
+	mealCommit(t, b, in)
+	after := b.Snapshot()
+	updated, err := after.Ledger()
+	updated.Version = ledger.Version
+	if err != nil || !reflect.DeepEqual(ledger, updated) || !reflect.DeepEqual(before.Facts, after.Facts) {
+		t.Fatal("existing payment changed", err)
+	}
+	week, err := after.MealWeek("2032-02-14")
+	if err != nil || len(week.Lots) != 1 || week.Lots[0].PurchaseID != "b" || week.Lots[0].PhotoID != sum(photo) || week.Lots[0].Clock != "11:35" || week.Kcal != 100 || week.Remaining["bread"] != 500 || after.Food.Meals[0].Date != "2032-02-14" {
+		t.Fatal("lost meal", err)
+	}
+	again := Intake{Version: after.Version, Food: &FoodChange{Lot: &Lot{ID: "new", Bought: "2032-02-13", PurchaseID: "b", Items: []Food{{"new", "パン", "個", 1000, nil}}}}}
+	if _, err := b.ReviewFacts(again); !errors.Is(err, ErrCandidate) {
+		t.Fatal("linked twice", err)
+	}
+	again.Food.Lot.PurchaseID = "a"
+	mealCommit(t, b, again)
+	next := lunch("")
+	next.Version = b.Snapshot().Version
+	next.Food.Lot.ID = "third"
+	next.Food.Lot.Items = []Food{{"third", "パン", "個", 1000, nil}}
+	next.Food.Meals = nil
+	if _, err := b.ReviewFacts(next); !errors.Is(err, ErrCandidate) {
+		t.Fatal("missing distinct confirmation", err)
+	}
+	next.Purchase.Distinct = true
+	mealCommit(t, b, next)
+	if len(b.Snapshot().Purchases) != 3 {
+		t.Fatal("distinct purchase")
+	}
+}

@@ -79,3 +79,18 @@
 .health .finding small {
   text-align: right;
 }
+.diary .receipt-choice {
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+}
+.diary .receipt-choice[aria-pressed="true"] {
+  background: #e8f3ed;
+  border-color: #155d4c;
+}
+.diary .receipt-choice:disabled {
+  color: #52656c;
+  background: #f6f9f7;
+  opacity: 1;
+}

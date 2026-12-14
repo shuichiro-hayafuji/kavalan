@@ -70,6 +70,35 @@ struct Basket: Decodable {
     !day.isEmpty && (day < ForecastStart || day > (Periods.last?.End ?? ""))
   }
   let Purchases: [Purchase]?
+  struct Payment: Decodable { let ID, Category, Date, Confidence: String }
+  let Linked: [String: String]?
+  let Automatic: [String: Payment]
+  let Payments: [Payment]?
+
+  struct Choice: Identifiable {
+    let id, label: String
+    let used: Bool
+  }
+
+  func choices(use: String, amount: Int?, week: MealWeek) -> [Choice] {
+    let used = Set((week.Lots ?? []).map(\.PurchaseID))
+    let methods = ["debit": "即時払い", "card": "カード引落", "charge": "チャージ", "atm": "ATM出金"]
+    let candidates = (Purchases ?? []).filter { $0.Use == use && $0.Amount == amount }
+    return candidates.enumerated().map { index, p in
+      let id = Linked?[p.PaymentID] ?? p.PaymentID
+      let payment = Automatic[id] ?? Payments?.first { $0.ID == id }
+      let budget = Budgets.first { $0.ID == p.BudgetID }?.Category ?? "費目未確認"
+      let method = methods[p.Method] ?? "支払方法未確認"
+      let detail =
+        payment.map {
+          $0.Date + " " + $0.Category + ($0.Confidence == "confirmed" ? "（確定）" : "（見込み）")
+        } ?? "決済日未確認"
+      let title = "候補" + String(index + 1) + "　" + p.Label + " " + String(p.Amount) + "円"
+      return Choice(
+        id: p.ID, label: [title, budget + " ・ " + method, detail].joined(separator: "\n"),
+        used: used.contains(p.ID))
+    }
+  }
 }
 struct MealRequest: Encodable {
   struct Change: Encodable {
@@ -156,11 +185,8 @@ struct MealDraft {
       }
     }
   }
-  func matches(_ basket: Basket, _ week: MealWeek) -> [Basket.Purchase] {
-    let linked = Set((week.Lots ?? []).map(\.PurchaseID))
-    return (basket.Purchases ?? []).filter {
-      $0.Use == stamp(bought) && $0.Amount == Int(total) && (!linked.contains($0.ID))
-    }
+  func matches(_ basket: Basket, _ week: MealWeek) -> [Basket.Choice] {
+    basket.choices(use: stamp(bought), amount: Int(total), week: week)
   }
   func build(_ week: MealWeek, _ basket: Basket) throws -> MealRequest {
     guard week.Version == basket.Version else { throw API.Issue("記録が更新されました。開き直してください。") }
@@ -202,7 +228,10 @@ struct MealDraft {
           throw API.Issue("支払合計は正の円整数で入力してください。")
         }
         let options = matches(basket, week)
-        if !existing.isEmpty, options.contains(where: { $0.ID == existing }) {
+        if !existing.isEmpty {
+          guard options.contains(where: { $0.id == existing && !$0.used }) else {
+            throw API.Issue("選んだ購入は関連付けできません。候補を選び直してください。")
+          }
           purchaseID = existing
         } else {
           guard options.isEmpty || distinct else { throw API.Issue("同じ日の同額の購入を確認してください。") }
