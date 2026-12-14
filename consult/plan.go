@@ -1,0 +1,193 @@
+// Package consult は本人の家計データの特定の版を参照・試算する。
+package consult
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/forecast"
+)
+
+type Snapshot struct {
+	Version    string
+	Start, End string
+	Anchor     int
+	Opening    int64
+	Facts      []Fact
+	Budgets    []Budget
+}
+
+type Fact struct {
+	ID, Category, Date string
+	Yen                *int64
+	Confidence         string
+}
+
+type Budget struct {
+	ID, Category, Start, End string
+	Limit, Spent             int64
+	// daily は残り期間に均等配分、dated は指定日に一括、unknown は未配分。
+	Mode, Payment string
+}
+
+type Change struct {
+	ID    string
+	Limit *int64
+}
+
+type Scenario struct {
+	Forecast forecast.Report
+	Undated  map[string]int64
+}
+
+type Comparison struct {
+	Version           string
+	Required          forecast.Report
+	Current, Proposed Scenario
+}
+
+var ErrChange = errors.New("予算の変更指定が不正です")
+
+func dates(start, end string) (time.Time, time.Time, error) {
+	a, ea := time.Parse(time.DateOnly, start)
+	b, eb := time.Parse(time.DateOnly, end)
+	if ea != nil || eb != nil || a.After(b) || b.After(a.AddDate(1, 0, 0)) {
+		return a, b, errors.New("期間が不正です")
+	}
+	return a, b, nil
+}
+
+func (s Snapshot) base() ([]forecast.Event, error) {
+	if s.Version == "" {
+		return nil, errors.New("版がありません")
+	}
+	events := make([]forecast.Event, 0, len(s.Facts))
+	for _, f := range s.Facts {
+		if f.ID == "" || f.Category == "" {
+			return nil, errors.New("入出金の識別情報がありません")
+		}
+		switch f.Confidence {
+		case "confirmed", "estimated":
+			if f.Yen == nil || f.Date == "" {
+				return nil, errors.New("金額または日付が未確認です")
+			}
+		case "unknown":
+			// 日付と金額が揃っていても、確認待ちの候補は残高に含めない。
+			if f.Date != "" {
+				f.Yen = nil
+			}
+		default:
+			return nil, errors.New("確度が不正です")
+		}
+		events = append(events, forecast.Event{ID: "fact/" + f.ID, Date: f.Date, Yen: f.Yen})
+	}
+	return events, nil
+}
+
+func (s Snapshot) scenario(base []forecast.Event, changes []Change) (Scenario, error) {
+	limits := map[string]int64{}
+	for _, c := range changes {
+		_, dup := limits[c.ID]
+		if dup || c.Limit == nil || *c.Limit < 0 {
+			return Scenario{}, ErrChange
+		}
+		limits[c.ID] = *c.Limit
+	}
+	events := append([]forecast.Event(nil), base...)
+	undated := map[string]int64{}
+	seen := map[string]bool{}
+	for _, b := range s.Budgets {
+		from, to, err := dates(b.Start, b.End)
+		if err != nil || b.ID == "" || seen[b.ID] || b.Category == "" || b.Limit < 0 || b.Spent < 0 {
+			return Scenario{}, errors.New("予算の入力が不正です")
+		}
+		seen[b.ID] = true
+		if n, ok := limits[b.ID]; ok {
+			if b.End < s.Start || b.Start > s.End || n < b.Spent || (b.Mode == "dated" && b.Payment < s.Start) {
+				return Scenario{}, ErrChange
+			}
+			b.Limit = n
+			delete(limits, b.ID)
+		}
+		remaining := max(b.Limit-b.Spent, 0)
+		post := func(date string, n int64) {
+			if n == 0 {
+				return
+			}
+			v := -n
+			events = append(events, forecast.Event{ID: fmt.Sprintf("budget/%s/%s", b.ID, date), Date: date, Yen: &v, Budget: true})
+		}
+		switch b.Mode {
+		case "dated":
+			if _, e := time.Parse(time.DateOnly, b.Payment); e != nil || b.Payment < b.Start {
+				return Scenario{}, errors.New("支払日が不正です")
+			}
+			post(b.Payment, remaining)
+		case "daily":
+			if b.Payment != "" {
+				return Scenario{}, errors.New("日割りと支払日が重複しています")
+			}
+			if b.End < s.Start || b.Start > s.End {
+				continue
+			}
+			if b.Start < s.Start {
+				from, _ = time.Parse(time.DateOnly, s.Start)
+			}
+			days := int64(to.Sub(from)/(24*time.Hour)) + 1
+			for i := int64(0); i < days; i++ {
+				n := remaining / days
+				if i < remaining%days {
+					n++
+				}
+				post(from.AddDate(0, 0, int(i)).Format(time.DateOnly), n)
+			}
+		case "unknown":
+			if b.Payment != "" {
+				return Scenario{}, errors.New("未配分の支払日が指定されています")
+			}
+			if b.Start <= s.End && b.End >= s.Start && remaining > 0 {
+				undated[b.ID] = remaining
+			}
+		default:
+			return Scenario{}, errors.New("配分方法が不正です")
+		}
+	}
+	if len(limits) > 0 {
+		return Scenario{}, ErrChange
+	}
+	report, err := forecast.Project(s.Start, s.End, s.Anchor, s.Opening, events, true)
+	return Scenario{Forecast: report, Undated: undated}, err
+}
+
+func (s Snapshot) explain(r forecast.Report) {
+	for _, f := range s.Facts {
+		if f.Confidence == "unknown" && f.Yen != nil && f.Date >= s.Start && f.Date <= s.End {
+			r.Excluded["fact/"+f.ID] = "確認待ち"
+		}
+	}
+}
+
+// Compare は基準日から同じ期間で3案を計算する。元データに書き込まない。
+func (s Snapshot) Compare(changes []Change) (Comparison, error) {
+	events, err := s.base()
+	if err != nil {
+		return Comparison{}, err
+	}
+	required, err := forecast.Project(s.Start, s.End, s.Anchor, s.Opening, events, false)
+	if err != nil {
+		return Comparison{}, err
+	}
+	current, err := s.scenario(events, nil)
+	if err != nil {
+		return Comparison{}, err
+	}
+	proposed, err := s.scenario(events, changes)
+	if err != nil {
+		return Comparison{}, err
+	}
+	s.explain(required)
+	s.explain(current.Forecast)
+	s.explain(proposed.Forecast)
+	return Comparison{Version: s.Version, Required: required, Current: current, Proposed: proposed}, nil
+}
