@@ -1,0 +1,132 @@
+package consult
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+)
+
+var (
+	ErrStep  = errors.New("応答の操作を確認できません")
+	ErrLimit = errors.New("追加照会の上限に達しました")
+	ErrStale = errors.New("基準版が更新されました")
+	ErrModel = errors.New("相談への応答を取得できません")
+)
+
+// Next はモデルとの接続部。1回ごとに次の操作をJSONで返す。
+// credentials や HTTP リクエストは渡さない。
+type Next func(context.Context, Turn) (string, error)
+
+type Turn struct {
+	Question, Version, Start, End string
+	History                       []Exchange
+}
+
+type Exchange struct {
+	Request string
+	Result  string
+}
+
+type step struct {
+	Query   *Query
+	Preview *Preview
+	Answer  string
+}
+
+// Proposal の計算値はアプリが生成し、モデルの返答からは受け取らない。
+type Proposal struct {
+	Input  Preview
+	Result Comparison
+}
+
+type Reply struct {
+	Text      string
+	Version   string
+	Proposals []Proposal
+}
+
+func parseStep(raw string) (step, error) {
+	var op step
+	if len(raw) > 32768 {
+		return op, ErrStep
+	}
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&op) != nil || d.Decode(new(any)) != io.EOF {
+		return step{}, ErrStep
+	}
+	n := 0
+	if op.Query != nil {
+		n++
+	}
+	if op.Preview != nil {
+		n++
+	}
+	if strings.TrimSpace(op.Answer) != "" {
+		n++
+	}
+	if n != 1 {
+		return step{}, ErrStep
+	}
+	return op, nil
+}
+
+// Discuss は一つの版を使い、最大6回の照会・試算と最後の返答を処理する。
+func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Reply, error) {
+	if next == nil || s.Version == "" || strings.TrimSpace(question) == "" || len(question) > 16384 {
+		return Reply{}, ErrStep
+	}
+	turn := Turn{Question: question, Version: s.Version, Start: s.Start, End: s.End}
+	reply := Reply{Version: s.Version}
+	for {
+		if err := ctx.Err(); err != nil {
+			return Reply{}, err
+		}
+		input := turn
+		input.History = append([]Exchange(nil), turn.History...)
+		raw, err := next(ctx, input)
+		if ctx.Err() != nil {
+			return Reply{}, ctx.Err()
+		}
+		if err != nil {
+			return Reply{}, ErrModel
+		}
+		action, err := parseStep(raw)
+		if err != nil {
+			return Reply{}, err
+		}
+		if action.Query == nil && action.Preview == nil {
+			reply.Text = action.Answer
+			return reply, nil
+		}
+		if len(turn.History) >= 6 {
+			return Reply{}, ErrLimit
+		}
+		var result any
+		if action.Query != nil {
+			selected, err := s.Select(*action.Query)
+			if err != nil {
+				return Reply{}, ErrStep
+			}
+			result = selected
+		} else {
+			p := *action.Preview
+			if p.Version != s.Version {
+				return Reply{}, ErrStale
+			}
+			comparison, err := s.Compare(p.Changes)
+			if err != nil {
+				return Reply{}, err
+			}
+			reply.Proposals = append(reply.Proposals, Proposal{p, comparison})
+			result = comparison
+		}
+		data, err := json.Marshal(result)
+		if err != nil || len(data) > 256*1024 {
+			return Reply{}, ErrLimit
+		}
+		turn.History = append(turn.History, Exchange{raw, string(data)})
+	}
+}

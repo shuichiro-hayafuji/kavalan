@@ -1,11 +1,14 @@
 package consult
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
+	"strings"
+	"time"
 )
 
 // Load は認証済みの接続から本人を特定する。本文から本人IDを取得しない。
@@ -55,10 +58,16 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 
 // Handler は照会と試算の2操作のみを公開する。
 func Handler(load Load) http.Handler {
+	return WithDialogue(load, nil)
+}
+
+// WithDialogue はモデル接続を設定した場合だけ会話の経路も開く。
+func WithDialogue(load Load, next Next) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		query := r.URL.Path == "/v1/consult/query"
-		if !query && r.URL.Path != "/v1/consult/preview" {
+		chat := next != nil && r.URL.Path == "/v1/consult/chat"
+		if !chat && !query && r.URL.Path != "/v1/consult/preview" {
 			http.NotFound(w, r)
 			return
 		}
@@ -90,10 +99,13 @@ func Handler(load Load) http.Handler {
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
 		dec.DisallowUnknownFields()
+		var message struct{ Question string }
 		var q Query
 		var p Preview
 		var input any = &p
-		if query {
+		if chat {
+			input = &message
+		} else if query {
 			input = &q
 		}
 		if dec.Decode(input) != nil || dec.Decode(new(any)) != io.EOF {
@@ -101,7 +113,28 @@ func Handler(load Load) http.Handler {
 			return
 		}
 		var result any
-		if query {
+		if chat {
+			if strings.TrimSpace(message.Question) == "" || len(message.Question) > 16384 {
+				w.WriteHeader(400)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			defer cancel()
+			result, err = s.Discuss(ctx, message.Question, next)
+			switch {
+			case errors.Is(err, context.Canceled):
+				return
+			case errors.Is(err, context.DeadlineExceeded):
+				w.WriteHeader(504)
+				return
+			case errors.Is(err, ErrStale):
+				w.WriteHeader(409)
+				return
+			case err != nil:
+				w.WriteHeader(502)
+				return
+			}
+		} else if query {
 			result, err = s.Select(q)
 			if err != nil {
 				w.WriteHeader(400)
