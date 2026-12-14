@@ -36,13 +36,25 @@ type Line = {
   Covered: number;
   Review: boolean;
 };
+type CardPurchase = {
+  ID: string;
+  Label: string;
+  Use: string;
+  Payment: string;
+  PaymentID: string;
+  Amount: number;
+  Linked: boolean;
+};
 type Data = {
+  CardPurchases: CardPurchase[] | null;
   Version: string;
   Rules: Rule[] | null;
   Bills: Bill[] | null;
   Lines: Line[] | null;
 };
 type Review = {
+  Assigned: CardPurchase[] | null;
+  Unresolved: CardPurchase[] | null;
   ID: string;
   Version: string;
   Pairs: Pair[] | null;
@@ -330,6 +342,22 @@ export function ScheduleEditor({
 }) {
   const [data, setData] = useState<Data>();
   const [draft, setDraft] = useState<Rule | Bill>();
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const bill = draft && !("ID" in draft) ? draft : undefined;
+  const target = bill ? "bill/" + bill.Card + "/" + month(bill.Payment) : "";
+  const available =
+    data?.CardPurchases?.filter(
+      (c) =>
+        bill &&
+        c.Use <= bill.Payment &&
+        c.PaymentID.startsWith("purchase/") &&
+        !c.Linked,
+    ) ?? [];
+  const assigned =
+    data?.CardPurchases?.filter((c) => c.PaymentID === target) ?? [];
+  const missing = available.some(
+    (c) => bill && month(c.Payment) === month(bill.Payment) && !choices[c.ID],
+  );
   const [original, setOriginal] = useState<Bill>();
   const [review, setReview] = useState<Review>();
   const [op, setOp] = useState("");
@@ -350,6 +378,14 @@ export function ScheduleEditor({
       );
   }, []);
   const edit = (d?: Rule | Bill) => {
+    if (
+      !bill ||
+      !d ||
+      "ID" in d ||
+      bill.Payment !== d.Payment ||
+      bill.Card !== d.Card
+    )
+      setChoices({});
     setDraft(d);
     match.reset();
     setError("");
@@ -430,8 +466,15 @@ export function ScheduleEditor({
       const r = await post<Review>("facts/schedule", {
         Version: data.Version,
         Decisions: match.choices,
+        Assignments: available
+          .filter((c) => choices[c.ID])
+          .map((c) => ({ PurchaseID: c.ID, Target: choices[c.ID] })),
         ...("ID" in draft ? { Rules: [draft] } : { Bills: [draft] }),
       });
+      if (r.Unresolved?.length) {
+        setError("同じ月に支払う購入の内訳を確認してください。");
+        return;
+      }
       if (r.Pairs?.length) {
         match.reset(r.Pairs);
         return;
@@ -508,6 +551,13 @@ export function ScheduleEditor({
                     {draft.Confirmed ? "確定" : "見込み"}）
                   </p>
                 ))}
+              {review.Assigned?.map((c) => (
+                <p key={c.ID}>
+                  {c.Use}　{c.Label}　{yen(c.Amount)}
+                  <br />
+                  {c.Payment}の個別出金を請求にまとめます。
+                </p>
+              ))}
               {lines?.some((l) => l.Review) && (
                 <p role="alert">
                   請求の内訳に未確認の金額があります。該当する残額を除いて計算しています。
@@ -565,12 +615,75 @@ export function ScheduleEditor({
               {"ID" in draft ? (
                 <RuleForm r={draft} update={edit} />
               ) : (
-                <BillForm
-                  b={draft}
-                  update={edit}
-                  data={data}
-                  editing={!!original}
-                />
+                <>
+                  <BillForm
+                    b={draft}
+                    update={edit}
+                    data={data}
+                    editing={!!original}
+                  />
+                  {assigned.length > 0 && (
+                    <>
+                      <h2>登録済みの購入内訳</h2>
+                      {assigned.map((c) => (
+                        <span key={c.ID}>
+                          {c.Use}　{c.Label}　{yen(c.Amount)}
+                        </span>
+                      ))}
+                    </>
+                  )}
+                  {available.length > 0 && draft.Card.trim() && (
+                    <>
+                      <h2>個別に登録したカード購入</h2>
+                      <p>
+                        同じ支払月の購入は、今回の請求に含めるか選んでください。別の月からまとめることもできます。
+                      </p>
+                      {available.map((c) => {
+                        const required =
+                          month(c.Payment) === month(draft.Payment);
+                        return (
+                          <label key={c.ID}>
+                            {c.Use}　{c.Label}　{yen(c.Amount)}
+                            <small>
+                              引落予定 {c.Payment}
+                              {required ? "（選択必須）" : ""}
+                            </small>
+                            <select
+                              value={choices[c.ID] ?? ""}
+                              onChange={(e) => {
+                                match.reset();
+                                setError("");
+                                setChoices({
+                                  ...choices,
+                                  [c.ID]: e.target.value,
+                                });
+                              }}
+                            >
+                              <option value="">
+                                {required ? "選択してください" : "変更なし"}
+                              </option>
+                              <option value={target}>今回の請求に含める</option>
+                              <option value="separate">
+                                別の支払いとして残す
+                              </option>
+                            </select>
+                          </label>
+                        );
+                      })}
+                      <b>
+                        購入内訳の合計　
+                        {yen(
+                          [
+                            ...assigned,
+                            ...available.filter(
+                              (c) => choices[c.ID] === target,
+                            ),
+                          ].reduce((a, c) => a + c.Amount, 0),
+                        )}
+                      </b>
+                    </>
+                  )}
+                </>
               )}
             </fieldset>
           </article>
@@ -632,7 +745,7 @@ export function ScheduleEditor({
             <>
               <button
                 className="primary"
-                disabled={busy || match.incomplete}
+                disabled={busy || match.incomplete || missing}
                 onClick={preview}
               >
                 反映結果を確認

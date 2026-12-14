@@ -34,6 +34,7 @@ type Purchase = {
   PaymentID: string;
 };
 type Ledger = {
+  BillDates: string[] | null;
   Automatic: Record<string, Fact>;
   Version: string;
   Periods: Period[];
@@ -94,6 +95,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
   const [index, setIndex] = useState(0);
   const [draft, setDraft] = useState<Purchase>();
   const [payDate, setPayDate] = useState("");
+  const [separate, setSeparate] = useState(false);
   const [distinct, setDistinct] = useState(false);
   const [remove, setRemove] = useState(false);
   const [review, setReview] = useState<Review>();
@@ -116,9 +118,16 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
     l.Budgets.filter(
       (b) => period && b.Start <= period.End && b.End >= period.Start,
     );
+  const hasBill =
+    draft?.Method === "card" &&
+    (!draft.PaymentID || draft.PaymentID.startsWith("purchase/")) &&
+    ledger?.BillDates?.some(
+      (d) => d >= draft.Use && d.slice(0, 7) === payDate.slice(0, 7),
+    );
   const editing = ledger?.Purchases?.some((p) => p.ID === draft?.ID);
   const edit = (p?: Purchase) => {
     match.reset();
+    setSeparate(false);
     setDraft(p);
     setDistinct(false);
     setError("");
@@ -174,6 +183,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
       const response = await post<Review>("facts/review", {
         Version: ledger.Version,
         Purchase: {
+          SeparateBill: !!hasBill && separate,
           PaymentDate: payDate,
           Purchase: { ...draft, PaymentID },
           Distinct: distinct,
@@ -375,12 +385,26 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
                       value={payDate}
                       onChange={(e) => {
                         match.reset();
+                        setSeparate(false);
                         setPayDate(e.target.value);
                         setDistinct(false);
                       }}
                     />
                   </label>
                 )}
+              {hasBill && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={separate}
+                    onChange={(e) => {
+                      match.reset();
+                      setSeparate(e.target.checked);
+                    }}
+                  />
+                  同じ支払月のカード請求が登録済みです。請求に含まれる場合は「対応する出金」から選んでください。別の出金として追加する場合だけチェックしてください。
+                </label>
+              )}
               <label>
                 <input
                   type="checkbox"
@@ -474,7 +498,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
           <>
             <button
               className="primary"
-              disabled={busy || match.incomplete}
+              disabled={busy || match.incomplete || (hasBill && !separate)}
               onClick={() => preview(false)}
             >
               反映結果を確認

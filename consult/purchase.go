@@ -13,10 +13,11 @@ type Purchase struct {
 }
 
 type PurchaseChange struct {
-	PaymentDate string
-	Purchase    Purchase
-	Distinct    bool
-	Remove      bool
+	SeparateBill bool
+	PaymentDate  string
+	Purchase     Purchase
+	Distinct     bool
+	Remove       bool
 }
 
 type SpendingPeriod struct {
@@ -24,6 +25,7 @@ type SpendingPeriod struct {
 	Income, Purchases, Net int64
 }
 type Ledger struct {
+	BillDates []string
 	Automatic map[string]Fact
 	Version   string
 	Purchases []Purchase
@@ -54,6 +56,19 @@ func (s Snapshot) validatePurchases() error {
 	used, spent := map[string]int64{}, map[string]int64{}
 	seen := map[string]bool{}
 	methods := map[string]string{}
+	for _, bill := range s.Schedule.Bills {
+		if len(bill.Payment) != 10 {
+			return ErrSchedule
+		}
+		id := s.paymentID("bill/" + bill.Card + "/" + bill.Payment[:7])
+		methods[id] = "card"
+		for _, n := range bill.Included {
+			if n < 0 || n > bill.Amount-used[id] {
+				return ErrSchedule
+			}
+			used[id] += n
+		}
+	}
 	for _, p := range s.Purchases {
 		b, ok := budgets[p.BudgetID]
 		if strings.HasPrefix(p.PaymentID, "purchase/") && p.PaymentID != "purchase/"+p.ID {
@@ -157,6 +172,9 @@ func (s Snapshot) Ledger() (Ledger, error) {
 		return Ledger{}, err
 	}
 	out := Ledger{Automatic: map[string]Fact{}, Version: s.Version, Purchases: s.Purchases, Budgets: s.Budgets}
+	for _, b := range s.Schedule.Bills {
+		out.BillDates = append(out.BillDates, b.Payment)
+	}
 	for _, f := range s.Facts {
 		if strings.HasPrefix(f.ID, "purchase/") {
 			out.Automatic[f.ID] = f
@@ -217,6 +235,19 @@ func (s *Snapshot) preparePayment(c PurchaseChange) (int, error) {
 	switch p.Method {
 	case "card":
 		date, confidence = c.PaymentDate, "estimated"
+		if len(date) != 10 {
+			return 0, ErrCandidate
+		}
+		if !c.SeparateBill {
+			for _, b := range s.Schedule.Bills {
+				if len(b.Payment) != 10 {
+					return 0, ErrSchedule
+				}
+				if b.Payment >= p.Use && b.Payment[:7] == date[:7] {
+					return 0, ErrCandidate
+				}
+			}
+		}
 	case "debit":
 	default:
 		return 0, ErrCandidate

@@ -262,10 +262,11 @@ func (v ScheduleData) clone() ScheduleData {
 
 // ScheduleInput は指定した繰り返しと請求月だけをまとめて再計算する。
 type ScheduleInput struct {
-	Decisions []Decision
-	Version   string
-	Rules     []Series
-	Bills     []Bill
+	Assignments []Assignment
+	Decisions   []Decision
+	Version     string
+	Rules       []Series
+	Bills       []Bill
 }
 type ScheduleChange struct {
 	ID            string
@@ -278,12 +279,13 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
-	Pairs           []Pair
-	BillDifferences []BillDifference
-	ID, Version     string
-	Schedule        Schedule
-	Changes         []ScheduleChange
-	Before, After   Scenario
+	Assigned, Unresolved []CardPurchase
+	Pairs                []Pair
+	BillDifferences      []BillDifference
+	ID, Version          string
+	Schedule             Schedule
+	Changes              []ScheduleChange
+	Before, After        Scenario
 }
 
 // ReviewSchedule は対象の利用月を再展開し、請求と内訳の片側だけを反映しない。
@@ -410,6 +412,13 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 			review.Changes = append(review.Changes, ScheduleChange{ID: f.ID, Before: &f})
 		}
 	}
+	s.Schedule = merged
+	if err := s.assign(in, &review); err != nil {
+		return ScheduleReview{}, err
+	}
+	if len(review.Unresolved) > 0 {
+		return review, nil
+	}
 	var e error
 	review.Pairs, e = s.reconcile(in.Decisions)
 	if e != nil {
@@ -423,10 +432,9 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		return ScheduleReview{}, err
 	}
 	review.After = after.Current
-	if reflect.DeepEqual(merged, b.state.Schedule) && maps.Equal(s.linked, b.state.linked) {
+	if len(review.Assigned) == 0 && reflect.DeepEqual(merged, b.state.Schedule) && maps.Equal(s.linked, b.state.linked) {
 		return review, nil
 	}
-	s.Schedule = merged
 	review.ID, err = b.stage(s, len(review.Changes))
 	return review, err
 }

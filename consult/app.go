@@ -74,8 +74,9 @@ func App(resolve ResolveBook, next Next) http.Handler {
 				_ = json.NewEncoder(w).Encode(struct {
 					Version string
 					ScheduleData
-					Lines []Allocation
-				}{s.Version, s.Schedule, plan.Lines})
+					Lines         []Allocation
+					CardPurchases []CardPurchase
+				}{s.Version, s.Schedule, plan.Lines, s.cardPurchases()})
 				return
 			}
 			overview, e := s.Cashflow()

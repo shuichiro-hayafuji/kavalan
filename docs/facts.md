@@ -111,3 +111,7 @@ POST /v1/facts/review で次の形の購入を指定できる。購入IDは訂�
 ```
 
 PaymentID は登録済み出金のID、または購入専用の purchase/ と購入IDをつないだ値。debit は同日、card は利用日以降、charge と atm は利用日以前の出金に限る。購入専用の出金を作れるのは debit と card のみ。CSVとの照合は Pairs と Decisions を使う。購入の取消では現在の購入と同じ内容を指定し Remove を true にする。購入額が予算を超えた際は残りを負で表示し、残予算からの追加配分をゼロにする。
+
+### 購入を請求にまとめる
+
+GET /v1/schedule の CardPurchases に利用日、購入額、支払予定日、支払元ID、CSVとの照合有無を含める。POST /v1/facts/schedule の Assignments には PurchaseID と Target の組を渡す。Target は今回送る請求のID（例 bill/A/2032-05）または separate。個別に支払う判断は今回の確認だけに使う。請求月が同じで利用日が請求日以前なら、未選択の購入を Unresolved に返し、確認用IDを発行しない。Assigned にはまとめる対象の元の購入を返す。予算や購入日を維持し、出金と請求の変更は同じ版で反映する。請求登録後に同月の購入専用出金を追加するときは PurchaseChange の SeparateBill に明示的な選択を渡す。
