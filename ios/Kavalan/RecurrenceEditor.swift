@@ -4,16 +4,28 @@ struct RecurrenceEditor: View {
   let desk: Billing.Desk
   let start: String
   @Binding var series: Billing.Recurrence?
+  @Binding var explanation: String
+  @Binding var sourceText: String
+  let suggest: () -> Void
   let findMonthly: () -> Void
   var body: some View {
     if let draft = series {
+      if !sourceText.isEmpty {
+        Section("説明から作った新規候補 ・ 見込み") {
+          Text(sourceText)
+          Text("初回は予測開始日以降の最初の該当日です。終了日は未指定です。").font(.footnote)
+        }
+      }
       RuleForm(
         desk: desk,
         draft: Binding(
           get: { series ?? draft },
           set: { if series?.id == draft.id { series = $0 } }
         ))
-      Button("一覧に戻る（編集を破棄）") { series = nil }
+      Button("一覧に戻る（編集を破棄）") {
+        series = nil
+        sourceText = ""
+      }
     } else {
       Section("継続する入出金") {
         Button("月額支出を探す", action: findMonthly)
@@ -31,6 +43,12 @@ struct RecurrenceEditor: View {
           }
         }
         Text("既存の予定を選ぶと、金額・引落日・終了日を変更できます。すべて見込みとして登録します。").font(.footnote)
+      }
+      Section("説明から毎月の予定を作る") {
+        TextField("毎月の口座入出金を1件入力", text: $explanation, axis: .vertical)
+        Button("架空の教材費を入力") { explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
+        Text("指定月の金額は毎年の総額です。差額なら「増額」と付けてください。").font(.caption)
+        Button("説明から候補を作る", action: suggest).disabled(explanation.isEmpty)
       }
       ForEach(desk.Rules ?? [], id: \.ID) { rule in
         Section {

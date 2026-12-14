@@ -6,6 +6,8 @@ struct BillingScreen: View {
   var invoice: WeeklyStatement.CardInvoice? = nil
   @State private var finding = false
   @State private var monthly = Monthly.Session()
+  @State private var explanation = ""
+  @State private var sourceText = ""
   @State private var series: Billing.Recurrence?
   @Environment(\.dismiss) private var dismiss
   @State private var desk: Billing.Desk?
@@ -47,7 +49,10 @@ struct BillingScreen: View {
               reset()
             }
           } else if recurring {
-            RecurrenceEditor(desk: desk, start: basis.Start, series: $series) {
+            RecurrenceEditor(
+              desk: desk, start: basis.Start, series: $series, explanation: $explanation,
+              sourceText: $sourceText, suggest: suggest
+            ) {
               finding = true
               warning = ""
             }
@@ -238,6 +243,25 @@ struct BillingScreen: View {
         ]
       }
       desk = data
+    }
+  }
+  private struct SuggestedRule: Decodable {
+    let Question, Category, First: String
+    let Yen: Int
+    let ByMonth: [String: Int]?
+  }
+  private func suggest() {
+    let text = explanation
+    run {
+      let body = try JSONEncoder().encode(["Version": basis.Version, "Text": text])
+      let candidate: SuggestedRule = try await API.request("facts/recurring-input", body: body)
+      guard candidate.Question.isEmpty else { throw API.Issue(candidate.Question) }
+      var draft = Billing.Recurrence(nil, start: candidate.First)
+      draft.category = candidate.Category
+      draft.amount = String(candidate.Yen)
+      draft.byMonth = candidate.ByMonth?.mapValues { String($0) } ?? [:]
+      sourceText = text
+      series = draft
     }
   }
   private func analyze(_ url: URL?, _ sample: String) {

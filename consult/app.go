@@ -29,6 +29,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			intake = &MonthlyReview{}
 		case "/v1/facts/basis":
 			intake = &Rebase{}
+		case "/v1/facts/recurring-input":
+			intake = &recurringInput{}
 		case "/v1/facts/schedule":
 			intake = &ScheduleInput{}
 		case "/v1/facts/statement":
@@ -47,7 +49,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			return
 		}
 		_, readEvidence := intake.(*EvidenceRequest)
-		b, err := resolve(r, confirm || start || intake != nil && !readEvidence || r.URL.Path == "/v1/day" && r.Method == "POST")
+		_, readRecurring := intake.(*recurringInput)
+		b, err := resolve(r, confirm || start || intake != nil && !readEvidence && !readRecurring || r.URL.Path == "/v1/day" && r.Method == "POST")
 		if errors.Is(err, ErrUnauthorized) {
 			w.WriteHeader(401)
 			return

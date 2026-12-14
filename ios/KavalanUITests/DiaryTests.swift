@@ -694,6 +694,25 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.buttons["デモカード ・ 2032-07-18　4,321円（見込み）"].exists)
   }
 
+  @MainActor func testRecurringInput() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let button = app.buttons[label]
+      waitForAction(button)
+      if !button.isHittable { app.swipeUp() }
+      button.tap()
+    }
+    press("入出金を入力")
+    press("継続予定を管理")
+    press("架空の教材費を入力")
+    press("説明から候補を作る")
+    press("予定と残高を確認")
+    XCTAssertTrue(app.staticTexts["毎年4月　-6,000円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["2032-04-20 → 2032-04-20　-6,000円"].exists)
+    press("破棄")
+  }
+
   @MainActor func testRecurringPayments() throws {
     let app = XCUIApplication()
     app.launch()

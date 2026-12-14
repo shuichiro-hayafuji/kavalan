@@ -215,6 +215,11 @@ function RuleForm({ r, update }: { r: Rule; update: (r: Rule) => void }) {
           </label>
         </>
       )}
+      {Object.entries(r.ByMonth ?? {}).map(([m, v]) => (
+        <p key={m}>
+          毎年{m}月　{yen(v)}
+        </p>
+      ))}
       <details>
         <summary>毎年、特定の月だけ金額を変える</summary>
         <p>通常額に戻す月は空欄にします。</p>
@@ -386,8 +391,21 @@ export function ScheduleEditor({
 }) {
   const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<Data>();
+  const [explanation, setExplanation] = useState("");
+  const [source, setSource] = useState("");
+  const [separate, setSeparate] = useState(false);
   const [draft, setDraft] = useState<Rule | Bill>();
   const [choices, setChoices] = useState<Record<string, string>>({});
+  const overlap =
+    draft &&
+    "ID" in draft &&
+    !data?.Rules?.some((r) => r.ID === draft.ID) &&
+    data?.Rules?.some(
+      (r) =>
+        r.Category === draft.Category.trim() &&
+        (!r.Last || draft.First <= r.Last) &&
+        (!draft.Last || r.First <= draft.Last),
+    );
   const bill = draft && !("ID" in draft) ? draft : undefined;
   const target = bill ? "bill/" + bill.Card + "/" + month(bill.Payment) : "";
   const available =
@@ -456,6 +474,8 @@ export function ScheduleEditor({
       bill.Card !== d.Card
     )
       setChoices({});
+    if (!d) setSource("");
+    setSeparate(false);
     setDraft(d);
     match.reset();
     setError("");
@@ -480,6 +500,26 @@ export function ScheduleEditor({
       setBusy(false);
     }
   };
+  const suggest = () =>
+    run(async () => {
+      if (!data) return;
+      const c = await post<
+        Pick<Rule, "Category" | "First" | "Yen" | "ByMonth"> & {
+          Question: string;
+        }
+      >("facts/recurring-input", { Version: data.Version, Text: explanation });
+      if (c.Question) {
+        setError(c.Question);
+        return;
+      }
+      setSource(explanation);
+      edit({
+        ...blankRule(c.First),
+        Category: c.Category,
+        Yen: c.Yen,
+        ByMonth: c.ByMonth,
+      });
+    });
   const preview = () =>
     run(async () => {
       if (!data || !draft) return;
@@ -721,6 +761,12 @@ export function ScheduleEditor({
                     {draft.Category}　{draft.Every}か月ごと　{yen(draft.Yen)}
                     <br />
                     {draft.First}から{draft.Last ? draft.Last + "まで" : "継続"}
+                    {Object.entries(draft.ByMonth ?? {}).map(([m, v]) => (
+                      <span key={m}>
+                        <br />
+                        毎年{m}月　{yen(v)}
+                      </span>
+                    ))}
                   </p>
                 ) : (
                   <p>
@@ -797,6 +843,26 @@ export function ScheduleEditor({
         ) : invoice && !bill?.Card ? null : draft ? (
           <article>
             <h2>{"ID" in draft ? "繰り返し予定" : "カード請求"}</h2>
+            {source && (
+              <>
+                <strong>説明から作った新規候補 ・ 見込み</strong>
+                <p>{source}</p>
+                <p>
+                  初回は予測開始日以降の最初の該当日です。終了日は未指定です。
+                </p>
+              </>
+            )}
+            {overlap && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={separate}
+                  onChange={(e) => setSeparate(e.target.checked)}
+                  disabled={busy}
+                />
+                同じ費目の予定とは別に登録する
+              </label>
+            )}
             <fieldset disabled={busy}>
               {"ID" in draft ? (
                 <RuleForm r={draft} update={edit} />
@@ -891,6 +957,41 @@ export function ScheduleEditor({
               </button>
             </article>
             <article>
+              <h2>説明から毎月の予定を作る</h2>
+              <fieldset disabled={busy}>
+                <label>
+                  毎月の口座入出金を1件入力
+                  <textarea
+                    value={explanation}
+                    onChange={(e) => {
+                      setExplanation(e.target.value);
+                      setError("");
+                    }}
+                  />
+                </label>
+                <button
+                  onClick={() => {
+                    setExplanation(
+                      "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円",
+                    );
+                    setError("");
+                  }}
+                >
+                  架空の教材費を入力
+                </button>
+                <p>
+                  指定月の金額は毎年の総額です。差額なら「増額」と付けてください。
+                </p>
+                <button
+                  className="primary"
+                  disabled={!explanation.trim()}
+                  onClick={suggest}
+                >
+                  説明から候補を作る
+                </button>
+              </fieldset>
+            </article>
+            <article>
               <h2>カード請求</h2>
               <p>登録済みの請求を選ぶと、内訳や確度を変更できます。</p>
               {data.Bills?.map((b) => (
@@ -936,6 +1037,7 @@ export function ScheduleEditor({
                 className="primary"
                 disabled={
                   busy ||
+                  (!!overlap && !separate) ||
                   match.incomplete ||
                   missing ||
                   (!!invoice && !bill?.Card)
