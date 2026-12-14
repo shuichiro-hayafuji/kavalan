@@ -101,3 +101,18 @@
   width: 100%;
   padding: 11px;
 }
+.intake article {
+  overflow-wrap: anywhere;
+}
+.manual input[type="radio"] {
+  width: 20px;
+  min-height: 20px;
+  accent-color: #155d4c;
+}
+.manual [role="group"] label {
+  padding: 8px 0;
+}
+.manual [role="group"] strong {
+  font-size: 13px;
+  color: #903b25;
+}

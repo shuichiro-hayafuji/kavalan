@@ -239,6 +239,8 @@ function App() {
   if (importing)
     return (
       <Intake
+        ai={plan.enabled && plan.ready}
+        refreshConnection={plan.refresh}
         start={period.Start}
         close={(changed) => {
           setImporting(false);

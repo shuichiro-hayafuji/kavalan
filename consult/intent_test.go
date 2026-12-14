@@ -52,3 +52,17 @@ func TestIntentBoundaries(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestSuggestionPreservesClearedTransactions(t *testing.T) {
+	for _, id := range []string{"csv/demo", "paired"} {
+		s := fixture()
+		s.Facts[0].ID = id
+		s.Facts[0].Confidence = "confirmed"
+		if id == "paired" {
+			s.linked = map[string]string{id: "csv/demo"}
+		}
+		if _, err := s.Suggest(FactIntent{Category: s.Facts[0].Category, Update: true, Date: s.End}, id); !errors.Is(err, ErrCandidate) {
+			t.Fatal("cannot move matched or imported actuals", id)
+		}
+	}
+}

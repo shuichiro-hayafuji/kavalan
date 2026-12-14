@@ -24,7 +24,11 @@ type Row = {
   Before: Fact | null;
   Matches: string[] | null;
 };
+type Group = { Line: number; Choices: Row[] | null; Problem: string };
+type Extraction = { Version: string; AsOf: string; Groups: Group[] };
 type Batch = {
+  SourceLines?: string[];
+  AsOf?: string;
   Manual?: boolean;
   Rows: Row[];
   Version: string;
@@ -78,9 +82,13 @@ const problem = (e: unknown) => {
 };
 
 export function Intake({
+  ai,
+  refreshConnection,
   close,
   start,
 }: {
+  ai?: boolean;
+  refreshConnection: () => Promise<void>;
   start: string;
   close: (changed: boolean) => void;
 }) {
@@ -88,10 +96,9 @@ export function Intake({
   const [schedule, setSchedule] = useState(false);
   const match = useMatching();
   const [text, setText] = useState("");
-  const [options, setOptions] = useState<{
-    Options: Fact[];
-    Version: string;
-  }>();
+  const [extracted, setExtracted] = useState<Extraction>();
+  const [targets, setTargets] = useState<Record<number, number>>({});
+  const lines = text.trim().split("\n");
   const [batch, setBatch] = useState<Batch>();
   const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
@@ -100,14 +107,18 @@ export function Intake({
   const [pending, setPending] = useState<Pending>();
   const input = useRef<HTMLInputElement>(null);
   const selected = batch?.Rows.filter((r) => r.Candidate.Select) ?? [];
-  const invalid = selected.some(
-    ({ Candidate: c }) =>
-      !c.Fact.ID ||
-      !c.Fact.Category.trim() ||
-      (c.Fact.Yen !== null && !Number.isSafeInteger(c.Fact.Yen)) ||
-      (c.Fact.Confidence !== "unknown" &&
-        (!c.Fact.Date || c.Fact.Yen === null)),
-  );
+  const duplicate =
+    new Set(selected.map((r) => r.Candidate.Fact.ID)).size !== selected.length;
+  const invalid =
+    duplicate ||
+    selected.some(
+      ({ Candidate: c }) =>
+        !c.Fact.ID ||
+        !c.Fact.Category.trim() ||
+        (c.Fact.Yen !== null && !Number.isSafeInteger(c.Fact.Yen)) ||
+        (c.Fact.Confidence !== "unknown" &&
+          (!c.Fact.Date || c.Fact.Yen === null)),
+    );
   async function run(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -120,44 +131,63 @@ export function Intake({
       setBusy(false);
     }
   }
-  function suggest(message: string, target = "") {
+  function openRows(
+    data: Extraction,
+    selected: Record<number, number>,
+    message: string,
+  ) {
+    const sources = message.trim().split("\n");
+    const rows: Row[] = [],
+      numbers: number[] = [];
+    for (const g of data.Groups) {
+      const row = g.Choices?.[g.Choices.length === 1 ? 0 : selected[g.Line]];
+      if (!row) continue;
+      rows.push(row);
+      numbers.push(g.Line);
+    }
+    if (!rows.length) {
+      setError("変更する予定を選んでください。");
+      return;
+    }
+    setBatch({
+      Rows: rows,
+      Version: data.Version,
+      AsOf: data.AsOf,
+      Lines: numbers,
+      Manual: true,
+      SourceLines: sources,
+    });
+  }
+  function suggest(message: string, external = false) {
     return run(async () => {
       setText(message);
+      setTargets({});
+      setExtracted(undefined);
       try {
-        const data = await post<{
-          Version: string;
-          Rows: Row[] | null;
-          Options: Fact[] | null;
-        }>("facts/suggest", {
-          Text: message,
-          Target: target,
-          Version: target ? options?.Version : "",
-        });
-        if (data.Options?.length) {
-          setOptions({ Options: data.Options, Version: data.Version });
+        const data = await post<Extraction>(
+          external ? "facts/extract" : "facts/lines",
+          { Text: message },
+          external,
+        );
+        if (data.Groups.some((g) => g.Choices?.length !== 1)) {
+          setExtracted(data);
           return;
         }
-        if (!data.Rows?.length) throw new Error("422");
-        setOptions(undefined);
-        setBatch({
-          Rows: data.Rows,
-          Version: data.Version,
-          Lines: [],
-          Manual: true,
-        });
+        openRows(data, {}, message);
       } catch (e) {
-        setOptions(undefined);
-        if (e instanceof Error && e.message === "422") {
-          setError(
-            "予定を特定できませんでした。例に沿って日付・費目・金額を確認してください。",
-          );
-          return;
-        }
-        if (e instanceof Error && e.message === "409") {
-          setError("家計が更新されました。もう一度候補を作ってください。");
-          return;
-        }
-        throw e;
+        const code = e instanceof Error ? e.message : "";
+        if (code === "401") await refreshConnection();
+        setError(
+          code === "401"
+            ? "相談画面から再度サインインしてください。"
+            : code === "429"
+              ? "ChatGPTの利用上限に達しました。端末内での入力は使えます。"
+              : code === "409"
+                ? "家計か接続設定が変わりました。画面を開き直してください。"
+                : code === "422"
+                  ? "空行を除き、1行300文字以内、合計10行・1500文字以内で入力してください。"
+                  : "候補を取得できませんでした。入力した内容は保存されていません。",
+        );
       }
     });
   }
@@ -333,7 +363,7 @@ export function Intake({
                 繰り返し・カード請求を管理
               </button>
               <p>
-                2032年の架空の予定を1件ずつ入力してください。デモでは次の書き方に対応しています。
+                架空の予定を1行に1件、最大10件まで入力できます。年の省略時は2032年とします。例を押すと端末内で試せます。
               </p>
               {[
                 "4月3日に交通費を2400円支払い",
@@ -346,14 +376,14 @@ export function Intake({
               ))}
               <textarea
                 aria-label="予定の説明"
-                rows={2}
-                maxLength={300}
+                rows={4}
+                maxLength={1500}
                 disabled={busy}
                 placeholder="予定を入力"
                 value={text}
                 onChange={(e) => {
                   setText(e.target.value);
-                  setOptions(undefined);
+                  setExtracted(undefined);
                   setError("");
                 }}
               />
@@ -364,18 +394,81 @@ export function Intake({
               >
                 入力候補を作る
               </button>
-              {options && (
+              <small>端末内で例と同じ書き方を読み取ります。</small>
+              {ai && (
+                <>
+                  <p>
+                    自由な書き方で入力する場合は、下のボタンから入力欄の文章をOpenAIに送信します。ChatGPTの契約枠を使います。
+                  </p>
+                  <button
+                    disabled={busy || !text.trim()}
+                    onClick={() => suggest(text, true)}
+                  >
+                    ChatGPTで入力候補を作る
+                  </button>
+                </>
+              )}
+              {busy && <p role="status">処理しています…</p>}
+              {extracted && (
                 <div role="group" aria-label="変更対象">
-                  <h2>どの予定を変更しますか？</h2>
-                  {options.Options.map((f) => (
-                    <button
-                      key={f.ID}
-                      disabled={busy}
-                      onClick={() => suggest(text, f.ID)}
-                    >
-                      {date(f.Date)}　{f.Category}　{format(f.Yen)}
-                    </button>
+                  <h2>読み取り結果</h2>
+                  {extracted.Groups.map((g) => (
+                    <div key={g.Line}>
+                      <p>
+                        {g.Line}行目　{lines[g.Line - 1]}
+                      </p>
+                      {!g.Choices?.length ? (
+                        <strong>{g.Problem} この行は除外します。</strong>
+                      ) : g.Choices.length === 1 ? (
+                        <small>候補を作成しました</small>
+                      ) : (
+                        <>
+                          <h2>どの予定を変更しますか？</h2>
+                          {g.Choices.map((r, j) => (
+                            <label key={r.Candidate.Fact.ID}>
+                              <input
+                                type="radio"
+                                name={"row" + g.Line}
+                                checked={targets[g.Line] === j}
+                                onChange={() =>
+                                  setTargets({ ...targets, [g.Line]: j })
+                                }
+                              />
+                              {r.Before?.Date || "日付未確認"}　
+                              {r.Before?.Category}　
+                              {format(r.Before?.Yen ?? null)}
+                            </label>
+                          ))}
+                          <label>
+                            <input
+                              type="radio"
+                              name={"row" + g.Line}
+                              checked={targets[g.Line] === -1}
+                              onChange={() =>
+                                setTargets({ ...targets, [g.Line]: -1 })
+                              }
+                            />
+                            今回は除外
+                          </label>
+                        </>
+                      )}
+                    </div>
                   ))}
+                  {extracted.Groups.some((g) => g.Choices?.length) && (
+                    <button
+                      disabled={
+                        busy ||
+                        extracted.Groups.some(
+                          (g) =>
+                            (g.Choices?.length ?? 0) > 1 &&
+                            targets[g.Line] === undefined,
+                        )
+                      }
+                      onClick={() => openRows(extracted, targets, text)}
+                    >
+                      候補を確認する
+                    </button>
+                  )}
                 </div>
               )}
             </article>
@@ -482,7 +575,12 @@ export function Intake({
             <h2>{batch.Manual ? "入力候補を確認" : "取り込む行を選択"}</h2>
             {batch.Manual && (
               <p>
-                「{text}」<br />
+                {batch.AsOf && (
+                  <>
+                    残高の基準日時　{batch.AsOf}
+                    <br />
+                  </>
+                )}
                 チェックを入れると、日付・金額・確度を訂正できます。
               </p>
             )}
@@ -493,6 +591,12 @@ export function Intake({
                   locked = status === "registered" || !f.ID || busy;
                 return (
                   <article key={i}>
+                    {batch.SourceLines && (
+                      <p>
+                        {batch.Lines[i]}行目　「
+                        {batch.SourceLines[batch.Lines[i] - 1]}」
+                      </p>
+                    )}
                     <label>
                       <input
                         type="checkbox"
@@ -607,6 +711,9 @@ export function Intake({
         )}
       </section>
       <footer>
+        {duplicate && (
+          <p role="alert">同じ予定への変更は1件だけ選んでください。</p>
+        )}
         {error && <p role="alert">{error}</p>}
         {review ? (
           <>

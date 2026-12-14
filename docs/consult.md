@@ -113,3 +113,9 @@ POST /v1/consult/funding と相談中の Funding 操作は同じ試算を使う�
 - `go test -race ./internal/plan` はテスト用の署名とHTTP応答を使う。実アカウントへの通信は行わない。
 
 参照先はOpenAIの[認可フロー](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)、[モデル一覧と推論](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)、[表示ガイド](https://developers.openai.com/siwc/ui-ux-guidelines)。
+
+## 入力候補の抽出（E2-09）
+
+`POST /v1/facts/lines` は端末内で処理する。明示的なAI接続時に限り、本人が `POST /v1/facts/extract` を選べる。相談と同じブラウザ認証、初回確認、接続モードのヘッダーが必要。本文はどちらも `{"Text":"説明文"}`。既存の単票用 `/v1/facts/suggest` も利用できる。
+
+応答の Version と AsOf は読み取り時の版と基準残高の日時。Groups は原文の行番号 Line、選択可能な変更候補 Choices、候補がない場合の理由 Problem を返す。AIは原文の項目と操作の種類、入出金の向きだけを抽出する。ID、選択状態、確度、反映先は指定できない。原文にない数値や行数が異なる応答をそのまま使わない。選択と訂正の後は既存の確認・確定APIを通す。実モデルの抽出精度は未検証。

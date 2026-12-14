@@ -275,3 +275,42 @@ func TestConsult(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractScope(t *testing.T) {
+	c := fresh(t)
+	c.active = &session{browser: "current", token: "mock-access", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		var request struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if json.NewDecoder(r.Body).Decode(&request) != nil || request.Instructions != extractInstructions || len(request.Input) != 1 || request.Input[0].Content != `["test"]` {
+			t.Error("unexpected model context")
+		}
+		return response(200, delta("[null]")+done)
+	})
+	h := c.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s, e := c.Extract(r.Context(), []string{"test"})
+		if e != nil || s != "[null]" {
+			t.Fatal("extract", e)
+		}
+	}))
+	const path = "/v1/facts/extract"
+	if visit(h, path, "current", "{}").Code != 401 {
+		t.Fatal("welcome gate")
+	}
+	c.Welcomed = true
+	if visit(h, path, "other", "{}").Code != 401 {
+		t.Fatal("browser gate")
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader("{}")))
+	if w.Code != 409 || calls != 0 {
+		t.Fatal("stale mode")
+	}
+	if visit(h, path, "current", "{}").Code != 200 || calls != 1 {
+		t.Fatal("single request")
+	}
+}
