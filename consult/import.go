@@ -255,6 +255,9 @@ func (b *Book) Import(c ConfirmImport) (Imported, error) {
 	if err != nil {
 		return Imported{}, err
 	}
+	if err = b.journal.save(entry{State: p.state, Import: &c, Response: data}); err != nil {
+		return Imported{}, err
+	}
 	if b.imports == nil {
 		b.imports = map[string]importReceipt{}
 	}

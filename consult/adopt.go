@@ -9,8 +9,9 @@ import (
 	"sync"
 )
 
-// Book は本人一人分のメモリ上の家計。プロセス終了時に内容は失われる。
+// Book は本人一人分の家計。NewBook はメモリのみ、OpenLocalBook は復元用の記録を持つ。
 type Book struct {
+	journal   *journal
 	imports   map[string]importReceipt
 	pending   map[string]pendingImport
 	mu        sync.Mutex
@@ -162,6 +163,9 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 	a := Adoption{updated.Version, diffs, report.Current}
 	data, err := json.Marshal(a)
 	if err != nil {
+		return Adoption{}, err
+	}
+	if err = b.journal.save(entry{State: updated, Choice: &c, Response: data}); err != nil {
 		return Adoption{}, err
 	}
 	b.completed[c.OperationID] = receipt{c, data}

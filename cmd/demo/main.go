@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -112,6 +113,9 @@ func server() http.Handler {
 	if err != nil {
 		panic(err)
 	}
+	return handler(b)
+}
+func handler(b *consult.Book) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/facts/suggest", suggest(b))
 	mux.Handle("/v1/", consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, simulate))
@@ -129,7 +133,22 @@ func server() http.Handler {
 	})
 }
 func main() {
+	var h http.Handler
+	primary, backup := os.Getenv("KAVALAN_DEMO_PRIMARY"), os.Getenv("KAVALAN_DEMO_BACKUP")
+	if primary == "" && backup == "" {
+		h = server()
+	} else {
+		if primary == "" || backup == "" {
+			log.Fatal("主系と復元用の両方の保存先を設定してください")
+		}
+		b, e := consult.OpenLocalBook(primary, backup, sample())
+		if e != nil {
+			log.Fatal("家計の復元に失敗しました。保存先と記録を確認してください")
+		}
+		h = handler(b)
+		fmt.Println("架空データの保存を有効にしました")
+	}
 	fmt.Printf("http://%s\n", addr)
-	s := http.Server{Addr: addr, Handler: server(), ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: time.Minute}
+	s := http.Server{Addr: addr, Handler: h, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: time.Minute}
 	log.Fatal(s.ListenAndServe())
 }

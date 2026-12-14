@@ -1,0 +1,158 @@
+package consult
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func privateDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+func openTest(t *testing.T, p, z string) *Book {
+	t.Helper()
+	b, err := OpenLocalBook(p, z, fixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+func stageTest(t *testing.T, b *Book, n int64, op string) ConfirmImport {
+	t.Helper()
+	r, err := b.ReviewFacts(Intake{Version: b.Snapshot().Version, Rows: []Candidate{{Fact: Fact{"csv/test", "引落", "2032-02-15", yen(n), "confirmed"}, Evidence: Evidence{Source: "テスト"}, Select: true}}})
+	if err != nil || r.ID == "" {
+		t.Fatal("review", err)
+	}
+	return ConfirmImport{r.ID, r.Version, op}
+}
+func TestRestoreConfirmed(t *testing.T) {
+	p, z := privateDir(t), privateDir(t)
+	b := openTest(t, p, z)
+	original := stageTest(t, b, -7, "one")
+	first, err := b.Import(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corrected := stageTest(t, b, -8, "two")
+	second, err := b.Import(corrected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bill := Bill{Card: "A", Payment: "2032-02-15", Amount: 8, Confirmed: true}
+	in := ScheduleInput{Version: second.Version, Bills: []Bill{bill}}
+	match, err := b.ReviewSchedule(in)
+	if err != nil || len(match.Pairs) != 1 {
+		t.Fatal("pair", err)
+	}
+	in.Decisions = []Decision{{match.Pairs[0].CSV.ID, match.Pairs[0].Scheduled.ID, "same"}}
+	r, err := b.ReviewSchedule(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{r.ID, r.Version, "three"}); err != nil {
+		t.Fatal(err)
+	}
+	want := b.Snapshot()
+	before, err := want.Cashflow()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore := privateDir(t)
+	for _, dir := range []string{p, restore} {
+		recovered := openTest(t, dir, z)
+		after, err := recovered.Snapshot().Cashflow()
+		if err != nil || !reflect.DeepEqual(want, recovered.Snapshot()) || !reflect.DeepEqual(before, after) {
+			t.Fatal("restore", err)
+		}
+		res, err := recovered.Import(original)
+		if err != nil || !reflect.DeepEqual(res, first) || recovered.Snapshot().Version != want.Version {
+			t.Fatal("retry", err)
+		}
+		wrong := corrected
+		wrong.OperationID = "one"
+		if _, err = recovered.Import(wrong); !errors.Is(err, ErrConflict) {
+			t.Fatal("conflict", err)
+		}
+		if count, err := records(dir); count != 4 || err != nil {
+			t.Fatal(count, err)
+		}
+	}
+}
+func TestRestoreAdoption(t *testing.T) {
+	p, z := privateDir(t), privateDir(t)
+	b, _, c := appFixture(t)
+	b.journal = openTest(t, p, z).journal
+	saved, err := b.Adopt(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := stageTest(t, b, -9, "draft")
+	recovered := openTest(t, privateDir(t), z)
+	replay, err := recovered.Adopt(c)
+	if err != nil || !reflect.DeepEqual(saved, replay) || !reflect.DeepEqual(recovered.Snapshot(), b.Snapshot()) {
+		t.Fatal("budget", err)
+	}
+	if _, err := recovered.Import(pending); !errors.Is(err, ErrCandidate) {
+		t.Fatal("draft", err)
+	}
+}
+func TestJournalInterrupted(t *testing.T) {
+	for _, primaryFails := range []bool{true, false} {
+		p, z := privateDir(t), privateDir(t)
+		b := openTest(t, p, z)
+		c := stageTest(t, b, -9, "request")
+		if primaryFails {
+			b.journal.primary = filepath.Join(p, "missing")
+		} else {
+			b.journal.backup = filepath.Join(z, "missing")
+		}
+		if _, err := b.Import(c); !errors.Is(err, ErrRecovery) || b.Snapshot().Version != "v1" {
+			t.Fatal("partial commit", err)
+		}
+		if _, err := b.Import(c); !errors.Is(err, ErrRecovery) {
+			t.Fatal("write fence", err)
+		}
+		restored := openTest(t, p, z)
+		if primaryFails {
+			if restored.Snapshot().Version == "v1" {
+				t.Fatal("missing replay")
+			}
+			if _, err := restored.Import(c); err != nil {
+				t.Fatal(err)
+			}
+		} else if restored.Snapshot().Version != "v1" {
+			t.Fatal("phantom")
+		}
+	}
+}
+func TestJournalRefusesDivergence(t *testing.T) {
+	p, z := privateDir(t), privateDir(t)
+	if _, err := OpenLocalBook(p, p, fixture()); !errors.Is(err, ErrRecovery) {
+		t.Fatal(err)
+	}
+	b := openTest(t, p, z)
+	old := openTest(t, p, z)
+	c := stageTest(t, b, -9, "a")
+	if _, err := b.Import(c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Import(stageTest(t, old, -8, "b")); !errors.Is(err, ErrRecovery) {
+		t.Fatal("overwritten", err)
+	}
+	if _, err := OpenLocalBook(p, privateDir(t), fixture()); !errors.Is(err, ErrRecovery) {
+		t.Fatal("lost backup", err)
+	}
+	if err := os.WriteFile(filepath.Join(z, fileName(2)), []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenLocalBook(privateDir(t), z, fixture()); !errors.Is(err, ErrRecovery) {
+		t.Fatal("corrupt", err)
+	}
+}
