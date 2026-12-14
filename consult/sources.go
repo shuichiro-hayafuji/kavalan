@@ -1,0 +1,55 @@
+package consult
+
+import "fmt"
+
+// Source は実行した操作から作る。モデルの返答や照会結果の原文は複製しない。
+type Source struct {
+	Title, Scope, Detail string
+}
+
+func sourcePeriod(start, end string) string {
+	if start == end {
+		return start
+	}
+	return start + "〜" + end
+}
+
+func selectionSource(q Query, r Selection) Source {
+	category := q.Category
+	if category == "" {
+		category = "全費目"
+	}
+	scope := category + " ・ " + sourcePeriod(q.Start, q.End)
+	switch q.Kind {
+	case "facts":
+		var confirmed, estimated, undated int
+		for _, f := range r.Facts {
+			if f.Date == "" {
+				undated++
+			}
+			switch f.Confidence {
+			case "confirmed":
+				confirmed++
+			case "estimated":
+				estimated++
+			}
+		}
+		detail := fmt.Sprintf("確定%d件、見込み%d件、未確認%d件。残高計算の対象外は%d件。", confirmed, estimated, len(r.Facts)-confirmed-estimated, len(r.Excluded))
+		if undated > 0 {
+			detail += fmt.Sprintf("日付未定の%d件を含みます。", undated)
+		}
+		return Source{"入出金予定", scope, detail}
+	case "policies":
+		return Source{"予算残と支出方針", scope, fmt.Sprintf("該当予算%d件、記入済みの方針%d件。", len(r.Budgets), len(r.Policies))}
+	default:
+		return Source{"予算", scope, fmt.Sprintf("対象期間と重なる予算%d件の上限、利用済み額、支払条件。", len(r.Budgets))}
+	}
+}
+
+func shoppingSource(a Advice) Source {
+	detail := "予算残、支出方針、支払日の残高と不足。"
+	if a.Later != nil {
+		detail += "延期候補日 " + a.Later.Date + " の予算残、方針と残高も確認。"
+	}
+	return Source{"買い物の試算", a.Category + " ・ 利用 " + a.Use + "、支払い " + a.Payment, detail}
+}

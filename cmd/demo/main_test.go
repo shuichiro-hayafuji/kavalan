@@ -164,3 +164,13 @@ func TestMonthlyPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceKinds(t *testing.T) {
+	s := sample()
+	for q, last := range map[string]string{"翌月の交際費の予算と方針は？": "予算残と支出方針", "食費で外食に1200円使っていい？": "買い物の試算", "副業はいつまでにいくら必要？": "補填の試算"} {
+		r, e := s.Discuss(t.Context(), q, simulate)
+		if e != nil || len(r.Sources) == 0 || r.Sources[len(r.Sources)-1].Title != last {
+			t.Fatal(q, r.Sources, e)
+		}
+	}
+}

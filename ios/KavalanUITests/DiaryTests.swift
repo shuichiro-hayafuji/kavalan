@@ -115,6 +115,10 @@ final class DiaryTests: XCTestCase {
       app.staticTexts.matching(
         NSPredicate(format: "label CONTAINS %@", "2032-04-15〜2032-05-14 の交際費")
       ).firstMatch.waitForExistence(timeout: 10))
+    let sources = app.buttons["照会と試算（3件）"]
+    XCTAssertTrue(sources.waitForExistence(timeout: 5))
+    sources.tap()
+    XCTAssertTrue(app.staticTexts["交際費 ・ 2032-04-15"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 

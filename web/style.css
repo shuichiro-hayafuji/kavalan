@@ -244,3 +244,20 @@ div[role="alert"] {
 .plan dialog button {
   margin-top: 12px;
 }
+.consult-sources {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #405951;
+  overflow-wrap: anywhere;
+}
+.consult-sources summary {
+  cursor: pointer;
+  padding: 10px 0;
+  color: #116455;
+}
+.consult-sources ol {
+  padding-left: 24px;
+}
+.consult-sources li {
+  margin: 10px 0;
+}

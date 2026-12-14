@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 )
@@ -46,12 +47,14 @@ type Proposal struct {
 }
 
 type Reply struct {
-	Funding   []FundingResult
-	Advice    []Advice
-	Revision  uint64
-	Text      string
-	Version   string
-	Proposals []Proposal
+	PreviousCount int
+	Sources       []Source
+	Funding       []FundingResult
+	Advice        []Advice
+	Revision      uint64
+	Text          string
+	Version       string
+	Proposals     []Proposal
 }
 
 func parseStep(raw string) (step, error) {
@@ -96,7 +99,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		return Reply{}, ErrStep
 	}
 	turn := Turn{Question: question, Version: s.Version, Start: s.since(), End: s.End}
-	reply := Reply{Version: s.Version}
+	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
+	period := sourcePeriod(turn.Start, turn.End)
 	for {
 		if err := ctx.Err(); err != nil {
 			return Reply{}, err
@@ -135,6 +139,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, err
 			}
 			reply.Funding = append(reply.Funding, plan)
+			reply.Sources = append(reply.Sources, Source{"補填の試算", period, fmt.Sprintf("支払いの繰り延べ%d件を仮定し、必要額と入金期限を確認。", len(plan.Moves))})
 			result = plan
 		} else if action.Shopping != nil {
 			advice, err := s.Assess(*action.Shopping)
@@ -142,12 +147,14 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, err
 			}
 			reply.Advice = append(reply.Advice, advice)
+			reply.Sources = append(reply.Sources, shoppingSource(advice))
 			result = advice
 		} else if action.Query != nil {
 			selected, err := s.Select(*action.Query)
 			if err != nil {
 				return Reply{}, ErrStep
 			}
+			reply.Sources = append(reply.Sources, selectionSource(*action.Query, selected))
 			result = selected
 		} else {
 			p := *action.Preview
@@ -159,6 +166,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, err
 			}
 			reply.Proposals = append(reply.Proposals, Proposal{p, comparison})
+			reply.Sources = append(reply.Sources, Source{"予算変更の試算", period, fmt.Sprintf("予算の差分%d件と、必須支出のみ・変更前・変更後の資金繰り。", len(comparison.Differences))})
 			result = comparison
 		}
 		data, err := json.Marshal(result)

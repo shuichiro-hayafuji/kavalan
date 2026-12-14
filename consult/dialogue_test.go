@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +47,9 @@ func TestModelLoop(t *testing.T) {
 		}
 	}
 	reply, err := s.Discuss(context.Background(), "食費を維持して交際費を見直したい", next)
+	if len(reply.Sources) != 3 || reply.Sources[0].Title != "予算" || reply.Sources[0].Scope != "social ・ 2032-02-13〜2032-02-14" || reply.Sources[1].Title != "入出金予定" || !strings.Contains(reply.Sources[1].Detail, "未確認2件。残高計算の対象外は2件。日付未定の1件") || reply.Sources[2].Title != "予算変更の試算" {
+		t.Fatal(reply.Sources)
+	}
 	if err != nil || calls != 4 || len(reply.Proposals) != 1 || reply.Text == "" || !reflect.DeepEqual(s, fixture()) {
 		t.Fatal(reply, err)
 	}
@@ -109,5 +113,35 @@ func TestChatEndpoint(t *testing.T) {
 	failed := WithDialogue(load, func(context.Context, Turn) (string, error) { return "", errors.New("private") })
 	if w := request(failed, "consult/chat", body); w.Code != 502 || w.Body.Len() != 0 {
 		t.Fatal(w)
+	}
+}
+
+func TestSourcesScopeAndHistory(t *testing.T) {
+	s := fixture()
+	s.Policies = map[string]string{"s": "secret-note"}
+	var thread Thread
+	next := func(_ context.Context, t Turn) (string, error) {
+		if len(t.Previous) > 0 || len(t.History) > 0 {
+			return `{"Answer":"ok"}`, nil
+		}
+		return `{"Query":{"Kind":"policies","Start":"2032-02-13","End":"2032-02-13","Category":"social"}}`, nil
+	}
+	for i := 0; i < 11; i++ {
+		r, err := thread.Discuss(t.Context(), s, uint64(i), "question", next)
+		if err != nil || r.PreviousCount != min(8, i) || r.Sources == nil {
+			t.Fatal(r, err)
+		}
+		if i == 0 {
+			b, _ := json.Marshal(r.Sources)
+			if len(r.Sources) != 1 || !strings.Contains(r.Sources[0].Detail, "方針1件") || strings.Contains(string(b), "secret-note") {
+				t.Fatal(r.Sources)
+			}
+		} else if len(r.Sources) != 0 {
+			t.Fatal(r.Sources)
+		}
+	}
+	_, err := s.Discuss(t.Context(), "question", func(context.Context, Turn) (string, error) { return `{"Answer":"ok","Sources":[]}`, nil })
+	if !errors.Is(err, ErrStep) {
+		t.Fatal(err)
 	}
 }

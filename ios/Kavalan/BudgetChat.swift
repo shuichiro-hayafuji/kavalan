@@ -50,7 +50,12 @@ struct BudgetChat {
       PriorGap: Int
     let Later: Other?
   }
+  struct Source: Decodable {
+    let Title, Scope, Detail: String
+  }
   struct Reply: Decodable {
+    let Sources: [Source]?
+    let PreviousCount: Int?
     let Text, Version: String
     let Revision: Int
     let Proposals: [Proposal]?

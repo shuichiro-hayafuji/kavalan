@@ -111,6 +111,22 @@ struct ChatScreen: View {
     }
   }
   @ViewBuilder private func response(_ r: BudgetChat.Reply, current: Bool) -> some View {
+    if let sources = r.Sources, let count = r.PreviousCount {
+      DisclosureGroup("照会と試算（\(sources.count)件）") {
+        VStack(alignment: .leading, spacing: 10) {
+          Text("ローカルの模擬応答です。外部AIへの送信はありません。")
+          if count > 0 { Text("過去の会話を\(count)往復分含みます。") }
+          ForEach(sources.indices, id: \.self) { i in
+            let source = sources[i]
+            VStack(alignment: .leading, spacing: 2) {
+              Text("\(i+1). \(source.Title)").bold()
+              Text(verbatim: source.Scope)
+              Text(verbatim: source.Detail).foregroundStyle(.secondary)
+            }
+          }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+      }.font(.footnote)
+    }
     if let options = r.Proposals {
       ForEach(options.indices, id: \.self) { i in
         let diff = options[i].Result

@@ -25,6 +25,8 @@ type Proposal = {
   Result: { Current: Report; Proposed: Report; Differences: Diff[] };
 };
 type Reply = {
+  PreviousCount: number;
+  Sources: { Title: string; Scope: string; Detail: string }[];
   Funding: Funding[] | null;
   Advice: Advice[] | null;
   Revision: number;
@@ -32,7 +34,12 @@ type Reply = {
   Text: string;
   Proposals: Proposal[] | null;
 };
-type Message = { user?: boolean; text: string; reply?: Reply };
+type Message = {
+  user?: boolean;
+  text: string;
+  reply?: Reply;
+  connected?: boolean;
+};
 type Budget = { Category: string; Limit: number; Spent: number };
 type Token = {
   ThreadID: string;
@@ -190,7 +197,10 @@ function App() {
         plan.enabled,
       );
       setThread({ ThreadID: id, Revision: reply.Revision });
-      setMessages((m) => [...m, { text: reply.Text, reply }]);
+      setMessages((m) => [
+        ...m,
+        { text: reply.Text, reply, connected: plan.enabled },
+      ]);
     } catch (e) {
       if (
         plan.enabled &&
@@ -420,9 +430,34 @@ function App() {
             副業はいつまでにいくら必要？ ↗
           </button>
         )}
-        {messages.map(({ user, text, reply }, i) => (
+        {messages.map(({ user, text, reply, connected }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
             <p>{text}</p>
+            {reply?.Sources && (
+              <details className="consult-sources">
+                <summary>照会と試算（{reply.Sources.length}件）</summary>
+                <p>
+                  {connected
+                    ? "ChatGPTに質問と照会条件を送りました。"
+                    : "ローカルの模擬応答です。外部AIへの送信はありません。"}
+                  {reply.PreviousCount > 0 &&
+                    ` 過去の会話を${reply.PreviousCount}往復分含みます。`}
+                  {connected && reply.Sources.length > 0 &&
+                    " 次の操作と結果も送りました。"}
+                </p>
+                <ol>
+                  {reply.Sources.map((source, j) => (
+                    <li key={j}>
+                      <strong>{source.Title}</strong>
+                      <br />
+                      {source.Scope}
+                      <br />
+                      {source.Detail}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
             {reply?.Funding?.map((r, j) => (
               <FundingCard key={j} data={r} />
             ))}
