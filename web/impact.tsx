@@ -6,6 +6,7 @@ export type Impact = {
   EstimatedIncomes: number;
   Current: Coverage;
   Proposed: Coverage;
+  WithoutIncome?: { Current: Coverage; Proposed: Coverage } | null;
   Payments: { ID: string; Date: string; Outside: boolean }[] | null;
 };
 function deadlines(label: string, r: Report, i: number) {
@@ -52,6 +53,21 @@ export function BudgetImpact({
         見込み入金 {x.EstimatedIncomes}
         件を含みます。補填前の日末残高で計算しています。
       </small>
+      {x.WithoutIncome && (
+        <p>
+          見込み入金がすべて入らない場合
+          <br />
+          追加手取り（現行 → 変更案）
+          <br />
+          <strong>
+            {yen(x.WithoutIncome.Current.Total)} →{" "}
+            {yen(x.WithoutIncome.Proposed.Total)}
+          </strong>
+          <br />
+          最初の期限　{x.WithoutIncome.Current.FirstDeadline || "なし"} →{" "}
+          {x.WithoutIncome.Proposed.FirstDeadline || "なし"}
+        </p>
+      )}
       {!!(
         Object.keys(a.Undated ?? {}).length ||
         Object.keys(b.Undated ?? {}).length

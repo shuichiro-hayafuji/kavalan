@@ -268,6 +268,7 @@ final class DiaryTests: XCTestCase {
     }
     XCTAssertTrue(app.staticTexts["利用済み0円 ＋ 1,200円 × 31日 ＝ 37,200円"].waitForExistence(timeout: 12))
     XCTAssertTrue(app.staticTexts["必要な手取りは3,100円増えます"].exists)
+    XCTAssertTrue(app.staticTexts["見込み入金がすべて入らない場合"].exists)
     let field = app.descendants(matching: .any)["question"]
     field.tap()
     field.typeText("1000")

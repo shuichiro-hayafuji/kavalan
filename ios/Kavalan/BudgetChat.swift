@@ -43,6 +43,10 @@ struct BudgetChat {
     }
     let Through: String
     let EstimatedIncomes: Int
+    struct CoveragePair: Decodable {
+      let Current, Proposed: Coverage
+    }
+    let WithoutIncome: CoveragePair?
     let Current, Proposed: Coverage
     let Payments: [Payment]?
   }

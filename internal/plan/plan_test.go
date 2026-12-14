@@ -478,6 +478,9 @@ func TestDailyPreviewSummary(t *testing.T) {
 	c.Welcomed = true
 	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
 	s := consult.Snapshot{Version: "v", Start: "2031-03-15", End: "2031-04-14", Anchor: 15, Opening: 400, Budgets: []consult.Budget{{ID: "a", Start: "2031-03-15", End: "2031-04-14", Category: "demo", Mode: "daily", Limit: 123, Spent: 12}}}
+	salary := int64(300)
+	s.Opening = 100
+	s.Facts = []consult.Fact{{ID: "pay", Category: "income", Date: s.Start, Yen: &salary, Confidence: "estimated"}}
 	calls := 0
 	c.http.Transport = transport(func(r *http.Request) *http.Response {
 		calls++
@@ -486,7 +489,7 @@ func TestDailyPreviewSummary(t *testing.T) {
 		}
 		buf, _ := io.ReadAll(r.Body)
 		raw := string(buf)
-		if strings.Contains(raw, "2031-03-22") || !strings.Contains(raw, "2031-04-14") || !strings.Contains(raw, "291") || !strings.Contains(raw, "Differences") {
+		if strings.Contains(raw, "2031-03-22") || !strings.Contains(raw, "2031-04-14") || !strings.Contains(raw, "179") || !strings.Contains(raw, "291") || !strings.Contains(raw, "Differences") {
 			t.Error("missing conversion or unexpected daily rows")
 		}
 		return response(200, delta(`{"Answer":"ok"}`)+done)

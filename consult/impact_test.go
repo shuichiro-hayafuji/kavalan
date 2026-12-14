@@ -44,3 +44,37 @@ func TestComparisonNoDoubleCounting(t *testing.T) {
 		t.Fatal(c.Impact, e)
 	}
 }
+
+func TestPreviewWithoutIncome(t *testing.T) {
+	s := fundingFixture()
+	s.Budgets[0].Payment = "2032-02-16"
+	s.Facts[1].Confidence = "estimated"
+	s.Facts = append(s.Facts, Fact{"bonus", "賞与", "2032-02-14", yen(2), "confirmed"})
+	before := clone(s)
+	c, err := s.Compare([]Change{{"home", yen(18)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := CoveragePair{Coverage{13, "2032-02-16"}, Coverage{8, "2032-02-16"}}
+	if alt := c.Impact.WithoutIncome; alt == nil || *alt != want || c.Impact.Proposed != (Coverage{2, "2032-03-15"}) || !reflect.DeepEqual(before, s) {
+		t.Fatal(alt, c.Impact)
+	}
+	s.Facts[0].Confidence = "confirmed"
+	c, err = s.Compare([]Change{{"home", yen(18)}})
+	if err != nil || c.Impact.WithoutIncome != nil {
+		t.Fatal(c.Impact, err)
+	}
+}
+
+func TestDailyPreviewWithoutIncome(t *testing.T) {
+	s := fundingFixture()
+	s.Budgets[0].Mode = "daily"
+	s.Budgets[0].Payment = ""
+	p, err := s.dailyPreview(DailyPreview{s.Version, "home", yen(4)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alt := p.Result.Impact.WithoutIncome; alt == nil || alt.Current != (Coverage{15, "2032-02-14"}) || alt.Proposed != (Coverage{3, "2032-03-15"}) || p.Result.Impact.Proposed != (Coverage{}) {
+		t.Fatal(alt, p.Result.Impact)
+	}
+}

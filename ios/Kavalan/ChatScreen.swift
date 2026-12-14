@@ -463,6 +463,12 @@ private struct BudgetImpact: View {
     }
     Text("最初の期限　" + impact.Current.deadline + " → " + impact.Proposed.deadline)
     Text("見込み入金 " + String(impact.EstimatedIncomes) + "件を含みます。補填前の日末残高で計算しています。").font(.caption)
+    if let alt = impact.WithoutIncome {
+      Text("見込み入金がすべて入らない場合").bold()
+      Text("追加手取り（現行 → 変更案）")
+      Text(yen(alt.Current.Total) + " → " + yen(alt.Proposed.Total)).font(.headline)
+      Text("最初の期限　" + alt.Current.deadline + " → " + alt.Proposed.deadline)
+    }
     if !(diff.Proposed.Undated ?? [:]).isEmpty || !(diff.Current.Undated ?? [:]).isEmpty {
       Text("支払日未定の予算は日末残高に含みません。")
     }

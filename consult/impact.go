@@ -6,6 +6,11 @@ type Impact struct {
 	Current, Proposed Coverage
 	Payments          []BudgetPayment
 	EstimatedIncomes  int
+	WithoutIncome     *CoveragePair
+}
+
+type CoveragePair struct {
+	Current, Proposed Coverage
 }
 
 type Coverage struct {

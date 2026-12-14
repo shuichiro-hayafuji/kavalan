@@ -233,6 +233,19 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 	s.explain(proposed.Forecast)
 	result := Comparison{Differences: s.differences(changes), Version: s.Version, Required: required, Current: current, Proposed: proposed}
 	result.Impact = s.impact(result)
+	if result.Impact.EstimatedIncomes > 0 && len(changes) > 0 {
+		// 通常の試算が終わったので、この呼び出し専用のイベントを再利用する。
+		omitEstimatedIncome(events, s.estimatedIncome(s.since(), s.End, ""))
+		a, err := s.scenario(events, nil, nil)
+		if err != nil {
+			return Comparison{}, err
+		}
+		b, err := s.scenario(events, changes, nil)
+		if err != nil {
+			return Comparison{}, err
+		}
+		result.Impact.WithoutIncome = &CoveragePair{Current: coverage(a), Proposed: coverage(b)}
+	}
 	result.Current.Funding = &FundingSummary{result.Impact.Current, result.Impact.EstimatedIncomes}
 	result.Proposed.Funding = &FundingSummary{result.Impact.Proposed, result.Impact.EstimatedIncomes}
 	return result, nil
