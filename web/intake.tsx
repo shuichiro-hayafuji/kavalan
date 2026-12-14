@@ -1,3 +1,4 @@
+import { MatchHistory } from "./match-history";
 import { Monthly } from "./monthly";
 import { Basis } from "./basis";
 import { ScheduleEditor } from "./schedule";
@@ -96,6 +97,7 @@ export function Intake({
   start: string;
   close: (changed: boolean) => void;
 }) {
+  const [showMatches, setShowMatches] = useState(false);
   const [monthly, setMonthly] = useState(false);
   const [basis, setBasis] = useState(false);
   const [schedule, setSchedule] = useState(false);
@@ -322,6 +324,12 @@ export function Intake({
       }
     });
   }
+  if (showMatches)
+    return (
+      <MatchHistory
+        close={(saved) => (saved ? close(true) : setShowMatches(false))}
+      />
+    );
   if (monthly)
     return (
       <Monthly
@@ -380,6 +388,9 @@ export function Intake({
               <h2>予定の追加・変更</h2>
               <button disabled={busy} onClick={() => setBasis(true)}>
                 基準残高を更新
+              </button>
+              <button disabled={busy} onClick={() => setShowMatches(true)}>
+                照合結果を見直す
               </button>
               <button disabled={busy} onClick={() => setMonthly(true)}>
                 月額支出を探す

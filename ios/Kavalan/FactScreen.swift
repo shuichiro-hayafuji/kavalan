@@ -5,6 +5,7 @@ struct FactScreen: View {
   @State private var basis: FactInput.Basis?
   @State private var billing = false
   @State private var recurring = false
+  @State private var showMatches = false
   @State private var showCSV = false
   @State private var balanceMode = false
   @State private var date = Date()
@@ -114,6 +115,9 @@ struct FactScreen: View {
         .sheet(isPresented: $billing, onDismiss: { Task { await load(clear: false) } }) {
           if let basis { BillingScreen(basis: basis) }
         }
+        .sheet(isPresented: $showMatches, onDismiss: { Task { await load(clear: false) } }) {
+          MatchHistory()
+        }
         .sheet(isPresented: $showCSV, onDismiss: { Task { await load(clear: false) } }) {
           if let basis { StatementScreen(basis: basis) }
         }
@@ -123,6 +127,7 @@ struct FactScreen: View {
   @ViewBuilder private var input: some View {
     Section {
       Button("明細CSVを取り込む") { showCSV = true }
+      Button("照合結果を見直す") { showMatches = true }
       HStack {
         Button("カード請求を更新") { billing = true }.frame(maxWidth: .infinity)
         Divider()

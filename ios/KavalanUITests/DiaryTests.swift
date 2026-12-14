@@ -327,6 +327,32 @@ final class DiaryTests: XCTestCase {
     app.buttons["破棄"].tap()
   }
 
+  @MainActor func testReviseMatch() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ name: String) {
+      let button = app.buttons[name]
+      waitForAction(button)
+      button.tap()
+    }
+    for name in ["入出金を入力", "明細CSVを取り込む", "固定費の照合を試す", "csvSelect2", "csvPreview"] { press(name) }
+    let same = app.descendants(matching: .any)["同じ支払い（明細のみ計上）"].firstMatch
+    XCTAssertTrue(same.waitForExistence(timeout: 10))
+    same.tap()
+    for name in ["csvPreview", "選んだ明細を反映", "完了", "照合結果を見直す", "別々に計上して試算"] { press(name) }
+    XCTAssertTrue(app.staticTexts["変更後　別の取引（両方を計上）"].waitForExistence(timeout: 8))
+    press("破棄")
+    press("別々に計上して試算")
+    press("照合の訂正を反映")
+    XCTAssertTrue(app.staticTexts["照合結果を訂正しました。"].waitForExistence(timeout: 8))
+    press("完了")
+    press("照合結果を見直す")
+    press("明細だけで試算")
+    XCTAssertTrue(app.staticTexts["変更後　同じ取引（明細のみ計上）"].waitForExistence(timeout: 8))
+    press("照合の訂正を反映")
+    press("完了")
+  }
+
   @MainActor func testStatementImport() throws {
     let app = XCUIApplication()
     app.launch()

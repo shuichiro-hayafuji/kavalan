@@ -19,6 +19,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 		start := r.URL.Path == "/v1/threads"
 		var intake any
 		switch r.URL.Path {
+		case "/v1/facts/rematch":
+			intake = &MatchChange{}
 		case "/v1/facts/monthly":
 			intake = &MonthlyInput{}
 		case "/v1/facts/monthly/review":
@@ -65,7 +67,7 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			b.dayHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/v1/basis" || r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" || r.URL.Path == "/v1/purchases" {
+		if r.URL.Path == "/v1/matches" || r.URL.Path == "/v1/basis" || r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" || r.URL.Path == "/v1/purchases" {
 			if r.Method != http.MethodGet {
 				w.Header().Set("Allow", "GET")
 				w.WriteHeader(405)
@@ -76,6 +78,16 @@ func App(resolve ResolveBook, next Next) http.Handler {
 				return
 			}
 			s := b.Snapshot()
+			if r.URL.Path == "/v1/matches" {
+				list, e := s.savedMatches()
+				if e != nil {
+					w.WriteHeader(503)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(list)
+				return
+			}
 			if r.URL.Path == "/v1/basis" {
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(s.balanceView())

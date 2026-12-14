@@ -64,6 +64,10 @@ func (s *Snapshot) reconcile(choices []Decision) ([]Pair, error) {
 }
 
 func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([]Pair, error) {
+	return s.resolvePairs(choices, touched, nil)
+}
+
+func (s *Snapshot) resolvePairs(choices []Decision, touched map[string]bool, visit func(Pair, bool)) ([]Pair, error) {
 	type key struct{ csv, scheduled string }
 	type payment struct {
 		date string
@@ -178,6 +182,9 @@ func (s *Snapshot) reconcileRows(choices []Decision, touched map[string]bool) ([
 				}
 				unresolved = append(unresolved, Pair{f, bill, s.Evidence[f.ID].Source, canLink})
 				continue
+			}
+			if visit != nil {
+				visit(Pair{f, bill, s.Evidence[f.ID].Source, canLink}, same)
 			}
 			decisions[id] = same
 			if !same {
