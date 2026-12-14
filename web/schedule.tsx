@@ -1,0 +1,649 @@
+import { useEffect, useState } from "react";
+import { post, final, date, yen, type Report } from "./api";
+import { useMatching, type Pair } from "./reconcile";
+
+type Rule = {
+  ID: string;
+  Category: string;
+  First: string;
+  Last: string;
+  Card: string;
+  Every: number;
+  MonthsLater: number;
+  PaymentDay: number;
+  Yen: number;
+  ByMonth: Record<string, number> | null;
+  Exceptions: Record<
+    string,
+    { Skip: boolean; Payment: string; Yen: number | null }
+  > | null;
+};
+type Bill = {
+  Card: string;
+  Payment: string;
+  Amount: number;
+  Confirmed: boolean;
+  Included: Record<string, number> | null;
+};
+type Line = {
+  Key: string;
+  Category: string;
+  Card: string;
+  Use: string;
+  Payment: string;
+  Yen: number;
+  Remaining: number;
+  Covered: number;
+  Review: boolean;
+};
+type Data = {
+  Version: string;
+  Rules: Rule[] | null;
+  Bills: Bill[] | null;
+  Lines: Line[] | null;
+};
+type Review = {
+  ID: string;
+  Version: string;
+  Pairs: Pair[] | null;
+  Schedule: { Lines: Line[] | null };
+  Before: Report;
+  After: Report;
+  BillDifferences: { Card: string; Month: string; Delta: number }[] | null;
+};
+const blankRule = (): Rule => ({
+  ID: crypto.randomUUID(),
+  Category: "",
+  First: "2032-03-15",
+  Last: "",
+  Card: "",
+  Every: 1,
+  MonthsLater: 0,
+  PaymentDay: 0,
+  Yen: 0,
+  ByMonth: null,
+  Exceptions: null,
+});
+const blankBill = (): Bill => ({
+  Card: "",
+  Payment: "2032-04-10",
+  Amount: Number.NaN,
+  Confirmed: false,
+  Included: null,
+});
+const month = (s: string) => s.slice(0, 7);
+function RuleForm({ r, update }: { r: Rule; update: (r: Rule) => void }) {
+  const [key, setKey] = useState(month(r.First));
+  const change = (fields: Partial<Rule>) => update({ ...r, ...fields });
+  const ex = r.Exceptions?.[key] ?? { Skip: false, Payment: "", Yen: null };
+  const exception = (v: typeof ex) => {
+    const next = { ...r.Exceptions };
+    if (!v.Skip && !v.Payment && v.Yen === null) delete next[key];
+    else next[key] = v;
+    change({ Exceptions: next });
+  };
+  return (
+    <>
+      <label>
+        費目
+        <input
+          value={r.Category}
+          placeholder="例　定期券"
+          onChange={(e) => change({ Category: e.target.value })}
+        />
+      </label>
+      <label>
+        通常額（入金は正、出金は負）
+        <input
+          type="number"
+          value={r.Yen || ""}
+          onChange={(e) => change({ Yen: Number(e.target.value) })}
+        />
+      </label>
+      <label>
+        初回利用日
+        <input
+          type="date"
+          value={r.First}
+          onChange={(e) => {
+            change({ First: e.target.value });
+            setKey(month(e.target.value));
+          }}
+        />
+      </label>
+      <label>
+        何か月ごと
+        <input
+          type="number"
+          min="1"
+          max="120"
+          value={r.Every || ""}
+          onChange={(e) => change({ Every: Number(e.target.value) })}
+        />
+      </label>
+      <label>
+        最終利用日（継続なら空欄）
+        <input
+          type="date"
+          value={r.Last}
+          onChange={(e) => change({ Last: e.target.value })}
+        />
+      </label>
+      <label>
+        カード名（口座なら空欄）
+        <input
+          value={r.Card}
+          onChange={(e) =>
+            change({
+              Card: e.target.value,
+              MonthsLater: e.target.value ? (r.Card ? r.MonthsLater : 1) : 0,
+              PaymentDay: e.target.value ? r.PaymentDay || 10 : 0,
+            })
+          }
+        />
+      </label>
+      {r.Card && (
+        <>
+          <label>
+            何か月後に引き落とすか
+            <input
+              type="number"
+              min="0"
+              max="12"
+              value={r.MonthsLater}
+              onChange={(e) => change({ MonthsLater: Number(e.target.value) })}
+            />
+          </label>
+          <label>
+            引落日（1〜31）
+            <input
+              type="number"
+              value={r.PaymentDay || ""}
+              onChange={(e) => change({ PaymentDay: Number(e.target.value) })}
+            />
+          </label>
+        </>
+      )}
+      <details>
+        <summary>毎年、特定の月だけ金額を変える</summary>
+        <p>通常額に戻す月は空欄にします。</p>
+        {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+          <label key={m}>
+            {m}月
+            <input
+              type="number"
+              value={r.ByMonth?.[m] ?? ""}
+              onChange={(e) => {
+                const map = { ...r.ByMonth };
+                if (e.target.value) map[m] = Number(e.target.value);
+                else delete map[m];
+                change({ ByMonth: map });
+              }}
+            />
+          </label>
+        ))}
+      </details>
+      <details>
+        <summary>今回だけ休止・支払日や金額を変更</summary>
+        {Object.keys(r.Exceptions ?? {}).map((k) => (
+          <button key={k} onClick={() => setKey(k)}>
+            {k}
+          </button>
+        ))}
+        <label>
+          利用年月
+          <input
+            type="month"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+          />
+        </label>
+        <fieldset disabled={!key}>
+          <label>
+            <input
+              type="checkbox"
+              checked={ex.Skip}
+              onChange={(e) =>
+                exception({ Skip: e.target.checked, Payment: "", Yen: null })
+              }
+            />
+            この回は利用しない
+          </label>
+          {!ex.Skip && (
+            <>
+              <label>
+                変更後の支払日
+                <input
+                  type="date"
+                  value={ex.Payment}
+                  onChange={(e) =>
+                    exception({ ...ex, Payment: e.target.value })
+                  }
+                />
+              </label>
+              <label>
+                変更後の金額
+                <input
+                  type="number"
+                  value={ex.Yen ?? ""}
+                  onChange={(e) =>
+                    exception({
+                      ...ex,
+                      Yen: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                />
+              </label>
+            </>
+          )}
+        </fieldset>
+      </details>
+    </>
+  );
+}
+
+function BillForm({
+  b,
+  update,
+  data,
+  editing,
+}: {
+  b: Bill;
+  update: (b: Bill) => void;
+  data: Data;
+  editing: boolean;
+}) {
+  const change = (v: Partial<Bill>) => update({ ...b, ...v });
+  const lines =
+    data.Lines?.filter(
+      (l) => l.Card && l.Card === b.Card && l.Use <= b.Payment,
+    ) ?? [];
+  return (
+    <>
+      <label>
+        カード名
+        <input
+          disabled={editing}
+          value={b.Card}
+          onChange={(e) => change({ Card: e.target.value, Included: null })}
+        />
+      </label>
+      <label>
+        引落日
+        <input
+          type="date"
+          value={b.Payment}
+          onChange={(e) => change({ Payment: e.target.value })}
+        />
+      </label>
+      <label>
+        請求総額（0円以上）
+        <input
+          type="number"
+          min="0"
+          value={Number.isNaN(b.Amount) ? "" : b.Amount}
+          onChange={(e) => change({ Amount: e.target.valueAsNumber })}
+        />
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={b.Confirmed}
+          onChange={(e) => change({ Confirmed: e.target.checked })}
+        />
+        請求額は確定済み
+      </label>
+      {!!lines.length && (
+        <>
+          <h2>請求に含まれる金額</h2>
+          <p>
+            含まれない場合は0を入力します。同月の内訳が空欄なら、未確認の残額を試算から外します。
+          </p>
+          {lines.map((l) => (
+            <label key={l.Key}>
+              {l.Use}　{l.Category}（{yen(-l.Yen)}）
+              <input
+                type="number"
+                min="0"
+                max={-l.Yen}
+                placeholder="未確認"
+                value={b.Included?.[l.Key] ?? ""}
+                onChange={(e) => {
+                  const map = { ...b.Included };
+                  if (e.target.value) map[l.Key] = Number(e.target.value);
+                  else delete map[l.Key];
+                  change({ Included: map });
+                }}
+              />
+            </label>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+export function ScheduleEditor({
+  close,
+}: {
+  close: (changed: boolean) => void;
+}) {
+  const [data, setData] = useState<Data>();
+  const [draft, setDraft] = useState<Rule | Bill>();
+  const [original, setOriginal] = useState<Bill>();
+  const [review, setReview] = useState<Review>();
+  const [op, setOp] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const match = useMatching();
+  useEffect(() => {
+    fetch("/v1/schedule")
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then(setData)
+      .catch(() =>
+        setError(
+          "登録済みの予定を取得できませんでした。入力画面から開き直してください。",
+        ),
+      );
+  }, []);
+  const edit = (d?: Rule | Bill) => {
+    setDraft(d);
+    match.reset();
+    setError("");
+  };
+  const run = async (action: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      const status = e instanceof Error ? e.message : "";
+      if (status === "409" || status === "422") setOp("");
+      setError(
+        status === "409"
+          ? "データが更新されました。入力画面から開き直してください。"
+          : status === "422"
+            ? "日付、金額、間隔、請求内訳を確認してください。"
+            : "通信に失敗しました。再試行してください。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const preview = () =>
+    run(async () => {
+      if (!data || !draft) return;
+      const amounts =
+        "ID" in draft
+          ? [
+              draft.Yen,
+              ...Object.values(draft.ByMonth ?? {}),
+              ...Object.values(draft.Exceptions ?? {}).map((e) => e.Yen ?? 0),
+            ]
+          : [draft.Amount, ...Object.values(draft.Included ?? {})];
+      if (!amounts.every(Number.isSafeInteger)) {
+        setError("金額は円単位の整数で入力してください。");
+        return;
+      }
+      if ("ID" in draft) {
+        if (
+          !draft.Category.trim() ||
+          !draft.First ||
+          !draft.Yen ||
+          draft.Card.trim() !== draft.Card ||
+          (draft.Card && draft.Yen > 0)
+        ) {
+          setError(
+            "費目、初回利用日、金額を確認してください。カード利用は負の金額です。",
+          );
+          return;
+        }
+      } else {
+        if (original && month(original.Payment) !== month(draft.Payment)) {
+          setError("登録済みの請求は同じ月の中で変更してください。");
+          return;
+        }
+        if (
+          !original &&
+          data.Bills?.some(
+            (b) =>
+              b.Card === draft.Card &&
+              month(b.Payment) === month(draft.Payment),
+          )
+        ) {
+          setError("この月の請求は登録済みです。一覧から編集してください。");
+          return;
+        }
+        if (
+          !draft.Card.trim() ||
+          draft.Card.trim() !== draft.Card ||
+          !draft.Payment
+        ) {
+          setError("カード名と引落日を確認してください。");
+          return;
+        }
+      }
+      const r = await post<Review>("facts/schedule", {
+        Version: data.Version,
+        Decisions: match.choices,
+        ...("ID" in draft ? { Rules: [draft] } : { Bills: [draft] }),
+      });
+      if (r.Pairs?.length) {
+        match.reset(r.Pairs);
+        return;
+      }
+      if (!r.ID) {
+        setError("変更はありません。");
+        return;
+      }
+      setReview(r);
+    });
+  const discard = async () => {
+    if (review) await post("facts/discard", { ID: review.ID });
+    setReview(undefined);
+  };
+  const confirm = () =>
+    run(async () => {
+      if (!review) return;
+      const id = op || crypto.randomUUID();
+      setOp(id);
+      await post("facts/confirm", {
+        ID: review.ID,
+        Version: review.Version,
+        OperationID: id,
+      });
+      close(true);
+    });
+  const lines = review?.Schedule.Lines?.filter(
+    (l) =>
+      draft &&
+      ("ID" in draft
+        ? l.Key.startsWith(draft.ID + "/")
+        : l.Card === draft.Card),
+  );
+  return (
+    <main className="intake">
+      <header>
+        <div>
+          <small>KAVALAN　/　DEMO</small>
+          <h1>繰り返し・カード請求</h1>
+        </div>
+        <button
+          disabled={busy || !!op}
+          onClick={() =>
+            run(async () => {
+              await discard();
+              close(false);
+            })
+          }
+        >
+          入力に戻る
+        </button>
+      </header>
+      <div className="context">2032年3月15日〜9月14日　・　架空データ専用</div>
+      <section
+        key={review?.ID || (match.active ? "match" : draft ? "edit" : "list")}
+      >
+        {match.view(busy || !!review)}
+        {!data ? (
+          <p>{error ? "読み込み失敗" : "読み込み中…"}</p>
+        ) : review ? (
+          <>
+            <article>
+              <h2>反映前の確認</h2>
+              {draft &&
+                ("ID" in draft ? (
+                  <p>
+                    {draft.Category}　{draft.Every}か月ごと　{yen(draft.Yen)}
+                    <br />
+                    {draft.First}から{draft.Last ? draft.Last + "まで" : "継続"}
+                  </p>
+                ) : (
+                  <p>
+                    {draft.Card}　{draft.Payment}　{yen(draft.Amount)}（
+                    {draft.Confirmed ? "確定" : "見込み"}）
+                  </p>
+                ))}
+              {lines?.some((l) => l.Review) && (
+                <p role="alert">
+                  請求の内訳に未確認の金額があります。該当する残額を除いて計算しています。
+                </p>
+              )}
+              {review.BillDifferences?.map((d) => (
+                <p key={d.Month}>
+                  {d.Card}　{d.Month}の請求額の増減　{yen(d.Delta)}
+                </p>
+              ))}
+              <table>
+                <thead>
+                  <tr>
+                    <th>残高</th>
+                    <th>反映前</th>
+                    <th>反映後</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {review.After.Forecast.Periods.map((p) => (
+                    <tr key={p.End}>
+                      <th>{date(p.End)}</th>
+                      <td>{final(review.Before, p.End)}</td>
+                      <td>{final(review.After, p.End)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </article>
+            <article>
+              <h2>利用日と支払日</h2>
+              {!lines?.length && <p>該当する繰り返し予定はありません。</p>}
+              {lines?.map((l) => (
+                <p key={l.Key}>
+                  <b>
+                    {l.Category}　{yen(l.Yen)}
+                  </b>
+                  <br />
+                  {l.Use} 利用 → {l.Payment} 決済
+                  <br />
+                  {l.Card && (
+                    <>
+                      請求内 {yen(l.Covered)}　残額 {yen(l.Remaining)}
+                    </>
+                  )}
+                  {l.Review && <strong>　要確認・残額は試算対象外</strong>}
+                </p>
+              ))}
+            </article>
+          </>
+        ) : draft ? (
+          <article>
+            <h2>{"ID" in draft ? "繰り返し予定" : "カード請求"}</h2>
+            <fieldset disabled={busy}>
+              {"ID" in draft ? (
+                <RuleForm r={draft} update={edit} />
+              ) : (
+                <BillForm
+                  b={draft}
+                  update={edit}
+                  data={data}
+                  editing={!!original}
+                />
+              )}
+            </fieldset>
+          </article>
+        ) : (
+          <>
+            <article>
+              <h2>繰り返し予定</h2>
+              <p>定期券や毎月の支払い、収入を登録します。</p>
+              {data.Rules?.map((r) => (
+                <p key={r.ID}>
+                  <button onClick={() => edit(r)}>
+                    {r.Category}　{yen(r.Yen)}　{r.Every}か月ごと
+                  </button>
+                </p>
+              ))}
+              <button onClick={() => edit(blankRule())}>予定を追加</button>
+            </article>
+            <article>
+              <h2>カード請求</h2>
+              <p>登録済みの請求を選ぶと、内訳や確度を変更できます。</p>
+              {data.Bills?.map((b) => (
+                <p key={b.Card + b.Payment}>
+                  <button
+                    onClick={() => {
+                      setOriginal(b);
+                      edit(b);
+                    }}
+                  >
+                    {b.Card}　{b.Payment}　{yen(b.Amount)}　
+                    {b.Confirmed ? "確定" : "見込み"}
+                  </button>
+                </p>
+              ))}
+              <button
+                onClick={() => {
+                  setOriginal(undefined);
+                  edit(blankBill());
+                }}
+              >
+                請求を追加
+              </button>
+            </article>
+          </>
+        )}
+      </section>
+      <footer>
+        {error && <p role="alert">{error}</p>}
+        {review ? (
+          <>
+            <button className="primary" disabled={busy} onClick={confirm}>
+              {op ? "反映結果を確認" : "変更を反映"}
+            </button>
+            <button disabled={busy || !!op} onClick={() => run(discard)}>
+              訂正する
+            </button>
+          </>
+        ) : (
+          draft && (
+            <>
+              <button
+                className="primary"
+                disabled={busy || match.incomplete}
+                onClick={preview}
+              >
+                反映結果を確認
+              </button>
+              <button disabled={busy} onClick={() => edit()}>
+                一覧へ戻る
+              </button>
+            </>
+          )
+        )}
+      </footer>
+    </main>
+  );
+}

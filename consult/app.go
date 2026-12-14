@@ -43,7 +43,7 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			w.WriteHeader(503)
 			return
 		}
-		if r.URL.Path == "/v1/cashflow" {
+		if r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" {
 			if r.Method != http.MethodGet {
 				w.Header().Set("Allow", "GET")
 				w.WriteHeader(405)
@@ -53,7 +53,22 @@ func App(resolve ResolveBook, next Next) http.Handler {
 				w.WriteHeader(400)
 				return
 			}
-			overview, e := b.Snapshot().Cashflow()
+			s := b.Snapshot()
+			if r.URL.Path == "/v1/schedule" {
+				plan, e := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+				if e != nil {
+					w.WriteHeader(503)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(struct {
+					Version string
+					ScheduleData
+					Lines []Allocation
+				}{s.Version, s.Schedule, plan.Lines})
+				return
+			}
+			overview, e := s.Cashflow()
 			if e != nil {
 				w.WriteHeader(503)
 				return

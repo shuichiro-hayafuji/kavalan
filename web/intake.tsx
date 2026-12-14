@@ -1,3 +1,4 @@
+import { ScheduleEditor } from "./schedule";
 import { useMatching, type Pair } from "./reconcile";
 import { useState, useRef } from "react";
 import { post, final, date, type Report, yen } from "./api";
@@ -76,6 +77,7 @@ const problem = (e: unknown) => {
 };
 
 export function Intake({ close }: { close: (changed: boolean) => void }) {
+  const [schedule, setSchedule] = useState(false);
   const match = useMatching();
   const [text, setText] = useState("");
   const [options, setOptions] = useState<{
@@ -266,6 +268,12 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
       }
     });
   }
+  if (schedule)
+    return (
+      <ScheduleEditor
+        close={(changed) => (changed ? close(true) : setSchedule(false))}
+      />
+    );
   return (
     <main className="intake">
       <header>
@@ -306,6 +314,9 @@ export function Intake({ close }: { close: (changed: boolean) => void }) {
           <>
             <article className="manual">
               <h2>予定の追加・変更</h2>
+              <button disabled={busy} onClick={() => setSchedule(true)}>
+                繰り返し・カード請求を管理
+              </button>
               <p>
                 2032年の架空の予定を1件ずつ入力してください。デモでは次の書き方に対応しています。
               </p>
