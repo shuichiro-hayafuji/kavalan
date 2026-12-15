@@ -48,10 +48,11 @@ type session struct {
 	expires                              time.Time
 }
 type Connection struct {
-	mu   sync.Mutex
-	http *http.Client
-	keys oidc.KeySet
-	path string
+	simulated bool
+	mu        sync.Mutex
+	http      *http.Client
+	keys      oidc.KeySet
+	path      string
 	registration
 	active  *session
 	pending *attempt

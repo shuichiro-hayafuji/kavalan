@@ -3,6 +3,12 @@ import Foundation
 @main struct BudgetCheck {
   static func main() async throws {
     guard CommandLine.arguments.contains("--demo") else { return }
+    let external = try JSONDecoder().decode(BudgetChat.Reply.self, from: Data(
+      #"{"Text":"回答","Version":"v","Revision":1,"Disclosure":{"Route":"chatgpt","Calls":2,"Previous":1,"Results":1}}"#.utf8))
+    precondition(external.disclosureText == "ChatGPTに質問を送信しました。通信は2回、送信した会話履歴は1往復分、照会・試算結果は1件です。")
+    let legacy = try JSONDecoder().decode(BudgetChat.Reply.self, from: Data(
+      #"{"Text":"回答","Version":"v","Revision":1}"#.utf8))
+    precondition(legacy.disclosureText.contains("確認できません"))
     let initial = try await Cash.load()
     precondition(initial.Version == "demo")
     let room = try await BudgetChat().ask("食費を維持して、交際費は副業なしでいくら使える？")

@@ -237,6 +237,21 @@ struct BudgetChat {
     let DraftChoices: [String]?
     let SpendingChoices: [String]?
     let BudgetPairs: [BudgetPair]?
+    struct ChatDisclosure: Decodable {
+      let Route: String
+      let Calls, Previous, Results: Int
+    }
+    let Disclosure: ChatDisclosure?
+    var disclosureText: String {
+      guard let info = Disclosure else { return "この回答の外部AIへの送信状況は確認できません。" }
+      switch info.Route {
+      case "local": return "今回はアプリ内で処理しました。外部AIへの送信はありません。"
+      case "demo": return "ローカルの模擬応答です。外部AIへの送信はありません。"
+      case "chatgpt":
+        return "ChatGPTに質問を送信しました。通信は\(info.Calls)回、送信した会話履歴は\(info.Previous)往復分、照会・試算結果は\(info.Results)件です。"
+      default: return "この回答の外部AIへの送信状況は確認できません。"
+      }
+    }
     let LocalPreview: Bool?
     let PairPrompt: String?
     let CardPrompt: String?

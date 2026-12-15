@@ -64,6 +64,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	Disclosure    *ChatDisclosure `json:",omitempty"`
 	increaseDays  *increaseDates
 	holdWait      *holdSelection
 	increaseLocal bool

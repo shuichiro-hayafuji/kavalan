@@ -241,12 +241,15 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 			defer cancel()
+			var reply Reply
+			var disclosure ChatDisclosure
+			observed := disclosure.observe(next)
 			if message.ThreadID == "" {
 				if message.Revision != 0 {
 					w.WriteHeader(400)
 					return
 				}
-				result, err = s.Discuss(ctx, message.Question, next)
+				reply, err = s.Discuss(ctx, message.Question, observed)
 			} else {
 				if resolve == nil || len(message.ThreadID) > 128 {
 					w.WriteHeader(400)
@@ -257,7 +260,7 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 					w.WriteHeader(404)
 					return
 				}
-				result, err = thread.Discuss(ctx, s, message.Revision, message.Question, next)
+				reply, err = thread.Discuss(ctx, s, message.Revision, message.Question, observed)
 			}
 			switch {
 			case errors.Is(err, ErrUnauthorized):
@@ -278,6 +281,11 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 				w.WriteHeader(502)
 				return
 			}
+			reply.Disclosure = &disclosure
+			if reply.Sources == nil {
+				reply.Sources = []Source{}
+			}
+			result = reply
 		} else if funding {
 			var simulation FundingResult
 			simulation, err = s.funding(f.FundingRequest, f.DistinctTrial)

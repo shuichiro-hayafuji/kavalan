@@ -33,7 +33,7 @@ func UIConnection(t *testing.T, facts bool, answer func(string) string) *Connect
 		stream := fmt.Sprintf("data: {\"type\":\"response.output_text.delta\",\"delta\":%s}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n", data)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewBufferString(stream)), Header: http.Header{}}, nil
 	})}
-	return &Connection{registration: registration{Welcomed: true}, http: client, active: &session{
+	return &Connection{simulated: true, registration: registration{Welcomed: true}, http: client, active: &session{
 		browser: random(), token: "test", model: "test", expires: time.Now().Add(time.Hour),
 		sim: simulator{code: digest("01234567"), scope: scope, attempts: 5, until: time.Now().Add(10 * time.Minute)},
 	}}

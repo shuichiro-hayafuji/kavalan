@@ -211,13 +211,10 @@ struct ChatScreen: View {
   @ViewBuilder private func response(_ r: BudgetChat.Reply, current: Bool, lineID: UUID)
     -> some View
   {
-    if let sources = r.Sources, let count = r.PreviousCount {
+    if let sources = r.Sources {
       DisclosureGroup("照会と試算（\(sources.count)件）") {
         VStack(alignment: .leading, spacing: 10) {
-          Text(
-            r.LocalPreview == true
-              ? "今回はアプリ内で処理しました。外部AIへの送信はありません。" : "ローカルの模擬応答です。外部AIへの送信はありません。")
-          if count > 0 { Text("過去の会話を\(count)往復分含みます。") }
+          Text(r.disclosureText)
           ForEach(sources.indices, id: \.self) { i in
             let source = sources[i]
             VStack(alignment: .leading, spacing: 2) {

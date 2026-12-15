@@ -125,6 +125,13 @@ type browserKey struct{}
 
 func (c *Connection) Next(ctx context.Context, t consult.Turn) (string, error) {
 	raw, err := c.infer(ctx, t)
+	if err == nil {
+		if c.simulated {
+			consult.ReportChatRoute(ctx, "demo")
+		} else {
+			consult.ReportChatRoute(ctx, "chatgpt")
+		}
+	}
 	switch err {
 	case errSession:
 		return "", consult.ErrUnauthorized

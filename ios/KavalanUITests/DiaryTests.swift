@@ -1050,6 +1050,9 @@ final class DiaryTests: XCTestCase {
       let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
       XCTAssertTrue(answer.waitForExistence(timeout: 10), text)
     }
+    reach(app.buttons["照会と試算（1件）"].firstMatch, in: app)
+    XCTAssertTrue(app.staticTexts["今回はアプリ内で処理しました。外部AIへの送信はありません。"].waitForExistence(timeout: 5))
+    reach(app.buttons["照会と試算（1件）"].firstMatch, in: app)
     reach(app.buttons["Videoの次の増額はいつ？"], in: app)
     XCTAssertTrue(app.buttons["次に増額する支出は？"].firstMatch.waitForExistence(timeout: 10))
     reach(app.buttons["増額の支払日までに副業はいくら必要？"].firstMatch, in: app)
@@ -2443,6 +2446,8 @@ final class DiaryTests: XCTestCase {
     pair(app, input: false)
     reach(app.buttons["食費は1日いくら使える？"], in: app, back: true)
     XCTAssertTrue(app.staticTexts["食費の確認を受け付けました。"].waitForExistence(timeout: 10))
+    reach(app.buttons["照会と試算（0件）"], in: app)
+    XCTAssertTrue(app.staticTexts["ローカルの模擬応答です。外部AIへの送信はありません。"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 

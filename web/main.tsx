@@ -112,7 +112,7 @@ type Reply = {
   Spending?: Spending[];
   DraftChoices?: string[];
   SpendingChoices?: string[];
-  LocalPreview?: boolean;
+  Disclosure?: { Route: string; Calls: number; Previous: number; Results: number };
   PairPrompt?: string;
   CardPrompt?: "date" | "yen";
   PreviousCount: number;
@@ -136,7 +136,6 @@ type Message = {
   user?: boolean;
   text: string;
   reply?: Reply;
-  connected?: boolean;
 };
 type Budget = { Category: string; Limit: number; Spent: number };
 type Token = {
@@ -533,7 +532,6 @@ function App() {
         {
           text: reply.Text,
           reply,
-          connected: plan.enabled && !reply.LocalPreview,
         },
       ]);
     } catch (e) {
@@ -1005,7 +1003,7 @@ function App() {
             未確認分を別払いにして見込み入金も除くと副業はいくら必要？ ↗
           </button>
         )}
-        {messages.map(({ user, text, reply, connected, saved }, i) => (
+        {messages.map(({ user, text, reply, saved }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
             {!!reply?.BudgetChecks?.length && <ChatBudgetChecks checks={reply.BudgetChecks} />}
             <p style={{ whiteSpace: "pre-line" }}>{text}</p>
@@ -1014,16 +1012,13 @@ function App() {
               <details className="consult-sources">
                 <summary>照会と試算（{reply.Sources.length}件）</summary>
                 <p>
-                  {reply.LocalPreview
+                  {reply.Disclosure?.Route === "local"
                     ? "今回はアプリ内で処理しました。外部AIへの送信はありません。"
-                    : connected
-                      ? "ChatGPTに質問と照会条件を送りました。"
-                      : "ローカルの模擬応答です。外部AIへの送信はありません。"}
-                  {reply.PreviousCount > 0 &&
-                    ` 過去の会話を${reply.PreviousCount}往復分含みます。`}
-                  {connected &&
-                    reply.Sources.length > 0 &&
-                    " 次の操作と結果も送りました。"}
+                    : reply.Disclosure?.Route === "demo"
+                      ? "ローカルの模擬応答です。外部AIへの送信はありません。"
+                      : reply.Disclosure?.Route === "chatgpt"
+                        ? `ChatGPTに質問を送信しました。通信は${reply.Disclosure.Calls}回、送信した会話履歴は${reply.Disclosure.Previous}往復分、照会・試算結果は${reply.Disclosure.Results}件です。`
+                        : "この回答の外部AIへの送信状況は確認できません。"}
                 </p>
                 <ol>
                   {reply.Sources.map((source, j) => (

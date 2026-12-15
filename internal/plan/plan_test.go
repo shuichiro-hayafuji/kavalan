@@ -1014,7 +1014,7 @@ func TestModelIncreaseFunding(t *testing.T) {
 	}, c.Next))
 	w := visit(h, "/v1/consult/chat", "local", `{"Question":"次の増額の引落までに必要な手取りと4月11日に副業で35円入る場合の残りは？"}`)
 	var r consult.Reply
-	if w.Code != 200 || calls != 4 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Sources) != 3 || !strings.Contains(r.Sources[1].Detail, "60円") || !strings.Contains(r.Sources[2].Detail, "35円") || !strings.Contains(r.Sources[2].Detail, "25円") || len(r.Funding) != 1 || r.Funding[0].Current.Total != 25 || r.TrialIncome == nil || len(r.Proposals) > 0 || book.Snapshot().Version != saved.Version || !strings.Contains(r.Text, "暫定") {
+	if w.Code != 200 || calls != 4 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Disclosure == nil || r.Disclosure.Route != "chatgpt" || r.Disclosure.Calls != 4 || r.Disclosure.Results != 3 || len(r.Sources) != 3 || !strings.Contains(r.Sources[1].Detail, "60円") || !strings.Contains(r.Sources[2].Detail, "35円") || !strings.Contains(r.Sources[2].Detail, "25円") || len(r.Funding) != 1 || r.Funding[0].Current.Total != 25 || r.TrialIncome == nil || len(r.Proposals) > 0 || book.Snapshot().Version != saved.Version || !strings.Contains(r.Text, "暫定") {
 		t.Fatal(w.Code, calls, w.Body.String())
 	}
 }

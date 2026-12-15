@@ -59,7 +59,8 @@ func operation(key string, v any) (string, error) {
 	return string(b), err
 }
 
-func simulate(_ context.Context, t consult.Turn) (string, error) {
+func simulate(ctx context.Context, t consult.Turn) (string, error) {
+	consult.ReportChatRoute(ctx, "demo")
 	t.Question = narrow(t.Question)
 	if relativeYear.MatchString(t.Question) {
 		return operation("Answer", errSpecifyYear.Error())
