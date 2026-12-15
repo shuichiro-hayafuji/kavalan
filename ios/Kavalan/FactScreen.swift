@@ -149,24 +149,7 @@ struct FactScreen: View {
         .accessibilityIdentifier("explanation")
       Text("年は予測期間内で一つに決まる場合だけ補います。「候補を作る」は外部AIに送信しません。").font(.footnote)
     }
-    if supportsAI {
-      Section("ChatGPTで入力を支援") {
-        Text("AIに送信すると、入力欄の説明文をOpenAIに渡します。ChatGPTの契約枠を使います。架空データだけでお試しください。").font(.footnote)
-        if let grant {
-          Button("説明文をAIに送信して候補を作る") { Task { await extract(grant: grant) } }
-            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          Text("「継続予定を管理」でも説明文を送信できます。").font(.footnote)
-          Button("コードを入れ直す") {
-            self.grant = nil
-            warning = ""
-          }
-        } else {
-          Text("同じMacのブラウザで「iPhoneシミュレータと接続」を開き、入力支援用のコードを発行してください。接続は15分間有効です。").font(.footnote)
-          SecureField("8桁の入力支援用コード", text: $code).keyboardType(.numberPad)
-          Button("入力支援に接続") { Task { await connect() } }.disabled(code.count != 8)
-        }
-      }
-    }
+    aiSupport(nil)
     Section("例を入力欄に入れる") {
       ForEach(
         [
@@ -204,6 +187,33 @@ struct FactScreen: View {
       }
     }
   }
+  @ViewBuilder private func aiSupport(_ balanceBasis: FactInput.Basis?) {
+    if supportsAI {
+      Section("ChatGPTで入力を支援") {
+        Text("送信を選ぶと、この欄の説明文だけをOpenAIに渡します。ChatGPTの契約枠を使います。口座番号や氏名を含めず、架空データでお試しください。").font(
+          .footnote)
+        if let grant {
+          if let balanceBasis {
+            Button("説明文をAIに送信して残高の候補を作る") {
+              Task { await suggestBalance(balanceBasis, grant: grant) }
+            }.disabled(!hasNote)
+          } else {
+            Button("説明文をAIに送信して候補を作る") { Task { await extract(grant: grant) } }
+              .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Text("「継続予定を管理」でも説明文を送信できます。").font(.footnote)
+          }
+          Button("コードを入れ直す") {
+            self.grant = nil
+            warning = ""
+          }
+        } else {
+          Text("同じMacのブラウザで「iPhoneシミュレータと接続」を開き、入力支援用のコードを発行してください。接続は15分間有効です。").font(.footnote)
+          SecureField("8桁の入力支援用コード", text: $code).keyboardType(.numberPad)
+          Button("入力支援に接続") { Task { await connect() } }.disabled(code.count != 8)
+        }
+      }
+    }
+  }
   @ViewBuilder private func balanceEditor(_ b: FactInput.Basis) -> some View {
     Section("現在の基準") {
       Text(b.Balance.AsOf + "　" + yen(b.Balance.Yen))
@@ -215,7 +225,7 @@ struct FactScreen: View {
           suggestion = nil
           warning = ""
         }
-      Text("日本時間で残高1件と取得元を入力してください。外部AIには送りません。").font(.footnote)
+      Text("日本時間で残高1件と取得元を入力してください。「残高の候補を作る」は外部AIに送信しません。").font(.footnote)
       Button("残高の候補を作る") { Task { await suggestBalance(b) } }.disabled(!hasNote)
       if let suggestion {
         Text("未反映　" + suggestion.AsOf + "　" + yen(suggestion.Yen) + "　" + suggestion.Source)
@@ -239,6 +249,7 @@ struct FactScreen: View {
         }
       }
     }
+    aiSupport(b)
     Section("新しい基準") {
       DatePicker("基準日時（日本時間）", selection: $date, displayedComponents: [.date, .hourAndMinute])
         .environment(\.timeZone, FactInput.jst)
@@ -261,14 +272,15 @@ struct FactScreen: View {
       }
     }
   }
-  private func suggestBalance(_ b: FactInput.Basis) async {
+  private func suggestBalance(_ b: FactInput.Basis, grant: BudgetChat.Grant? = nil) async {
     guard !busy else { return }
     busy = true
     defer { busy = false }
     warning = ""
     suggestion = nil
     do {
-      suggestion = try await FactInput.balanceCandidate(balanceNote, version: b.Version)
+      suggestion = try await FactInput.balanceCandidate(
+        balanceNote, version: b.Version, grant: grant)
     } catch let e as API.Issue {
       warning = e.localizedDescription
       stale = e.conflict

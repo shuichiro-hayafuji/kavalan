@@ -49,7 +49,7 @@ func (c *Connection) Wrap(next http.Handler) http.Handler {
 			reply(status{})
 			return
 		}
-		if (r.URL.Path == "/v1/consult/chat" || r.URL.Path == "/v1/facts/extract" || r.URL.Path == "/v1/facts/recurring-extract" || r.URL.Path == "/v1/day/extract" || r.URL.Path == "/v1/day/task-extract") && (r.Header.Get("X-Kavalan-Plan") == "chatgpt") != (c != nil) {
+		if (scopeOf(r.URL.Path) != "" || r.URL.Path == "/v1/day/extract" || r.URL.Path == "/v1/day/task-extract") && (r.Header.Get("X-Kavalan-Plan") == "chatgpt") != (c != nil) {
 			w.WriteHeader(409)
 			return
 		}
@@ -142,7 +142,7 @@ func (c *Connection) Wrap(next http.Handler) http.Handler {
 			e := c.signout(timeout, browser)
 			setBrowser(w, "")
 			reply(map[string]bool{"Revoked": e == nil})
-		case "POST /v1/consult/chat", "POST /v1/facts/extract", "POST /v1/facts/recurring-extract", "POST /v1/day/extract", "POST /v1/day/task-extract":
+		case "POST /v1/consult/chat", "POST /v1/facts/extract", "POST /v1/facts/recurring-extract", "POST /v1/facts/balance-extract", "POST /v1/day/extract", "POST /v1/day/task-extract":
 			c.mu.Lock()
 			ok := c.active != nil && browser != "" && c.active.browser == browser && c.Welcomed
 			if key != "" && c.active != nil && c.Welcomed && c.active.sim.scope == scopeOf(r.URL.Path) && c.active.sim.valid(key) {

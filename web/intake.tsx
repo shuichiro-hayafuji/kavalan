@@ -416,7 +416,13 @@ export function Intake({
       />
     );
   if (basis)
-    return <Basis close={(saved) => (saved ? close(true) : setBasis(false))} />;
+    return (
+      <Basis
+        ai={ai}
+        refreshConnection={refreshConnection}
+        close={(saved) => (saved ? close(true) : setBasis(false))}
+      />
+    );
   if (schedule)
     return (
       <ScheduleEditor

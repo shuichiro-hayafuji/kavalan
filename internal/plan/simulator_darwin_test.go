@@ -35,7 +35,14 @@ func TestSimulatorSwift(t *testing.T) {
 	}
 	var calls atomic.Int64
 	c.http.Transport = transport(func(r *http.Request) *http.Response {
-		if calls.Add(1) == 3 {
+		switch calls.Add(1) {
+		case 4:
+			var payload struct{ Input []struct{ Content string } }
+			if json.NewDecoder(r.Body).Decode(&payload) != nil || len(payload.Input) != 1 || payload.Input[0].Content != `["銀行アプリの残高は12,345円でした。3月27日10:20に確認しました。"]` {
+				t.Error("unexpected balance input")
+			}
+			return response(200, delta(`{"Date":"3月27日","Time":"10:20","Amount":"12,345円","Source":"銀行アプリ"}`)+done)
+		case 3:
 			var payload struct{ Input []struct{ Content string } }
 			if json.NewDecoder(r.Body).Decode(&payload) != nil || len(payload.Input) != 1 || payload.Input[0].Content != `["毎月20日に口座から教材費を2,400円支払っています。4月と8月は6,000円増額です。"]` {
 				t.Error("unexpected recurring input")
@@ -45,6 +52,7 @@ func TestSimulatorSwift(t *testing.T) {
 		return response(200, delta(`{"Answer":"ok"}`)+done)
 	})
 	mux := http.NewServeMux()
+	mux.Handle("POST /v1/facts/balance-extract", consult.BalanceExtraction(b, c.ExtractBalance))
 	mux.Handle("POST /v1/facts/recurring-extract", consult.RecurringExtraction(b, c.ExtractRecurring))
 	mux.HandleFunc("POST /v1/facts/extract", func(w http.ResponseWriter, r *http.Request) {
 		var input struct{ Text string }
@@ -83,7 +91,7 @@ func TestSimulatorSwift(t *testing.T) {
 	}
 	cmd = exec.CommandContext(ctx, binary, "--facts")
 	cmd.Env = append(os.Environ(), "KAVALAN_CHECK_PORT="+port, "KAVALAN_CHECK_CODE="+input.Code)
-	if err := cmd.Run(); err != nil || calls.Load() != 3 || b.Snapshot().Version != "v" {
+	if err := cmd.Run(); err != nil || calls.Load() != 4 || b.Snapshot().Version != "v" {
 		t.Fatal("Swift facts", err, calls.Load())
 	}
 }

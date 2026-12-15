@@ -97,6 +97,11 @@ func (s Snapshot) quotedRecurring(q recurringInput, raw string) (recurringDraft,
 
 // RecurringExtraction は入力文だけを外部へ渡し、保存用の操作IDは発行しない。
 func RecurringExtraction(b *Book, extract func(context.Context, []string) (string, error)) http.HandlerFunc {
+	return draftExtraction(b, extract, func(text string) bool { return len(text) <= 1024 && !strings.ContainsAny(text, "\r\n") }, Snapshot.quotedRecurring)
+}
+
+// 送信前の入力検証と、応答を受け取った後の版確認を共通化する。
+func draftExtraction[T any](b *Book, extract func(context.Context, []string) (string, error), valid func(string) bool, parse func(Snapshot, recurringInput, string) (T, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); kind != "application/json" {
 			w.WriteHeader(415)
@@ -109,7 +114,7 @@ func RecurringExtraction(b *Book, extract func(context.Context, []string) (strin
 			w.WriteHeader(400)
 			return
 		}
-		if strings.TrimSpace(q.Text) == "" || len(q.Text) > 1024 || strings.ContainsAny(q.Text, "\r\n") {
+		if strings.TrimSpace(q.Text) == "" || !valid(q.Text) {
 			w.WriteHeader(422)
 			return
 		}
@@ -136,7 +141,7 @@ func RecurringExtraction(b *Book, extract func(context.Context, []string) (strin
 			w.WriteHeader(409)
 			return
 		}
-		c, err := s.quotedRecurring(q, raw)
+		c, err := parse(s, q, raw)
 		if err != nil {
 			w.WriteHeader(422)
 			return

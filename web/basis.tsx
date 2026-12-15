@@ -33,7 +33,15 @@ type Review = {
 const amount = (f: Item) => (f.Yen === null ? "金額未確認" : yen(f.Yen));
 const jst = (s: string) =>
   s ? new Date(Date.parse(s) + 9 * 3600000).toISOString().slice(0, 16) : "";
-export function Basis({ close }: { close: (saved: boolean) => void }) {
+export function Basis({
+  close,
+  ai,
+  refreshConnection,
+}: {
+  ai?: boolean;
+  refreshConnection: () => Promise<void>;
+  close: (saved: boolean) => void;
+}) {
   const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<View>();
   const [note, setNote] = useState("");
@@ -85,14 +93,32 @@ export function Basis({ close }: { close: (saved: boolean) => void }) {
       setBusy(false);
     }
   };
-  const suggest = () =>
+  const suggest = (external = false) =>
     run(async () => {
       if (!data) return;
       setCandidate(undefined);
       const result = await post<{
         Candidate: Balance | null;
         Question: string;
-      }>("facts/balance-input", { Version: data.Version, Text: note });
+      }>(
+        external ? "facts/balance-extract" : "facts/balance-input",
+        { Version: data.Version, Text: note },
+        external,
+      ).catch(async (e) => {
+        if (!external) throw e;
+        const code = e instanceof Error ? e.message : "";
+        if (code === "401" || code === "409") await refreshConnection();
+        if (code === "409" || code === "422") throw e;
+        setError(
+          code === "401"
+            ? "ChatGPTに再接続してください。"
+            : code === "429"
+              ? "ChatGPTの利用上限に達しました。"
+              : "AIの応答を確認できません。説明を残したまま端末内でも候補を作れます。",
+        );
+        return undefined;
+      });
+      if (!result) return;
       if (result.Candidate) setCandidate(result.Candidate);
       else setError(result.Question);
     });
@@ -277,10 +303,25 @@ export function Basis({ close }: { close: (saved: boolean) => void }) {
                     }}
                   />
                 </label>
-                <p>外部AIには送りません。残高1件と取得元を入力してください。</p>
-                <button disabled={!note.trim()} onClick={suggest}>
+                <p>
+                  「残高の候補を作る」は外部AIに送信しません。残高1件と取得元を入力してください。
+                </p>
+                <button disabled={!note.trim()} onClick={() => suggest()}>
                   残高の候補を作る
                 </button>
+                {ai && (
+                  <>
+                    <p>
+                      自由な書き方の場合は、ChatGPTの契約枠で上の説明文だけをOpenAIに送れます。口座番号や氏名を含めず、架空データでお試しください。
+                    </p>
+                    <button
+                      disabled={!note.trim()}
+                      onClick={() => suggest(true)}
+                    >
+                      説明文をAIに送信して残高の候補を作る
+                    </button>
+                  </>
+                )}
                 {candidate && (
                   <>
                     <p role="status">

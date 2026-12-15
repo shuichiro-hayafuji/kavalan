@@ -48,7 +48,7 @@ func TestSimulatorChat(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w.Code
 	}
-	for _, path := range []string{"facts/extract", "facts/recurring-extract", "day/extract", "confirm", "plan/ack", "plan/stop", "plan/simulator/issue"} {
+	for _, path := range []string{"facts/extract", "facts/recurring-extract", "facts/balance-extract", "day/extract", "confirm", "plan/ack", "plan/stop", "plan/simulator/issue"} {
 		if send(path) != 401 {
 			t.Fatal(path)
 		}
@@ -146,7 +146,7 @@ func TestSimulatorFactScope(t *testing.T) {
 			t.Errorf("%s: %d", path, w.Code)
 		}
 	}
-	for _, path := range []string{"facts/extract", "facts/recurring-extract"} {
+	for _, path := range []string{"facts/extract", "facts/recurring-extract", "facts/balance-extract"} {
 		check(path, 204)
 	}
 	for _, path := range []string{"consult/chat", "day/extract", "facts/confirm", "facts/review", "plan/ack", "plan/stop"} {

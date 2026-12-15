@@ -212,6 +212,7 @@ func localHandlerAt(b *consult.Book, c *plan.Connection, addr string) http.Handl
 		mux.HandleFunc("POST /v1/day/task-extract", taskText(c.ExtractTask))
 		mux.HandleFunc("POST /v1/day/extract", dayText(c.ExtractDay))
 		mux.HandleFunc("POST /v1/facts/extract", extractHandler(b, c.Extract))
+		mux.HandleFunc("POST /v1/facts/balance-extract", consult.BalanceExtraction(b, c.ExtractBalance))
 		mux.HandleFunc("POST /v1/facts/recurring-extract", consult.RecurringExtraction(b, c.ExtractRecurring))
 	}
 	app := consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, next)

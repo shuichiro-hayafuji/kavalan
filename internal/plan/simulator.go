@@ -22,7 +22,7 @@ func scopeOf(path string) simulatorScope {
 	switch path {
 	case "/v1/consult/chat":
 		return chatScope
-	case "/v1/facts/extract", "/v1/facts/recurring-extract":
+	case "/v1/facts/extract", "/v1/facts/recurring-extract", "/v1/facts/balance-extract":
 		return factsScope
 	}
 	return ""

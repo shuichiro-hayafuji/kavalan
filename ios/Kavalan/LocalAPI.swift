@@ -94,7 +94,9 @@ extension API {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     }
     if let simulatorKey {
-      guard ["consult/chat", "facts/extract", "facts/recurring-extract"].contains(path),
+      guard
+        ["consult/chat", "facts/extract", "facts/recurring-extract", "facts/balance-extract"]
+          .contains(path),
         body != nil, !simulatorKey.isEmpty
       else {
         throw Issue("この操作には一時接続を使えません。")
@@ -140,7 +142,9 @@ extension API {
         throw Issue("空行を除き、1行300文字、合計10行・1500文字以内で入力してください。")
       }
       if path == "facts/rematch" { throw Issue("ほかの照合や購入の支払元と矛盾します。明細を確認してください。") }
-      if path == "facts/balance-input" { throw Issue("残高の説明は300文字以内で入力してください。") }
+      if path == "facts/balance-input" || path == "facts/balance-extract" {
+        throw Issue("残高の説明は300文字以内で入力してください。")
+      }
       if path == "facts/basis" { throw Issue("基準日時と残高への反映状況を確認してください。") }
       if path == "facts/confirm" { throw Issue("候補を反映できません。最新の記録を確認してください。") }
       if path == "facts/schedule" { throw Issue("利用期間と例外の年月、決済日、請求の内訳と重複を確認してください。") }
