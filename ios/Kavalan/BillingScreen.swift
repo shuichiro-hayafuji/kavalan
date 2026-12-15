@@ -63,7 +63,12 @@ struct BillingScreen: View {
           BillingImpact(review: review, ruleID: input?.Rules.first?.ID ?? series?.id)
         } else if let overlap {
           Section("内訳と重なる支払いがあります") {
-            Text("既存の予定を使う内訳だけ選んでください。選ばない内訳は別の支払いとして追加します。同じ支払いを選べない場合は入力に戻って保留にしてください。")
+            if (overlap.Options ?? []).isEmpty {
+              Text("支払元・金額・日付・繰り返し条件がすべて一致する予定は確認できませんでした。")
+            } else {
+              Text("既存の予定を使う内訳だけ選んでください。選ばない内訳は別の支払いとして追加します。")
+            }
+            Text("同じ支払いを選べない場合は入力に戻って保留にしてください。")
             ForEach(overlap.Options ?? [], id: \.self) { link in
               Toggle(link.Label, isOn: Binding(
                 get: { reuse[link.Part] == link.Rule },

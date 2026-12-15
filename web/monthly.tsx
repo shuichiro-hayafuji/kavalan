@@ -388,7 +388,10 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         ) : review?.Overlap ? (
           <article>
             <h2>内訳と重なる支払いがあります</h2>
-            <p>既存の予定を使う内訳だけ選んでください。選ばない内訳は別の支払いとして追加します。同じ支払いを選べない場合は入力に戻って保留にしてください。</p>
+            <p>{review.Overlap.Options?.length
+              ? "既存の予定を使う内訳だけ選んでください。選ばない内訳は別の支払いとして追加します。"
+              : "支払元・金額・日付・繰り返し条件がすべて一致する予定は確認できませんでした。"}
+              同じ支払いを選べない場合は入力に戻って保留にしてください。</p>
             {review.Overlap.Options?.map(({ Part, Rule, Label }) => (
               <label key={JSON.stringify([Part, Rule])}>
                 <input type="checkbox" checked={reuse[Part] === Rule}
