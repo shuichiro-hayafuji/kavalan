@@ -8,6 +8,16 @@ struct MealRoute: Identifiable {
 
 struct MealScreen: View {
   @Environment(\.dismiss) private var dismiss
+  private enum Field: Hashable {
+    case portion, clock, total
+    case name(FoodDraft.ID)
+    case price(FoodDraft.ID)
+    case unit(FoodDraft.ID)
+    case quantity(FoodDraft.ID)
+    case eat(FoodDraft.ID)
+    case kcal(FoodDraft.ID)
+  }
+  @FocusState private var activeField: Field?
   let route: MealRoute
   @State private var draft: MealDraft
   @State private var week: MealWeek?
@@ -77,6 +87,9 @@ struct MealScreen: View {
         )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            if activeField != nil { Button("入力完了") { activeField = nil } }
+          }
           ToolbarItem(placement: .cancellationAction) {
             Button(saved && review == nil ? "完了" : "閉じる") { Task { await discard(close: true) } }
               .disabled(
@@ -206,7 +219,8 @@ struct MealScreen: View {
             ).tag(item.ID)
           }
         }
-        TextField("食べた量", text: $draft.portion).keyboardType(.decimalPad)
+        TextField("食べた量", text: $draft.portion).focused($activeField, equals: .portion)
+          .keyboardType(.decimalPad)
         if let lot = week.lot(for: draft.stockID), !lot.PhotoID.isEmpty {
           Button("元のレシートを開く") { viewing = URL(string: API.endpoint + "?photo=" + lot.PhotoID) }
         }
@@ -219,52 +233,63 @@ struct MealScreen: View {
           draft.existing = ""
           draft.distinct = false
         }
-        TextField("購入時刻（未確認・例 12:30）", text: $draft.clock)
+        TextField("購入時刻（未確認・例 12:30）", text: $draft.clock).focused($activeField, equals: .clock)
       }
       ForEach($draft.items) { $item in
-        Section("品目") {
-          TextField("料理・食品名", text: $item.name).accessibilityIdentifier("foodName")
-            .onChange(of: item.name) { _, v in item.kcal = week.Estimates[v].map(String.init) ?? ""
-            }
-          TextField("品目金額（未確認）", text: $item.price).keyboardType(.numberPad)
-          LabeledContent("単位") {
-            TextField("個・食など", text: $item.unit).multilineTextAlignment(.trailing).onChange(
-              of: item.unit
-            ) { _, _ in item.kcal = "" }
-          }
-          LabeledContent("用意した量") {
-            TextField("用意した量", text: $item.quantity).keyboardType(.decimalPad)
-              .multilineTextAlignment(.trailing)
-          }
-          LabeledContent("今回食べた量") {
-            TextField("食べた量", text: $item.eat).keyboardType(.decimalPad).multilineTextAlignment(
-              .trailing)
-          }
-          LabeledContent("1" + item.unit + "の概算kcal") {
-            TextField("未確認", text: $item.kcal).keyboardType(.numberPad).multilineTextAlignment(
-              .trailing
-            ).accessibilityIdentifier("kcal")
-          }
-          if let n = FoodDraft.amount(item.eat), n == 0 {
-            Text("後で食べた日に記録できます。").font(.footnote)
-          } else if let kcal = item.item?.Kcal, let n = FoodDraft.amount(item.eat) {
-            Text("今回の概算　" + String((kcal * n + 500) / 1000) + " kcal").font(.footnote)
-          }
-          if draft.items.count > 1 {
-            Button("この品目を外す") {
-              let target = item.id
-              draft.items.removeAll { $0.id == target }
-            }
-          }
-        }
+        foodFields($item, estimates: week.Estimates)
       }
       Button("品目を追加") { draft.items.append(FoodDraft()) }
       payment(week, basket)
     }
   }
+  private func foodFields(_ binding: Binding<FoodDraft>, estimates: [String: Int]) -> some View {
+    @Binding var item: FoodDraft
+    _item = binding
+    return Section("品目") {
+      TextField("料理・食品名", text: $item.name).focused($activeField, equals: .name(item.id))
+        .accessibilityIdentifier("foodName")
+        .onChange(of: item.name) { _, _ in item.applyEstimate(estimates) }
+      TextField("品目金額（未確認）", text: $item.price).focused($activeField, equals: .price(item.id))
+        .keyboardType(.numberPad)
+      LabeledContent("単位") {
+        TextField("個・食など", text: $item.unit).focused($activeField, equals: .unit(item.id))
+          .multilineTextAlignment(.trailing)
+          .accessibilityIdentifier("foodUnit")
+      }
+      LabeledContent("用意した量") {
+        TextField("用意した量", text: $item.quantity).focused(
+          $activeField, equals: .quantity(item.id)
+        ).keyboardType(.decimalPad)
+          .multilineTextAlignment(.trailing)
+      }
+      LabeledContent("今回食べた量") {
+        TextField("食べた量", text: $item.eat).focused($activeField, equals: .eat(item.id))
+          .keyboardType(.decimalPad).multilineTextAlignment(
+            .trailing)
+      }
+      LabeledContent("1" + item.unit + "の概算kcal") {
+        TextField("未確認", text: $item.kcal).focused($activeField, equals: .kcal(item.id))
+          .keyboardType(.numberPad).multilineTextAlignment(
+            .trailing
+          ).accessibilityIdentifier("kcal")
+      }
+      if let n = FoodDraft.amount(item.eat), n == 0 {
+        Text("後で食べた日に記録できます。").font(.footnote)
+      } else if let kcal = item.item?.Kcal, let n = FoodDraft.amount(item.eat) {
+        Text("今回の概算　" + String((kcal * n + 500) / 1000) + " kcal").font(.footnote)
+      }
+      if draft.items.count > 1 {
+        Button("この品目を外す") {
+          let target = item.id
+          draft.items.removeAll { $0.id == target }
+        }
+      }
+    }
+  }
   @ViewBuilder func payment(_ week: MealWeek, _ basket: Basket) -> some View {
     Section("支払い") {
-      TextField("支払合計（円・空欄なら食事のみ）", text: $draft.total).keyboardType(.numberPad)
+      TextField("支払合計（円・空欄なら食事のみ）", text: $draft.total).focused($activeField, equals: .total)
+        .keyboardType(.numberPad)
         .onChange(of: draft.total) { _, value in
           if value.isEmpty { draft.mealOnly = false }
           draft.existing = ""

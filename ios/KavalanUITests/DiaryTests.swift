@@ -51,6 +51,35 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["62.375 kg"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testMealUnitFirst() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let open = app.buttons["食事と購入を記録"]
+    waitForAction(open)
+    if !open.isHittable { app.swipeUp() }
+    open.tap()
+    waitForAction(app.buttons["反映結果を確認"])
+    let unit = app.textFields["foodUnit"]
+    if !unit.isHittable { app.swipeUp() }
+    unit.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).doubleTap()
+    unit.typeText("g")
+    XCTAssertEqual(unit.value as? String, "g")
+    let name = app.textFields["foodName"]
+    name.tap()
+    name.typeText("バナナ")
+    XCTAssertEqual(name.value as? String, "バナナ")
+    app.buttons["入力完了"].tap()
+    let energy = app.textFields["kcal"]
+    if !energy.isHittable { app.swipeUp(velocity: .slow) }
+    XCTAssertEqual(energy.value as? String, "未確認")
+    XCTAssertLessThan(energy.frame.maxY, app.buttons["反映結果を確認"].frame.minY)
+    energy.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    energy.typeText("1")
+    app.buttons["入力完了"].tap()
+    XCTAssertTrue(app.staticTexts["今回の概算　1 kcal"].waitForExistence(timeout: 5))
+  }
+
   @MainActor func testMeal() throws {
     let app = XCUIApplication()
     app.launch()

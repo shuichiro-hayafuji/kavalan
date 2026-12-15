@@ -149,7 +149,19 @@ struct Confirmation: Encodable { let ID, Version, OperationID: String }
 struct Ack: Decodable {}
 struct FoodDraft: Identifiable {
   let id = UUID().uuidString
-  var name = "", unit = "個", quantity = "1", eat = "1", kcal = "", price = ""
+  var name = ""
+  var unit = "個" {
+    didSet {
+      if oldValue != unit { kcal = "" }
+    }
+  }
+  var quantity = "1", eat = "1", kcal = "", price = ""
+
+  // 初期の概算表は1個分。別の単位への換算は行わない。
+  mutating func applyEstimate(_ estimates: [String: Int]) {
+    kcal = unit == "個" ? estimates[name].map(String.init) ?? "" : ""
+  }
+
   static func amount(_ text: String) -> Int? {
     let s = text.replacingOccurrences(of: ",", with: ".")
     guard s.wholeMatch(of: /[0-9]{1,6}(\.[0-9]{1,3})?/) != nil, let n = Double(s), n <= 100000
@@ -196,9 +208,9 @@ struct MealDraft {
     total = r.total.map(String.init) ?? ""
     if !r.items.isEmpty {
       items = r.items.map { line in
-        FoodDraft(
-          name: line.name, eat: "0", kcal: estimates[line.name].map(String.init) ?? "",
-          price: String(line.price))
+        var item = FoodDraft(name: line.name, eat: "0", price: String(line.price))
+        item.applyEstimate(estimates)
+        return item
       }
     }
   }

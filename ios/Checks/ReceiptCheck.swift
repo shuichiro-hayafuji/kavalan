@@ -65,12 +65,44 @@ struct ReceiptCheck {
         result.clock == "12:31", "seen", result.items.map(\.name), result.total as Any)
     }
 
+    try checkFoodUnits()
     checkAdjustments()
     if CommandLine.arguments.contains("--stress") { try checkDifficultPrint() }
     try checkChoices()
     if CommandLine.arguments.contains("--demo") {
       try await verify(fixture(cases[0].0, size: cases[0].4))
     }
+  }
+
+  static func checkFoodUnits() throws {
+    let estimates = ["バナナ": 90, "おにぎり": 180]
+    var food = FoodDraft(unit: "g", quantity: "100", eat: "50")
+    food.name = "バナナ"
+    food.applyEstimate(estimates)
+    precondition(food.item != nil && food.item?.Kcal == nil)
+    food.kcal = "1"
+    food.eat = "30"
+    precondition(food.item?.Kcal == 1)
+    food.unit = "ml"
+    precondition(food.item?.Kcal == nil)
+    food.unit = "個"
+    food.name = "おにぎり"
+    food.applyEstimate(estimates)
+    precondition(food.item?.Kcal == 180)
+    food.name = "未登録"
+    food.applyEstimate(estimates)
+    precondition(food.item?.Kcal == nil)
+
+    let image = fixture(["テストストア", "2032/04/03 12:31", "バナナ|¥100", "合計|¥100"], size: 36)
+    let receipt = try ReceiptReading.recognize(image)
+    var draft = MealDraft(date: Date(), photoID: "sample")
+    draft.fill(receipt, estimates: estimates)
+    precondition(draft.items[0].item?.Kcal == 90 && draft.items[0].eat == "0")
+    draft.items[0].unit = "g"
+    precondition(draft.items[0].item?.Kcal == nil)
+    draft.items[0].name = "おにぎり"
+    draft.items[0].applyEstimate(estimates)
+    precondition(draft.items[0].item?.Kcal == nil && draft.total == "100")
   }
 
   static func checkAdjustments() {
