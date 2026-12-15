@@ -168,3 +168,38 @@ func TestTrialTiming(t *testing.T) {
 		}
 	}
 }
+
+func TestExpenseConsultation(t *testing.T) {
+	s := sample()
+	const question = "確認待ちの支出を含めると副業はいつまでにいくら必要？"
+	none, e := s.Discuss(t.Context(), question, simulate)
+	if e != nil || len(none.Funding) != 1 || !strings.Contains(none.Text, "支出はありません") {
+		t.Fatal(e, none.Text)
+	}
+	n := int64(-20000)
+	s.Facts = append(s.Facts, consult.Fact{ID: "hidden-id", Category: "hidden-name", Confidence: "unknown", Date: "2032-09-14", Yen: &n})
+	for _, tc := range []struct {
+		question string
+		total    int64
+		excluded int
+	}{{question, 10700, 0}, {"確認待ちの支出を含めて見込み入金も除くと副業はいくら必要？", 415700, 5}} {
+		r, e := s.Discuss(t.Context(), tc.question, func(ctx context.Context, turn consult.Turn) (string, error) {
+			for _, entry := range turn.History {
+				if strings.Contains(entry.Result, "hidden-") {
+					t.Fatal("明細を送信")
+				}
+			}
+			return simulate(ctx, turn)
+		})
+		if e != nil || len(r.Funding) != 1 || len(r.Proposals) != 0 || len(r.Sources) != 1 || !strings.Contains(r.Sources[0].Detail, "20000円") {
+			t.Fatal(e, r.Text, r.Sources)
+		}
+		f := r.Funding[0]
+		if !f.IncludeAwaitingExpenses || f.SeparatePendingCards || f.PendingAmount != 20000 || f.PendingCount != 1 || f.Proposed.Total != tc.total || f.ExcludedCount != tc.excluded || f.Current.Total != 5200 {
+			t.Fatal(f.PendingCount, f.Proposed.Total, f.ExcludedCount)
+		}
+		if tc.excluded == 0 && (!strings.Contains(r.Text, "2032-09-14") || !strings.Contains(r.Text, "5500円") || !strings.Contains(r.Text, "2032-04-10までに800円")) {
+			t.Fatal(r.Text)
+		}
+	}
+}

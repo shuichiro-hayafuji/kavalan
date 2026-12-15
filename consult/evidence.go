@@ -2,10 +2,11 @@ package consult
 
 // EvidenceRequest は本人が回答の照会条件で内訳を開くときだけ使う。
 type EvidenceRequest struct {
-	Version              string
-	Query                Query
-	SeparatePendingCards bool
-	PendingScope         *CardMonth
+	IncludeAwaitingExpenses bool
+	Version                 string
+	Query                   Query
+	SeparatePendingCards    bool
+	PendingScope            *CardMonth
 }
 type EvidenceRow struct {
 	TrialDebit                               bool `json:",omitempty"`
@@ -27,7 +28,10 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 		return nil, ErrCandidate
 	}
 	applied := map[string]bool{}
-	if in.SeparatePendingCards {
+	if in.IncludeAwaitingExpenses && in.SeparatePendingCards {
+		return nil, ErrCandidate
+	}
+	if in.SeparatePendingCards || in.IncludeAwaitingExpenses {
 		if !room || !s.validPendingScope(in.PendingScope) {
 			return nil, ErrCandidate
 		}
@@ -35,11 +39,7 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 		if err != nil {
 			return nil, err
 		}
-		plan, err := s.scheduleFor(s.Schedule)
-		if err != nil {
-			return nil, err
-		}
-		if _, err = s.applyPendingCards(base, plan, in.PendingScope, applied); err != nil {
+		if _, _, err = s.pendingExpenseTotals(base, in.IncludeAwaitingExpenses, in.PendingScope, applied); err != nil {
 			return nil, err
 		}
 	}

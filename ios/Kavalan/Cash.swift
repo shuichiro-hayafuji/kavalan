@@ -342,8 +342,16 @@ struct FundingPreview: Decodable {
       + yen(Proposed.Total - Proposed.BeforeAvailable)
   }
   let PendingScope: CardMonth?
+  let IncludeAwaitingExpenses: Bool?
   let SeparatePendingCards: Bool?
   let PendingCount, PendingAmount: Int?
+  var pendingSummary: String? {
+    if IncludeAwaitingExpenses == true, let count = PendingCount, let amount = PendingAmount {
+      return count == 0 ? "試算に加えられる確認待ちの支出はありません。"
+        : "確認待ちの支出 " + String(count) + "件 ・ " + yen(amount) + "を仮に計上"
+    }
+    return cardSummary
+  }
   var cardSummary: String? {
     guard SeparatePendingCards == true, let count = PendingCount, let amount = PendingAmount else {
       return nil
@@ -371,6 +379,7 @@ struct FundingPreview: Decodable {
     let ExcludeEstimatedIncome: Bool
     let Delays: [Delay]
     let Moves: [Move]
+    var IncludeAwaitingExpenses = false
     var SeparatePendingCards = false
     var PendingScope: CardMonth? = nil
     var TrialNet: Int? = nil
@@ -386,7 +395,8 @@ struct FundingPreview: Decodable {
       Version: Version, AvailableFrom: AvailableFrom,
       ExcludeEstimatedIncome: ExcludeEstimatedIncome,
       Delays: (Delays ?? []).map { Delay(FactID: $0.FactID, Date: $0.Date, Exclude: $0.Exclude) },
-      Moves: Moves ?? [], SeparatePendingCards: SeparatePendingCards ?? false,
+      Moves: Moves ?? [], IncludeAwaitingExpenses: IncludeAwaitingExpenses == true,
+      SeparatePendingCards: SeparatePendingCards ?? false,
       PendingScope: PendingScope, TrialNet: net,
       DistinctTrial: true)
     let updated: FundingPreview = try await API.request(

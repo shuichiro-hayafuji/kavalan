@@ -38,3 +38,41 @@ func TestAwaitingExpenses(t *testing.T) {
 		t.Fatal(e, safe.AwaitingUnavailable)
 	}
 }
+
+func TestExpenseEvidence(t *testing.T) {
+	s := fixture()
+	s.Facts = append(s.Facts, Fact{"expense", "確認待ち", s.End, yen(-90), "unknown"}, Fact{"income", "入金", s.End, yen(120), "unknown"})
+	q := FundingRequest{Version: s.Version, IncludeAwaitingExpenses: true}
+	f, e := s.Funding(q)
+	if e != nil || f.PendingCount != 1 || f.PendingAmount != 90 || f.Current.Total != 15 || f.Proposed.Total != 105 {
+		t.Fatal(e, f.PendingCount, f.Proposed.Total)
+	}
+	req := EvidenceRequest{Version: s.Version, IncludeAwaitingExpenses: true, Query: Query{Kind: "room_unknown"}}
+	rows, e := s.evidenceRows(req)
+	if e != nil || len(rows) != 4 {
+		t.Fatal(e, rows)
+	}
+	for _, r := range rows {
+		if r.TrialDebit != (r.Category == "確認待ち") {
+			t.Fatal(r)
+		}
+	}
+	req.SeparatePendingCards = true
+	q.SeparatePendingCards = true
+	if _, e = s.evidenceRows(req); e != ErrCandidate {
+		t.Fatal(e)
+	}
+	if _, e = s.Funding(q); e != ErrChange {
+		t.Fatal(e)
+	}
+	q.SeparatePendingCards = false
+	q.PendingScope = &CardMonth{"demo", "2032-02"}
+	if _, e = s.Funding(q); e != ErrChange {
+		t.Fatal(e)
+	}
+	req.SeparatePendingCards = false
+	req.Version = "old"
+	if _, e = s.evidenceRows(req); e != ErrStale {
+		t.Fatal(e)
+	}
+}

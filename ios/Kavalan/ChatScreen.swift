@@ -195,6 +195,10 @@ struct ChatScreen: View {
       let example = "未設定の食費を1日1,100円、日用品を初日に一括6,500円、交際費を初日に一括17,000円"
       Button(example) { Task { await send(example) } }.buttonStyle(.bordered).disabled(!enabled)
     }
+    if cash?.AwaitingExpenses != nil {
+      let question = "確認待ちの支出を含めると副業はいつまでにいくら必要？"
+      Button(question) { Task { await send(question) } }.buttonStyle(.bordered).disabled(!enabled)
+    }
     if cash?.CardRisk != nil {
       let question = "未確認分を別払いにして見込み入金も除くと副業はいくら必要？"
       Button(question) { Task { await send(question) } }.buttonStyle(.bordered).disabled(!enabled)
@@ -342,7 +346,7 @@ struct ChatScreen: View {
         }
         FundingExclusions(result: result)
         funding(result.Current, trial ? original : (shifted ? "変更案・カード振替前" : "現在の予算"))
-        if result.BudgetPreview == true || (result.TrialNet != nil && !trial) || result.cardSummary != nil
+        if result.BudgetPreview == true || (result.TrialNet != nil && !trial) || result.pendingSummary != nil
           || result.ExcludeEstimatedIncome
           || !(result.Delays ?? []).isEmpty
           || !(result.Moves ?? []).isEmpty
@@ -351,9 +355,9 @@ struct ChatScreen: View {
             Text(summary)
             Text(result.remainingSummary)
           }
-          if let summary = result.cardSummary { Text(summary) }
+          if let summary = result.pendingSummary { Text(summary) }
           if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }
-          if result.TrialNet != nil || result.ExcludeEstimatedIncome || result.cardSummary != nil {
+          if result.TrialNet != nil || result.ExcludeEstimatedIncome || result.pendingSummary != nil {
             Text(result.comparisonSummary).bold()
           }
           ForEach((result.Delays ?? []).indices, id: \.self) { j in
@@ -625,13 +629,15 @@ struct FundingExclusions: View {
           Text("うち日付未定 " + String(result.Unknown.Undated) + "件")
         }
         if let count = result.PendingCount, count > 0 {
-          Text("変更後のみ別払い " + String(count) + "件 ・ 対象外 " + String(result.UnknownFacts - count) + "件")
+          let label = result.IncludeAwaitingExpenses == true ? "変更後のみ計上 " : "変更後のみ別払い "
+          Text(label + String(count) + "件 ・ 対象外 " + String(result.UnknownFacts - count) + "件")
         } else {
           Text("試算に含めていません。")
         }
         FactEvidence(version: result.Version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: ""),
-          separate: result.SeparatePendingCards == true, scope: result.PendingScope)
-          .id(result.Version).id(result.PendingScope).id(result.SeparatePendingCards)
+          separate: result.SeparatePendingCards == true, scope: result.PendingScope,
+          expenses: result.IncludeAwaitingExpenses == true)
+          .id(result.Version).id(result.PendingScope).id(result.SeparatePendingCards).id(result.IncludeAwaitingExpenses)
       }.font(.subheadline)
     }
     if result.CurrentUndated > 0 || result.ProposedUndated > 0 {
@@ -644,6 +650,7 @@ private struct FactEvidence: View {
   struct Request: Encodable {
     let Version: String
     let Query: BudgetChat.FactQuery
+    let IncludeAwaitingExpenses: Bool
     let SeparatePendingCards: Bool
     let PendingScope: CardMonth?
   }
@@ -664,6 +671,7 @@ private struct FactEvidence: View {
   let query: BudgetChat.FactQuery
   var separate = false
   var scope: CardMonth? = nil
+  var expenses = false
   @State private var rows: [Row]?
   @State private var busy = false
   @State private var warning = ""
@@ -685,7 +693,7 @@ private struct FactEvidence: View {
         VStack(alignment: .leading) {
           Text(verbatim: row.label)
           if row.TrialDebit == true {
-            Text("変更後のみ別払いとして計上").bold()
+            Text(expenses ? "変更後のみ支出として計上" : "変更後のみ別払いとして計上").bold()
           } else {
             Text(verbatim: row.Reason.isEmpty ? "残高計算に含む" : "対象外 ・ " + row.Reason).bold()
           }
@@ -698,7 +706,7 @@ private struct FactEvidence: View {
     defer { busy = false }
     warning = ""
     do {
-      let body = try JSONEncoder().encode(Request(Version: version, Query: query, SeparatePendingCards: separate, PendingScope: scope))
+      let body = try JSONEncoder().encode(Request(Version: version, Query: query, IncludeAwaitingExpenses: expenses, SeparatePendingCards: separate, PendingScope: scope))
       rows = try await API.request("consult/evidence", body: body)
     } catch let issue as API.Issue where issue.conflict {
       warning = "家計が更新されました。最新の記録で相談し直してください。"

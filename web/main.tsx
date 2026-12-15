@@ -416,6 +416,7 @@ function App() {
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [groupExample, setGroupExample] = useState(false);
+  const [pendingExpenses, setPendingExpenses] = useState(false);
   const [pendingCards, setPendingCards] = useState(false);
   const [warnings, setWarnings] = useState<Notice[]>([]);
   const [flow, setFlow] = useState<{
@@ -459,6 +460,7 @@ function App() {
         Version: string;
         Budgets: (Budget & { Start: string; End: string })[] | null;
         WithoutIncome?: IncomeComparison;
+        AwaitingExpenses?: IncomeComparison;
         CardRisk?: IncomeComparison;
         Pending?: PendingSummary;
         RequiredAlerts: Alerts;
@@ -474,6 +476,7 @@ function App() {
         )
       ));
       setPendingInfo(info.Pending);
+      setPendingExpenses(!!info.AwaitingExpenses);
       setPendingCards(!!info.CardRisk);
       setWarnings([
         ...notices(info.PlannedAlerts, true),
@@ -496,6 +499,7 @@ function App() {
       setWarnings([]);
       setGroupExample(false);
       setPendingInfo(undefined);
+      setPendingExpenses(false);
       setPendingCards(false);
       setRefreshFailed(true);
       throw e;
@@ -1055,6 +1059,15 @@ function App() {
             onClick={() => send("見込み入金をすべて除くと副業はいくら必要？")}
           >
             見込み入金をすべて除くと副業はいくら必要？ ↗
+          </button>
+        )}
+        {!messages.length && pendingExpenses && version && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("確認待ちの支出を含めると副業はいつまでにいくら必要？")}
+          >
+            確認待ちの支出を含めると副業はいつまでにいくら必要？ ↗
           </button>
         )}
         {!messages.length && pendingCards && version && (

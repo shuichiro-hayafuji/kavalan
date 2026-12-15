@@ -230,11 +230,13 @@ export function UnknownDetails({
   data,
   version,
   separate,
+  expenses,
   scope,
 }: {
   data: Pick<UnknownBreakdown, "Unknown">;
   version: string;
   separate?: boolean;
+  expenses?: boolean;
   scope?: { Card: string; Month: string };
 }) {
   const u = data.Unknown;
@@ -252,7 +254,8 @@ export function UnknownDetails({
       </p>
       {version && (
         <FactEvidence
-          key={JSON.stringify([version, separate, scope])}
+          key={JSON.stringify([version, separate, scope, expenses])}
+          expenses={expenses}
           separate={separate}
           scope={scope}
           query={{ Kind: "room_unknown", Category: "", Start: "", End: "" }}

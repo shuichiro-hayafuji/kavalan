@@ -30,6 +30,10 @@ func TestCardRisk(t *testing.T) {
 	if a == nil || a.Count != 2 || a.Amount != 115 || a.Items[0].Card != "A" || a.Items[0].Amount != 15 || a.Planned.Total != 110 || a.Planned.First != "2032-02-15" || a.Required.Total != 100 {
 		t.Fatal(a)
 	}
+	combined, err := s.Funding(FundingRequest{Version: s.Version, IncludeAwaitingExpenses: true})
+	if err != nil || combined.PendingCount != a.Count || combined.PendingAmount != a.Amount || !reflect.DeepEqual(combined.Proposed.Deadlines, a.Planned.Deadlines) {
+		t.Fatal(err, combined)
+	}
 	risk := v.CardRisk
 	if risk.Count != 1 || risk.Amount != 15 || risk.Charges[0].Category != "split" || risk.Charges[0].Payment != "2032-02-15" {
 		t.Fatal(risk)

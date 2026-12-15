@@ -1076,3 +1076,63 @@ func TestModelPeriodPreview(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestModelAwaitingExpenses(t *testing.T) {
+	debit, income := int64(-70), int64(20)
+	s := consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 40, Facts: []consult.Fact{
+		{ID: "private-debit", Category: "private-label", Date: "2032-03-16", Yen: &debit, Confidence: "unknown"},
+		{ID: "private-income", Category: "private-credit", Date: "2032-03-15", Yen: &income, Confidence: "estimated"},
+	}}
+	book, e := consult.NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(req *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, `"IncludeAwaitingExpenses"`) {
+			t.Fatal("instructions", err)
+		}
+		var turn consult.Turn
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 {
+			t.Fatal(err)
+		}
+
+		if strings.Contains(body.Input[0].Content, "private-") {
+			t.Fatal("unexpected detail")
+		}
+		if calls == 1 {
+			return response(200, delta(`{"Funding":{"Version":"v","IncludeAwaitingExpenses":true}}`)+done)
+		}
+		var f consult.FundingResult
+		if err := json.Unmarshal([]byte(turn.History[calls-2].Result), &f); err != nil || !f.IncludeAwaitingExpenses || f.PendingCount != 1 || f.PendingAmount != 70 || f.FirstIncrease == nil || f.FirstIncrease.Date != "2032-03-16" {
+			t.Fatal(err, f.PendingCount)
+		}
+		if calls == 2 && f.Proposed.Total == 10 {
+			return response(200, delta(`{"Funding":{"Version":"v","IncludeAwaitingExpenses":true,"ExcludeEstimatedIncome":true}}`)+done)
+		}
+		if calls != 3 || f.Proposed.Total != 30 || f.ExcludedCount != 1 {
+			t.Fatal(calls, f.Proposed.Total)
+		}
+		return response(200, delta(`{"Answer":"確認待ちの支出を含めると10円、見込み入金も除くと30円必要です。"}`)+done)
+	})
+	h := c.Wrap(consult.App(func(_ *http.Request, write bool) (*consult.Book, error) {
+		if write {
+			t.Fatal("unexpected write")
+		}
+		return book, nil
+	}, c.Next))
+
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"確認待ちの支出を含めた場合と、さらに見込み入金を除いた場合を比較して"}`)
+	var r consult.Reply
+	if w.Code != 200 || calls != 3 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Disclosure == nil || r.Disclosure.Results != 2 || len(r.Funding) != 2 || len(r.Proposals) != 0 || book.Snapshot().Version != "v" {
+		t.Fatal(w.Code, calls, r.Disclosure, len(r.Funding))
+	}
+}

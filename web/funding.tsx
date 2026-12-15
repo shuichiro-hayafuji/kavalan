@@ -58,6 +58,7 @@ export type Funding = UnknownBreakdown & {
   TrialNet?: number;
   HeldTrial?: number;
   DistinctTrial?: boolean;
+  IncludeAwaitingExpenses?: boolean;
   SeparatePendingCards: boolean;
   PendingCount: number;
   PendingAmount: number;
@@ -147,6 +148,7 @@ export function FundingCard({
           Date,
           Exclude,
         })),
+        IncludeAwaitingExpenses: data.IncludeAwaitingExpenses,
         SeparatePendingCards: data.SeparatePendingCards,
         PendingScope: data.PendingScope,
         ExcludeEstimatedIncome: data.ExcludeEstimatedIncome,
@@ -179,6 +181,7 @@ export function FundingCard({
   const compare =
     data.BudgetPreview ||
     (!!data.TrialNet && !data.Through) ||
+    data.IncludeAwaitingExpenses ||
     data.SeparatePendingCards ||
     data.ExcludeEstimatedIncome ||
     !!data.Moves?.length ||
@@ -288,12 +291,13 @@ export function FundingCard({
             <strong>未確認の入出金　{data.UnknownFacts}件</strong>
             <p>
               {data.PendingCount > 0
-                ? "変更後のみ別払い " + data.PendingCount + "件 ・ 対象外 " + (data.UnknownFacts - data.PendingCount) + "件"
+                ? (data.IncludeAwaitingExpenses ? "変更後のみ計上 " : "変更後のみ別払い ") + data.PendingCount + "件 ・ 対象外 " + (data.UnknownFacts - data.PendingCount) + "件"
                 : "試算に含めていません。"}
             </p>
             <UnknownDetails
               data={data}
               version={data.Version}
+              expenses={data.IncludeAwaitingExpenses}
               separate={data.SeparatePendingCards}
               scope={data.PendingScope}
             />
@@ -303,6 +307,13 @@ export function FundingCard({
           <p>
             計算から除いた未配分予算　{data.CurrentUndated}件
             {compare && " → " + data.ProposedUndated + "件"}
+          </p>
+        )}
+        {data.IncludeAwaitingExpenses && (
+          <p>
+            {data.PendingCount > 0
+              ? "確認待ちの支出 " + data.PendingCount + "件 ・ " + yen(data.PendingAmount) + "を仮に計上"
+              : "試算に加えられる確認待ちの支出はありません。"}
           </p>
         )}
         {data.SeparatePendingCards && (

@@ -459,6 +459,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if scope := plan.PendingScope; scope != nil {
 				detail += fmt.Sprintf("対象は%sの%s引落分のみ。", scope.Card, scope.Month)
 			}
+			if plan.IncludeAwaitingExpenses {
+				detail += fmt.Sprintf("日付と金額がそろった確認待ち支出とカード別払い分を合わせて%d件、計%d円を仮に計上。未確認の入金は除外。", plan.PendingCount, plan.PendingAmount)
+			}
 			if plan.SeparatePendingCards {
 				detail += fmt.Sprintf("カード請求に含まれるか未確認の残額%d件、計%d円を各引落予定日に別払いと仮定。", plan.PendingCount, plan.PendingAmount)
 			}

@@ -22,9 +22,11 @@ type Row = {
 export function FactEvidence({
   query,
   version,
+  expenses = false,
   separate = false,
   scope,
 }: {
+  expenses?: boolean;
   separate?: boolean;
   scope?: { Card: string; Month: string };
   query: FactQuery;
@@ -46,6 +48,7 @@ export function FactEvidence({
         await post<Row[]>("consult/evidence", {
           Version: version,
           Query: query,
+          IncludeAwaitingExpenses: expenses,
           SeparatePendingCards: separate,
           PendingScope: scope,
         }),
@@ -88,7 +91,7 @@ export function FactEvidence({
           <br />
           <strong>
             {r.TrialDebit
-              ? "変更後のみ別払いとして計上"
+              ? expenses ? "変更後のみ支出として計上" : "変更後のみ別払いとして計上"
               : r.Reason
                 ? "対象外 ・ " + r.Reason
                 : "残高計算に含む"}

@@ -65,6 +65,11 @@ func fundingStep(t consult.Turn) (string, error) {
 		return fundingComparison(t.History[0].Result)
 	}
 	switch strings.TrimRight(q, "？?。") {
+	case "確認待ちの支出を含めると副業はいつまでにいくら必要", "確認待ちの支出を含めると副業はいくら必要", "確認待ちの支出を含めて見込み入金も除くと副業はいくら必要":
+		if len(t.History) == 0 {
+			return operation("Funding", consult.FundingRequest{Version: t.Version, IncludeAwaitingExpenses: true, ExcludeEstimatedIncome: strings.Contains(q, "見込み入金も除く")})
+		}
+		return fundingComparison(t.History[0].Result)
 	case "未確認分を別払いにして見込み入金も除くと副業はいくら必要", "未確認分を別払いにすると副業はいくら必要":
 		if len(t.History) == 0 {
 			return operation("Funding", consult.FundingRequest{Version: t.Version, SeparatePendingCards: true, ExcludeEstimatedIncome: strings.Contains(q, "見込み入金も除く")})
@@ -167,10 +172,21 @@ func fundingComparison(raw string) (string, error) {
 	}
 	msg := fmt.Sprintf("予算込みで必要な手取りは、現行の%d円から試算では%d円になります。", r.Current.Total, r.Proposed.Total)
 	if r.ExcludeEstimatedIncome {
-		if r.ExcludedCount == 0 && !r.SeparatePendingCards {
+		if r.ExcludedCount == 0 && !r.SeparatePendingCards && !r.IncludeAwaitingExpenses {
 			return operation("Answer", "対象期間に除外する見込み入金はありません。予算込みの必要額と期限は現行と同じです。")
 		}
 		msg = fmt.Sprintf("見込み入金%d件をすべて除き、確定入金と生活費の予算を残しました。", r.ExcludedCount) + msg
+	}
+	if r.IncludeAwaitingExpenses {
+		if r.PendingCount == 0 {
+			msg = "今回の試算に加えられる確認待ちの支出はありません。" + msg
+		} else {
+			msg = fmt.Sprintf("確認待ちの支出%d件、計%d円を仮に含めました。", r.PendingCount, r.PendingAmount) + msg
+		}
+		if !r.ExcludeEstimatedIncome {
+			msg += "見込み入金は含め、未確認の入金は除きました。"
+		}
+
 	}
 	if r.SeparatePendingCards {
 		if r.PendingCount == 0 {
@@ -196,7 +212,15 @@ func fundingComparison(raw string) (string, error) {
 		msg = fmt.Sprintf("%sに副業の手取り%d円を追加で受け取ると仮定しました。", r.AvailableFrom, *r.TrialNet) + timing + msg
 	}
 	if len(r.Proposed.Deadlines) > 0 {
-		msg += "試算後の最初の不足日は" + r.Proposed.Deadlines[0].Date + "です。"
+		if r.IncludeAwaitingExpenses {
+			first := r.Proposed.Deadlines[0]
+			msg += fmt.Sprintf("最初の不足日である%sまでに%d円が必要です。", first.Date, first.Additional)
+			if d := r.FirstIncrease; d != nil {
+				msg += fmt.Sprintf("必要額が最初に増えるのは%sで、その日までに現行より%d円多く必要です。", d.Date, d.Extra)
+			}
+		} else {
+			msg += "試算後の最初の不足日は" + r.Proposed.Deadlines[0].Date + "です。"
+		}
 	} else {
 		msg += "試算後の日末残高に不足はありません。"
 	}

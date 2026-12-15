@@ -25,13 +25,14 @@ type DelayedIncome struct {
 }
 
 type FundingRequest struct {
-	TrialNet               *int64     `json:",omitempty"`
-	PendingScope           *CardMonth `json:",omitempty"`
-	SeparatePendingCards   bool
-	ExcludeEstimatedIncome bool
-	Delays                 []IncomeDelay
-	Version, AvailableFrom string
-	Moves                  []Deferral
+	IncludeAwaitingExpenses bool       `json:",omitempty"`
+	TrialNet                *int64     `json:",omitempty"`
+	PendingScope            *CardMonth `json:",omitempty"`
+	SeparatePendingCards    bool
+	ExcludeEstimatedIncome  bool
+	Delays                  []IncomeDelay
+	Version, AvailableFrom  string
+	Moves                   []Deferral
 }
 
 func (s Snapshot) estimatedIncome(start, end, category string) []Fact {
@@ -82,6 +83,7 @@ func firstFundingIncrease(current, proposed FundingPlan) *FundingIncrease {
 }
 
 type FundingResult struct {
+	IncludeAwaitingExpenses         bool              `json:",omitempty"`
 	AvailableUntil                  string            `json:",omitempty"`
 	Through                         string            `json:",omitempty"`
 	MoveCategories                  map[string]string `json:",omitempty"`
@@ -170,6 +172,9 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	if s.Version != q.Version {
 		return FundingResult{}, ErrStale
 	}
+	if q.IncludeAwaitingExpenses && (q.SeparatePendingCards || q.PendingScope != nil) {
+		return FundingResult{}, ErrChange
+	}
 	if q.PendingScope != nil && (!q.SeparatePendingCards || !s.validPendingScope(q.PendingScope)) {
 		return FundingResult{}, ErrChange
 	}
@@ -199,22 +204,15 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 		return FundingResult{}, e
 	}
 	result := FundingResult{SeparatePendingCards: q.SeparatePendingCards, ExcludeEstimatedIncome: q.ExcludeEstimatedIncome, Version: q.Version, AvailableFrom: q.AvailableFrom, Moves: q.Moves}
-	if q.SeparatePendingCards {
+	result.IncludeAwaitingExpenses = q.IncludeAwaitingExpenses
+	if q.SeparatePendingCards || q.IncludeAwaitingExpenses {
 		if q.PendingScope != nil {
 			scope := *q.PendingScope
 			result.PendingScope = &scope
 		}
-		plan, err := s.scheduleFor(s.Schedule)
-		if err != nil {
-			return FundingResult{}, err
-		}
-		risk, err := s.applyPendingCards(base, plan, q.PendingScope, nil)
-		if err != nil {
-			return FundingResult{}, err
-		}
-		if risk != nil {
-			result.PendingCount = len(risk.Charges)
-			result.PendingAmount = risk.Amount
+		result.PendingCount, result.PendingAmount, e = s.pendingExpenseTotals(base, q.IncludeAwaitingExpenses, q.PendingScope, nil)
+		if e != nil {
+			return FundingResult{}, e
 		}
 	}
 	delays, excluded, e := s.applyIncomeTiming(base, q)
