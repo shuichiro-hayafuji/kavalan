@@ -1,7 +1,9 @@
 package consult
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -86,5 +88,60 @@ func TestTrialIncomeOverlap(t *testing.T) {
 	r.trialIncomeChoice(s)
 	if r.TrialIncome == nil || r.TrialIncome.Row.Status != "review" {
 		t.Fatal(r.TrialIncome)
+	}
+}
+
+func TestFundingIncomeEndpoint(t *testing.T) {
+	s := fundingFixture()
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := App(func(_ *http.Request, write bool) (*Book, error) {
+		if write {
+			t.Fatal("試算での書き込み")
+		}
+		return b, nil
+	}, nil)
+	for _, tc := range []struct{ extra, status string }{
+		{"", ""},
+		{`,"TrialNet":6`, ""},
+		{`,"TrialNet":6,"DistinctTrial":true`, "review"},
+		{`,"TrialNet":8`, "new"},
+	} {
+		w := request(h, "consult/funding", `{"Version":"v","AvailableFrom":"2032-02-15"`+tc.extra+"}")
+		var out struct {
+			FundingResult
+			TrialIncome *TrialIncome
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatal(w.Code, w.Body)
+		}
+		c := out.TrialIncome
+		if tc.status == "" {
+			if c != nil {
+				t.Fatal("未指定または保留中の手取り", tc.extra)
+			}
+			continue
+		}
+		if c == nil || c.Version != s.Version || c.Row.Status != tc.status || c.Row.Candidate.Distinct || c.Row.Candidate.Fact.Date != out.AvailableFrom || !reflect.DeepEqual(c.Row.Candidate.Fact.Yen, out.TrialNet) {
+			t.Fatal(tc.extra, c)
+		}
+		if out.DistinctTrial {
+			in := Intake{Version: c.Version, Rows: []Candidate{c.Row.Candidate}}
+			d, err := b.ReviewFacts(in)
+			if err != nil || d.ID != "" {
+				t.Fatal(err, d.ID)
+			}
+			in.Rows[0].Distinct = true
+			d, err = b.ReviewFacts(in)
+			if err != nil || d.ID == "" {
+				t.Fatal(err, d.ID)
+			}
+			b.Discard(d.ID)
+		}
+	}
+	if w := request(h, "consult/funding", `{"Version":"old","AvailableFrom":"2032-02-15","TrialNet":8}`); w.Code != 409 || !reflect.DeepEqual(s, b.Snapshot()) {
+		t.Fatal(w.Code)
 	}
 }

@@ -232,12 +232,14 @@ function DayBreakdown({
   );
 }
 export function Cashflow({
+  onIncomeSaved,
   close,
   initial,
   initialPlanned,
   compare = false,
   card = false,
 }: {
+  onIncomeSaved: () => void;
   initialPlanned: boolean;
   compare?: boolean;
   card?: boolean;
@@ -338,7 +340,13 @@ export function Cashflow({
         risk={data.CardRisk}
         start={data.Planned.Days[0].Date}
         end={data.Planned.Days.at(-1)!.Date}
-        close={() => setFunding(false)}
+        close={changed => {
+          if (changed) {
+            set(undefined);
+            onIncomeSaved();
+          }
+          setFunding(false);
+        }}
       />
     );
   return (

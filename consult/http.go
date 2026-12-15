@@ -276,7 +276,8 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 				return
 			}
 		} else if funding {
-			result, err = s.funding(f.FundingRequest, f.DistinctTrial)
+			var simulation FundingResult
+			simulation, err = s.funding(f.FundingRequest, f.DistinctTrial)
 			if errors.Is(err, ErrStale) {
 				w.WriteHeader(409)
 				return
@@ -285,6 +286,11 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 				w.WriteHeader(422)
 				return
 			}
+			// 本人向けの応答だけに候補を加え、モデルの照会結果には含めない。
+			result = struct {
+				FundingResult
+				TrialIncome *TrialIncome `json:",omitempty"`
+			}{simulation, s.trialIncome(simulation, "資金繰りで試算した副業の手取り")}
 		} else if query {
 			result, err = s.Select(q)
 			if err != nil {

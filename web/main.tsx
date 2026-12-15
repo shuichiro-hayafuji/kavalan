@@ -580,6 +580,7 @@ function App() {
   if (flow !== null)
     return (
       <Cashflow
+        onIncomeSaved={reset}
         initial={flow.date}
         initialPlanned={flow.planned}
         compare={flow.comparison}
@@ -975,6 +976,12 @@ function App() {
               <FundingCard
                 key={j}
                 data={r}
+                openIncome={!input && !error && reply.Funding?.length === 1 ? setTrialIncome : undefined}
+                onDistinct={updated => setMessages(all => all.map((message, index) =>
+                  index === i && message.reply === reply
+                    ? { ...message, reply: { ...reply, Funding: reply.Funding!.map((plan, k) => k === j ? updated : plan) } }
+                    : message
+                ))}
                 sendTrial={
                   i === messages.length - 1 &&
                   r.BudgetPreview &&

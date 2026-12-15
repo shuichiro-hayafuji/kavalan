@@ -87,7 +87,7 @@ struct FactScreen: View {
               Section("選んだ行だけを反映します") {
                 Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
                 if trialIncome != nil {
-                  Text("予算相談の仮定です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。")
+                  Text("試算で仮置きした入金です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。")
                 } else {
                   Button(editingPending ? "入力に戻る" : "説明に戻る") {
                     editingPending = false
@@ -551,6 +551,9 @@ private struct FactEditor: View {
   let start, end: String
   var body: some View {
     Section(draft.before == nil ? "追加" : "変更") {
+      if draft.income && draft.duplicate && draft.otherMatches {
+        Text("同日同額の入金があります。別の入金か確認してください。")
+      }
       if let before = draft.before { Text("変更前　" + before.label).font(.footnote) }
       Button {
         draft.value.Select.toggle()

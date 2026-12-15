@@ -124,6 +124,7 @@ const problem = (e: unknown) => {
 };
 
 export function Intake({
+  fromFunding = false,
   trialIncome,
   ai,
   refreshConnection,
@@ -131,6 +132,7 @@ export function Intake({
   start: initialStart,
   end: initialEnd,
 }: {
+  fromFunding?: boolean;
   trialIncome?: TrialIncome;
   ai?: boolean;
   refreshConnection: () => Promise<void>;
@@ -525,7 +527,7 @@ export function Intake({
             })
           }
         >
-          相談に戻る
+          {fromFunding ? (done ? "資金繰りに戻る" : "試算に戻る") : "相談に戻る"}
         </button>
       </header>
       <div className="context">
@@ -925,7 +927,7 @@ export function Intake({
                   ? "入力候補を確認"
                   : "取り込む行を選択"}
             </h2>
-            {trialIncome && <p>予算相談の仮定です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。</p>}
+            {trialIncome && <p>試算で仮置きした入金です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。</p>}
             {batch.Manual && (
               <p>
                 {batch.AsOf && (
@@ -1173,7 +1175,7 @@ export function Intake({
                   setError("");
                 }}
               >
-                {trialIncome ? "候補を破棄して相談に戻る" : batch.EditingPending
+                {trialIncome ? (fromFunding ? "候補を破棄して試算に戻る" : "候補を破棄して相談に戻る") : batch.EditingPending
                   ? "入力に戻る"
                   : batch.Manual
                     ? "説明を直す"

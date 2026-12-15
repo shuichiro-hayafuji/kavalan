@@ -1,3 +1,4 @@
+import { Intake, type TrialIncome } from "./intake";
 import { UnknownDetails, type UnknownBreakdown } from "./room";
 import { useState } from "react";
 import type { Risk } from "./income-comparison";
@@ -44,6 +45,7 @@ const scopeKey = (charge: Risk["Charges"][number]) =>
   JSON.stringify([charge.Card, charge.Payment.slice(0, 7)]);
 
 export type Funding = UnknownBreakdown & {
+  TrialIncome?: TrialIncome;
   CardRelief?: { Start: string; Ends: string; Initial: number; Peak: number; PeakDate: string }[];
   FirstIncrease?: FundingIncrease;
   CurrentUndated: number;
@@ -108,23 +110,22 @@ function Schedule({ plan, title }: { plan: Plan; title: string }) {
   );
 }
 export function FundingCard({
-  data: initial,
+  data,
+  onDistinct,
+  openIncome,
   allowCheck = true,
   sendTrial,
 }: {
   data: Funding;
+  onDistinct: (updated: Funding) => void;
+  openIncome?: (draft: TrialIncome) => void;
   allowCheck?: boolean;
   sendTrial?: (message: string) => void;
 }) {
   const [net, setNet] = useState("");
-  const [availableDay, setAvailableDay] = useState(initial.AvailableFrom);
-  const [confirmed, setConfirmed] = useState<{
-    original: Funding;
-    value: Funding;
-  }>();
+  const [availableDay, setAvailableDay] = useState(data.AvailableFrom);
   const [checking, setChecking] = useState(false);
   const [warning, setWarning] = useState("");
-  const data = confirmed?.original === initial ? confirmed.value : initial;
   async function confirmDistinct() {
     if (data.BudgetPreview || checking || !allowCheck || !data.HeldTrial) return;
     setChecking(true);
@@ -154,7 +155,7 @@ export function FundingCard({
         updated.TrialNet !== data.HeldTrial
       )
         throw Error("409");
-      setConfirmed({ original: initial, value: updated });
+      onDistinct(updated);
     } catch (e) {
       setWarning(
         e instanceof Error && e.message === "409"
@@ -266,6 +267,11 @@ export function FundingCard({
               : "を一度だけ受け取る仮定です。"}
             入金は登録していません。
           </p>
+        )}
+        {data.TrialIncome && allowCheck && openIncome && data.TrialIncome.Version === data.Version && (
+          <button onClick={() => openIncome(data.TrialIncome!)}>
+            副業の入金候補を確認
+          </button>
         )}
         {data.UnknownFacts > 0 && (
           <div>
@@ -442,7 +448,7 @@ export function FundingEditor({
   risk?: Risk;
   start: string;
   end: string;
-  close: () => void;
+  close: (changed?: boolean) => void;
 }) {
   const [separateCards, setSeparateCards] = useState(false);
   const [scope, setScope] = useState("");
@@ -468,6 +474,7 @@ export function FundingEditor({
   const [available, setAvailable] = useState("");
   const [trial, setTrial] = useState("");
   const [result, setResult] = useState<Funding>();
+  const [trialIncome, openIncome] = useState<TrialIncome>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const last = (b: Budget) =>
@@ -552,6 +559,20 @@ export function FundingEditor({
       setBusy(false);
     }
   }
+  if (trialIncome)
+    return (
+      <Intake
+        fromFunding
+        trialIncome={trialIncome}
+        start={start}
+        end={end}
+        refreshConnection={async () => {}}
+        close={changed => {
+          openIncome(undefined);
+          if (changed) close(true);
+        }}
+      />
+    );
   return (
     <main className="intake flow">
       <header>
@@ -559,7 +580,7 @@ export function FundingEditor({
           <small>KAVALAN　/　DEMO</small>
           <h1>副業と支払いの試算</h1>
         </div>
-        <button onClick={close}>資金繰りへ</button>
+        <button onClick={() => close()}>資金繰りへ</button>
       </header>
       <div className="context">
         <strong>{calendarRange(start, end)}</strong>
@@ -567,7 +588,7 @@ export function FundingEditor({
       </div>
       <section key={result ? "result" : "edit"}>
         {result ? (
-          <FundingCard data={result} />
+          <FundingCard data={result} openIncome={openIncome} onDistinct={setResult} />
         ) : (
           <>
             <article>

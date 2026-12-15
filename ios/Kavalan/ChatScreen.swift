@@ -139,7 +139,14 @@ struct ChatScreen: View {
             BillingScreen(basis: basis, recurring: true, serviceEnd: end, onPaySaved: { scheduleSaved = true })
           }
         }
-        .sheet(isPresented: $flow) { if let cash { CashScreen(initial: cash) } }
+        .sheet(isPresented: $flow, onDismiss: {
+          Task {
+            do {
+              let latest = try await Cash.load()
+              if latest.Version != cash?.Version { await start() }
+            } catch { self.error = error.localizedDescription }
+          }
+        }) { if let cash { CashScreen(initial: cash) } }
     }
   }
   @ViewBuilder private var connection: some View {
@@ -292,6 +299,10 @@ struct ChatScreen: View {
         let after = shifted ? "変更案・カード振替後" : "変更案"
         if result.BudgetPreview != true && current && cash?.Version == result.Version {
           TrialCheck(plan: result) { distinct[key] = $0 }.disabled(!enabled)
+          if let draft = result.TrialIncome, result.DistinctTrial == true, plans.count == 1 {
+            Button("副業の入金候補を確認") { trialIncome = draft }
+              .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || draft.Version != cash?.Version)
+          }
         }
         if result.BudgetPreview == true && current {
           if !(result.Delays ?? []).isEmpty {

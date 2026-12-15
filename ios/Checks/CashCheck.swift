@@ -75,10 +75,15 @@ import Foundation
       _ = try await FundingPreview.preview(cash, nil, [], [], trial: "3000")
       preconditionFailure()
     } catch is API.Issue {}
+    precondition(trial.TrialIncome?.Row.Candidate.Fact.Yen == 3000)
+    precondition(trial.TrialIncome?.Row.Candidate.Fact.Confidence == "estimated")
     let held = try await FundingPreview.preview(cash, available, [], [], trial: "81000")
     precondition(
       held.HeldTrial == 81000 && held.TrialNet == nil && held.Proposed.Total == held.Current.Total)
+    precondition(held.TrialIncome == nil)
     let separate = try await held.confirmDistinct()
+    precondition(separate.TrialIncome?.Row.Status == "review")
+    precondition(separate.TrialIncome?.Row.Candidate.Distinct == false)
     precondition(
       separate.DistinctTrial == true
         && separate.Proposed.Periods[1].Closing == held.Current.Periods[1].Closing + 81000)

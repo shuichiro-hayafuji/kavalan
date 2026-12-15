@@ -419,6 +419,8 @@ private struct FundingScreen: View {
   @State private var trial = ""
   @State private var busy = false
   @State private var message = ""
+  @State private var trialIncome: BudgetChat.TrialIncome?
+  @State private var saved = false
   @State private var result: FundingPreview?
   var body: some View {
     NavigationStack {
@@ -428,6 +430,9 @@ private struct FundingScreen: View {
           Button("条件を変更") { self.result = nil }
           TrialCheck(plan: result) { self.result = $0 }
           if let summary = result.trialSummary { Text(summary) }
+          if let draft = result.TrialIncome, draft.Version == cash.Version {
+            Button("副業の入金候補を確認") { trialIncome = draft }
+          }
           if let summary = result.cardSummary { Text(summary) }
           if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }
           Text(result.comparisonSummary).bold()
@@ -523,6 +528,11 @@ private struct FundingScreen: View {
       .disabled(busy).scrollDismissesKeyboard(.interactively)
       .navigationTitle("副業と支払い").navigationBarTitleDisplayMode(.inline)
       .toolbar { Button("閉じる") { dismiss() } }
+      .sheet(item: $trialIncome, onDismiss: {
+        if saved { dismiss() }
+      }) { draft in
+        FactScreen(trialIncome: draft, onIncomeSaved: { saved = true })
+      }
     }
   }
   @ViewBuilder func comparison(_ plan: Cash.Plan, _ label: String, _ dated: Bool) -> some View {

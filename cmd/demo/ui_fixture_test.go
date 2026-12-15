@@ -136,7 +136,18 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			}
 		}
 	}
-	if name == "testTrialToIncome" {
+	if name == "testTrialOverlap" {
+		t.Cleanup(func() {
+			if book.Snapshot().Version != s.Version {
+				t.Error("重複確認前に家計が変わりました")
+			}
+		})
+	}
+	if name == "testTrialToIncome" || name == "testFundingToIncome" {
+		day := "2032-04-12"
+		if name == "testFundingToIncome" {
+			day = s.Start
+		}
 		t.Cleanup(func() {
 			saved := book.Snapshot()
 			if len(saved.Facts) != len(s.Facts)+1 {
@@ -144,7 +155,7 @@ func uiBook(t *testing.T, name string) *consult.Book {
 				return
 			}
 			f := saved.Facts[len(saved.Facts)-1]
-			if f.Category != "副業" || f.Date != "2032-04-12" || f.Confidence != "estimated" || f.Yen == nil || *f.Yen != 3000 {
+			if f.Category != "副業" || f.Date != day || f.Confidence != "estimated" || f.Yen == nil || *f.Yen != 3000 {
 				t.Error("副業の入金候補と登録結果が違います")
 			}
 		})

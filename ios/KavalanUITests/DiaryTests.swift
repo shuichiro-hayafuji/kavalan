@@ -420,6 +420,24 @@ final class DiaryTests: XCTestCase {
       app.descendants(matching: .any)["この日までの追加手取り　1,100円"].firstMatch.waitForExistence(timeout: 5))
   }
 
+  @MainActor func testFundingToIncome() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    for name in ["cashNotice", "副業と支払いを試算", "入金できる初日を指定"] {
+      reach(app.buttons[name].firstMatch, in: app)
+    }
+    let input = app.textFields["trialNet"]
+    reach(input, in: app)
+    input.typeText("3000")
+    reach(app.buttons["追加手取りを試算"], in: app)
+    reach(app.buttons["副業の入金候補を確認"], in: app)
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    reach(app.buttons["家計に反映"], in: app)
+    reach(app.buttons["完了"], in: app)
+    XCTAssertTrue(app.buttons["副業と支払いを試算"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testTrialNet() throws {
     let app = XCUIApplication()
     app.launch()
@@ -464,6 +482,10 @@ final class DiaryTests: XCTestCase {
       app.staticTexts["2032-04-15 に副業手取り 81,000円を別の収入として試算（未登録）"].waitForExistence(timeout: 10))
     XCTAssertFalse(confirm.exists)
     XCTAssertFalse(app.buttons["予算に反映"].exists)
+    reach(app.buttons["副業の入金候補を確認"], in: app, back: true)
+    XCTAssertTrue(app.staticTexts["同日同額の入金があります。別の入金か確認してください。"].waitForExistence(timeout: 10))
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    XCTAssertFalse(app.buttons["家計に反映"].exists)
   }
 
   @MainActor func testTrialToIncome() throws {

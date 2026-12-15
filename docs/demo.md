@@ -295,7 +295,7 @@ card,カードA,a2,2032-02-22,動画配信,860
 初期状態のデモに対し、Macで次を実行する。Swiftから日別の金額を再集計して両案の残高と照合し、翌月払いへの変更と手数料、試算後の元の版を検証する。
 
 ```sh
-xcrun swiftc ios/Kavalan/LocalAPI.swift ios/Kavalan/Cash.swift ios/Checks/CashCheck.swift -o /private/tmp/kavalan-check-cash
+xcrun swiftc ios/Kavalan/LocalAPI.swift ios/Kavalan/Cash.swift ios/Kavalan/BudgetChat.swift ios/Kavalan/FactInput.swift ios/Checks/CashCheck.swift -o /private/tmp/kavalan-check-cash
 /private/tmp/kavalan-check-cash
 ```
 
@@ -313,7 +313,7 @@ Goの `TestCashflowDeadlinesAndMonthEnds` で、うるう年の月末、同日�
 次の検証では架空の予算が1件変わる。保存先を指定せずに新しく起動したデモを使い、終了後はサーバーを停止する。
 
 ```sh
-xcrun swiftc ios/Kavalan/LocalAPI.swift ios/Kavalan/Cash.swift ios/Kavalan/BudgetChat.swift ios/Checks/BudgetCheck.swift -o /private/tmp/kavalan-check-budget
+xcrun swiftc ios/Kavalan/LocalAPI.swift ios/Kavalan/Cash.swift ios/Kavalan/BudgetChat.swift ios/Kavalan/FactInput.swift ios/Checks/BudgetCheck.swift -o /private/tmp/kavalan-check-budget
 /private/tmp/kavalan-check-budget --demo
 ```
 

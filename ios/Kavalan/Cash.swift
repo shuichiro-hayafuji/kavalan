@@ -220,6 +220,7 @@ struct FundingIncrease: Decodable {
 }
 
 struct FundingPreview: Decodable {
+  let TrialIncome: BudgetChat.TrialIncome?
   struct Relief: Decodable {
     let Start, Ends, PeakDate: String
     let Initial, Peak: Int
