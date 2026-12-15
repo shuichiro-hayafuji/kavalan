@@ -81,15 +81,15 @@ import Foundation
     } catch is API.Issue {}
     rows[1].day = "12"
     rows[1].amount = "960"
-    var split = rows
-    split[1].parts = [.init(name: "A", amount: "500"), .init(name: "B", amount: "461")]
-    split[1].distinct = true
+    var bundleRows = rows
+    bundleRows[1].parts = [.init(name: "A", amount: "500"), .init(name: "B", amount: "461")]
+    bundleRows[1].distinct = true
     do {
-      _ = try Monthly.request(analysis, csv, split)
+      _ = try Monthly.request(analysis, csv, bundleRows)
       preconditionFailure()
     } catch is API.Issue {}
-    split[1].parts[1].amount = "460"
-    let bundle = try await Monthly.request(analysis, csv, split).preview()
+    bundleRows[1].parts[1].amount = "460"
+    let bundle = try await Monthly.request(analysis, csv, bundleRows).preview()
     precondition(bundle.Schedule.Lines?.count == 12)
     try await FactInput.discard(id: bundle.ID)
     let preview = try await Monthly.request(analysis, csv, rows).preview()
