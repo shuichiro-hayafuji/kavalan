@@ -84,7 +84,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if chosen, ok, e := s.applyPeriods(periods, question); ok {
+		if stopped, ok, e := s.namedStop(question); ok {
+			reply, err = stopped, e
+		} else if chosen, ok, e := s.applyPeriods(periods, question); ok {
 			reply, err = chosen, e
 		} else if room, ok, e := s.askDraftRoom(question, previous, clarify, pending); ok {
 			reply, err = room, e

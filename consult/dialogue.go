@@ -146,7 +146,13 @@ func parseStep(raw string) (step, error) {
 
 // Discuss は一つの版を使い、最大6回の照会・試算と最後の返答を処理する。
 func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Reply, error) {
-	r, e := s.discuss(ctx, question, next, nil, nil, nil)
+	if err := ctx.Err(); err != nil {
+		return Reply{}, err
+	}
+	r, local, e := s.namedStop(question)
+	if !local {
+		r, e = s.discuss(ctx, question, next, nil, nil, nil)
+	}
 	if e == nil {
 		s.checkChatBudgets(&r)
 	}

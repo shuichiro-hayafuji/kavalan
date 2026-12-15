@@ -93,7 +93,7 @@ func (c recurringContext) follow(s Snapshot, question string) (Reply, bool, erro
 	var category string
 	filter := false
 	switch raw {
-	case "このサービスを今月でやめたら", "今月でやめたら", "今月末でやめたら", "今月で解約したら":
+	case "このサービスを今月末で解約したら", "今月末で解約したら", "このサービスを今月でやめたら", "今月でやめたら", "今月末でやめたら", "今月で解約したら":
 		return c.stop(s, r, false)
 	case "この期間でやめたら", "この期間で解約したら":
 		return c.stop(s, r, true)

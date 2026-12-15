@@ -105,3 +105,87 @@ func TestStopScope(t *testing.T) {
 		t.Fatal(err, r)
 	}
 }
+
+func TestNamedStop(t *testing.T) {
+	s := stopSample(t)
+	name := "Studio ３６５"
+	s.Schedule.Rules[0].Category = name
+	for i := range s.Facts {
+		s.Facts[i].Category = name
+	}
+	before := clone(s)
+	question := name + "を今月末で解約したらいくら浮く？"
+	r, e := s.Discuss(t.Context(), question, nil)
+	if e != nil || !r.LocalPreview || len(r.Sources) != 1 || len(r.BudgetChecks) == 0 || len(r.Proposals) != 0 {
+		t.Fatal(r, e)
+	}
+	for _, v := range []string{"2032-01-12の12円", "2032-02-12の引き落とし", "必要な補填額32円", "必要な補填額0円", "期末残高は36円増え、必要な補填額は32円減ります", "契約や予定は変更していません"} {
+		if !strings.Contains(r.Text, v) {
+			t.Fatal(v, r.Text)
+		}
+	}
+	var th Thread
+	first, e := th.Discuss(t.Context(), s, 0, question, nil)
+	if e != nil || first.Text != r.Text || !slices.Contains(first.SpendingChoices, "その次の月は？") {
+		t.Fatal(e, first)
+	}
+	next, e := th.Discuss(t.Context(), s, 1, "その次の月は？", nil)
+	if e != nil || !strings.Contains(next.Text, name+"の継続支出を確認しました。2032-01-15〜2032-02-14") {
+		t.Fatal(e, next)
+	}
+	if strings.Contains(strings.Join(th.previous, ""), name) || !reflect.DeepEqual(s, before) {
+		t.Fatal("相談履歴または保存値を確認")
+	}
+	for _, bad := range []string{"Studio", "Studio 365", "Studio ３６５と別件"} {
+		r, e := s.Discuss(t.Context(), bad+"を今月末でやめたら？", nil)
+		if e != nil || !strings.Contains(r.Text, "特定できません") || r.stopCompared {
+			t.Fatal(e, r)
+		}
+	}
+	for _, q := range []string{"Studio ３６５を今月末で解約して", "Studio ３６５を今月末で解約したら来月はいくら？", "このサービスを今月でやめたら？"} {
+		if _, ok, _ := s.namedStop(q); ok {
+			t.Fatal(q)
+		}
+	}
+}
+
+func TestStopRetained(t *testing.T) {
+	for _, tc := range []struct {
+		billDate, wantDate string
+		amount, want       int64
+	}{
+		{"2032-01-12", "2032-01-12", 5, 12},
+		{"2032-01-10", "2032-01-10", 5, 5},
+		{"2032-01-14", "2032-01-12", 5, 7},
+		{"2032-01-14", "2032-01-14", 12, 12},
+	} {
+		s := stopSample(t, Bill{Card: "c", Payment: tc.billDate, Amount: 23, Confirmed: true, Included: map[string]int64{"private/2031-12": tc.amount}})
+		q := Query{Kind: "recurring_stop", Category: "動画", Start: "2031-12-31", End: s.End}
+		a, e := s.Select(q)
+		if e != nil || a.Stop.FirstRetained != tc.wantDate || a.Stop.RetainedYen != tc.want || a.Stop.FirstSaving != "2032-02-12" {
+			t.Fatal(tc, e, a.Stop)
+		}
+		s.linked = map[string]string{"bill/c/2032-01": "bank"}
+		s.linked["series/private/2031-12"] = "bank-2"
+		a, e = s.Select(q)
+		if e != nil || a.Stop.FirstRetained != "" || a.Stop.RetainedYen != 0 {
+			t.Fatal(tc, e, a.Stop)
+		}
+	}
+	s := stopSample(t, Bill{Card: "c", Payment: "2032-01-12", Amount: 23})
+	a, e := s.Select(Query{Kind: "recurring_stop", Category: "動画", Start: "2031-12-31", End: s.End})
+	if e != nil || a.Stop.FirstRetained != "" {
+		t.Fatal(e, a.Stop)
+	}
+}
+
+func TestNamedStopEarlyGap(t *testing.T) {
+	s := stopSample(t)
+	expense := int64(-50)
+	income := int64(100)
+	s.Facts = append(s.Facts, Fact{ID: "early", Date: "2032-01-13", Yen: &expense, Category: "用具", Confidence: "confirmed"}, Fact{ID: "later", Date: "2032-01-15", Yen: &income, Category: "入金", Confidence: "estimated"})
+	r, e := s.Discuss(t.Context(), "動画を今月末で解約したら？", nil)
+	if e != nil || !strings.Contains(r.Text, "期末残高は36円増えます。必要な補填額は変わりません。") || strings.Count(r.Text, "初回は2032-01-13までに46円") != 2 {
+		t.Fatal(r.Text, e)
+	}
+}
