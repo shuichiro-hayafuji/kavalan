@@ -19,6 +19,7 @@ struct BudgetChat {
         switch Mode {
         case "rate": return "1日" + yen(Yen)
         case "dated": return "一括"
+        case "hold": return "初日に予算を確保（支払日未定）"
         default: return "総額を日割り"
         }
       }

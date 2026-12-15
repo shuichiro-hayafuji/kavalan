@@ -227,6 +227,7 @@ function Card({
               <p key={d.ID}>
                 {d.Category}　{yen(d.After)}<br />
                 {d.New?.Mode === "rate" ? "1日" + yen(d.New.Yen)
+                   : d.New?.Mode === "hold" ? "初日に予算を確保（支払日未定）"
                   : d.New?.Mode === "dated" ? "一括支払日　" + impact.Payments?.find(p => p.ID === d.ID)?.Date
                   : "総額を日割り"}
               </p>
@@ -241,6 +242,7 @@ function Card({
               {d.Category}を追加 ・{" "}
               {d.New.Mode === "rate"
                 ? "1日" + yen(d.New.Yen)
+                : d.New.Mode === "hold" ? "初日に予算を確保（支払日未定）"
                 : d.New.Mode === "dated"
                   ? "一括"
                   : "総額を日割り"}
@@ -796,6 +798,15 @@ function App() {
             onClick={() => send("未設定の食費を1日1,200円で試算")}
           >
             未設定の食費を1日1,200円で試算 ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("未設定の交通費を4,800円で試算")}
+          >
+            未設定の交通費を4,800円で試算 ↗
           </button>
         )}
         {!messages.length && groupExample && (

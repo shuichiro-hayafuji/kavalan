@@ -51,7 +51,7 @@ func (s Snapshot) cardInput(raw string, pending *fundingSelection) (*cardShift, 
 
 func (c *cardShift) clarify(b Budget, since, end string) string {
 	last := max(b.Payment, since)
-	if b.Mode == "daily" {
+	if b.Mode == "daily" || b.Mode == "hold" {
 		last = b.End
 	} else if b.Mode != "dated" || b.Payment == "" {
 		return "元の支払日が未定です。先に支払日を確認してください。"

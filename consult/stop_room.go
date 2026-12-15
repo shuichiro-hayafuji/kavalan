@@ -106,14 +106,14 @@ func (s Snapshot) stopRoom(v *stopView, q DraftRoomRequest) (Reply, error) {
 		r.Text = q.Category + "の対象期間か支払日が見通しの範囲外です。別の期間を指定してください。"
 		return r, nil
 	}
-	if target.Mode != "daily" && target.Mode != "dated" {
+	if target.Mode != "daily" && target.Mode != "dated" && target.Mode != "hold" {
 		r.Text = q.Category + "の支払日が未定です。日割りか支払日を指定してから確認してください。"
 		return r, nil
 	}
 	if q.Category != "食費" {
 		food := 0
 		for _, b := range s.Budgets {
-			if b.Category == "食費" && b.Start == target.Start && b.End == target.End && (b.Mode == "daily" || b.Mode == "dated" && b.Payment <= s.End && (b.Payment >= s.since() || s.ForecastStart != "")) {
+			if b.Category == "食費" && b.Start == target.Start && b.End == target.End && (b.Mode == "daily" || b.Mode == "hold" || b.Mode == "dated" && b.Payment <= s.End && (b.Payment >= s.since() || s.ForecastStart != "")) {
 				food++
 			}
 		}
@@ -136,6 +136,8 @@ func (s Snapshot) stopRoom(v *stopView, q DraftRoomRequest) (Reply, error) {
 	if q.Category == "食費" {
 		if room.Mode == "daily" {
 			r.Text += "を維持すると、" + dailySummary(room.BudgetDaily) + "です。"
+		} else if room.Mode == "hold" {
+			r.Text += fmt.Sprintf("は残り%d円をまとめて確保します。", room.Remaining)
 		} else {
 			r.Text += fmt.Sprintf("は%sに残り%d円を一括で支払う予定です。", room.Payment, room.Remaining)
 		}

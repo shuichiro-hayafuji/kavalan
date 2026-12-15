@@ -35,6 +35,7 @@ struct Cash: Decodable {
     let Yen: Int?
     var status: String {
       if !Reason.isEmpty { return Reason }
+      if Budget && Mode == "hold" { return "予算を確保 ・ 支払日未定" }
       if Budget { return Mode == "daily" ? "予算 ・ 日割り" : Mode == "dated" ? "予算 ・ 一括" : "予算" }
       return Confidence == "confirmed" ? "確定" : "見込み"
     }

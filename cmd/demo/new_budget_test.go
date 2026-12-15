@@ -81,3 +81,21 @@ func TestGroupPeriodFollowup(t *testing.T) {
 		t.Fatal(r.Text, e)
 	}
 }
+
+func TestBudgetHoldChat(t *testing.T) {
+	s := sample()
+	var th consult.Thread
+	r, e := th.Discuss(t.Context(), s, 0, "未設定の交通費を4,800円で試算", simulate)
+	if e != nil || len(r.DraftChoices) != 7 || !strings.Contains(r.Text, "確保") {
+		t.Fatal(e, r.Text, r.DraftChoices)
+	}
+	p, e := th.Discuss(t.Context(), s, 1, r.DraftChoices[0], nil)
+	if e != nil || len(p.Proposals) != 1 || len(p.Proposals[0].Result.Differences) != 6 {
+		t.Fatal(e, p.Text)
+	}
+	for _, d := range p.Proposals[0].Result.Differences {
+		if d.New.Mode != "hold" || d.After != 4800 || d.New.Payment != "" {
+			t.Fatal(d)
+		}
+	}
+}

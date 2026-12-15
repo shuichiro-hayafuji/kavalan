@@ -42,7 +42,7 @@ func (r *Reply) draftChoices(s Snapshot) {
 		}
 	}
 	for _, d := range rows {
-		if d.Category != "交際費" && d.Category != "日用品" && !(d.Category == "食費" && d.New.Mode != "dated") {
+		if d.Category != "交際費" && d.Category != "日用品" && !(d.Category == "食費" && (d.New.Mode == "daily" || d.New.Mode == "rate")) {
 			continue
 		}
 		name := d.Category
@@ -62,7 +62,7 @@ func (r *Reply) draftChoices(s Snapshot) {
 
 func (s Snapshot) hasRoomBudget(category string, rows []Difference) bool {
 	for _, b := range s.Budgets {
-		if b.Category != category || b.Start > s.End || b.End < s.since() || b.Mode != "daily" && (b.Mode != "dated" || category == "食費") {
+		if b.Category != category || b.Start > s.End || b.End < s.since() || b.Mode != "daily" && (category == "食費" || b.Mode != "dated" && b.Mode != "hold") {
 			continue
 		}
 		for _, d := range rows {

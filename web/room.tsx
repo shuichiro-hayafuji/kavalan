@@ -141,7 +141,7 @@ export function RoomCard({
         予算 {yen(r.Limit)} ・ 利用済み {yen(r.Spent)}
       </p>
       <p>
-        {r.Mode === "daily" ? "日割り" : r.Payment + " に一括"}
+        {r.Mode === "daily" ? "日割り" : r.Mode === "hold" ? "残額をまとめて確保する想定" : r.Payment + " に一括"}
         で計算。他の予算を維持して {r.Through} まで確認しました。
       </p>
       <small>

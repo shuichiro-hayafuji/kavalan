@@ -94,3 +94,17 @@ func TestDebitOverflow(t *testing.T) {
 		t.Fatal("negative overflow")
 	}
 }
+
+func TestHoldAfterIncome(t *testing.T) {
+	const d = "2032-02-15"
+	events := []Event{{"salary", d, yen(70), false}, {"bill", d, yen(-15), false}}
+	plan, e := ProjectWithHolds(d, d, 15, 10, events, []Hold{{d, 30}, {d, 40}})
+	if e != nil || plan.Days[0].Closing != -5 || plan.Days[0].DebitFirstGap != 5 || plan.Days[0].Additional != 5 {
+		t.Fatal(e, plan)
+	}
+	for _, bad := range [][]Hold{{{d, -1}}, {{"2032-02-14", 3}}, {{d, math.MaxInt64}, {d, 1}}} {
+		if _, e = ProjectWithHolds(d, d, 15, 10, events, bad); e == nil {
+			t.Fatal(bad)
+		}
+	}
+}

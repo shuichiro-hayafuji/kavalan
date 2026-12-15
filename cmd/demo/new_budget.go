@@ -9,7 +9,7 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
-var addBudget = regexp.MustCompile(`^(?:((?:[0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}日)からの?)?未設定の([^、。0-9 ]{1,30}?)を(1日|日額|総額|初日に一括)([0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2})円(?:で試算|にしたい|で追加|でお願い)?[？?。]?$`)
+var addBudget = regexp.MustCompile(`^(?:((?:[0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}日)からの?)?未設定の([^、。0-9 ]{1,30}?)を(1日|日額|総額|初日に一括)?([0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2})円(?:で試算|にしたい|で追加|でお願い)?[？?。]?$`)
 
 func parseBudgetRows(question string) [][]string {
 	parts := strings.Split(strings.TrimSpace(question), "、")
@@ -78,6 +78,8 @@ func addBudgetStep(t consult.Turn, rows [][]string) (string, error) {
 		}
 		row := consult.NewBudgetRow{Category: m[2], Start: start, Mode: "rate", Yen: &amount}
 		switch m[3] {
+		case "":
+			row.Mode = "hold"
 		case "総額":
 			row.Mode = "daily"
 		case "初日に一括":

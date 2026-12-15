@@ -174,7 +174,7 @@ struct CashScreen: View {
                   LabeledContent(
                     b.Spent > b.Limit ? "超過" : "残り", value: yen(abs(b.Limit - b.Spent)))
                   Text(
-                    b.Mode == "daily" ? "残額を日割り" : b.Mode == "dated" ? b.Payment + " に一括" : "支払日未定")
+                    b.Mode == "hold" ? "初日または基準日に残額を確保（支払日未定）" : b.Mode == "daily" ? "残額を日割り" : b.Mode == "dated" ? b.Payment + " に一括" : "支払日未定")
                 }
               }.navigationTitle("予算と利用実績")
             }

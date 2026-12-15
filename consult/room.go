@@ -117,6 +117,8 @@ func (s Snapshot) spendingLimit(q RoomRequest, opts *fundingSelection) (Spending
 	first, last := max(s.since(), target.Start), target.End
 	switch target.Mode {
 	case "daily":
+	case "hold":
+		last = first
 	case "dated":
 		first = target.Payment
 		if s.ForecastStart != "" {
@@ -185,7 +187,7 @@ func (s Snapshot) spendingLimit(q RoomRequest, opts *fundingSelection) (Spending
 	}
 	if target.Mode == "dated" {
 		r.Payment = first
-	} else {
+	} else if target.Mode == "daily" {
 		r.BudgetDaily = dailyRates(from, to, r.Remaining)
 	}
 	r.UnknownFacts, r.Unknown = s.unknownCounts()

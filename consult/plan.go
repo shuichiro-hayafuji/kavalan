@@ -38,7 +38,7 @@ type Fact struct {
 type Budget struct {
 	ID, Category, Start, End string
 	Limit, Spent             int64
-	// daily は残り期間に均等配分、dated は指定日に一括、unknown は未配分。
+	// daily は残り期間に均等配分、dated は指定日に一括、hold は期首に確保、unknown は未配分。
 	Mode, Payment string
 }
 
@@ -133,6 +133,7 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(
 		limits[c.ID] = *c.Limit
 	}
 	events := append([]forecast.Event(nil), base...)
+	var holds []forecast.Hold
 	undated := map[string]int64{}
 	seen := map[string]bool{}
 	for _, b := range s.Budgets {
@@ -160,6 +161,17 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(
 			events = append(events, forecast.Event{ID: fmt.Sprintf("budget/%s/%s", b.ID, date), Date: date, Yen: &v, Budget: true})
 		}
 		switch b.Mode {
+		case "hold":
+			if b.Payment != "" {
+				return Scenario{}, errors.New("確保する予算に支払日は指定できません")
+			}
+			if remaining > 0 && b.End >= s.since() && b.Start <= s.End {
+				date := max(b.Start, s.since())
+				holds = append(holds, forecast.Hold{Date: date, Yen: remaining})
+				if record != nil {
+					record(b, date, -remaining)
+				}
+			}
 		case "dated":
 			if _, e := time.Parse(time.DateOnly, b.Payment); e != nil || b.Payment < b.Start {
 				return Scenario{}, errors.New("支払日が不正です")
@@ -194,7 +206,7 @@ func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(
 	if len(limits) > 0 {
 		return Scenario{}, ErrChange
 	}
-	report, err := forecast.Project(s.since(), s.End, s.Anchor, s.Opening, events, true)
+	report, err := forecast.ProjectWithHolds(s.since(), s.End, s.Anchor, s.Opening, events, holds)
 	return Scenario{Forecast: report, Undated: undated}, err
 }
 

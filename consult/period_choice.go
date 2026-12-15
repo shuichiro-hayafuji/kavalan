@@ -39,7 +39,7 @@ func (s Snapshot) choosePeriods(q ChooseBudgetPeriods, queried map[string]bool, 
 			return Reply{}, ErrChange
 		}
 		switch row.Mode {
-		case "rate", "daily", "dated":
+		case "rate", "daily", "dated", "hold":
 		default:
 			return Reply{}, ErrChange
 		}
@@ -70,7 +70,7 @@ func slotLabel(slot BudgetSlot) string { return slot.Start + " 〜 " + slot.End 
 func (c *periodChoice) prompt(r Reply) Reply {
 	var terms []string
 	for _, row := range c.rows {
-		unit := map[string]string{"rate": "1日", "daily": "各期間の総額", "dated": "各期間の初日に一括"}[row.Mode]
+		unit := map[string]string{"rate": "1日", "daily": "各期間の総額", "dated": "各期間の初日に一括", "hold": "各期間の初日に確保する予算として"}[row.Mode]
 		terms = append(terms, fmt.Sprintf("%sは%s%d円", row.Category, unit, *row.Yen))
 	}
 	first := c.slots[0].Start

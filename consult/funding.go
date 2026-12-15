@@ -340,7 +340,7 @@ func (s Snapshot) applyMoves(base []forecast.Event, moves []Deferral, result *Fu
 			if s.ForecastStart != "" {
 				last = max(last, s.since())
 			}
-		} else if b.Mode != "daily" {
+		} else if b.Mode != "daily" && b.Mode != "hold" {
 			return nil, nil, ErrChange
 		}
 		if _, e := time.Parse(time.DateOnly, m.Payment); e != nil || last < s.since() || m.Payment <= last || m.Payment > s.End {

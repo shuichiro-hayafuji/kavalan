@@ -68,7 +68,7 @@ func (s Snapshot) newDifference(row NewBudgetRow) (Difference, error) {
 		}
 		n := *row.Yen
 		switch row.Mode {
-		case "daily", "rate":
+		case "daily", "rate", "hold":
 			if row.Payment != "" {
 				return Difference{}, ErrChange
 			}

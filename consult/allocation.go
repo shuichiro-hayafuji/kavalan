@@ -134,7 +134,7 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		}
 		b := s.Budgets[indexes[j]]
 		food := s.Budgets[indexes[0]]
-		if b.Start != food.Start || b.End != food.End || b.End > s.End || !(b.Mode == "daily" || b.Mode == "dated" && b.Payment <= s.End && (b.Payment >= s.since() || s.ForecastStart != "")) {
+		if b.Start != food.Start || b.End != food.End || b.End > s.End || !(b.Mode == "daily" || b.Mode == "hold" || b.Mode == "dated" && b.Payment <= s.End && (b.Payment >= s.since() || s.ForecastStart != "")) {
 			r.Text = cat + "の期間と支払日を確認してください。3費目の期間をそろえ、見通しの範囲で日割りか支払日を指定してください。"
 			return r, nil
 		}
@@ -184,6 +184,8 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		payment := b.Payment
 		if b.Mode == "daily" {
 			payment = "日割り"
+		} else if b.Mode == "hold" {
+			payment = "残額をまとめて確保"
 		} else {
 			payment = max(payment, s.since())
 		}

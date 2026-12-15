@@ -112,7 +112,7 @@ function Entries({
                     ? "予算 ・ 日割り"
                     : e.Mode === "dated"
                       ? "予算 ・ 一括"
-                      : "予算"
+                      : e.Mode === "hold" ? "予算を確保 ・ 支払日未定" : "予算"
                   : e.Confidence === "confirmed"
                     ? "確定"
                     : "見込み"}

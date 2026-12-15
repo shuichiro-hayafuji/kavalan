@@ -34,7 +34,9 @@ func dailySummary(rates []DailyRate) string {
 func (r *Reply) describeFood(trial Snapshot, fresh bool, rows []Difference) {
 	room := r.Rooms[0]
 	r.Text = "食費の予算は変更していません。"
-	if room.Mode != "daily" {
+	if room.Mode == "hold" {
+		r.Text += "残額をまとめて確保するため、日額には換算していません。"
+	} else if room.Mode != "daily" {
 		r.Text += "指定日に一括で支払う案のため、日額には換算していません。"
 	} else {
 		r.Text += "案の食費を維持すると、" + dailySummary(room.BudgetDaily) + "です。"
