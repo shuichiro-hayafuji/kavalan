@@ -945,3 +945,76 @@ func TestCardCycleExtractionEndToEnd(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestModelIncreaseFunding(t *testing.T) {
+	s := consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-05-14", Anchor: 15, Opening: 40}
+	book, e := consult.NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	rev, e := book.ReviewSchedule(consult.ScheduleInput{Version: s.Version, Rules: []consult.Series{
+		{ID: "private-id", Category: "private-name", First: "2032-03-20", Every: 1, Card: "private-card", PaymentDay: 12, MonthsLater: 1, Yen: -20, ByMonth: map[time.Month]int64{3: -100}},
+	}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	saved, e := book.Import(consult.ConfirmImport{ID: rev.ID, Version: rev.Version, OperationID: "seed"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(req *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, `"IncreaseFunding"`) {
+			t.Fatal("instructions", err)
+		}
+		var turn consult.Turn
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-") {
+			t.Fatal("context", err)
+		}
+		if calls == 1 {
+			return response(200, delta(`{"Query":{"Kind":"recurring_increase","Start":"2032-03-15","End":"2032-05-14","Category":""}}`)+done)
+		}
+		if calls == 2 {
+			if !strings.Contains(turn.History[0].Result, `"Date":"2032-04-12"`) {
+				t.Fatal(turn.History)
+			}
+			return response(200, delta(fmt.Sprintf(`{"IncreaseFunding":{"Version":%q,"Through":"2032-04-12"}}`, turn.Version))+done)
+		}
+		x := turn.History[calls-2]
+		var totals struct {
+			Current struct {
+				Total int64
+				First *consult.Deadline
+			}
+		}
+		if json.Unmarshal([]byte(x.Result), &totals) != nil || totals.Current.First == nil || totals.Current.First.Date != "2032-04-12" || strings.Contains(x.Result, "Closing") || strings.Contains(x.Result, "Periods") || x.BudgetGapCounts == nil || x.BudgetGapCounts.Current != 1 {
+			t.Fatal(x)
+		}
+		if calls == 3 && totals.Current.Total == 60 {
+			return response(200, delta(fmt.Sprintf(`{"IncreaseFunding":{"Version":%q,"Through":"2032-04-12","AvailableFrom":"2032-04-11","TrialNet":35}}`, turn.Version))+done)
+		}
+		if calls != 4 || totals.Current.Total != 25 {
+			t.Fatal(calls, x)
+		}
+		return response(200, delta(`{"Answer":"予算未設定のため暫定です。"}`)+done)
+	})
+	h := c.Wrap(consult.App(func(_ *http.Request, write bool) (*consult.Book, error) {
+		if write {
+			t.Fatal("unexpected write")
+		}
+		return book, nil
+	}, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"次の増額の引落までに必要な手取りと4月11日に副業で35円入る場合の残りは？"}`)
+	var r consult.Reply
+	if w.Code != 200 || calls != 4 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Sources) != 2 || len(r.Funding) != 1 || r.Funding[0].Current.Total != 25 || r.TrialIncome == nil || len(r.Proposals) > 0 || book.Snapshot().Version != saved.Version || !strings.Contains(r.Text, "暫定") {
+		t.Fatal(w.Code, calls, w.Body.String())
+	}
+}

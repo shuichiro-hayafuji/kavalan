@@ -36,6 +36,7 @@ type Exchange struct {
 }
 
 type step struct {
+	IncreaseFunding     *increaseRequest
 	HoldPreview         *HoldPreview
 	Allocation          *AllocationRequest
 	StopRoom            *DraftRoomRequest
@@ -116,6 +117,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.IncreaseFunding != nil {
+		n++
+	}
 	if op.HoldPreview != nil {
 		n++
 	}
@@ -216,6 +220,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	var card, revised *Reply
 	var ranges []Query
 	var increases *IncreaseReport
+	var due *Reply
+	increaseCalls := 0
 	var recurring recurringContext
 	recurringCalls := 0
 	queried := map[string]bool{}
@@ -244,6 +250,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, err
 		}
 		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
+			if due != nil {
+				due.Text += "\n" + action.Answer
+				return *due, nil
+			}
 			if revised != nil {
 				revised.Sources = append(reply.Sources, revised.Sources...)
 				revised.Spending = reply.Spending
@@ -279,6 +289,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
+		if due != nil && action.IncreaseFunding == nil {
+			return Reply{}, ErrStep
+		}
 		if revised != nil && action.Query == nil {
 			return Reply{}, ErrStep
 		}
@@ -316,7 +329,23 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if action.ChooseBudgetPeriods != nil {
 			return s.choosePeriods(*action.ChooseBudgetPeriods, queried, reply)
 		}
-		if action.CardPreview != nil || action.ReviseCard != nil || action.ProposalFunding != nil {
+		if action.IncreaseFunding != nil {
+			if increases == nil || increaseCalls != len(turn.History) {
+				return Reply{}, ErrStep
+			}
+			preview, summary, e := s.increaseStep(increases, *action.IncreaseFunding)
+			if e != nil {
+				return Reply{}, e
+			}
+			preview.PreviousCount = reply.PreviousCount
+			preview.Sources = append(slices.Clone(reply.Sources), preview.Sources...)
+			if preview.Funding[0].HeldTrial != nil {
+				return preview, nil
+			}
+			due = &preview
+			result = summary
+			increaseCalls++
+		} else if action.CardPreview != nil || action.ReviseCard != nil || action.ProposalFunding != nil {
 			var preview Reply
 			if action.ProposalFunding != nil {
 				preview, err = s.fundingStep(reply, *action.ProposalFunding, previous, pending)
@@ -476,6 +505,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				reply.stopView = &stopView{names: []string{action.Query.Category}, result: selected.Stop}
 			}
 			increases = selected.Increases
+			if increases != nil {
+				increaseCalls++
+			}
 			if selected.Recurring != nil {
 				recurringCalls++
 				recurring.record(*action.Query, selected.Recurring)
@@ -514,7 +546,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if action.Query != nil && action.Query.Kind == "recurring_stop" {
 			x.BudgetGapCounts = s.gapCounts(nil)
 		}
-		if action.Query == nil {
+		if action.IncreaseFunding != nil {
+			x.BudgetGapCounts = &GapCounts{Current: len(s.budgetGapsThrough(due.Funding[0].Through))}
+		} else if action.Query == nil {
 			var rows []Difference
 			switch {
 			case action.DraftRoom != nil:
