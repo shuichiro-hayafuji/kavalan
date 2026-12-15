@@ -136,6 +136,11 @@ import Foundation
     precondition(changedInvoice.Previous?.summary(changedInvoice.Total) == history.summary(6400))
     let updatedBill = try await BudgetChat().ask("4月のデモの請求の前回比は？")
     precondition(updatedBill.last!.Text.contains("前回比 -800円"))
+    precondition(updatedBill.last?.SpendingChoices?.contains("翌月は？") == true)
+    let nextBill = try await updatedBill.ask("翌月は？")
+    precondition(nextBill.last?.LocalPreview == true && nextBill.last!.Text.contains("初回登録"))
+    let nextChange = try await nextBill.ask("では前月比は？")
+    precondition(nextChange.last?.LocalPreview == true && nextChange.last!.Text.contains("前月比 -2400円"))
     let monthComparison = try await BudgetChat().ask("5月のデモの請求の前月比は？")
     precondition(monthComparison.last!.Text.contains("前月比 -2400円"))
     do {

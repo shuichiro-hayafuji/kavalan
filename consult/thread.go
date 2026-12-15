@@ -45,6 +45,7 @@ type Thread struct {
 	coverages      []Coverage
 	periods        *periodChoice
 	newWait        *newClarification
+	invoice        invoiceContext
 	recurring      recurringContext
 	spending       spendingContext
 	pendingFunding *fundingSelection
@@ -78,6 +79,8 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	allocation := t.allocation
 	stop := t.stopView
 	offset := t.offset
+	invoice := t.invoice
+	localInvoice := false
 	recurring := t.recurring
 	spending := t.spending
 	lastRoom := t.lastRoom
@@ -127,6 +130,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 			reply, err = chosen, e
 		} else if room, ok, e := s.askDraftRoom(question, previous, clarify, pending); ok {
 			reply, err = room, e
+		} else if compared, ok, e := invoice.follow(s, raw); ok {
+			reply, err = compared, e
+			localInvoice = true
 		} else if filtered, ok, e := recurring.follow(s, question); ok {
 			reply, err = filtered, e
 		} else if filtered, ok, e := spending.follow(s, question); ok {
@@ -160,6 +166,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	s.checkChatBudgets(&reply)
 	reply.spendingChoices(s)
+	reply.invoiceChoices(s)
 	reply.recurringChoices(s)
 	reply.stopIncomeChoice(s)
 	reply.serviceEndChoices(s)
@@ -188,6 +195,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 				item.Answer += "（指定費目のみ）"
 			}
 		}
+	}
+	if localInvoice {
+		item.Question = "請求の追加照会"
+		item.Answer = "アプリ内で確認"
 	}
 	if reply.increaseLocal {
 		item.Question = "継続支出の増額"
@@ -248,6 +259,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	t.lastRoom = ""
 	t.allocation = reply.allocation
 	t.stopView = reply.stopView
+	t.invoice = reply.invoice
 	t.recurring = reply.recurring
 	t.spending = reply.spending
 	t.pair = follow

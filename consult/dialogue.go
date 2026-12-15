@@ -88,6 +88,7 @@ type Reply struct {
 	BudgetChecks    []BudgetCheck `json:",omitempty"`
 	DraftChoices    []string      `json:",omitempty"`
 	newWait         *newClarification
+	invoice         invoiceContext
 	recurring       recurringContext
 	spending        spendingContext
 	SpendingChoices []string          `json:",omitempty"`
@@ -228,6 +229,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	var increases *IncreaseReport
 	var due *Reply
 	increaseCalls := 0
+	var invoices invoiceContext
+	invoiceCalls := 0
 	var recurring recurringContext
 	recurringCalls := 0
 	queried := map[string]bool{}
@@ -274,6 +277,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				card.Spending = reply.Spending
 				card.Text += "\n" + action.Answer
 				return *card, nil
+			}
+			if invoiceCalls == len(turn.History) {
+				reply.invoice = invoices
 			}
 			if recurringCalls == len(turn.History) {
 				reply.recurring = recurring
@@ -522,6 +528,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			increases = selected.Increases
 			if increases != nil {
 				increaseCalls++
+			}
+			if len(selected.InvoiceComparisons) > 0 {
+				invoiceCalls++
+				invoices.record(s, *action.Query, selected.InvoiceComparisons)
 			}
 			if selected.Recurring != nil {
 				recurringCalls++
