@@ -249,6 +249,7 @@ func buildSchedule(from, to time.Time, rules []Series, bills []Bill) (Schedule, 
 }
 
 type ScheduleData struct {
+	Origins        []BundleOrigin    `json:",omitempty"`
 	MonthlySources map[string]string `json:",omitempty"`
 	BundleLinks    []BundleLink      `json:",omitempty"`
 	InvoiceCards   map[string]string `json:",omitempty"`
@@ -262,6 +263,10 @@ func (v ScheduleData) clone() ScheduleData {
 	v.InvoiceCards = maps.Clone(v.InvoiceCards)
 	v.CardAliases = maps.Clone(v.CardAliases)
 	v.Monthly = maps.Clone(v.Monthly)
+	v.Origins = slices.Clone(v.Origins)
+	for i := range v.Origins {
+		v.Origins[i].Parts = slices.Clone(v.Origins[i].Parts)
+	}
 	v.MonthlySources = maps.Clone(v.MonthlySources)
 	v.BundleLinks = slices.Clone(v.BundleLinks)
 	v.Rules = slices.Clone(v.Rules)
@@ -293,6 +298,7 @@ type SinglePayment struct {
 type SingleDifference struct{ Before, After Allocation }
 
 type ScheduleInput struct {
+	origins       []BundleOrigin
 	sources       map[string]string
 	reuse         map[string]string
 	bundles       map[string]string
@@ -318,6 +324,7 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
+	Bundles                      []BundleHistory   `json:",omitempty"`
 	Reused                       []BundleLink      `json:",omitempty"`
 	Overlap                      *BundleOverlap    `json:",omitempty"`
 	Single                       *SingleDifference `json:",omitempty"`
@@ -470,6 +477,13 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 				merged.MonthlySources = map[string]string{}
 			}
 			merged.MonthlySources[rule.ID] = source
+		}
+	}
+	merged.Origins = append(merged.Origins, in.origins...)
+	if len(in.Rules) > 0 {
+		review.Bundles, err = s.bundleHistory(merged, plan.Lines, in.Rules)
+		if err != nil {
+			return ScheduleReview{}, err
 		}
 	}
 	priorBills := map[string]Bill{}

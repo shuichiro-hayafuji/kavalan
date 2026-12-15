@@ -12,6 +12,12 @@ enum Billing {
     }
   }
   struct Line: Decodable {
+    struct IncludedPayment: Decodable {
+      let Payment: String
+      let Amount: Int
+      let Confirmed: Bool
+    }
+    let Invoices: [IncludedPayment]?
     let Key, Category, Use, Payment, Card: String
     let Yen, Covered, Remaining: Int
     let Review: Bool
@@ -23,7 +29,25 @@ enum Billing {
   struct Assignment: Encodable {
     let PurchaseID, Target: String
   }
+  struct Bundle: Decodable {
+    struct Member: Decodable {
+      let Rule, Original, Category, Last: String
+      let Registered: Int?
+      let Reused: Bool
+    }
+    struct Month: Decodable {
+      let Month: String
+      let Total: Int
+      let Delta: Int?
+      let Lines: [Line]?
+    }
+    let ID, Name: String
+    let Original: Int?
+    let Members: [Member]
+    let Months: [Month]?
+  }
   struct Desk: Decodable {
+    let Bundles: [Bundle]?
     let Version: String
     let Rules: [Rule]?
     let Bills: [Bill]?
@@ -53,6 +77,7 @@ enum Billing {
     let Reasons: [String]
   }
   struct Review: Decodable {
+    let Bundles: [Bundle]?
     let Overlap: BundleOverlap?
     let Reused: [BundleLink]?
     let Single: SingleDifference?

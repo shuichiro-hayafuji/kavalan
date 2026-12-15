@@ -60,6 +60,7 @@ struct BillingScreen: View {
           if let invoice, let target = input?.Bills.first {
             Section("同じ引落月の再取り込み先です") { Text(invoice.Card + " → " + target.Card) }
           }
+          if !finding { BundleHistoryView(items: review.Bundles) }
           BillingImpact(review: review, ruleID: input?.Rules.first?.ID ?? series?.id)
         } else if let overlap {
           Section("内訳と重なる支払いがあります") {

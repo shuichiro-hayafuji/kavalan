@@ -98,6 +98,7 @@ struct RecurrenceEditor: View {
           }
         }
       }
+      BundleHistoryView(items: desk.Bundles)
       ForEach(desk.Rules ?? [], id: \.ID) { rule in
         Section {
           Button(rule.label) { series = Billing.Recurrence(rule, start: start) }
@@ -226,5 +227,50 @@ struct RuleImpact: View {
         Text(line.Use + " → " + line.Payment + "　" + yen(line.Yen))
       }
     }
+  }
+}
+
+struct BundleHistoryView: View {
+  let items: [Billing.Bundle]?
+  var body: some View {
+    ForEach(items ?? [], id: \.ID) { group in
+      Section {
+        DisclosureGroup("合算の内訳 ・ " + group.Name) {
+          Text(group.Original.map { "登録時の月額 " + yen($0) } ?? "登録時の月額は記録なし")
+          ForEach(group.Members, id: \.Rule) { m in
+            VStack(alignment: .leading) {
+              Text(m.Original.isEmpty || m.Original == m.Category ? m.Category : m.Original + " → " + m.Category)
+              if let amount = m.Registered { Text("登録時 " + yen(amount)).font(.caption) }
+              if m.Reused { Text("既存の予定を使用").font(.caption) }
+              if !m.Last.isEmpty { Text(m.Last + "まで").font(.caption) }
+            }
+          }
+          Text("利用月ごとの合計と登録時との差額です。カード請求に含まれる利用も表示します。残高には重ねて計上しません。").font(.footnote)
+          ForEach(group.Months ?? [], id: \.Month) { month in
+            DisclosureGroup(monthLabel(month)) {
+              if (month.Lines ?? []).isEmpty { Text("利用予定なし") }
+              ForEach(month.Lines ?? [], id: \.Key) { line in
+                VStack(alignment: .leading) {
+                  Text(line.Category + "　" + yen(-line.Yen))
+                  Text(line.Use + " 利用").font(.caption)
+                  ForEach(line.Invoices ?? [], id: \.Payment) { i in
+                    Text(i.Payment + " 請求に含む " + yen(i.Amount) + (i.Confirmed ? "（確定）" : "（見込み）")).font(.caption)
+                  }
+                  if line.Remaining != 0 {
+                    Text(line.Payment + (line.Review ? " 請求への包含を要確認 " : " 決済予定 ") + yen(-line.Remaining)).font(.caption)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func monthLabel(_ m: Billing.Bundle.Month) -> String {
+    let title = m.Month + "　" + yen(m.Total)
+    guard let d = m.Delta else { return title }
+    return title + "（" + (d > 0 ? "+" : "") + yen(d) + "）"
   }
 }

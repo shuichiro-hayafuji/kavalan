@@ -61,6 +61,7 @@ type Bill = {
   Included: Record<string, number> | null;
 };
 type Line = {
+  Invoices?: {Payment: string; Amount: number; Confirmed: boolean}[];
   Key: string;
   Category: string;
   Card: string;
@@ -80,7 +81,50 @@ type CardPurchase = {
   Amount: number;
   Linked: boolean;
 };
+type Bundle = {
+  ID: string;
+  Name: string;
+  Original?: number;
+  Members: { Rule: string; Category: string; Original: string; Last: string; Reused: boolean; Registered?: number }[];
+  Months: { Month: string; Total: number; Delta?: number; Lines: Line[] | null }[] | null;
+};
+
+function Bundles({ items }: { items?: Bundle[] }) {
+  return items?.map((group) => (
+    <details key={group.ID}>
+      <summary>合算の内訳 ・ {group.Name}</summary>
+      <p>{group.Original == null ? "登録時の月額は記録なし" : "登録時の月額 " + yen(group.Original)}</p>
+      {group.Members.map((m) => (
+        <p key={m.Rule}>
+          {m.Original && m.Original !== m.Category && m.Original + " → "}{m.Category}
+          {m.Registered != null && "（登録時 " + yen(m.Registered) + "）"}
+          {m.Reused && " ・ 既存の予定を使用"}
+          {m.Last && " ・ " + m.Last + "まで"}
+        </p>
+      ))}
+      <small>利用月ごとの合計と登録時との差額です。カード請求に含まれる利用も表示します。残高には重ねて計上しません。</small>
+      {group.Months?.map((m) => (
+        <details key={m.Month}>
+          <summary>{m.Month}　{yen(m.Total)}
+            {m.Delta != null && "（" + (m.Delta > 0 ? "+" : "") + yen(m.Delta) + "）"}
+          </summary>
+          {!m.Lines?.length && <p>利用予定なし</p>}
+          {m.Lines?.map((l) => (
+            <p key={l.Key}>
+              {l.Category}　{yen(-l.Yen)}<br />
+              {l.Use} 利用
+              {l.Invoices?.map(i => <span key={i.Payment}><br />{i.Payment} 請求に含む {yen(i.Amount)}（{i.Confirmed ? "確定" : "見込み"}）</span>)}
+              {l.Remaining !== 0 && <><br />{l.Payment} {l.Review ? "請求への包含を要確認" : "決済予定"} {yen(-l.Remaining)}</>}
+            </p>
+          ))}
+        </details>
+      ))}
+    </details>
+  ));
+}
+
 type Data = {
+  Bundles?: Bundle[];
   Start: string;
   End: string;
   CardPurchases: CardPurchase[] | null;
@@ -90,6 +134,7 @@ type Data = {
   Lines: Line[] | null;
 };
 type Review = {
+  Bundles?: Bundle[];
   Single?: { Before: Line; After: Line };
   Assigned: CardPurchase[] | null;
   Unresolved: CardPurchase[] | null;
@@ -930,6 +975,7 @@ export function ScheduleEditor({
                     {draft.Confirmed ? "確定" : "見込み"}）
                   </p>
                 ))}
+              <Bundles items={review.Bundles} />
               <MatchedPayments
                 pairs={[
                   ...(review.MatchedIncome ?? []),
@@ -1162,6 +1208,7 @@ export function ScheduleEditor({
             <article>
               <h2>繰り返し予定</h2>
               <p>定期券や毎月の支払い、収入を登録します。</p>
+              <Bundles items={data.Bundles} />
               {data.Rules?.map((r) => (
                 <p key={r.ID}>
                   <button disabled={busy} onClick={() => edit(r)}>

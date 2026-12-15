@@ -1197,6 +1197,11 @@ final class DiaryTests: XCTestCase {
     press("継続予定を管理")
     XCTAssertTrue(app.staticTexts["2032-03-31 〜 2032-03-31"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.buttons["Video　-445円 ・ 1か月ごと"].exists)
+    press("合算の内訳 ・ 配信A")
+    XCTAssertTrue(app.staticTexts["登録時の月額 945円"].waitForExistence(timeout: 8))
+    if reuse { XCTAssertTrue(app.staticTexts["既存の予定を使用"].exists) }
+    press("2032-04　445円（-500円）")
+    XCTAssertTrue(app.staticTexts["2032-05-12 決済予定 445円"].waitForExistence(timeout: 8))
   }
 
   @MainActor func testReviewMonthly() throws {

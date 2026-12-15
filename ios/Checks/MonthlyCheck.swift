@@ -165,6 +165,15 @@ import Foundation
         preconditionFailure()
       } catch is API.Issue {}
     }
+    let acceptedBundle = try await reuse.preview()
+    let savedBundle = try await FactInput.confirm(
+      .init(ID: acceptedBundle.ID, Version: acceptedBundle.Version, OperationID: UUID().uuidString))
+    let updated: Billing.Desk = try await API.request("schedule")
+    precondition(updated.Version == savedBundle.Version && updated.Bundles?.count == 1)
+    let summary = updated.Bundles![0]
+    precondition(summary.Original == 1160 && summary.Name == "合算D")
+    precondition(summary.Members.first?.Reused == true && summary.Members.first?.Original == "別名")
+    precondition(summary.Months?.count == 6 && summary.Months?.last?.Delta == 0)
     print("Monthly checks passed")
   }
 }

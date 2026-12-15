@@ -369,6 +369,7 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 				}
 			}
 			if len(d.Parts) > 0 {
+				req.origins = append(req.origins, BundleOrigin{ID: rule.ID, Name: strings.TrimSpace(d.Category), First: d.First, Amount: d.Amount, Parts: slices.Clone(d.Parts)})
 				if req.bundles == nil {
 					req.bundles = map[string]string{}
 				}

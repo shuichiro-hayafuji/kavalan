@@ -134,13 +134,19 @@ func App(resolve ResolveBook, next Next) http.Handler {
 					w.WriteHeader(503)
 					return
 				}
+				bundles, e := s.bundleHistory(s.Schedule, plan.Lines, nil)
+				if e != nil {
+					w.WriteHeader(503)
+					return
+				}
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(struct {
 					ForecastWindow
 					ScheduleData
 					Lines         []Allocation
 					CardPurchases []CardPurchase
-				}{s.Window(), s.Schedule, plan.Lines, s.cardPurchases()})
+					Bundles       []BundleHistory `json:",omitempty"`
+				}{s.Window(), s.Schedule, plan.Lines, s.cardPurchases(), bundles})
 				return
 			}
 			overview, e := s.Cashflow()
