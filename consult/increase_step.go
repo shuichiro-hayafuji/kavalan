@@ -1,6 +1,9 @@
 package consult
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 // 同じ質問の増額照会で返した支払日だけを選択できる。重複保留の解除は本人の操作に限る。
 type increaseRequest struct {
@@ -68,6 +71,19 @@ func (s Snapshot) increaseStep(report *IncreaseReport, q increaseRequest) (Reply
 	}
 	r.LocalPreview = false
 	f := r.Funding[0]
+	detail := fmt.Sprintf("引落までの追加手取りは%d円。", f.Current.Total)
+	if f.AvailableFrom != "" {
+		detail += fmt.Sprintf("最短入金日は%s。前日までに別途%d円が必要です。", f.AvailableFrom, f.Current.BeforeAvailable)
+	}
+	if f.TrialNet != nil {
+		detail += fmt.Sprintf("副業の手取り%d円を一度受け取ると仮定。", *f.TrialNet)
+	} else if f.HeldTrial != nil {
+		detail += fmt.Sprintf("同日同額の入金があるため、副業の手取り%d円は保留。", *f.HeldTrial)
+	}
+	if f.ExcludedCount > 0 {
+		detail += fmt.Sprintf("登録済みの見込み入金を除くと%d円です。", f.Proposed.Total)
+	}
+	r.Sources[0].Detail = detail + r.Sources[0].Detail
 	if d.pending || f.UnknownFacts > 0 || f.CurrentUndated > 0 || len(s.budgetGapsThrough(q.Through)) > 0 {
 		r.Text += "未確認の入出金や未配分・未設定の予算があるため、必要額は暫定です。"
 	}

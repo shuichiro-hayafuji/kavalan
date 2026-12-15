@@ -338,7 +338,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, e
 			}
 			preview.PreviousCount = reply.PreviousCount
-			preview.Sources = append(slices.Clone(reply.Sources), preview.Sources...)
+			reply.Sources = append(reply.Sources, preview.Sources...)
+			preview.Sources = reply.Sources
 			if preview.Funding[0].HeldTrial != nil {
 				return preview, nil
 			}
