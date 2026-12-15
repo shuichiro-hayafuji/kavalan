@@ -2,17 +2,26 @@ package consult
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 )
 
 // 金額だけの追質問を、同じ版の一つの日割り予算に結び付ける。
+type unitKind uint8
+
+const (
+	periodLimit unitKind = iota
+	dailyRate
+	remainingLimit
+)
+
 type budgetUnit struct {
 	id, offset string
-	daily      bool
+	kind       unitKind
 }
 
-var budgetUnitAmount = regexp.MustCompile(`^(?:では|じゃあ|それなら)?[、 　]*(?:(日額|毎日|1日(?:あたり)?|総額|期間総額|予算総額)(?:を|は|で)?)? *(\d+|\d{1,3}(?:,\d{3})+)円?(?:なら|だと|にしたら|にして|に変更|で試算して)?$`)
+var budgetUnitAmount = regexp.MustCompile(`^(?:では|じゃあ|それなら)?[、 　]*(?:(日額|毎日|1日(?:あたり)?|総額|期間総額|予算総額|残り|残額|残り予算)(?:を|は|で)?)? *(\d+|\d{1,3}(?:,\d{3})+)円?(?:なら|だと|にしたら|にして|に変更|で試算して)?$`)
 
 func (s Snapshot) unitOf(r Reply) *budgetUnit {
 	if len(r.Proposals) != 1 || len(r.Funding)+len(r.Rooms)+len(r.Advice) > 0 || r.pendingFunding != nil || r.allocation != nil || r.Rechecked {
@@ -20,7 +29,7 @@ func (s Snapshot) unitOf(r Reply) *budgetUnit {
 	}
 	p := r.Proposals[0]
 	if d := p.Result.Daily; d != nil {
-		u := &budgetUnit{id: d.BudgetID, daily: true}
+		u := &budgetUnit{id: d.BudgetID, kind: dailyRate}
 		if d.Offset != nil {
 			u.offset = d.Offset.BudgetID
 		}
@@ -54,9 +63,11 @@ func (s Snapshot) reviseUnit(last *budgetUnit, raw string) (Reply, *budgetUnit, 
 	switch m[1] {
 	case "":
 	case "総額", "期間総額", "予算総額":
-		u.daily = false
+		u.kind = periodLimit
+	case "残り", "残額", "残り予算":
+		u.kind = remainingLimit
 	default:
-		u.daily = true
+		u.kind = dailyRate
 	}
 	n := cardAmount(m[2])
 	r := Reply{LocalPreview: true, Version: s.Version}
@@ -73,7 +84,7 @@ func (s Snapshot) reviseUnit(last *budgetUnit, raw string) (Reply, *budgetUnit, 
 		var p Proposal
 		var o *BudgetOffset
 		var e error
-		if u.daily {
+		if u.kind == dailyRate {
 			p, e = s.dailyPreview(DailyPreview{s.Version, b.ID, &n, u.offset})
 			if e != nil {
 				return Reply{}, nil, e
@@ -82,6 +93,12 @@ func (s Snapshot) reviseUnit(last *budgetUnit, raw string) (Reply, *budgetUnit, 
 			o = d.Offset
 			r.Text = fmt.Sprintf("%sの%sは日額%d円で試算しました。利用済み%d円に、%sからの%d日分を加えた期間総額は%d円です。", period, b.Category, n, d.Spent, start, d.Days, d.Limit)
 		} else {
+			if u.kind == remainingLimit {
+				if b.Spent > math.MaxInt64-n {
+					return Reply{}, nil, ErrChange
+				}
+				n += b.Spent
+			}
 			if n < b.Spent {
 				r.Text = fmt.Sprintf("%sの%sはすでに%d円使っています。期間総額は利用済み額以上で指定してください。", period, b.Category, b.Spent)
 				return r, &u, nil
@@ -97,7 +114,16 @@ func (s Snapshot) reviseUnit(last *budgetUnit, raw string) (Reply, *budgetUnit, 
 					return Reply{}, nil, e
 				}
 			}
-			r.Text = fmt.Sprintf("%sの%sは期間総額%d円で試算しました。利用済み%d円を引いた残り%d円を%sから日割りにします。", period, b.Category, n, b.Spent, n-b.Spent, start)
+			if u.kind == remainingLimit {
+				r.Text = fmt.Sprintf("%sの%sは残り%d円で試算しました。利用済み%d円を加えた期間総額は%d円です。", period, b.Category, n-b.Spent, b.Spent, n)
+			} else {
+				r.Text = fmt.Sprintf("%sの%sは期間総額%d円で試算しました。利用済み%d円を引いた残りは%d円です。", period, b.Category, n, b.Spent, n-b.Spent)
+			}
+			split, err := dailyBreakdown(start, b.End, n-b.Spent)
+			if err != nil {
+				return Reply{}, nil, err
+			}
+			r.Text += split
 		}
 		if o != nil {
 			if o.Reduction == 0 {
@@ -124,4 +150,33 @@ func (s Snapshot) reviseUnit(last *budgetUnit, raw string) (Reply, *budgetUnit, 
 		return r, &u, nil
 	}
 	return Reply{}, nil, ErrStale
+}
+
+// 資金繰りと同じ日割り結果から、日額が等しい連続日をまとめる。
+func dailyBreakdown(start, end string, remaining int64) (string, error) {
+	from, to, e := dates(start, end)
+	if e != nil {
+		return "", e
+	}
+	var parts []string
+	var first, last string
+	var rate int64
+	flush := func() {
+		if first == last {
+			parts = append(parts, fmt.Sprintf("%sは%d円", first, rate))
+		} else {
+			parts = append(parts, fmt.Sprintf("%sは1日%d円", sourcePeriod(first, last), rate))
+		}
+	}
+	distributeDaily(from, to, remaining, func(date string, n int64) {
+		if first == "" || rate != n {
+			if first != "" {
+				flush()
+			}
+			first, rate = date, n
+		}
+		last = date
+	})
+	flush()
+	return strings.Join(parts, "、") + "です。", nil
 }
