@@ -30,6 +30,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	spending       spendingContext
 	pendingFunding *fundingSelection
 	mu             sync.Mutex
 	version        string
@@ -52,6 +53,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
+	spending := t.spending
 	lastRoom := t.lastRoom
 	pair := t.pair
 	pending := t.pendingFunding
@@ -68,7 +70,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = s.previewRoom(lastRoom, "exclude")
 	default:
-		if funding, ok, e := s.previewFunding(question, previous, pending); ok {
+		if filtered, ok, e := spending.follow(s, question); ok {
+			reply, err = filtered, e
+		} else if funding, ok, e := s.previewFunding(question, previous, pending); ok {
 			reply, err = funding, e
 			if len(reply.Proposals) == 1 {
 				follow = pair
@@ -89,6 +93,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	if err != nil {
 		return Reply{}, err
 	}
+	reply.spendingChoices(s)
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
 	if len(reply.Proposals) == 1 {
 		item.Daily = reply.Proposals[0].Result.Daily
@@ -114,6 +119,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	t.previous = append(t.previous, string(b))
 	t.lastRoom = ""
+	t.spending = reply.spending
 	t.pair = follow
 	t.pendingFunding = reply.pendingFunding
 	if len(reply.Rooms) == 1 && len(reply.Proposals) == 0 && reply.Rooms[0].Feasible {

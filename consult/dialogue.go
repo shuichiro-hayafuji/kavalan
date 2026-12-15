@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -51,22 +52,24 @@ type Proposal struct {
 }
 
 type Reply struct {
-	Spending       []SpendingSummary `json:",omitempty"`
-	pendingFunding *fundingSelection
-	CardPrompt     string       `json:",omitempty"`
-	PairPrompt     string       `json:",omitempty"`
-	BudgetPairs    []BudgetPair `json:",omitempty"`
-	roomID         string
-	LocalPreview   bool           `json:",omitempty"`
-	Rooms          []SpendingRoom `json:",omitempty"`
-	PreviousCount  int
-	Sources        []Source
-	Funding        []FundingResult
-	Advice         []Advice
-	Revision       uint64
-	Text           string
-	Version        string
-	Proposals      []Proposal
+	spending        spendingContext
+	SpendingChoices []string          `json:",omitempty"`
+	Spending        []SpendingSummary `json:",omitempty"`
+	pendingFunding  *fundingSelection
+	CardPrompt      string       `json:",omitempty"`
+	PairPrompt      string       `json:",omitempty"`
+	BudgetPairs     []BudgetPair `json:",omitempty"`
+	roomID          string
+	LocalPreview    bool           `json:",omitempty"`
+	Rooms           []SpendingRoom `json:",omitempty"`
+	PreviousCount   int
+	Sources         []Source
+	Funding         []FundingResult
+	Advice          []Advice
+	Revision        uint64
+	Text            string
+	Version         string
+	Proposals       []Proposal
 }
 
 func parseStep(raw string) (step, error) {
@@ -126,6 +129,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
 	period := sourcePeriod(turn.Start, turn.End)
 	var card *Reply
+	var ranges []Query
 	for {
 		if err := ctx.Err(); err != nil {
 			return Reply{}, err
@@ -156,6 +160,13 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				card.Spending = reply.Spending
 				card.Text += "\n" + action.Answer
 				return *card, nil
+			}
+			if len(ranges) == len(turn.History) {
+				for _, q := range ranges {
+					if !slices.Contains(reply.spending.ranges, q) {
+						reply.spending.ranges = append(reply.spending.ranges, q)
+					}
+				}
 			}
 			reply.Text = action.Answer
 			return reply, nil
@@ -247,7 +258,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if err != nil {
 				return Reply{}, ErrStep
 			}
-			reply.Spending = append(reply.Spending, selected.Spending...)
+			if len(selected.Spending) > 0 {
+				ranges = append(ranges, Query{Kind: "spending", Start: selected.Start, End: selected.End})
+				reply.Spending = append(reply.Spending, selected.Spending...)
+			}
 			if pair := selected.BudgetPair; pair != nil {
 				reply.BudgetPairs = append(reply.BudgetPairs, *pair)
 			}

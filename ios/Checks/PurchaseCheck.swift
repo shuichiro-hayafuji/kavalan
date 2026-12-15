@@ -46,6 +46,12 @@ import Foundation
     precondition(comparison.count == 2 && spending.choose(0) == nil)
     precondition(comparison[0].Purchases == 8700 && comparison[0].Later == 8700)
     precondition(comparison[1].Purchases == 0 && comparison[1].Earlier == 8700 && comparison[1].EstimatedDue == 8700)
+    precondition(spending.last!.followUpChoices.contains("食費だけなら？"))
+    let narrow = try await spending.ask("食費だけなら？")
+    precondition(narrow.last!.LocalPreview == true && narrow.choose(0) == nil)
+    precondition(narrow.last!.Spending!.allSatisfy { $0.Category == "食費" && $0.Count == 0 && $0.DueCount == 0 })
+    let all = try await narrow.ask("全費目で比較")
+    precondition(all.last!.Spending!.first?.Later == 8700 && all.last!.Spending!.last?.EstimatedDue == 8700)
     let pairChat = try await BudgetChat().ask("今月と翌月の日用品を比べて")
     let pair = pairChat.last!.BudgetPairs!.first!
     precondition(pair.Current?.Spent == 8700 && pair.Current?.Remaining == -200)

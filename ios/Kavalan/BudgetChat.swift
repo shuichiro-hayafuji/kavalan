@@ -149,11 +149,13 @@ struct BudgetChat {
   }
   struct Reply: Decodable {
     let Spending: [Spending]?
+    let SpendingChoices: [String]?
     let BudgetPairs: [BudgetPair]?
     let LocalPreview: Bool?
     let PairPrompt: String?
     let CardPrompt: String?
     var followUpChoices: [String] {
+      if let choices = SpendingChoices { return choices }
       if CardPrompt == "date" { return ["カードの引落日", "副業の最短入金日", "変更しない"] }
       if CardPrompt == "yen" { return ["カード払いの金額", "手数料", "変更しない"] }
       return PairPrompt == "month" ? ["今月だけ変更して", "翌月だけ変更して"] : []

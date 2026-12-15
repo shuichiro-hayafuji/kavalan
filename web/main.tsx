@@ -72,6 +72,7 @@ type Spending = {
 };
 type Reply = {
   Spending?: Spending[];
+  SpendingChoices?: string[];
   LocalPreview?: boolean;
   PairPrompt?: string;
   CardPrompt?: "date" | "yen";
@@ -803,6 +804,16 @@ function App() {
               </details>
             )}
             {reply?.Spending?.map((row, j) => <SpendingCard key={j} row={row} />)}
+            {i === messages.length - 1 && reply?.SpendingChoices?.map(choice => (
+              <button
+                key={choice}
+                className="example"
+                disabled={busy || !!error || !!retry || !plan.ready || !!input}
+                onClick={() => send(choice)}
+              >
+                {choice}
+              </button>
+            ))}
             {reply?.BudgetPairs?.map((pair, j) => (
               <BudgetPairCard key={j} pair={pair} />
             ))}
