@@ -1,0 +1,89 @@
+package consult
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"testing"
+)
+
+func TestCompletePendingByID(t *testing.T) {
+	s := fixture()
+	s.Facts = append(s.Facts, Fact{"other", "salary", "", yen(220), "unknown"})
+	s.Evidence = map[string]Evidence{"other": {Source: "見本"}}
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := App(func(_ *http.Request, write bool) (*Book, error) {
+		if write {
+			t.Fatal("読み取りに更新権限を要求")
+		}
+		return b, nil
+	}, nil)
+	get := func(method, path string, code int) pendingFacts {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, "/v1/facts/pending"+path, nil))
+		var p pendingFacts
+		if w.Code != code || w.Header().Get("Cache-Control") != "no-store" || (code == 200 && json.Unmarshal(w.Body.Bytes(), &p) != nil) {
+			t.Fatal(w.Code)
+		}
+		return p
+	}
+	get("POST", "", 405)
+	get("GET", "?category=salary", 400)
+	p := get("GET", "", 200)
+	if len(p.Rows) != 3 || p.Version != s.Version || p.Rows[0].Before.ID != "b" || p.Rows[1].Before.Yen != nil || p.Rows[2].Before.ID != "other" || p.Rows[2].Candidate.Evidence.Source != "見本" || !reflect.DeepEqual(b.Snapshot(), s) {
+		t.Fatal(p)
+	}
+	rows := make([]Candidate, 0, 3)
+	for _, r := range p.Rows {
+		c := r.Candidate
+		if c.Select || !reflect.DeepEqual(c.Fact, *r.Before) {
+			t.Fatal(c)
+		}
+		c.Fact.Date = s.Start
+		c.Fact.Confidence = "confirmed"
+		c.Select = c.Fact.ID == "other"
+		rows = append(rows, c)
+	}
+	in := Intake{Version: p.Version, Rows: rows}
+	rev, e := b.ReviewFacts(in)
+	if e != nil || rev.ID == "" || rev.After.Unknown.Income != 1 || rev.After.Funding.Total != 0 || !reflect.DeepEqual(b.Snapshot(), s) {
+		t.Fatal(e, rev.ID)
+	}
+	key := ConfirmImport{rev.ID, rev.Version, "fill"}
+	saved, e := b.Import(key)
+	if e != nil || saved.Count != 1 {
+		t.Fatal(saved.Count, e)
+	}
+	again, e := b.Import(key)
+	if e != nil || !reflect.DeepEqual(saved, again) {
+		t.Fatal(e)
+	}
+	if _, e = b.ReviewFacts(in); e != ErrStale {
+		t.Fatal(e)
+	}
+	current := b.Snapshot()
+	if len(current.Facts) != 4 || !reflect.DeepEqual(current.Facts[:3], s.Facts[:3]) || current.Facts[3].Date != s.Start || current.Facts[3].ID != "other" {
+		t.Fatal(current.Facts)
+	}
+	if out := get("GET", "", 200); len(out.Rows) != 2 || out.Version != saved.Version {
+		t.Fatal(out)
+	}
+}
+
+func TestPendingScope(t *testing.T) {
+	s := fixture()
+	for _, id := range []string{"csv/x", "purchase/x", "series/x", "bill/x", "linked", "included"} {
+		s.Facts = append(s.Facts, Fact{id, "見本", s.Start, nil, "unknown"})
+	}
+	s.linked = map[string]string{"linked": "other"}
+	s.Evidence = map[string]Evidence{"included": {Included: true}}
+	s.Facts = append(s.Facts, Fact{"later", "見本", "2032-02-17", nil, "unknown"})
+	if p := s.pendingFacts(); len(p.Rows) != 2 {
+		t.Fatal(p)
+	}
+}

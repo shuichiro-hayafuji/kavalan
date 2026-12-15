@@ -63,6 +63,7 @@ type Batch = Trace & {
   SourceLines?: string[];
   AsOf?: string;
   Manual?: boolean;
+  EditingPending?: boolean;
   Rows: Row[];
   Version: string;
   Lines: number[];
@@ -191,6 +192,35 @@ export function Intake({
     } finally {
       setBusy(false);
     }
+  }
+  function openPending() {
+    return run(async () => {
+      const res = await fetch("/v1/facts/pending");
+      if (!res.ok) throw new Error(String(res.status));
+      const data: {
+        Version: string;
+        Start: string;
+        End: string;
+        AsOf: string;
+        Rows: Row[];
+      } = await res.json();
+      if (!data.Rows.length) {
+        setError("直接更新できる未確認の予定はありません。");
+        return;
+      }
+      setStart(data.Start);
+      setEnd(data.End);
+      match.reset();
+      setReport(undefined);
+      setBatch({
+        Version: data.Version,
+        AsOf: data.AsOf,
+        Rows: data.Rows,
+        Lines: data.Rows.map((_, i) => i + 1),
+        Manual: true,
+        EditingPending: true,
+      });
+    });
   }
   function openRows(
     data: Extraction,
@@ -322,7 +352,7 @@ export function Intake({
                 ...update,
                 ...(Object.keys(fact).length ? { Distinct: false } : {}),
                 ...(("Date" in fact || "Yen" in fact || "Confidence" in fact) &&
-                !batch.Manual &&
+                (!batch.Manual || batch.EditingPending) &&
                 (requiresChoice(r.Candidate) ||
                   "Date" in fact ||
                   "Confidence" in fact)
@@ -515,6 +545,9 @@ export function Intake({
           <>
             <article className="manual">
               <h2>予定の追加・変更</h2>
+              <button disabled={busy} onClick={openPending}>
+                未確認の予定を更新
+              </button>
               <button disabled={busy} onClick={() => setBasis(true)}>
                 基準残高を更新
               </button>
@@ -795,7 +828,13 @@ export function Intake({
           </article>
         ) : (
           <>
-            <h2>{batch.Manual ? "入力候補を確認" : "取り込む行を選択"}</h2>
+            <h2>
+              {batch.EditingPending
+                ? "未確認の予定を更新"
+                : batch.Manual
+                  ? "入力候補を確認"
+                  : "取り込む行を選択"}
+            </h2>
             {batch.Manual && (
               <p>
                 {batch.AsOf && (
@@ -850,8 +889,8 @@ export function Intake({
                       )}
                     {Before && status === "updated" && (
                       <p>
-                        登録内容　{Before.Date}　{format(Before.Yen)} ・{" "}
-                        {confidence(Before)}
+                        登録内容　{Before.Date || "日付未確認"}　
+                        {format(Before.Yen)} ・ {confidence(Before)}
                       </p>
                     )}
                     {!f.ID ? (
@@ -865,6 +904,41 @@ export function Intake({
                     )}
                     {c.Select && (
                       <fieldset disabled={locked}>
+                        {batch.EditingPending &&
+                          f.Date === start &&
+                          f.Confidence === "confirmed" && (
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={c.Evidence.Included}
+                                onChange={(e) =>
+                                  edit(i, {
+                                    Evidence: {
+                                      ...c.Evidence,
+                                      Included: e.target.checked,
+                                    },
+                                  })
+                                }
+                              />
+                              基準残高に反映済み
+                            </label>
+                          )}
+                        {batch.EditingPending && (
+                          <label>
+                            根拠
+                            <input
+                              value={c.Evidence.Source}
+                              onChange={(e) =>
+                                edit(i, {
+                                  Evidence: {
+                                    ...c.Evidence,
+                                    Source: e.target.value,
+                                  },
+                                })
+                              }
+                            />
+                          </label>
+                        )}
                         {requiresChoice(c) && (
                           <label>
                             基準日時 {batch.AsOf} の残高
@@ -995,7 +1069,11 @@ export function Intake({
                   setError("");
                 }}
               >
-                {batch.Manual ? "説明を直す" : "ファイルを選び直す"}
+                {batch.EditingPending
+                  ? "入力に戻る"
+                  : batch.Manual
+                    ? "説明を直す"
+                    : "ファイルを選び直す"}
               </button>
             </>
           )

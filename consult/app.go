@@ -87,7 +87,7 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			b.dayHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/v1/forecast-window" || r.URL.Path == "/v1/matches" || r.URL.Path == "/v1/basis" || r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" || r.URL.Path == "/v1/purchases" {
+		if r.URL.Path == "/v1/facts/pending" || r.URL.Path == "/v1/forecast-window" || r.URL.Path == "/v1/matches" || r.URL.Path == "/v1/basis" || r.URL.Path == "/v1/cashflow" || r.URL.Path == "/v1/schedule" || r.URL.Path == "/v1/purchases" {
 			if r.Method != http.MethodGet {
 				w.Header().Set("Allow", "GET")
 				w.WriteHeader(405)
@@ -98,6 +98,11 @@ func App(resolve ResolveBook, next Next) http.Handler {
 				return
 			}
 			s := b.Snapshot()
+			if r.URL.Path == "/v1/facts/pending" {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(s.pendingFacts())
+				return
+			}
 			if r.URL.Path == "/v1/forecast-window" {
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(s.Window())

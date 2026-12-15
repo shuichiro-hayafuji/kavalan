@@ -33,6 +33,10 @@ enum FactInput {
     let Choices: [Row]?
     let Problem: String
   }
+  struct PendingFacts: Decodable {
+    let Version: String
+    let Rows: [Row]
+  }
   struct Batch: Decodable {
     let Version, AsOf: String
     let Groups: [Group]

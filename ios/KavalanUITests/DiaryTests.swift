@@ -1034,6 +1034,28 @@ final class DiaryTests: XCTestCase {
     app.buttons["破棄"].tap()
   }
 
+  @MainActor func testPendingFact() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ name: String) {
+      let b = app.buttons[name].firstMatch
+      waitForAction(b)
+      if !b.isHittable { app.swipeUp() }
+      b.tap()
+    }
+    press("入出金を入力")
+    press("未確認の予定を更新")
+    press("includeFact")
+    press("日付を指定（現在は未確認）")
+    press("確定")
+    press("反映前の残高を確認")
+    XCTAssertTrue(app.staticTexts["残高に含めていない入出金　1件 → 0件"].waitForExistence(timeout: 8))
+    press("家計に反映")
+    XCTAssertTrue(app.staticTexts["残高に含めていない入出金　0件"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["必要な追加手取り　0円"].exists)
+  }
+
   @MainActor func testFactPreview() throws {
     let app = XCUIApplication()
     app.launch()

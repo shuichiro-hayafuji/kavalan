@@ -3,6 +3,7 @@ import SwiftUI
 struct FactScreen: View {
   @Environment(\.dismiss) private var dismiss
   @State private var basis: FactInput.Basis?
+  @State private var editingPending = false
   @State private var billing = false
   @State private var recurring = false
   @State private var showMatches = false
@@ -73,7 +74,8 @@ struct FactScreen: View {
             } else if !drafts.isEmpty {
               Section("選んだ行だけを反映します") {
                 Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
-                Button("説明に戻る") {
+                Button(editingPending ? "入力に戻る" : "説明に戻る") {
+                  editingPending = false
                   drafts = []
                   warning = ""
                 }
@@ -150,6 +152,7 @@ struct FactScreen: View {
     Section {
       Button("明細CSVを取り込む") { showCSV = true }
       Button("照合結果を見直す") { showMatches = true }
+      Button("未確認の予定を更新") { Task { await openPending() } }
       HStack {
         Button("カード請求を更新") { billing = true }.frame(maxWidth: .infinity)
         Divider()
@@ -320,6 +323,7 @@ struct FactScreen: View {
       balanceNote = ""
     }
     suggestion = nil
+    editingPending = false
     basis = nil
     batch = nil
     drafts = []
@@ -339,6 +343,26 @@ struct FactScreen: View {
       }
       date = stamp
       basis = b
+    } catch { warning = error.localizedDescription }
+  }
+  private func openPending() async {
+    guard !busy else { return }
+    busy = true
+    warning = ""
+    defer { busy = false }
+    do {
+      let list: FactInput.PendingFacts = try await API.request("facts/pending")
+      guard list.Version == basis?.Version else {
+        stale = true
+        warning = "家計が更新されました。最新の記録を取得してください。"
+        return
+      }
+      guard !list.Rows.isEmpty else {
+        warning = "直接更新できる未確認の予定はありません。"
+        return
+      }
+      editingPending = true
+      drafts = list.Rows.map { FactInput.Draft($0) }
     } catch { warning = error.localizedDescription }
   }
   private func connect() async {
