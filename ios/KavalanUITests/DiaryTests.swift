@@ -1083,6 +1083,33 @@ final class DiaryTests: XCTestCase {
     app.buttons["完了"].tap()
   }
 
+  @MainActor func testSeparatePay() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["入出金を入力", "4月15日の給与は額面10万円、手取り82000円", "候補を作る"] {
+      reach(app.buttons[label], in: app)
+    }
+    let option = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH %@", "別の予定として追加　2032-04-15")).firstMatch
+    reach(option, in: app)
+    reach(app.buttons["候補を編集"], in: app)
+    reach(app.buttons["includeFact"].firstMatch, in: app)
+    let distinct = app.switches["distinctFact"].firstMatch
+    for _ in 0..<3 {
+      if distinct.waitForExistence(timeout: 2) && distinct.isHittable { break }
+      app.swipeUp(velocity: .slow)
+    }
+    waitForAction(distinct)
+    distinct.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    XCTAssertEqual(distinct.value as? String, "1")
+    XCTAssertTrue(app.staticTexts["入力額 − 継続額　+1,000円"].exists)
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["同日の継続入金とは別に計上します。"].waitForExistence(timeout: 10))
+    reach(app.buttons["家計に反映"], in: app)
+    XCTAssertTrue(app.buttons["完了"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testRecurringNetPay() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

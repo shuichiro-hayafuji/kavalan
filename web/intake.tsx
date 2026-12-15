@@ -26,6 +26,7 @@ type Candidate = {
   BasisChoice?: string;
   Fact: Fact;
   Select: boolean;
+  IncomeToken?: string;
   Distinct: boolean;
   Evidence: { Source: string; Included: boolean };
 };
@@ -35,6 +36,7 @@ type Row = {
   Before: Fact | null;
   BeforeEvidence?: Candidate["Evidence"];
   AmountDelta?: number;
+  RecurringIncome?: { Yen: number; Delta: number; Linked: boolean; Included: boolean }[];
   Matches: string[] | null;
 };
 type Group = { Recurring?: PayCorrection[]; Line: number; Choices: Row[] | null; Problem: string };
@@ -345,6 +347,7 @@ export function Intake({
   ) {
     if (!batch) return;
     match.reset();
+    const changed = Object.keys(fact).length > 0 || update.Evidence !== undefined;
     setBatch({
       ...batch,
       Rows: batch.Rows.map((r, i) =>
@@ -352,10 +355,13 @@ export function Intake({
           ? r
           : {
               ...r,
+              ...(changed && r.RecurringIncome?.length
+                ? { RecurringIncome: undefined, Matches: null }
+                : {}),
               Candidate: {
                 ...r.Candidate,
                 ...update,
-                ...(Object.keys(fact).length ? { Distinct: false } : {}),
+                ...(changed ? { Distinct: false, IncomeToken: undefined } : {}),
                 ...(("Date" in fact || "Yen" in fact || "Confidence" in fact) &&
                 (!batch.Manual || batch.EditingPending) &&
                 (requiresChoice(r.Candidate) ||
@@ -403,7 +409,7 @@ export function Intake({
             ),
           });
           setError(
-            "同日同額の明細があります。重複する行を外すか、別の取引か確認してください。",
+            "重複の可能性があります。該当する行を外すか、別の取引か確認してください。",
           );
         } else setError("反映する変更はありません。");
         return;
@@ -785,7 +791,7 @@ export function Intake({
                 ...(review.MatchedDebits ?? []),
               ]}
             />
-            {review.Rows.map(({ Candidate: c, Before: b, AmountDelta }) => (
+            {review.Rows.map(({ Candidate: c, Before: b, AmountDelta, RecurringIncome }) => (
               <p key={c.Fact.ID}>
                 <b>{c.Fact.Category}</b>
                 <br />
@@ -801,6 +807,9 @@ export function Intake({
                     ? confidence(b) + " → "
                     : "") +
                   confidence(c.Fact)}
+                {!!RecurringIncome?.length && (
+                  <><br />同日の継続入金とは別に計上します。</>
+                )}
                 {AmountDelta !== undefined && (
                   <>
                     <br />
@@ -903,7 +912,7 @@ export function Intake({
             )}
             <small>入金は正、出金は負の金額を入力してください。</small>
             {batch.Rows.map(
-              ({ Candidate: c, Status: status, Before, Matches }, i) => {
+              ({ Candidate: c, Status: status, Before, Matches, RecurringIncome }, i) => {
                 const f = c.Fact,
                   locked = status === "registered" || !f.ID || busy;
                 return (
@@ -951,7 +960,20 @@ export function Intake({
                     {!f.ID ? (
                       <p>取引IDがないため、元のファイルを確認してください。</p>
                     ) : (
-                      !!Matches?.length && (
+                      RecurringIncome?.length ? (
+                        <>
+                          {RecurringIncome.map((entry, j) => (
+                            <p key={j}>
+                              同日の継続入金　{yen(entry.Yen)}
+                              {entry.Included && " ・ 残高反映済み"}
+                              {entry.Linked && " ・ 銀行照合済み"}
+                              <br />入力額との差（入力額 − 継続額）　{entry.Delta > 0 ? "+" : ""}{yen(entry.Delta)}
+                            </p>
+                          ))}
+                          <p>同じ入金ならこの行を外してください。継続額の訂正は継続予定から行えます。</p>
+                          {(Matches?.length ?? 0) > RecurringIncome.length && <p>ほかにも同日同額の記録があります。</p>}
+                        </>
+                      ) : !!Matches?.length && (
                         <p>
                           同日同額の候補です。カード請求と口座引落が同じ支払いなら片方だけを選んでください。
                         </p>

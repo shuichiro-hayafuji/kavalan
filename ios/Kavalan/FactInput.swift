@@ -19,9 +19,15 @@ enum FactInput {
     var Fact: Event
     var Evidence: Evidence
     var Select, Distinct: Bool
+    var IncomeToken: String?
     var BasisChoice: String?
   }
+  struct IncomeMatch: Decodable {
+    let Yen, Delta: Int
+    let Included, Linked: Bool
+  }
   struct Row: Decodable {
+    var RecurringIncome: [IncomeMatch]?
     let Status: String
     let Before: Event?
     var BeforeEvidence: Evidence?
@@ -65,11 +71,15 @@ enum FactInput {
     var amount: String
     var income: Bool
     var duplicate: Bool
+    var recurring: [IncomeMatch]
+    var otherMatches: Bool
     init(_ row: Row) {
       before = row.Before
       value = row.Candidate
       amount = row.Candidate.Fact.Yen.map { String($0.magnitude) } ?? ""
       income = (row.Candidate.Fact.Yen ?? -1) > 0
+      recurring = row.RecurringIncome ?? []
+      otherMatches = (row.Matches?.count ?? 0) > recurring.count
       duplicate = !(row.Matches ?? []).isEmpty
     }
     func checked() throws -> Candidate {

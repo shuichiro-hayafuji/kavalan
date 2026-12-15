@@ -20,6 +20,22 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		})
 		return b
 	}
+	if name == "testSeparatePay" {
+		b := payrollBook(t)
+		t.Cleanup(func() {
+			snap := b.Snapshot()
+			count := 0
+			for _, f := range snap.Facts {
+				if f.Category == "給与" && f.Date == "2032-04-15" {
+					count++
+				}
+			}
+			if count != 2 || len(snap.Schedule.Rules) != 1 || len(snap.Schedule.Rules[0].Exceptions) != 0 {
+				t.Fatal(count, snap.Schedule.Rules)
+			}
+		})
+		return b
+	}
 	if name == "testRecurringNetPay" {
 		b := payrollBook(t)
 		t.Cleanup(func() { checkPayroll(t, b) })

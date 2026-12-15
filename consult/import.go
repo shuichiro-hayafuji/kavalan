@@ -24,8 +24,9 @@ type Candidate struct {
 	Fact        Fact
 	Evidence    Evidence
 	Select      bool
-	// 同日同額の別取引であることを本人が確認した場合に限る。
-	Distinct bool
+	// 重複候補とは別取引であることを本人が確認した場合に限る。
+	IncomeToken string `json:",omitempty"`
+	Distinct    bool
 }
 type Intake struct {
 	StatementKey string
@@ -38,12 +39,13 @@ type Intake struct {
 	Rows         []Candidate
 }
 type RowReview struct {
-	AmountDelta    *int64 `json:",omitempty"`
-	Status         string
-	Before         *Fact
-	BeforeEvidence Evidence
-	Candidate      Candidate
-	Matches        []string
+	RecurringIncome []RecurringIncomeMatch `json:",omitempty"`
+	AmountDelta     *int64                 `json:",omitempty"`
+	Status          string
+	Before          *Fact
+	BeforeEvidence  Evidence
+	Candidate       Candidate
+	Matches         []string
 }
 type Review struct {
 	ReceiptReference             string `json:",omitempty"`
@@ -137,6 +139,7 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	seen := map[string]bool{}
 	touched := map[string]bool{}
 	blocked := false
+	incomeCount := 0
 	count := 0
 	if in.Policy != nil {
 		prior, next, n, e := out.policy(*in.Policy)
@@ -189,7 +192,8 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 				return Review{}, Snapshot{}, 0, ErrCandidate
 			}
 			for _, other := range out.Facts {
-				if f.ID == other.ID || !samePayment(other, f) {
+				recurring := sameIncomeDay(f, other)
+				if f.ID == other.ID || (!recurring && !samePayment(other, f)) {
 					continue
 				}
 				// 照合画面で一組ずつ判断する取引には、一括の別取引確認を求めない。
@@ -198,9 +202,19 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 					incomeMatch(f, other) || incomeMatch(other, f) {
 					continue
 				}
+				if recurring {
+					incomeCount++
+					if incomeCount > 1000 {
+						return Review{}, Snapshot{}, 0, ErrLimit
+					}
+					r.RecurringIncome = append(r.RecurringIncome, RecurringIncomeMatch{Yen: *other.Yen, Delta: *f.Yen - *other.Yen, Included: s.Evidence[other.ID].Included, Linked: s.linked[other.ID] != ""})
+				}
 				r.Matches = append(r.Matches, other.ID)
 			}
-			if len(r.Matches) > 0 && !row.Distinct || strings.TrimSpace(row.Evidence.Source) == "" || f.Confidence != "unknown" && (f.Yen == nil || f.Date == "") {
+			if err := r.checkIncomeChoice(s.Version); err != nil {
+				return Review{}, Snapshot{}, 0, err
+			}
+			if len(r.Matches) > 0 && !r.Candidate.Distinct || strings.TrimSpace(row.Evidence.Source) == "" || f.Confidence != "unknown" && (f.Yen == nil || f.Date == "") {
 				r.Status = "review"
 			}
 		}

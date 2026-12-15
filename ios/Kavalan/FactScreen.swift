@@ -473,10 +473,18 @@ struct FactScreen: View {
         return
       }
       if r.ID.isEmpty {
-        let blocked = Set(
-          (r.Rows ?? []).filter { $0.Status == "review" }.map { $0.Candidate.Fact.ID })
-        for i in drafts.indices { drafts[i].duplicate = blocked.contains(drafts[i].value.Fact.ID) }
-        warning = blocked.isEmpty ? "反映する変更はありません。" : "同日同額の予定があります。重複なら選択を外し、別の取引なら確認してください。"
+        let blocked = (r.Rows ?? []).filter { $0.Status == "review" }
+        for i in drafts.indices where drafts[i].value.Select {
+          let id = drafts[i].value.Fact.ID
+          if let row = blocked.first(where: { $0.Candidate.Fact.ID == id }) {
+            drafts[i].duplicate = !(row.Matches ?? []).isEmpty
+            drafts[i].recurring = row.RecurringIncome ?? []
+            drafts[i].otherMatches = (row.Matches?.count ?? 0) > (row.RecurringIncome?.count ?? 0)
+            drafts[i].value.IncomeToken = row.Candidate.IncomeToken
+            drafts[i].value.Distinct = row.Candidate.Distinct
+          }
+        }
+        warning = blocked.isEmpty ? "反映する変更はありません。" : "重複の可能性があります。該当する行を外すか、別の取引か確認してください。"
         return
       }
       review = r
@@ -566,16 +574,37 @@ private struct FactEditor: View {
       if draft.value.Fact.Date == start && draft.value.Fact.Confidence == "confirmed" {
         Toggle("基準残高に反映済み", isOn: $draft.value.Evidence.Included)
       }
-      if draft.duplicate { Toggle("同日同額の別の取引と確認しました", isOn: $draft.value.Distinct) }
+      ForEach(draft.recurring.indices, id: \.self) { i in
+        let entry = draft.recurring[i]
+        Text("同日の継続入金　" + yen(entry.Yen))
+        if entry.Included { Text("残高反映済み") }
+        if entry.Linked { Text("銀行照合済み") }
+        Text("入力額 − 継続額　" + (entry.Delta > 0 ? "+" : "") + yen(entry.Delta))
+      }
+      if !draft.recurring.isEmpty {
+        Text("同じ入金ならこの行を外してください。継続額の訂正は継続予定から行えます。").font(.footnote)
+        if draft.otherMatches { Text("ほかにも同日同額の記録があります。") }
+      }
+      if draft.duplicate {
+        Toggle("別の取引と確認しました", isOn: $draft.value.Distinct)
+          .accessibilityIdentifier("distinctFact")
+      }
     }
     .onChange(of: draft.value.Fact.Date) { _, _ in reset() }
     .onChange(of: draft.income) { _, _ in reset() }
     .onChange(of: draft.amount) { _, _ in reset() }
-    .onChange(of: draft.value.Fact.Confidence) { _, _ in draft.value.Evidence.Included = false }
+    .onChange(of: draft.value.Fact.Confidence) { _, _ in reset() }
+    .onChange(of: draft.value.Fact.Category) { _, _ in clearChoice() }
+    .onChange(of: draft.value.Evidence.Included) { _, _ in clearChoice() }
+  }
+  func clearChoice() {
+    draft.value.Distinct = false
+    draft.value.IncomeToken = nil
+    draft.recurring = []
+    draft.duplicate = false
   }
   func reset() {
-    draft.value.Distinct = false
-    draft.duplicate = false
+    clearChoice()
     draft.value.Evidence.Included = false
   }
 }
@@ -655,6 +684,7 @@ struct Impact: View {
         Section(row.Status == "registered" ? "登録済み" : row.Before == nil ? "追加" : "変更") {
           if let before = row.Before { Text("変更前　" + before.label) }
           Text(row.Candidate.Fact.label)
+          if !(row.RecurringIncome ?? []).isEmpty { Text("同日の継続入金とは別に計上します。") }
           if let delta = row.AmountDelta {
             Text("入出金額の差 " + (delta > 0 ? "+" : "") + yen(delta))
           }
