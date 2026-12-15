@@ -1497,6 +1497,26 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(field.value as? String, "2500")
   }
 
+  @MainActor func testCardCycleInput() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let button = app.buttons[label]
+      waitForAction(button)
+      if !button.isHittable { app.swipeUp() }
+      button.tap()
+    }
+    press("入出金を入力")
+    press("継続予定を管理")
+    press("架空の定期券を入力")
+    press("説明から候補を作る")
+    XCTAssertTrue(app.staticTexts["説明から作った新規候補 ・ 見込み"].waitForExistence(timeout: 10), app.debugDescription)
+    press("予定と残高を確認")
+    XCTAssertTrue(app.staticTexts["2032-03-31 → 2032-04-10　-5,678円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["2032-06-30 → 2032-07-10　-5,678円"].exists)
+    press("破棄")
+  }
+
   @MainActor func testRecurringInput() throws {
     let app = XCUIApplication()
     app.launch()

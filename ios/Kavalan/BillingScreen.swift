@@ -346,6 +346,12 @@ struct BillingScreen: View {
       guard candidate.Question.isEmpty else { throw API.Issue(candidate.Question) }
       var draft = Billing.Recurrence(nil, start: candidate.First)
       draft.category = candidate.Category
+      draft.every = candidate.Every
+      if !candidate.Card.isEmpty {
+        draft.card = candidate.Card
+        draft.later = candidate.MonthsLater
+        draft.day = candidate.PaymentDay
+      }
       draft.amount = String(candidate.Yen)
       draft.byMonth = candidate.ByMonth?.mapValues { String($0) } ?? [:]
       sourceText = text

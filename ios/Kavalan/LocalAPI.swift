@@ -155,7 +155,7 @@ extension API {
         if path == "facts/monthly/review" { throw Issue("次の利用日、金額、カードの引落日と重複を確認してください。") }
         throw Issue("明細の内容を確認してください。")
       }
-      if path == "facts/recurring-extract" { throw Issue("毎月の口座入出金を1件、短い1行で入力してください。") }
+      if path == "facts/recurring-extract" { throw Issue("継続予定を1件、短い1行で入力してください。") }
       if path == "facts/lines" || path == "facts/extract" {
         throw Issue("空行を除き、1行300文字、合計10行・1500文字以内で入力してください。")
       }

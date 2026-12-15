@@ -27,6 +27,27 @@ var unsupportedRecurring = regexp.MustCompile(`カード|隔月|翌月|来月|�
 // 通常額の後に指定月、指定月の後に特別額が並ぶ説明だけを扱う。
 func (s Snapshot) quotedRecurring(q recurringInput, raw string) (recurringDraft, error) {
 	ask := recurringDraft{Question: "毎月の日付、費目、支払いか入金か、通常額を明記してください。指定月とその金額は通常額の後に続け、差額なら「増額」と書いてください。"}
+	if strings.Contains(q.Text, "翌月") || strings.Contains(q.Text, "カード") {
+		if q.Version != s.Version {
+			return recurringDraft{}, ErrStale
+		}
+		var quoted cycleQuotes
+		d := json.NewDecoder(strings.NewReader(raw))
+		d.DisallowUnknownFields()
+		expected, ok := cycleFields(q.Text)
+		if !ok || len(raw) > 4096 || d.Decode(&quoted) != nil || d.Decode(new(any)) != io.EOF {
+			return cycleQuestion(), nil
+		}
+		for _, v := range []string{quoted.Category, quoted.First, quoted.Every, quoted.Normal, quoted.Card, quoted.Payment} {
+			if !strings.Contains(q.Text, v) {
+				return cycleQuestion(), nil
+			}
+		}
+		if (cycleQuotes{narrowNumbers(quoted.Category), narrowNumbers(quoted.First), narrowNumbers(quoted.Every), narrowNumbers(quoted.Normal), narrowNumbers(quoted.Card), narrowNumbers(quoted.Payment)}) != expected {
+			return cycleQuestion(), nil
+		}
+		return s.cycleDraft(expected), nil
+	}
 	var x recurringQuotes
 	d := json.NewDecoder(strings.NewReader(raw))
 	d.DisallowUnknownFields()

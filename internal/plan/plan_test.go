@@ -918,3 +918,30 @@ func TestStopDatesByModel(t *testing.T) {
 		t.Fatal(w.Code, calls, w.Body.String())
 	}
 }
+
+func TestCardCycleExtractionEndToEnd(t *testing.T) {
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "current", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	b, e := consult.NewBook(consult.Snapshot{Version: "local", Start: "2032-03-15", End: "2032-09-14", Anchor: 15})
+	if e != nil {
+		t.Fatal(e)
+	}
+	const text = "2032年3月31日から3ヶ月ごとに見本定期券を見本カードで900円で購入。引落日は翌月10日です。"
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		var request struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if json.NewDecoder(r.Body).Decode(&request) != nil || !strings.Contains(request.Instructions, "翌月引落") || len(request.Input) != 1 || request.Input[0].Content != `["`+text+`"]` {
+			t.Error("unexpected input")
+		}
+		return response(200, delta(`{"Category":"見本定期券","First":"2032年3月31日","Every":"3ヶ月ごと","Normal":"900円","Card":"見本カード","Payment":"翌月10日"}`)+done)
+	})
+	h := c.Wrap(consult.RecurringExtraction(b, c.ExtractRecurring))
+	w := visit(h, "/v1/facts/recurring-extract", "current", `{"Version":"local","Text":"`+text+`"}`)
+	var rule consult.Series
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &rule) != nil || rule.Every != 3 || rule.First != "2032-03-31" || rule.Card != "見本カード" || rule.Yen != -900 || rule.PaymentDay != 10 || rule.MonthsLater != 1 || len(b.Snapshot().Facts) != 0 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

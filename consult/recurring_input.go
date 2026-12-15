@@ -9,10 +9,11 @@ import (
 
 type recurringInput struct{ Version, Text string }
 type recurringDraft struct {
-	Category, First string
-	Yen             int64
-	ByMonth         map[time.Month]int64
-	Question        string
+	Category, First, Card          string
+	Every, MonthsLater, PaymentDay int
+	Yen                            int64
+	ByMonth                        map[time.Month]int64
+	Question                       string
 }
 
 const amountPattern = `([1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]{0,8})円`
@@ -38,6 +39,12 @@ func (s Snapshot) recurring(q recurringInput) (recurringDraft, error) {
 	ask := func(message string) (recurringDraft, error) { return recurringDraft{Question: message}, nil }
 	if len(q.Text) > 1024 {
 		return recurringDraft{}, ErrLimit
+	}
+	if x, ok := cycleFields(q.Text); ok {
+		return s.cycleDraft(x), nil
+	}
+	if strings.Contains(q.Text, "翌月") || strings.Contains(q.Text, "カード") {
+		return cycleQuestion(), nil
 	}
 	line := narrowNumbers(q.Text)
 	if splitNumber.MatchString(line) {
@@ -71,7 +78,7 @@ func (s Snapshot) recurring(q recurringInput) (recurringDraft, error) {
 	if normal == 0 {
 		return ask("通常額は1円から999,999,999円の範囲で指定してください。")
 	}
-	d := recurringDraft{Category: m[1], First: first.Format(time.DateOnly), Yen: sign * normal}
+	d := recurringDraft{Every: 1, Category: m[1], First: first.Format(time.DateOnly), Yen: sign * normal}
 	if m[5] == "" {
 		return d, nil
 	}

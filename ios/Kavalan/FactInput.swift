@@ -187,7 +187,8 @@ enum FactInput {
   }
   struct Empty: Decodable {}
   struct SuggestedRule: Decodable {
-    let Question, Category, First: String
+    let Question, Category, First, Card: String
+    let Every, MonthsLater, PaymentDay: Int
     let Yen: Int
     let ByMonth: [String: Int]?
   }

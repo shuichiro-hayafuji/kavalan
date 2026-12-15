@@ -20,6 +20,8 @@ struct RecurrenceEditor: View {
           Text(sourceText)
           if draft.existing {
             Text("この回の入出金日と総額だけを訂正できます。").font(.footnote)
+          } else if !draft.card.isEmpty {
+            Text("初回は購入日です。カード名が登録済みの表記と一致するか確認してください。残高には引落日に反映します。").font(.footnote)
           } else {
             Text("初回は予測開始日以降の最初の該当日です。終了日は未指定です。").font(.footnote)
           }
@@ -111,11 +113,16 @@ struct RecurrenceEditor: View {
         }
       }
       BundleHistoryView(items: desk.Bundles)
-      Section("説明から毎月の予定を作る") {
-        TextField("毎月の口座入出金を1件入力", text: $explanation, axis: .vertical)
-        Button("架空の教材費を入力") { explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
-        Text("指定月の金額は毎年の総額です。差額なら「増額」と付けてください。").font(.caption)
+      Section("説明から継続予定を作る") {
+        TextField("口座の入出金かカードの定期購入を1件入力", text: $explanation, axis: .vertical)
         Button("説明から候補を作る", action: suggest).disabled(explanation.isEmpty)
+        Button("架空の教材費を入力") { explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
+        Button("架空の定期券を入力") {
+          let first = start == "2032-03-15" ? "2032年3月31日" : start
+          explanation = "見本定期券は" + first + "から3か月ごとに5,678円を見本カードで購入、翌月10日に引落"
+        }
+        Text("カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。").font(.caption)
+        Text("指定月の金額は毎年の総額です。差額なら「増額」と付けてください。").font(.caption)
         if let suggestAI {
           Text("AIを使う場合は、この説明文だけをOpenAIに送ります。ChatGPTの契約枠を使います。").font(.footnote)
           Button("説明文をAIに送信して候補を作る", action: suggestAI).disabled(explanation.isEmpty)
@@ -210,6 +217,9 @@ struct RuleImpact: View {
   var body: some View {
     Section("反映後の継続予定") {
       Text(rule.label)
+      if !rule.Card.isEmpty {
+        Text(rule.Card + " ・ 利用月の" + String(rule.MonthsLater) + "か月後の" + String(rule.PaymentDay) + "日引落")
+      }
       Text(rule.First + " 〜 " + (rule.Last.isEmpty ? "終了日なし" : rule.Last))
       ForEach((rule.ByMonth ?? [:]).keys.sorted(), id: \.self) { key in
         if let n = rule.ByMonth?[key] { Text("毎年" + key + "月　" + yen(n)) }

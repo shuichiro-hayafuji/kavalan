@@ -638,7 +638,7 @@ export function ScheduleEditor({
     run(async () => {
       if (!data) return;
       const c = await post<
-        Pick<Rule, "Category" | "First" | "Yen" | "ByMonth"> & {
+        Pick<Rule, "Category" | "First" | "Yen" | "ByMonth" | "Every" | "Card" | "MonthsLater" | "PaymentDay"> & {
           Question: string;
         }
       >(
@@ -655,7 +655,7 @@ export function ScheduleEditor({
             : e.message === "429"
               ? "ChatGPTの利用枠を確認してください。"
               : e.message === "422"
-                ? "口座の予定を1件、短い1行で入力してください。"
+                ? "継続予定を1件、短い1行で入力してください。"
                 : "候補を取得できませんでした。入力内容は保存していません。",
         );
         return null;
@@ -670,6 +670,10 @@ export function ScheduleEditor({
       edit({
         ...blankRule(c.First),
         Category: c.Category,
+        Every: c.Every,
+        Card: c.Card,
+        MonthsLater: c.MonthsLater,
+        PaymentDay: c.PaymentDay,
         Yen: c.Yen,
         ByMonth: c.ByMonth,
       });
@@ -962,6 +966,7 @@ export function ScheduleEditor({
                     {draft.Category}　{draft.Every}か月ごと　{yen(draft.Yen)}
                     <br />
                     {draft.First}から{draft.Last ? draft.Last + "まで" : "継続"}
+                    {draft.Card && <><br />{draft.Card} ・ 利用月の{draft.MonthsLater}か月後の{draft.PaymentDay}日引落</>}
                     {Object.entries(draft.ByMonth ?? {}).map(([m, v]) => (
                       <span key={m}>
                         <br />
@@ -1076,7 +1081,9 @@ export function ScheduleEditor({
                 </strong>
                 <p>{source}</p>
                 <p>
-                  初回は予測開始日以降の最初の該当日です。終了日は未指定です。
+                  {"ID" in draft && draft.Card
+                    ? "初回は購入日です。カード名が登録済みの表記と一致するか確認してください。残高には引落日に反映します。"
+                    : "初回は予測開始日以降の最初の該当日です。終了日は未指定です。"}
                 </p>
               </>
             )}
@@ -1270,10 +1277,10 @@ export function ScheduleEditor({
                   </fieldset>
                 </details>
               )}
-              <h2>説明から毎月の予定を作る</h2>
+              <h2>説明から継続予定を作る</h2>
               <fieldset disabled={busy}>
                 <label>
-                  毎月の口座入出金を1件入力
+                  口座の入出金かカードの定期購入を1件入力
                   <textarea
                     value={explanation}
                     onChange={(e) => {
@@ -1292,6 +1299,16 @@ export function ScheduleEditor({
                 >
                   架空の教材費を入力
                 </button>
+                <button
+                  onClick={() => {
+                    const first = data.Start === "2032-03-15" ? "2032年3月31日" : data.Start;
+                    setExplanation("見本定期券は" + first + "から3か月ごとに5,678円を見本カードで購入、翌月10日に引落");
+                    setError("");
+                  }}
+                >
+                  架空の定期券を入力
+                </button>
+                <p>カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。</p>
                 <p>
                   指定月の金額は毎年の総額です。差額なら「増額」と付けてください。
                 </p>
