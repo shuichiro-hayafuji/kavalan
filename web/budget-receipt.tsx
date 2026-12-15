@@ -1,12 +1,14 @@
 import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import { type Report, final, yen } from "./api";
-import { type Impact } from "./impact";
+import { BudgetExclusions, type Impact } from "./impact";
 
 export type Receipt = {
   BudgetGaps?: BudgetGap[];
   Version: string;
   Coverage: Impact["Current"];
   EstimatedIncomes: number | null;
+  Unknown?: Impact["Unknown"];
+  WithoutIncome?: Impact["Proposed"];
   Payments: Impact["Payments"];
   Current: Report;
 };
@@ -41,6 +43,18 @@ export function BudgetReceipt({
           見込み入金 {saved.EstimatedIncomes}件を含む、補填前の残高です。
         </small>
       )}
+      {saved.WithoutIncome && (
+        <p>
+          見込み入金を除いた必要手取り　{yen(saved.WithoutIncome.Total)}
+          <br />
+          除外時の最初の期限　{saved.WithoutIncome.FirstDeadline || "なし"}
+        </p>
+      )}
+      <BudgetExclusions
+        unknown={saved.Unknown}
+        version={saved.Version}
+        latest={version}
+      />
       {Object.keys(saved.Current.Undated ?? {}).length > 0 && (
         <p>支払日未定の予算は対象外です。</p>
       )}

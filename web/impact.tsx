@@ -1,7 +1,9 @@
+import { UnknownDetails, type UnknownBreakdown } from "./room";
 import { final, yen, type Report } from "./api";
 
 type Coverage = { Total: number; FirstDeadline: string };
 export type Impact = {
+  Unknown?: UnknownBreakdown["Unknown"];
   Through: string;
   EstimatedIncomes: number;
   Current: Coverage;
@@ -28,11 +30,43 @@ function deadlines(label: string, r: Report, i: number) {
     </div>
   );
 }
+export function BudgetExclusions({
+  unknown,
+  version,
+  latest,
+}: {
+  unknown: Impact["Unknown"];
+  version: string;
+  latest: string;
+}) {
+  if (!unknown)
+    return <small>この記録には未確認の入出金の件数がありません。</small>;
+  const count =
+    unknown.Income + unknown.Debit + unknown.MissingAmount + unknown.Zero;
+  if (!count) return null;
+  return (
+    <div>
+      <strong>残高に含めていない入出金　{count}件</strong>
+      <UnknownDetails
+        data={{ Unknown: unknown }}
+        version={latest === version ? version : ""}
+      />
+      {latest && latest !== version && (
+        <small>家計が更新されたため、当時の件数だけを表示しています。</small>
+      )}
+    </div>
+  );
+}
+
 export function BudgetImpact({
+  version,
+  latest,
   impact: x,
   current: a,
   proposed: b,
 }: {
+  version: string;
+  latest: string;
   impact: Impact;
   current: Report;
   proposed: Report;
@@ -72,6 +106,7 @@ export function BudgetImpact({
         Object.keys(a.Undated ?? {}).length ||
         Object.keys(b.Undated ?? {}).length
       ) && <p>支払日未定の予算は日末残高に含みません。</p>}
+      <BudgetExclusions unknown={x.Unknown} version={version} latest={latest} />
       <details>
         <summary>全期間の残高と補填期限</summary>
         {a.Forecast.Periods.map((p, i) => (

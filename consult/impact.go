@@ -2,6 +2,7 @@ package consult
 
 // Impact は補填を実際の入金に含めず、全期間で比較する。
 type Impact struct {
+	Unknown           RoomUnknown
 	Through           string
 	Current, Proposed Coverage
 	Payments          []BudgetPayment
@@ -34,6 +35,7 @@ func coverage(s Scenario) Coverage {
 
 func (s Snapshot) impact(c Comparison) Impact {
 	r := Impact{Through: s.End, Current: coverage(c.Current), Proposed: coverage(c.Proposed), EstimatedIncomes: len(s.estimatedIncome(s.since(), s.End, ""))}
+	_, r.Unknown = s.unknownCounts()
 	r.Payments = s.changedPayments(c.Differences)
 	return r
 }

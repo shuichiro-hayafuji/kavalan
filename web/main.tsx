@@ -137,6 +137,8 @@ function SpendingCard({ row }: { row: Spending }) {
 }
 
 function Card({
+  version,
+  latest,
   rechecked,
   proposal,
   simulation,
@@ -144,6 +146,8 @@ function Card({
   apply,
   disabled,
 }: {
+  version: string;
+  latest: string;
   rechecked?: boolean;
   proposal: Proposal;
   simulation?: boolean;
@@ -259,7 +263,7 @@ function Card({
           {p.Outside && "（予測期間外のため対象外）"}
         </p>
       ))}
-      <BudgetImpact impact={proposal.Result.Impact} current={a} proposed={b} />
+      <BudgetImpact version={version} latest={latest} impact={proposal.Result.Impact} current={a} proposed={b} />
       {funding && (
         <p>
           <button disabled={disabled || funding.disabled} onClick={funding.ask}>
@@ -966,6 +970,8 @@ function App() {
             {reply?.Proposals?.map((p, j) => (
               <Card
                 key={j}
+                version={reply.Version}
+                latest={version}
                 rechecked={reply.Rechecked}
                 proposal={p}
                 simulation={reply.Funding?.some(r =>

@@ -943,6 +943,31 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 
+  @MainActor func testBudgetExclusions() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ title: String) {
+      let b = app.buttons[title]
+      waitForAction(b)
+      if !b.isHittable { app.swipeUp() }
+      b.tap()
+    }
+    press("予算を相談")
+    press("4月15日からの交際費を14800円に")
+    press("未確認の内訳を見る")
+    let row = app.staticTexts["対象外 ・ 確認待ち"]
+    XCTAssertTrue(row.waitForExistence(timeout: 8))
+    press("予算に反映")
+    XCTAssertTrue(app.staticTexts["家計が更新されたため、当時の件数だけを表示しています。"].waitForExistence(timeout: 10))
+    XCTAssertFalse(row.exists)
+    XCTAssertTrue(app.staticTexts["見込み入金を除いた必要手取り　388,800円"].exists)
+    XCTAssertTrue(app.staticTexts["除外時の最初の期限　2032-04-10"].exists)
+    press("未確認の内訳を見る")
+    XCTAssertTrue(row.waitForExistence(timeout: 8))
+    press("内訳を閉じる")
+  }
+
   @MainActor func testBudgetChat() throws {
     let app = XCUIApplication()
     app.launch()

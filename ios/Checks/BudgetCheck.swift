@@ -28,7 +28,11 @@ import Foundation
       preconditionFailure()
     } catch is API.Issue {}
     let saved = try await BudgetChat.apply(selected)
+    precondition(preview.Impact.Unknown?.Income == 1 && saved.Unknown?.Income == 1)
+    precondition(saved.WithoutIncome != nil && saved.WithoutIncome?.Total == preview.Impact.WithoutIncome?.Proposed.Total)
+    precondition(saved.WithoutIncome?.FirstDeadline == preview.Impact.WithoutIncome?.Proposed.FirstDeadline)
     let retry = try await BudgetChat.apply(selected)
+    precondition(retry.Unknown?.Undated == 1 && retry.WithoutIncome?.Total == saved.WithoutIncome?.Total)
     let after = try await Cash.load()
     precondition(
       saved.Version == retry.Version && saved.Version == after.Version

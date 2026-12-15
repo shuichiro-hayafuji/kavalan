@@ -201,7 +201,7 @@ func TestReplayLegacyReceipt(t *testing.T) {
 	}
 	b.completed[c.OperationID] = receipt{c, data}
 	replay, err := b.Adopt(c)
-	if err != nil || replay.EstimatedIncomes != nil || replay.Coverage != (Coverage{2, "2032-02-16"}) || !reflect.DeepEqual(saved.Current, replay.Current) {
+	if err != nil || replay.EstimatedIncomes != nil || replay.Unknown != nil || replay.WithoutIncome != nil || replay.Coverage != (Coverage{2, "2032-02-16"}) || !reflect.DeepEqual(saved.Current, replay.Current) {
 		t.Fatal(err, replay.Coverage)
 	}
 }
@@ -234,5 +234,64 @@ func TestConcurrentReceiptRetry(t *testing.T) {
 		if count, e := records(dir); e != nil || count != 2 {
 			t.Fatal(count, e)
 		}
+	}
+}
+
+func TestAdoptedExclusionsKeepOriginalVersion(t *testing.T) {
+	s := fixture()
+	s.Facts = append(s.Facts, Fact{"pay", "手当", s.Start, yen(8), "estimated"}, Fact{"due", "見本出金", s.End, yen(-4), "unknown"})
+	backup := privateDir(t)
+	book, err := OpenLocalBook(privateDir(t), backup, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := book.StartThread()
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := book.thread(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := thread.Discuss(t.Context(), book.Snapshot(), 0, "比較", twoOptions)
+	if err != nil || len(r.Proposals) != 2 {
+		t.Fatal(err)
+	}
+	preview := r.Proposals[0].Result.Impact
+	if preview.Unknown != (RoomUnknown{Income: 1, Debit: 1, MissingAmount: 1, Undated: 1}) || preview.WithoutIncome == nil {
+		t.Fatal(preview)
+	}
+	c := Choice{id, s.Version, "receipt", r.Revision, 1}
+	saved, err := book.Adopt(c)
+	if err != nil || saved.Unknown == nil || *saved.Unknown != preview.Unknown || saved.WithoutIncome == nil || *saved.WithoutIncome != preview.WithoutIncome.Proposed || saved.Coverage != preview.Proposed || saved.Coverage.Total == saved.WithoutIncome.Total {
+		t.Fatal(saved, err)
+	}
+	query := Query{Kind: "room_unknown"}
+	if _, err = book.Snapshot().evidenceRows(EvidenceRequest{Version: s.Version, Query: query}); err != ErrStale {
+		t.Fatal(err)
+	}
+	rows, err := book.Snapshot().evidenceRows(EvidenceRequest{Version: saved.Version, Query: query})
+	if err != nil || len(rows) != 3 {
+		t.Fatal(err, rows)
+	}
+	in := Intake{Version: saved.Version, Rows: []Candidate{{Fact: Fact{"extra", "未確認", "", nil, "unknown"}, Evidence: Evidence{Source: "見本"}, Select: true}}}
+	review, err := book.ReviewFacts(in)
+	if err != nil || review.ID == "" {
+		t.Fatal(err)
+	}
+	if _, err = book.Import(ConfirmImport{review.ID, review.Version, "new-fact"}); err != nil {
+		t.Fatal(err)
+	}
+	restored := openTest(t, privateDir(t), backup)
+	replay, err := restored.Adopt(c)
+	if err != nil || !reflect.DeepEqual(saved, replay) {
+		t.Fatal(err, replay)
+	}
+	current := restored.Snapshot()
+	if _, err = current.evidenceRows(EvidenceRequest{Version: saved.Version, Query: query}); err != ErrStale {
+		t.Fatal(err)
+	}
+	if n, _ := current.unknownCounts(); n != 4 {
+		t.Fatal(n)
 	}
 }

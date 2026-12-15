@@ -33,7 +33,9 @@ type Choice struct {
 }
 
 type Adoption struct {
-	BudgetGaps       []BudgetGap `json:",omitempty"`
+	Unknown          *RoomUnknown `json:",omitempty"`
+	WithoutIncome    *Coverage    `json:",omitempty"`
+	BudgetGaps       []BudgetGap  `json:",omitempty"`
 	Coverage         Coverage
 	EstimatedIncomes *int
 	Payments         []BudgetPayment
@@ -182,10 +184,24 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 		return Adoption{}, err
 	}
 	a := Adoption{
+		Unknown:    &report.Impact.Unknown,
 		BudgetGaps: updated.budgetGaps(),
 		Version:    updated.Version, Differences: diffs, Current: report.Current,
 		Coverage: report.Impact.Current, EstimatedIncomes: &report.Impact.EstimatedIncomes,
 		Payments: updated.changedPayments(diffs),
+	}
+	if report.Impact.EstimatedIncomes > 0 {
+		events, err := updated.base()
+		if err != nil {
+			return Adoption{}, err
+		}
+		omitEstimatedIncome(events, updated.estimatedIncome(updated.since(), updated.End, ""))
+		alternative, err := updated.scenario(events, nil, nil)
+		if err != nil {
+			return Adoption{}, err
+		}
+		without := coverage(alternative)
+		a.WithoutIncome = &without
 	}
 	data, err := json.Marshal(a)
 	if err != nil {

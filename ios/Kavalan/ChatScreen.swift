@@ -221,7 +221,7 @@ struct ChatScreen: View {
       ForEach(options.indices, id: \.self) { i in
         let diff = options[i].Result
         if !diff.Differences.isEmpty {
-          BudgetCard(diff: diff) {
+          BudgetCard(diff: diff, version: cash?.Version) {
             if current && session.last?.Version == r.Version && session.revision == r.Revision {
               if (r.Funding ?? []).isEmpty {
                 let label = options.count == 1 ? "この案" : String(i + 1) + "案目"
@@ -413,6 +413,7 @@ struct ChatScreen: View {
 
 private struct BudgetCard<Actions: View>: View {
   let diff: BudgetChat.Comparison
+  let version: String?
   @ViewBuilder let actions: () -> Actions
   var body: some View {
     GroupBox("予算案の比較") {
@@ -468,7 +469,7 @@ private struct BudgetCard<Actions: View>: View {
             Text("最大不足額　" + yen(period.MaxGap) + " → " + yen(after.MaxGap))
           }
         }
-        BudgetImpact(diff: diff)
+        BudgetImpact(diff: diff, version: version)
         actions()
       }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -655,8 +656,32 @@ private struct SpendingRoomCard: View {
   }
 }
 
+private struct BudgetExclusions: View {
+  let unknown: UnknownBreakdown?
+  let version: String
+  let latest: String?
+  var body: some View {
+    if let u = unknown {
+      let count = u.Income + u.Debit + u.Zero + u.MissingAmount
+      if count > 0 {
+        Text("残高に含めていない入出金　" + String(count) + "件").bold()
+        Text(u.summary)
+        if u.Undated > 0 { Text("うち日付未定 " + String(u.Undated) + "件") }
+        if latest == version {
+          FactEvidence(version: version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: "")).id(version)
+        } else if latest != nil {
+          Text("家計が更新されたため、当時の件数だけを表示しています。").font(.caption)
+        }
+      }
+    } else {
+      Text("この記録には未確認の入出金の件数がありません。").font(.caption)
+    }
+  }
+}
+
 private struct BudgetImpact: View {
   let diff: BudgetChat.Comparison
+  let version: String?
   var body: some View {
     let impact = diff.Impact
     Divider()
@@ -676,6 +701,7 @@ private struct BudgetImpact: View {
       Text(yen(alt.Current.Total) + " → " + yen(alt.Proposed.Total)).font(.headline)
       Text("最初の期限　" + alt.Current.deadline + " → " + alt.Proposed.deadline)
     }
+    BudgetExclusions(unknown: impact.Unknown, version: diff.Version, latest: version)
     if !(diff.Proposed.Undated ?? [:]).isEmpty || !(diff.Current.Undated ?? [:]).isEmpty {
       Text("支払日未定の予算は日末残高に含みません。")
     }
@@ -728,6 +754,11 @@ private struct BudgetReceipt: View {
         if let count = saved.EstimatedIncomes {
           Text("見込み入金 " + String(count) + "件を含む、補填前の残高です。").font(.caption)
         }
+        if let alt = saved.WithoutIncome {
+          Text("見込み入金を除いた必要手取り　" + yen(alt.Total)).bold()
+          Text("除外時の最初の期限　" + alt.deadline)
+        }
+        BudgetExclusions(unknown: saved.Unknown, version: saved.Version, latest: version)
         if !(saved.Current.Undated ?? [:]).isEmpty { Text("支払日未定の予算は対象外です。") }
         ForEach((saved.Payments ?? []).filter { $0.Outside }, id: \.ID) { p in
           Text(p.Date + " の一括払いは予測期間外です。")

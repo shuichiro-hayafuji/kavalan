@@ -196,7 +196,7 @@ export function UnknownDetails({
   separate,
   scope,
 }: {
-  data: UnknownBreakdown;
+  data: Pick<UnknownBreakdown, "Unknown">;
   version: string;
   separate?: boolean;
   scope?: { Card: string; Month: string };
@@ -204,7 +204,6 @@ export function UnknownDetails({
   const u = data.Unknown;
   return (
     <>
-      {" "}
       <p>
         入金 {u.Income}件 ・ 出金 {u.Debit}件 ・ 金額不明 {u.MissingAmount}件
         {u.Zero > 0 && " ・ 0円 " + u.Zero + "件"}
@@ -215,13 +214,15 @@ export function UnknownDetails({
           </>
         )}
       </p>
-      <FactEvidence
-        key={JSON.stringify([version, separate, scope])}
-        separate={separate}
-        scope={scope}
-        query={{ Kind: "room_unknown", Category: "", Start: "", End: "" }}
-        version={version}
-      />
+      {version && (
+        <FactEvidence
+          key={JSON.stringify([version, separate, scope])}
+          separate={separate}
+          scope={scope}
+          query={{ Kind: "room_unknown", Category: "", Start: "", End: "" }}
+          version={version}
+        />
+      )}
     </>
   );
 }
