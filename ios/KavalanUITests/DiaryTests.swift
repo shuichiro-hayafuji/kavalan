@@ -1050,7 +1050,10 @@ final class DiaryTests: XCTestCase {
     press("日付を指定（現在は未確認）")
     press("確定")
     press("反映前の残高を確認")
-    XCTAssertTrue(app.staticTexts["残高に含めていない入出金　1件 → 0件"].waitForExistence(timeout: 8))
+    waitForAction(app.buttons["家計に反映"])
+    let change = app.staticTexts["残高に含めていない入出金　1件 → 0件"]
+    if !change.exists { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(change.waitForExistence(timeout: 8))
     press("家計に反映")
     XCTAssertTrue(app.staticTexts["残高に含めていない入出金　0件"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.staticTexts["必要な追加手取り　0円"].exists)

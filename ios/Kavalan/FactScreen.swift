@@ -151,8 +151,11 @@ struct FactScreen: View {
   @ViewBuilder private var input: some View {
     Section {
       Button("明細CSVを取り込む") { showCSV = true }
-      Button("照合結果を見直す") { showMatches = true }
-      Button("未確認の予定を更新") { Task { await openPending() } }
+      HStack {
+        Button("照合結果を見直す") { showMatches = true }.frame(maxWidth: .infinity)
+        Divider()
+        Button("未確認の予定を更新") { Task { await openPending() } }.frame(maxWidth: .infinity)
+      }.buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
       HStack {
         Button("カード請求を更新") { billing = true }.frame(maxWidth: .infinity)
         Divider()
