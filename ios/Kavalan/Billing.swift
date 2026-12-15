@@ -132,6 +132,7 @@ enum Billing {
     let Single: SingleDifference?
     let ID, Version: String
     let Changes: [Change]?
+    let InvoicePayments: [String: [Line.IncludedPayment]]?
     let BillDifferences: [Difference]?
     let Assigned, Unresolved: [Purchase]?
     let Pairs: [FactInput.Pair]?

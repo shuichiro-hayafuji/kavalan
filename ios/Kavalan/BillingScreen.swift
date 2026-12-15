@@ -644,7 +644,7 @@ struct BillingImpact: View {
       }
     }
     ForEach(review.BillDifferences ?? [], id: \.After.id) { delta in
-      Section(delta.After.Card + "　請求額の差額 " + (delta.Delta > 0 ? "+" : "") + yen(delta.Delta)) {
+      Section(delta.After.Card + "　" + String(delta.After.Payment.prefix(7)) + "　請求額の差額 " + (delta.Delta > 0 ? "+" : "") + yen(delta.Delta)) {
         Text("前　" + (delta.Before?.label ?? "未登録"))
         Text("後　" + delta.After.label)
         if let fee = delta.ReleasedFee {
@@ -661,8 +661,11 @@ struct BillingImpact: View {
     ) { line in
       Section(line.Use + "　" + line.Category) {
         Text(line.Card + " ・ 請求に含む " + yen(line.Covered))
+        ForEach(review.InvoicePayments?[line.Key] ?? [], id: \.Payment) { item in
+          Text(item.Payment + " 引落　" + yen(item.Amount) + (item.Confirmed ? "（確定）" : "（見込み）"))
+        }
         if line.Review {
-          Text("要確認　" + yen(-line.Remaining) + "は追加の出金に含めていません。").foregroundStyle(.orange)
+          Text(line.Payment + " 要確認　" + yen(-line.Remaining) + "は追加の出金に含めていません。").foregroundStyle(.orange)
         } else if line.Remaining != 0 {
           Text("別払い　" + line.Payment + "　" + yen(-line.Remaining))
         }

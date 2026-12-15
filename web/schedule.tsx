@@ -157,6 +157,7 @@ type Comparison = {
 };
 type Timing = { Planned: Comparison; Required: Comparison; Matched: boolean; Through: string };
 type Review = {
+  InvoicePayments?: Record<string, NonNullable<Line["Invoices"]>>;
   Postponed?: { Impact?: Timing; Label: string; Use: string; Amount: number; Fee: number; Before: string; After: string };
   IncomeOverlaps?: IncomeOverlap[];
   Bundles?: Bundle[];
@@ -186,6 +187,9 @@ const blankRule = (start: string): Rule => ({
   ByMonth: null,
   Exceptions: null,
 });
+type BillDraft = { value: Bill; prior?: Bill };
+const billLabel = (b: Bill) =>
+  b.Card + "　" + b.Payment + "　" + yen(b.Amount) + (b.Confirmed ? "（確定）" : "（見込み）");
 const blankBill = (): Bill => ({
   Card: "",
   Payment: "",
@@ -588,21 +592,20 @@ export function ScheduleEditor({
         (!draft.Last || r.First <= draft.Last),
     );
   const bill = draft && !("ID" in draft) ? draft : undefined;
-  const target = bill ? "bill/" + bill.Card + "/" + month(bill.Payment) : "";
-  const available =
-    data?.CardPurchases?.filter(
-      (c) =>
-        bill &&
-        c.Use <= bill.Payment &&
-        c.PaymentID.startsWith("purchase/") &&
-        !c.Linked,
-    ) ?? [];
-  const assigned =
-    data?.CardPurchases?.filter((c) => c.PaymentID === target) ?? [];
-  const missing = available.some(
-    (c) => bill && month(c.Payment) === month(bill.Payment) && !choices[c.ID],
-  );
   const [original, setOriginal] = useState<Bill>();
+  const [extra, setExtra] = useState<BillDraft[]>([]);
+  const batch: BillDraft[] = bill ? [{ value: bill, prior: original }, ...extra] : [];
+  const bills = batch.map((row) => row.value);
+  const targets = new Set(bills.map(billKey));
+  const available = data?.CardPurchases?.filter(
+    (c) => !c.Linked && c.PaymentID.startsWith("purchase/") &&
+      bills.some((b) => c.Use <= b.Payment),
+  ) ?? [];
+  const required = (c: CardPurchase) => bills.some(
+    (b) => c.Use <= b.Payment && month(c.Payment) === month(b.Payment),
+  );
+  const missing = targets.size === bills.length && bills.every((b) => b.Card.trim() && b.Payment) &&
+    available.some((c) => required(c) && !choices[c.ID]);
   const [review, setReview] = useState<Review>();
   const [op, setOp] = useState("");
   const [busy, setBusy] = useState(false);
@@ -716,6 +719,7 @@ export function ScheduleEditor({
     )
       setChoices({});
     if (!d) {
+      setExtra([]);
       setSource("");
       setChange(undefined);
     }
@@ -724,6 +728,17 @@ export function ScheduleEditor({
     setDraft(d);
     match.reset();
     setError("");
+  };
+  const updateBatch = (next: BillDraft[]) => {
+    const [first, ...rest] = next;
+    if (!first) return;
+    if (batch.length !== next.length || next.some(({ value: b }, i) =>
+      b.Card !== bills[i]?.Card || b.Payment !== bills[i]?.Payment)) {
+      setChoices({});
+    }
+    setOriginal(first.prior);
+    setExtra(rest);
+    edit(first.value);
   };
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -859,7 +874,7 @@ export function ScheduleEditor({
               ...Object.values(draft.ByMonth ?? {}),
               ...Object.values(draft.Exceptions ?? {}).map((e) => e.Yen ?? 0),
             ]
-          : [draft.Amount, ...Object.values(draft.Included ?? {})];
+          : bills.flatMap((b) => [b.Amount, ...Object.values(b.Included ?? {})]);
       if (!amounts.every(Number.isSafeInteger)) {
         setError("金額は円単位の整数で入力してください。");
         return;
@@ -878,27 +893,22 @@ export function ScheduleEditor({
           return;
         }
       } else {
-        if (original && month(original.Payment) !== month(draft.Payment)) {
-          setError("登録済みの請求は同じ月の中で変更してください。");
-          return;
+        for (const { value: b, prior } of batch) {
+          if (!b.Card || b.Card.trim() !== b.Card || !b.Payment || b.Amount < 0) {
+            setError("カード名と引落日、0円以上の請求額を確認してください。");
+            return;
+          }
+          if (prior && billKey(prior) !== billKey(b)) {
+            setError("登録済みの請求は同じカード・同じ引落月の範囲で変更してください。");
+            return;
+          }
+          if (!prior && data.Bills?.some((v) => billKey(v) === billKey(b))) {
+            setError("この月の請求は登録済みです。登録済みの請求を選んでください。");
+            return;
+          }
         }
-        if (
-          !original &&
-          data.Bills?.some(
-            (b) =>
-              b.Card === draft.Card &&
-              month(b.Payment) === month(draft.Payment),
-          )
-        ) {
-          setError("この月の請求は登録済みです。一覧から編集してください。");
-          return;
-        }
-        if (
-          !draft.Card.trim() ||
-          draft.Card.trim() !== draft.Card ||
-          !draft.Payment
-        ) {
-          setError("カード名と引落日を確認してください。");
+        if (targets.size !== bills.length) {
+          setError("同じカードの同じ引落月は1件にまとめてください。");
           return;
         }
       }
@@ -939,7 +949,7 @@ export function ScheduleEditor({
             }
           : "ID" in draft
             ? { Rules: [draft] }
-            : { Bills: [draft] }),
+            : { Bills: bills }),
       });
       if (r.IncomeOverlaps?.some((o) => !o.Choice)) {
         setIncome(r.IncomeOverlaps);
@@ -983,7 +993,7 @@ export function ScheduleEditor({
       draft &&
       ("ID" in draft
         ? l.Key.startsWith(draft.ID + "/")
-        : l.Card === draft.Card),
+        : bills.some((b) => b.Card === l.Card)),
   );
   if (saved)
     return (
@@ -1196,10 +1206,7 @@ export function ScheduleEditor({
                     ))}
                   </p>
                 ) : (
-                  <p>
-                    {draft.Card}　{draft.Payment}　{yen(draft.Amount)}（
-                    {draft.Confirmed ? "確定" : "見込み"}）
-                  </p>
+                  <p>今回の請求 {bills.length}件 ・ 変更 {review.BillDifferences?.length ?? 0}件</p>
                 ))}
               <Bundles items={review.Bundles} />
               <MatchedPayments
@@ -1222,9 +1229,10 @@ export function ScheduleEditor({
               )}
               {review.BillDifferences?.map((d) => (
                 <p key={d.Card + d.Month}>
-                  {d.Card}　{d.Month}の請求額の増減　{yen(d.Delta)}
+                  <strong>{d.Card}　{d.Month}の請求額の増減　{d.Delta > 0 ? "+" : ""}{yen(d.Delta)}</strong>
+                  <br />前　{d.Before ? billLabel(d.Before) : "未登録"}
+                  <br />後　{billLabel(d.After)}
                   {d.ReleasedFee != null && <><br />以前の延期手数料の見込み（{yen(d.ReleasedFee)}）を内訳から外します。変更後の総額はそのまま使います。</>}
-                  {d.Before && <><br />{yen(d.Before.Amount)} → {yen(d.After.Amount)}</>}
                 </p>
               ))}
               <table>
@@ -1256,16 +1264,23 @@ export function ScheduleEditor({
                     {l.Category}　{yen(l.Yen)}
                   </b>
                   <br />
-                  {l.Yen > 0
-                    ? l.Payment + " 入金予定"
-                    : l.Use + " 利用 → " + l.Payment + " 決済"}
-                  <br />
+                  {l.Yen > 0 ? l.Payment + " 入金予定" : l.Use + " 利用"}
+                  {!l.Card && l.Yen < 0 && " → " + l.Payment + " 決済"}
                   {l.Card && (
                     <>
-                      請求内 {yen(l.Covered)}　残額 {yen(l.Remaining)}
+                      <br />{l.Card} ・ 請求に含む {yen(l.Covered)}
+                      {review.InvoicePayments?.[l.Key]?.map((item) => (
+                        <span key={item.Payment}>
+                          <br />{item.Payment} 引落　{yen(item.Amount)}（{item.Confirmed ? "確定" : "見込み"}）
+                        </span>
+                      ))}
+                      {l.Review ? (
+                        <strong><br />{l.Payment} 残額 {yen(-l.Remaining)} は要確認・試算対象外</strong>
+                      ) : l.Remaining !== 0 && (
+                        <span><br />{l.Payment} 別払い　{yen(-l.Remaining)}</span>
+                      )}
                     </>
                   )}
-                  {l.Review && <strong>　要確認・残額は試算対象外</strong>}
                 </p>
               ))}
             </article>
@@ -1374,38 +1389,67 @@ export function ScheduleEditor({
                 <RuleForm r={draft} update={edit} />
               ) : (
                 <>
-                  <BillForm
-                    b={draft}
-                    update={edit}
-                    data={data}
-                    editing={!!original}
-                    importing={!!invoice}
-                  />
-                  {assigned.length > 0 && (
+                  {batch.map(({ value: b, prior }, i) => {
+                    const assigned = data.CardPurchases?.filter((c) => c.PaymentID === billKey(b)) ?? [];
+                    const added = available.filter((c) => choices[c.ID] === billKey(b));
+                    return (
+                      <fieldset key={i} aria-label={"請求 " + (i + 1)}>
+                        {batch.length > 1 && <legend>請求 {i + 1} / {batch.length}</legend>}
+                        <BillForm
+                          b={b}
+                          update={(value) => updateBatch(batch.map((row, j) =>
+                            i === j ? { value, prior } : row))}
+                          data={data}
+                          editing={!!prior}
+                          importing={!!invoice}
+                        />
+                        {assigned.length > 0 && <h2>登録済みの購入内訳</h2>}
+                        {assigned.map((c) => (
+                          <p key={c.ID}>{c.Use}　{c.Label}　{yen(c.Amount)}</p>
+                        ))}
+                        {(assigned.length > 0 || added.length > 0) && (
+                          <b>購入内訳の合計　{yen([...assigned, ...added].reduce((a, c) => a + c.Amount, 0))}</b>
+                        )}
+                        {batch.length > 1 && (
+                          <button onClick={() => updateBatch(batch.filter((_, j) => i !== j))}>
+                            請求 {i + 1} を今回の変更から外す
+                          </button>
+                        )}
+                      </fieldset>
+                    );
+                  })}
+                  {!invoice && !direct && (
                     <>
-                      <h2>登録済みの購入内訳</h2>
-                      {assigned.map((c) => (
-                        <span key={c.ID}>
-                          {c.Use}　{c.Label}　{yen(c.Amount)}
-                        </span>
-                      ))}
+                      <button onClick={() => updateBatch([...batch, { value: blankBill() }])}>
+                        別の月・カードの請求を追加
+                      </button>
+                      {data.Bills?.some((v) => !batch.some((row) => row.prior === v)) && (
+                        <details>
+                          <summary>登録済みの請求も変更する</summary>
+                          {data.Bills.filter((v) => !batch.some((row) => row.prior === v)).map((v) => (
+                            <button key={billKey(v)} onClick={() => updateBatch([...batch, { value: v, prior: v }])}>
+                              {billLabel(v)}
+                            </button>
+                          ))}
+                        </details>
+                      )}
+                      <small>請求の追加・除外や、カード名・引落日の変更後は、個別の購入を選び直してください。</small>
                     </>
                   )}
-                  {available.length > 0 && draft.Card.trim() && (
+                  {available.length > 0 && bills.every((b) => b.Card.trim() && b.Payment) && targets.size === bills.length && (
                     <>
                       <h2>個別に登録したカード購入</h2>
                       <p>
                         同じ支払月の購入は、今回の請求に含めるか選んでください。別の月からまとめることもできます。
                       </p>
                       {available.map((c) => {
-                        const required =
-                          month(c.Payment) === month(draft.Payment);
+                        const mustChoose = required(c);
                         return (
                           <label key={c.ID}>
                             {c.Use}　{c.Label}　{yen(c.Amount)}
                             <small>
                               引落予定 {c.Payment}
-                              {required ? "（選択必須）" : ""}
+                              {mustChoose ? "（選択必須）" : ""}
                             </small>
                             <select
                               value={choices[c.ID] ?? ""}
@@ -1419,9 +1463,13 @@ export function ScheduleEditor({
                               }}
                             >
                               <option value="">
-                                {required ? "選択してください" : "変更なし"}
+                                {mustChoose ? "選択してください" : "変更なし"}
                               </option>
-                              <option value={target}>今回の請求に含める</option>
+                              {bills.filter((b) => b.Payment >= c.Use).map((b) => (
+                                <option key={billKey(b)} value={billKey(b)}>
+                                  {bills.length === 1 ? "今回の請求に含める" : b.Card + " " + b.Payment + " の請求に含める"}
+                                </option>
+                              ))}
                               <option value="separate">
                                 別の支払いとして残す
                               </option>
@@ -1429,17 +1477,6 @@ export function ScheduleEditor({
                           </label>
                         );
                       })}
-                      <b>
-                        購入内訳の合計　
-                        {yen(
-                          [
-                            ...assigned,
-                            ...available.filter(
-                              (c) => choices[c.ID] === target,
-                            ),
-                          ].reduce((a, c) => a + c.Amount, 0),
-                        )}
-                      </b>
                     </>
                   )}
                 </>
@@ -1586,7 +1623,7 @@ export function ScheduleEditor({
             </article>
             <article>
               <h2>カード請求</h2>
-              <p>登録済みの請求を選ぶと、内訳や確度を変更できます。</p>
+              <p>請求を選ぶと、別の月やカードの請求も追加してまとめて変更できます。</p>
               {data.Bills?.map((b) => (
                 <p key={b.Card + b.Payment}>
                   <button

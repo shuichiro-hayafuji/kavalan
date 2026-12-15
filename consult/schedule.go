@@ -329,13 +329,14 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
-	Postponed                    *Postponed        `json:",omitempty"`
-	IncomeOverlaps               []IncomeOverlap   `json:",omitempty"`
-	Bundles                      []BundleHistory   `json:",omitempty"`
-	Reused                       []BundleLink      `json:",omitempty"`
-	Overlap                      *BundleOverlap    `json:",omitempty"`
-	Single                       *SingleDifference `json:",omitempty"`
-	MatchedIncome, MatchedDebits []Pair            `json:",omitempty"`
+	InvoicePayments              map[string][]BundlePayment `json:",omitempty"`
+	Postponed                    *Postponed                 `json:",omitempty"`
+	IncomeOverlaps               []IncomeOverlap            `json:",omitempty"`
+	Bundles                      []BundleHistory            `json:",omitempty"`
+	Reused                       []BundleLink               `json:",omitempty"`
+	Overlap                      *BundleOverlap             `json:",omitempty"`
+	Single                       *SingleDifference          `json:",omitempty"`
+	MatchedIncome, MatchedDebits []Pair                     `json:",omitempty"`
 	Assigned, Unresolved         []CardPurchase
 	Pairs                        []Pair
 	BillDifferences              []BillDifference
@@ -621,6 +622,7 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		return ScheduleReview{}, err
 	}
 	review.After = after.Current
+	review.InvoicePayments = invoicePayments(merged.Bills)
 	if postponed != nil {
 		matched := s.linked[in.Postpone.From] != "" || s.linked[in.Postpone.To] != ""
 		postponed.Impact = &PostponeImpact{Through: s.End, Matched: matched,

@@ -73,17 +73,7 @@ func (s Snapshot) bundleHistory(data ScheduleData, lines []Allocation, changed [
 	for _, r := range changed {
 		touched[r.ID] = true
 	}
-	invoices := map[string][]BundlePayment{}
-	for _, bill := range data.Bills {
-		for key, amount := range bill.Included {
-			if amount > 0 {
-				invoices[key] = append(invoices[key], BundlePayment{bill.Payment, amount, bill.Confirmed})
-			}
-		}
-	}
-	for _, rows := range invoices {
-		slices.SortFunc(rows, func(a, b BundlePayment) int { return strings.Compare(a.Payment, b.Payment) })
-	}
+	invoices := invoicePayments(data.Bills)
 	byRule := map[string][]Allocation{}
 	for _, line := range lines {
 		id := line.Key[:len(line.Key)-8]
@@ -164,4 +154,20 @@ func (s Snapshot) bundleHistory(data ScheduleData, lines []Allocation, changed [
 	}
 	slices.SortFunc(out, func(a, b BundleHistory) int { return strings.Compare(a.ID, b.ID) })
 	return out, nil
+}
+
+// 利用ごとに、請求に含めた金額を実際の引落予定日順に並べる。
+func invoicePayments(bills []Bill) map[string][]BundlePayment {
+	invoices := map[string][]BundlePayment{}
+	for _, bill := range bills {
+		for key, amount := range bill.Included {
+			if amount > 0 {
+				invoices[key] = append(invoices[key], BundlePayment{bill.Payment, amount, bill.Confirmed})
+			}
+		}
+	}
+	for _, rows := range invoices {
+		slices.SortFunc(rows, func(a, b BundlePayment) int { return strings.Compare(a.Payment, b.Payment) })
+	}
+	return invoices
 }

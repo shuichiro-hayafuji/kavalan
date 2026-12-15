@@ -184,3 +184,86 @@ func TestCorrectInvoiceFromCashflow(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMultiMonthBillRevision(t *testing.T) {
+	s := Snapshot{Version: "first", Start: "2032-02-01", End: "2032-03-31", Opening: 100, Anchor: 15}
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "pass/2032-02"
+	feb := Bill{Card: "A", Payment: "2032-02-15", Amount: 40, Included: map[string]int64{key: 20}}
+	mar := Bill{Card: "A", Payment: "2032-03-15", Amount: 10}
+	other := Bill{Card: "B", Payment: "2032-02-15", Amount: 5}
+	initial, err := b.ReviewSchedule(ScheduleInput{Version: s.Version, Rules: []Series{cardSeries("pass")}, Bills: []Bill{mar, feb, other}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := b.Import(ConfirmImport{initial.ID, s.Version, "initial"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := b.Snapshot()
+	feb.Amount = 25
+	feb.Payment = "2032-02-18"
+	feb.Confirmed = true
+	feb.Included = map[string]int64{key: 12}
+	mar.Amount = 22
+	mar.Included = map[string]int64{key: 8}
+	other.Amount = 6
+	input := ScheduleInput{Version: saved.Version, Bills: []Bill{other, mar, feb}}
+	for _, bad := range [][]Bill{{other, mar, mar}, {other, mar, {Card: "A", Payment: feb.Payment, Amount: 25, Included: map[string]int64{key: 13}}}} {
+		if _, e := b.ReviewSchedule(ScheduleInput{Version: saved.Version, Bills: bad}); !errors.Is(e, ErrSchedule) || !reflect.DeepEqual(b.Snapshot(), before) {
+			t.Fatal(e)
+		}
+	}
+	r, err := b.ReviewSchedule(input)
+	if err != nil || r.ID == "" || len(r.BillDifferences) != 3 || r.Schedule.Lines[0].Remaining != 0 || !reflect.DeepEqual(b.Snapshot(), before) {
+		t.Fatal(err, r.BillDifferences)
+	}
+	want := []BundlePayment{{feb.Payment, 12, true}, {mar.Payment, 8, false}}
+	if !reflect.DeepEqual(r.InvoicePayments[key], want) {
+		t.Fatal(r.InvoicePayments)
+	}
+	deltas := map[string]int64{}
+	for _, d := range r.BillDifferences {
+		deltas[d.Card+d.Month] = d.Delta
+	}
+	if !reflect.DeepEqual(deltas, map[string]int64{"A2032-02": -15, "A2032-03": 12, "B2032-02": 1}) {
+		t.Fatal(deltas)
+	}
+	for _, d := range r.After.Forecast.Days {
+		expected := int64(100)
+		if d.Date >= other.Payment {
+			expected -= 6
+		}
+		if d.Date >= feb.Payment {
+			expected -= 25
+		}
+		if d.Date >= mar.Payment {
+			expected -= 22
+		}
+		if d.Closing != expected {
+			t.Fatal(d.Date, d.Closing, expected)
+		}
+	}
+	b.Discard(r.ID)
+	if !reflect.DeepEqual(b.Snapshot(), before) {
+		t.Fatal("破棄後に変更")
+	}
+	r, err = b.ReviewSchedule(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := ConfirmImport{r.ID, saved.Version, "batch"}
+	applied, err := b.Import(token)
+	if err != nil || !reflect.DeepEqual(applied.Current.Forecast.Days, r.After.Forecast.Days) {
+		t.Fatal(err)
+	}
+	if again, e := b.Import(token); e != nil || again.Version != applied.Version {
+		t.Fatal(e)
+	}
+	if _, e := b.ReviewSchedule(input); !errors.Is(e, ErrStale) {
+		t.Fatal(e)
+	}
+}

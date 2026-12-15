@@ -94,6 +94,10 @@ import Foundation
     may.included[key] = "2000"
     let split = try await Billing.input(desk, [april, may]).preview()
     precondition(split.BillDifferences?.count == 2 && split.Schedule.Lines![0].Remaining == 0)
+    let payments = split.InvoicePayments![key]!
+    precondition(payments.map(\.Payment) == ["2032-04-18", "2032-05-18"])
+    precondition(payments.map(\.Amount) == [4100, 2000])
+    precondition(payments.map(\.Confirmed) == [true, false])
     let saved = try await save(split)
     let closing = initial.Planned.Days.last!.Closing
     precondition(saved.Current.Forecast.Days!.last!.Closing == closing - 11200)
