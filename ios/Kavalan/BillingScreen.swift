@@ -258,8 +258,12 @@ struct BillingScreen: View {
           }
         }
         ForEach((desk.Bills ?? []).sorted { $0.Payment < $1.Payment }) { bill in
-          Button(bill.label) { drafts.append(.init(bill, date: bill.Payment)) }
-            .disabled(drafts.contains { $0.original == bill.id })
+          VStack(alignment: .leading) {
+            Button(bill.label) { drafts.append(.init(bill, date: bill.Payment)) }
+              .disabled(drafts.contains { $0.original == bill.id })
+            Text(desk.BillHistory?[bill.id]?.summary(bill.Amount) ?? "前回の記録なし")
+              .font(.caption).foregroundStyle(.secondary)
+          }
         }
       }
     }

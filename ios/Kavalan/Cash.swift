@@ -2,6 +2,19 @@ import Foundation
 
 func yen(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "ja_JP"))) + "円" }
 
+struct BillRevision: Decodable {
+  let First, Confirmed, AllocationChanged: Bool
+  let Payment: String
+  let Amount: Int
+  func summary(_ current: Int) -> String {
+    if First { return "初回登録" }
+    let delta = current - Amount
+    let previous = Payment + "　" + yen(Amount) + (Confirmed ? "（確定）" : "（見込み）")
+    return "前回 " + previous + "\n前回比 " + (delta > 0 ? "+" : "") + yen(delta)
+      + (AllocationChanged ? " ・ 継続利用の内訳を変更" : "")
+  }
+}
+
 struct Cash: Decodable {
   struct BudgetGap: Decodable, Hashable {
     let Category, Start, End: String
@@ -39,6 +52,8 @@ struct Cash: Decodable {
       }
       let Card, Payment: String
       let Total, Unassigned: Int
+      let Previous: BillRevision?
+      let Confirmed: Bool?
       let PostponementFee: Int?
       let Items: [Item]
     }

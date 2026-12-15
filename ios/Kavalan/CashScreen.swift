@@ -413,6 +413,10 @@ private struct CashLines: View {
           DisclosureGroup(bill.Card + "の請求内訳") {
             VStack(alignment: .leading, spacing: 10) {
               Text("請求総額 " + yen(bill.Total))
+              if let confirmed = bill.Confirmed {
+                Text(bill.Payment + (confirmed ? " 引落（確定）" : " 引落（見込み）"))
+              }
+              Text(bill.Previous?.summary(bill.Total) ?? "前回の記録なし")
               if let editBill {
                 Button("この請求を訂正") { editBill(bill) }.buttonStyle(.bordered)
                   .accessibilityLabel(bill.Card + "の請求を訂正")

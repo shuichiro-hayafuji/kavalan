@@ -10,7 +10,7 @@ import { Intake } from "./intake";
 import { createContext, useContext, useEffect, useState } from "react";
 import { date, yen, calendarRange, calendarDate } from "./api";
 import "./cashflow.css";
-import { ScheduleEditor, type Correction } from "./schedule";
+import { ScheduleEditor, PreviousBill, type BillRevision, type Correction } from "./schedule";
 
 const PendingAction = createContext<((id: string) => void) | null>(null);
 type Entry = {
@@ -21,6 +21,8 @@ type Entry = {
     Payment: string;
     Total: number;
     Unassigned: number;
+    Previous?: BillRevision;
+    Confirmed?: boolean;
     PostponementFee?: number;
     Items: {
       Label: string;
@@ -138,6 +140,10 @@ function Entries({
               <details className="invoice">
                 <summary>{e.Invoice.Card}の請求内訳</summary>
                 <small>請求総額 {yen(e.Invoice.Total)}</small>
+                {e.Invoice.Confirmed !== undefined && (
+                  <small>{e.Invoice.Payment} 引落（{e.Invoice.Confirmed ? "確定" : "見込み"}）</small>
+                )}
+                <PreviousBill previous={e.Invoice.Previous} total={e.Invoice.Total} />
                 {correct && (
                   <button
                     aria-label={e.Invoice.Card + "の請求を訂正"}

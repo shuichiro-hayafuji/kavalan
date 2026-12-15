@@ -248,19 +248,31 @@ func buildSchedule(from, to time.Time, rules []Series, bills []Bill) (Schedule, 
 	return out, nil
 }
 
+// BillRevision は同じカード・引落月の直前の登録内容。残高計算には使わない。
+// 履歴のない旧データと初回登録は区別する。
+type BillRevision struct {
+	First             bool
+	Payment           string
+	Amount            int64
+	Confirmed         bool
+	AllocationChanged bool
+}
+
 type ScheduleData struct {
-	PostponementFees map[string]int64  `json:",omitempty"`
-	Origins          []BundleOrigin    `json:",omitempty"`
-	MonthlySources   map[string]string `json:",omitempty"`
-	BundleLinks      []BundleLink      `json:",omitempty"`
-	InvoiceCards     map[string]string `json:",omitempty"`
-	CardAliases      map[string]string `json:",omitempty"`
-	Monthly          map[string]string `json:",omitempty"`
+	BillHistory      map[string]BillRevision `json:",omitempty"`
+	PostponementFees map[string]int64        `json:",omitempty"`
+	Origins          []BundleOrigin          `json:",omitempty"`
+	MonthlySources   map[string]string       `json:",omitempty"`
+	BundleLinks      []BundleLink            `json:",omitempty"`
+	InvoiceCards     map[string]string       `json:",omitempty"`
+	CardAliases      map[string]string       `json:",omitempty"`
+	Monthly          map[string]string       `json:",omitempty"`
 	Rules            []Series
 	Bills            []Bill
 }
 
 func (v ScheduleData) clone() ScheduleData {
+	v.BillHistory = maps.Clone(v.BillHistory)
 	v.PostponementFees = maps.Clone(v.PostponementFees)
 	v.InvoiceCards = maps.Clone(v.InvoiceCards)
 	v.CardAliases = maps.Clone(v.CardAliases)
@@ -445,6 +457,10 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		found := false
 		for i, old := range merged.Bills {
 			if old.Card == bill.Card && old.Payment[:7] == bill.Payment[:7] {
+				// 内訳なしと空の内訳を往復しただけでは履歴を進めない。
+				if maps.Equal(old.Included, bill.Included) {
+					bill.Included = old.Included
+				}
 				merged.Bills[i] = bill
 				found = true
 				break
@@ -540,6 +556,14 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 			delta.Before = &prior
 			delta.Delta -= prior.Amount
 		}
+		if merged.BillHistory == nil {
+			merged.BillHistory = map[string]BillRevision{}
+		}
+		revision := BillRevision{First: true}
+		if prior := delta.Before; prior != nil {
+			revision = BillRevision{Payment: prior.Payment, Amount: prior.Amount, Confirmed: prior.Confirmed, AllocationChanged: !maps.Equal(prior.Included, bill.Included)}
+		}
+		merged.BillHistory[billKey(bill)] = revision
 		review.BillDifferences = append(review.BillDifferences, delta)
 	}
 	previous := map[string]Candidate{}

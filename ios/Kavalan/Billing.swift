@@ -74,6 +74,7 @@ enum Billing {
     let Months: [Month]?
   }
   struct Desk: Decodable {
+    let BillHistory: [String: BillRevision]?
     let CardPurchases: [Purchase]?
     let MovableBills: [String]?
     func destinations(_ p: Purchase) -> [Bill] {

@@ -2198,6 +2198,7 @@ final class DiaryTests: XCTestCase {
       app.descendants(matching: .any)["当日の必須支出　-6,200円"].firstMatch.waitForExistence(timeout: 10))
     press("デモカードの請求内訳")
     XCTAssertTrue(app.staticTexts["うち内訳未登録 6,200円"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["前回 2032-06-18　6,100円（確定）\n前回比 +100円"].exists)
   }
 
   @MainActor func testCashCorrection() throws {

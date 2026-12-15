@@ -127,6 +127,13 @@ import Foundation
       precondition(b.Closing - a.Closing == want)
     }
     let revised = try await save(change)
+    let changedDesk: Billing.Desk = try await API.request("schedule")
+    let history = changedDesk.BillHistory!["bill/デモ/2032-04"]!
+    precondition(history.summary(6400) == "前回 2032-04-18　7,200円（確定）\n前回比 -800円")
+    precondition(changedDesk.BillHistory!["bill/デモ/2032-05"]!.First)
+    let changedCash = try await Cash.load()
+    let changedInvoice = changedCash.Entries.compactMap(\.Invoice).first { $0.Payment == "2032-04-22" }!
+    precondition(changedInvoice.Previous?.summary(changedInvoice.Total) == history.summary(6400))
     do {
       _ = try await Billing.input(next, [edit]).preview()
       preconditionFailure()

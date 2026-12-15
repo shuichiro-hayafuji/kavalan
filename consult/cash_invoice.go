@@ -2,6 +2,8 @@ package consult
 
 // CashInvoice の金額は内訳表示用の正数。残高には請求のFactだけを使う。
 type CashInvoice struct {
+	Previous          *BillRevision `json:",omitempty"`
+	Confirmed         bool
 	PostponementFee   int64 `json:",omitempty"`
 	Card, Payment     string
 	Total, Unassigned int64
@@ -19,6 +21,10 @@ func (s Snapshot) invoices(plan Schedule, excluded map[string]string) map[string
 		month := b.Payment[:7]
 		id := s.paymentID("bill/" + b.Card + "/" + month)
 		inv := &CashInvoice{Card: b.Card, Payment: b.Payment, Total: b.Amount, Unassigned: b.Amount, Items: []InvoicePart{}}
+		inv.Confirmed = b.Confirmed
+		if prev, ok := s.Schedule.BillHistory[billKey(b)]; ok {
+			inv.Previous = &prev
+		}
 		inv.PostponementFee = s.Schedule.PostponementFees[billKey(b)]
 		inv.Unassigned -= inv.PostponementFee
 		for _, l := range plan.Lines {

@@ -53,6 +53,27 @@ export type Invoice = Trace & {
   PriorPayments: number;
   Version: string;
 };
+export type BillRevision = {
+  First: boolean;
+  Payment: string;
+  Amount: number;
+  Confirmed: boolean;
+  AllocationChanged: boolean;
+};
+
+export function PreviousBill({ previous, total }: { previous?: BillRevision; total: number }) {
+  if (!previous) return <small>前回の記録なし</small>;
+  if (previous.First) return <small>初回登録</small>;
+  const delta = total - previous.Amount;
+  return (
+    <small>
+      前回 {previous.Payment}　{yen(previous.Amount)}（{previous.Confirmed ? "確定" : "見込み"}）
+      <br />前回比 {delta > 0 ? "+" : ""}{yen(delta)}
+      {previous.AllocationChanged && " ・ 継続利用の内訳を変更"}
+    </small>
+  );
+}
+
 type Bill = {
   Card: string;
   Payment: string;
@@ -126,6 +147,7 @@ function Bundles({ items }: { items?: Bundle[] }) {
 type Move = { PurchaseID: string; From: string; To: string; Fee: number };
 const billKey = (b: Bill) => "bill/" + b.Card + "/" + b.Payment.slice(0,7);
 type Data = {
+  BillHistory?: Record<string, BillRevision>;
   MovableBills?: string[] | null;
   Bundles?: Bundle[];
   Start: string;
@@ -1636,6 +1658,8 @@ export function ScheduleEditor({
                     {b.Card}　{b.Payment}　{yen(b.Amount)}　
                     {b.Confirmed ? "確定" : "見込み"}
                   </button>
+                  <br />
+                  <PreviousBill previous={data.BillHistory?.[billKey(b)]} total={b.Amount} />
                 </p>
               ))}
               <button
