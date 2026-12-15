@@ -853,3 +853,68 @@ func TestRecurringComparisonByModel(t *testing.T) {
 		t.Fatal(w.Code, calls, w.Body.String())
 	}
 }
+
+func TestStopDatesByModel(t *testing.T) {
+	s := consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-06-14", Anchor: 15, Opening: 35}
+	book, err := consult.NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := book.ReviewSchedule(consult.ScheduleInput{Version: s.Version, Rules: []consult.Series{
+		{ID: "private-id", Category: "動画", First: "2032-03-20", Every: 1, Card: "private-card", PaymentDay: 25, Yen: -20},
+		{ID: "private-other", Category: "private-name", First: "2032-04-15", Every: 1, Yen: -2},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := book.Import(consult.ConfirmImport{ID: draft.ID, Version: draft.Version, OperationID: "seed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock-access", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, `"Kind":"recurring_stop"`) {
+			t.Fatal("instructions", err)
+		}
+		var turn consult.Turn
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-") {
+			t.Fatal("context", err)
+		}
+		if calls > 1 {
+			x := turn.History[calls-2]
+			var selection consult.Selection
+			if err := json.Unmarshal([]byte(x.Result), &selection); err != nil || selection.Stop == nil || len(selection.Facts)+len(selection.Budgets) > 0 || strings.Contains(x.Result, "動画") || x.BudgetGapCounts == nil || x.BudgetGapCounts.Current != 1 {
+				t.Fatal(err, x)
+			}
+			o := selection.Stop
+			if o.Before.Funding != 29 || o.Before.FirstGap.Date != "2032-04-25" || o.After.Closing != int64(11-20*(calls-2)) || o.After.Funding != int64(9*(calls-2)) {
+				t.Fatal(x)
+			}
+		}
+		switch calls {
+		case 1:
+			return response(200, delta(`{"Query":{"Kind":"recurring_stop","Start":"2032-03-31","End":"2032-06-14","Category":"動画"}}`)+done)
+		case 2:
+			return response(200, delta(`{"Query":{"Kind":"recurring_stop","Start":"2032-04-30","End":"2032-06-14","Category":"動画"}}`)+done)
+		case 3:
+			return response(200, delta(`{"Answer":"今月末なら補填不要、来月末なら9円必要です。予算未設定のため暫定です。"}`)+done)
+		default:
+			t.Fatal("calls")
+			return nil
+		}
+	})
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return book, nil }, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"動画を今月末でやめたら？来月末とも比較して"}`)
+	var reply consult.Reply
+	if w.Code != 200 || calls != 3 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.Sources) != 2 || !strings.Contains(reply.Sources[1].Detail, "2032-05-25") || len(reply.BudgetChecks) != 1 || len(reply.Proposals) > 0 || book.Snapshot().Version != saved.Version {
+		t.Fatal(w.Code, calls, w.Body.String())
+	}
+}

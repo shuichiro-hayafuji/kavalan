@@ -56,7 +56,7 @@ func (s Snapshot) gapCounts(rows []Difference) *GapCounts {
 }
 
 func (s Snapshot) checkChatBudgets(r *Reply) {
-	if len(r.Rooms)+len(r.Proposals)+len(r.Funding)+len(r.Advice) == 0 {
+	if !r.stopCompared && len(r.Rooms)+len(r.Proposals)+len(r.Funding)+len(r.Advice) == 0 {
 		return
 	}
 	if len(r.Rooms) == 1 && r.Rooms[0].Draft && r.newWait != nil {

@@ -57,6 +57,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	stopCompared    bool
 	Rechecked       bool `json:",omitempty"`
 	periods         *periodChoice
 	BudgetChecks    []BudgetCheck `json:",omitempty"`
@@ -352,6 +353,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if action.Query.Kind == "budget_slots" && selected.Start == s.since() && selected.End == s.End {
 				queried[action.Query.Category] = true
 			}
+			if selected.Stop != nil && selected.Stop.Before != nil {
+				reply.stopCompared = true
+			}
 			if selected.Recurring != nil {
 				recurringCalls++
 				recurring.record(*action.Query, selected.Recurring)
@@ -383,6 +387,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		x := Exchange{Request: raw, Result: string(data)}
+		if action.Query != nil && action.Query.Kind == "recurring_stop" {
+			x.BudgetGapCounts = s.gapCounts(nil)
+		}
 		if action.Query == nil {
 			var rows []Difference
 			switch {

@@ -75,6 +75,9 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 	if strings.Contains(t.Question, "未設定の") {
 		return operation("Answer", "未設定の費目と金額を教えてください。例「未設定の食費を1日1200円で試算」")
 	}
+	if m := stopRequest.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
+		return stopStep(t, m)
+	}
 	if m := recurringQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
 		return recurringStep(t, m)
 	}

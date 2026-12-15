@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
@@ -46,4 +47,53 @@ func recurringStep(t consult.Turn, m []string) (string, error) {
 		return operation("Answer", "継続予定を確認できませんでした。")
 	}
 	return operation("Answer", result.Recurring.Description()+"繰り返し予定のみが対象です。利用額と決済額は合算しません。")
+}
+
+var stopRequest = regexp.MustCompile(`^(.+?)を(今月末?と来月末?|今月末?|来月末?|` + calendar.String() + `)(?:で|に)(?:やめたら|解約したら|終了したら)(?:どうなる)?[？?。]?$`)
+
+func stopStep(t consult.Turn, m []string) (string, error) {
+	raw := m[2]
+	compare := strings.Contains(raw, "と")
+	if compare {
+		raw = "今月末"
+		if len(t.History) > 0 {
+			raw = "来月末"
+		}
+	}
+	cutoff := consultationDate(t, raw)
+	switch raw {
+	case "今月", "今月末", "来月", "来月末":
+		d, err := time.Parse(time.DateOnly, t.Start)
+		if err != nil {
+			return "", err
+		}
+		n := 1
+		if raw == "来月" || raw == "来月末" {
+			n++
+		}
+		cutoff = d.AddDate(0, 0, 1-d.Day()).AddDate(0, n, -1).Format(time.DateOnly)
+	}
+	if cutoff < t.Start || cutoff >= t.End {
+		return operation("Answer", "見通しの最終日より前の終了日を指定してください。")
+	}
+	if len(t.History) == 0 || compare && len(t.History) == 1 {
+		return operation("Query", consult.Query{Kind: "recurring_stop", Category: m[1], Start: cutoff, End: t.End})
+	}
+	var answer string
+	gaps := false
+	for _, x := range t.History {
+		var r consult.Selection
+		if err := json.Unmarshal([]byte(x.Result), &r); err != nil || r.Stop == nil {
+			return operation("Answer", "終了試算を取得できませんでした。")
+		}
+		if answer != "" {
+			answer += "\n\n"
+		}
+		answer += r.Stop.Description(m[1])
+		gaps = gaps || x.BudgetGapCounts != nil && x.BudgetGapCounts.Current > 0
+	}
+	if gaps {
+		answer += "\n予算が未設定の期間があるため、試算は暫定です。"
+	}
+	return operation("Answer", answer)
 }

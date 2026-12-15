@@ -74,3 +74,34 @@ func TestStopProtectsBills(t *testing.T) {
 		t.Fatal(e, r.Text)
 	}
 }
+
+func TestStopScope(t *testing.T) {
+	s := stopSample(t)
+	q := Query{Kind: "recurring_stop", Category: "動画", Start: "2031-12-31", End: s.End}
+	for _, bad := range []Query{
+		{Kind: q.Kind, Start: q.Start, End: s.End},
+		{Kind: q.Kind, Category: q.Category, Start: s.End, End: s.End},
+		{Kind: q.Kind, Category: q.Category, Start: q.Start, End: "2032-01-31"},
+		{Kind: q.Kind, Category: q.Category, Start: "2031-12-32", End: s.End},
+	} {
+		if _, err := s.Select(bad); err == nil {
+			t.Fatal(bad)
+		}
+	}
+	s.ForecastStart = "2032-01-01"
+	s.AsOf = "2032-01-01T00:00:00+09:00"
+	s.BalanceSource = "private"
+	if _, err := s.Select(q); err == nil {
+		t.Fatal("過去の終了日")
+	}
+	q.Start = s.since()
+	r, err := s.Select(q)
+	if err != nil || r.Start != s.since() || r.Stop == nil || r.Stop.After == nil || r.Stop.After.Closing != 4 {
+		t.Fatal(err, r)
+	}
+	q.Category = "未登録"
+	r, err = s.Select(q)
+	if err != nil || r.Stop.Missing == "" || r.Stop.Before != nil || r.Stop.After != nil {
+		t.Fatal(err, r)
+	}
+}

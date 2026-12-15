@@ -2,6 +2,7 @@ package consult
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -30,6 +31,38 @@ func (c recurringContext) stop(s Snapshot, r Reply, period bool) (Reply, bool, e
 		r.Text = "どのサービスをやめる想定ですか？　費目を選んでから、もう一度試算してください。"
 		return r, true, nil
 	}
+	request := Query{Kind: "recurring_stop", Start: cutoff, End: s.End, Category: q.Category}
+	result, err := s.Select(request)
+	if err != nil {
+		return Reply{}, true, err
+	}
+	r.Sources = []Source{selectionSource(request, result)}
+	r.Text = result.Stop.Description(q.Category)
+	if result.Stop.Before != nil {
+		r.stopCompared = true
+	}
+	return r, true, nil
+}
+
+// StopResult は会話の再照会用。個々の入出金やサービス名は含めない。
+type StopResult struct {
+	Cutoff, Through      string
+	FirstSaving, Missing string       `json:",omitempty"`
+	Before, After        *StopBalance `json:",omitempty"`
+}
+type StopBalance struct {
+	Closing, Funding int64
+	FirstGap         *Deadline `json:",omitempty"`
+	DebitRisk        bool
+}
+
+func (s Snapshot) stopQuery(q Query) (Selection, error) {
+	cutoff := q.Start
+	if strings.TrimSpace(q.Category) == "" || cutoff < s.since() || cutoff >= s.End || q.End != s.End {
+		return Selection{}, ErrCandidate
+	}
+	out := &StopResult{Cutoff: cutoff, Through: s.End}
+	result := Selection{Version: s.Version, Start: s.since(), End: s.End, Stop: out}
 	var count int
 	for _, rule := range s.Schedule.Rules {
 		if rule.Category == q.Category && rule.Yen < 0 {
@@ -37,16 +70,16 @@ func (c recurringContext) stop(s Snapshot, r Reply, period bool) (Reply, bool, e
 		}
 	}
 	if count != 1 {
-		r.Text = "この費目では継続支出を1件に特定できません。予定の内訳を確認してください。"
-		return r, true, nil
+		out.Missing = "この費目では継続支出を1件に特定できません。予定の内訳を確認してください。"
+		return result, nil
 	}
 	plan, err := s.scheduleFor(s.Schedule)
 	if err != nil {
-		return Reply{}, true, err
+		return Selection{}, err
 	}
 	events, err := s.base()
 	if err != nil {
-		return Reply{}, true, err
+		return Selection{}, err
 	}
 	facts := map[string]Fact{}
 	for _, f := range s.Facts {
@@ -68,14 +101,13 @@ func (c recurringContext) stop(s Snapshot, r Reply, period bool) (Reply, bool, e
 			first = l.Payment
 		}
 	}
-	r.Sources = []Source{source("継続支出の終了試算", q.Category+" ・ "+sourcePeriod(s.since(), s.End), "利用日が"+cutoff+"より後の支払見込みだけを除外。請求に含まれる分、照合済みの明細、確定分は残します。")}
 	if first == "" {
-		r.Text = fmt.Sprintf("%sを%sまで利用すると、%sまでに減らせる支払見込みは見つかりません。未確認分と期間外の決済は試算対象外です。", q.Category, cutoff, s.End)
-		return r, true, nil
+		out.Missing = fmt.Sprintf("%sまで利用すると、%sまでに減らせる支払見込みは見つかりません。未確認分と期間外の決済は試算対象外です。", cutoff, s.End)
+		return result, nil
 	}
 	before, err := s.scenario(events, nil, nil)
 	if err != nil {
-		return Reply{}, true, err
+		return Selection{}, err
 	}
 	kept := events[:0]
 	for _, e := range events {
@@ -85,22 +117,34 @@ func (c recurringContext) stop(s Snapshot, r Reply, period bool) (Reply, bool, e
 	}
 	after, err := s.scenario(kept, nil, nil)
 	if err != nil {
-		return Reply{}, true, err
+		return Selection{}, err
 	}
-	describe := func(sc Scenario) string {
+	summarize := func(sc Scenario) *StopBalance {
 		p := summarizeFunding(sc.Forecast, "")
-		msg := fmt.Sprintf("期末残高%d円、必要な補填額%d円", sc.Forecast.Days[len(sc.Forecast.Days)-1].Closing, p.Total)
+		b := &StopBalance{Closing: sc.Forecast.Days[len(sc.Forecast.Days)-1].Closing, Funding: p.Total, DebitRisk: len(p.DebitRisks) > 0}
 		if len(p.Deadlines) > 0 {
-			msg += fmt.Sprintf("（初回は%sまでに%d円）", p.Deadlines[0].Date, p.Deadlines[0].Additional)
+			b.FirstGap = &p.Deadlines[0]
 		}
-		if len(p.DebitRisks) > 0 {
+		return b
+	}
+	out.FirstSaving = first
+	out.Before, out.After = summarize(before), summarize(after)
+	return result, nil
+}
+
+func (o StopResult) Description(category string) string {
+	if o.Before == nil || o.After == nil {
+		return o.Missing
+	}
+	describe := func(b *StopBalance) string {
+		msg := fmt.Sprintf("期末残高%d円、必要な補填額%d円", b.Closing, b.Funding)
+		if d := b.FirstGap; d != nil {
+			msg += fmt.Sprintf("（初回は%sまでに%d円）", d.Date, d.Additional)
+		}
+		if b.DebitRisk {
 			msg += "。同日の引落順にも注意してください"
 		}
 		return msg
 	}
-	r.Text = fmt.Sprintf("%sを%sまで利用した場合、%sの引き落としから支出が減ります。利用済みの支払いは残します。\n%sまでの見通し（補填前）\n継続　%s\n終了　%s\n登録済みの見込みを含み、未確認分と支払日未定の予算は含みません。契約や予定は変更していません。", q.Category, cutoff, first, s.End, describe(before), describe(after))
-	if gaps := s.budgetGaps(); len(gaps) > 0 {
-		r.BudgetChecks = []BudgetCheck{{"現在の予算", gaps}}
-	}
-	return r, true, nil
+	return fmt.Sprintf("%sを%sまで利用した場合、%sの引き落としから支出が減ります。利用済みの支払いは残します。\n%sまでの見通し（補填前）\n継続　%s\n終了　%s\n登録済みの見込みを含み、未確認分と支払日未定の予算は含みません。契約や予定は変更していません。", category, o.Cutoff, o.FirstSaving, o.Through, describe(o.Before), describe(o.After))
 }

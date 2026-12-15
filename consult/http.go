@@ -24,6 +24,7 @@ type BudgetRef struct{ ID, Category string }
 // FactLink は今回の照会に含まれるIDだけを返す。範囲外の側は空にする。
 type FactLink struct{ Scheduled, CSV string }
 type Selection struct {
+	Stop                *StopResult       `json:",omitempty"`
 	Recurring           *RecurringChange  `json:",omitempty"`
 	BudgetGaps          []BudgetGap       `json:",omitempty"`
 	Slots               []BudgetSlot      `json:",omitempty"`
@@ -53,6 +54,8 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End}
 	match := func(category string) bool { return q.Category == "" || category == q.Category }
 	switch q.Kind {
+	case "recurring_stop":
+		return s.stopQuery(q)
 	case "recurring_period", "recurring_change":
 		return s.recurringQuery(q)
 	case "spending", "spending_period":

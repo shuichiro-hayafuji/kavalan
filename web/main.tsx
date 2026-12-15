@@ -850,7 +850,7 @@ function App() {
         {messages.map(({ user, text, reply, connected, saved }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
             {!!reply?.BudgetChecks?.length && <ChatBudgetChecks checks={reply.BudgetChecks} />}
-            <p style={(reply?.Rechecked || reply?.LocalPreview) ? { whiteSpace: "pre-line" } : undefined}>{text}</p>
+            <p style={{ whiteSpace: "pre-line" }}>{text}</p>
             {saved && <BudgetReceipt saved={saved} version={version} />}
             {reply?.Sources && (
               <details className="consult-sources">
