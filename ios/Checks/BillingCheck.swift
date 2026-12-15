@@ -174,6 +174,21 @@ import Foundation
     precondition(
       assigned.Before.Forecast.Days!.last!.Closing == assigned.After.Forecast.Days!.last!.Closing)
     _ = try await save(assigned)
+    let current: Billing.Desk = try await API.request("schedule")
+    var aug = Billing.Draft(nil, date: "2032-08-19")
+    aug.name = "デモ"
+    aug.amount = "1300"
+    _ = try await save(Billing.input(current, [aug]).preview())
+    let ready: Billing.Desk = try await API.request("schedule")
+    let purchase = ready.CardPurchases!.first { $0.ID == "book" }!
+    let targets = ready.destinations(purchase)
+    precondition(targets.count == 1 && targets[0].Payment == aug.date)
+    let move = Billing.Postponement(PurchaseID: purchase.ID, From: purchase.PaymentID, To: targets[0].id, Fee: 20)
+    let delayed = try await Billing.Input(Postpone: move, Version: ready.Version, Bills: []).preview()
+    precondition(delayed.Postponed?.Fee == 20 && delayed.BillDifferences?.count == 2)
+    _ = try await save(delayed)
+    let last: Billing.Desk = try await API.request("schedule")
+    precondition(last.bill(purchase.PaymentID)?.Amount == 0 && last.bill(move.To)?.Amount == 3680)
     print("Billing checks passed")
   }
 }

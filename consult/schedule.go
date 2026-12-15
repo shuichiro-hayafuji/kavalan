@@ -298,6 +298,7 @@ type SinglePayment struct {
 type SingleDifference struct{ Before, After Allocation }
 
 type ScheduleInput struct {
+	Postpone      *Postpone         `json:",omitempty"`
 	IncomeChoices map[string]string `json:",omitempty"`
 	origins       []BundleOrigin
 	sources       map[string]string
@@ -325,6 +326,7 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
+	Postponed                    *Postponed        `json:",omitempty"`
 	IncomeOverlaps               []IncomeOverlap   `json:",omitempty"`
 	Bundles                      []BundleHistory   `json:",omitempty"`
 	Reused                       []BundleLink      `json:",omitempty"`
@@ -347,6 +349,22 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 	s := clone(b.state)
 	if s.Version != in.Version {
 		return ScheduleReview{}, ErrStale
+	}
+	var postponed *Postponed
+	if q := in.Postpone; q != nil {
+		if in.Single != nil || len(in.Bills)+len(in.Rules)+len(in.Assignments)+len(in.monthly)+len(in.IncomeChoices) != 0 || in.StatementKey != "" || in.InvoiceSource != nil {
+			return ScheduleReview{}, ErrSchedule
+		}
+		var e error
+		in.Bills, postponed, e = s.postpone(*q)
+		if e != nil {
+			return ScheduleReview{}, e
+		}
+		for _, d := range in.Decisions {
+			if d.Scheduled != q.From && d.Scheduled != q.To {
+				return ScheduleReview{}, ErrSchedule
+			}
+		}
 	}
 	var single *SingleDifference
 	if q := in.Single; q != nil {
@@ -565,7 +583,9 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		review.Single = single
 	}
 	s.Schedule = merged
-	if err := s.assign(in, &review); err != nil {
+	if postponed != nil {
+		review.Postponed = postponed
+	} else if err := s.assign(in, &review); err != nil {
 		return ScheduleReview{}, err
 	}
 	if len(review.Unresolved) > 0 {

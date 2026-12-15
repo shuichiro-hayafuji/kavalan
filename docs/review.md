@@ -36,10 +36,10 @@ git diff d574bea...6feef00 -- scripts docs go.mod go.sum
 | E1-04 | 写真を含む復旧、末尾の記録欠損 | consult.TestRecoveryPointMixedRecords consult.TestRecoveryPointDetectsLostTail | 別リージョン復元、通知済みの最終版と費用 |
 | E1-05 | 接続先探索と読み取り結果の表示 | internal/msgraph.TestDiscovery cmd/graphcheck.TestReadOnlyReport | 指定した予定表とリストで登録し、再取得できること |
 | E2-01 | 基準残高、定期支出、最終給与、単発入金の延期 | consult.TestBasisRollAndHistory consult.TestSeriesDates consult.TestSixPeriodsIncomeTransition consult.TestFinalPay consult.TestDelayIncomeReview | 増額月と給与切替を含む半年間を実機から登録し、日別残高と照合 |
-| E2-02 | 利用と請求の割当、請求変更、解約後の請求保護 | consult.TestAssignCardPurchases consult.TestCycleDraftReview consult.TestStopProtectsBills | 分割・スキップと合算請求を複数月同時に訂正 |
-| E2-03 | 利用日の記帳と買い物後の不足 | consult.TestPurchaseLedger consult.TestAdviceCashflow cmd/demo.TestMonthlyPolicy | チャージ・ATM出金・カード利用が混在する月の予算残 |
+| E2-02 | 利用と請求の割当、請求変更、解約後の請求保護 | consult.TestPostponeMixedBills consult.TestPostponeGuards consult.TestPostponeBankMatch consult.TestAssignCardPurchases consult.TestCycleDraftReview consult.TestStopProtectsBills | 実際の確定明細と延期手数料を突合 |
+| E2-03 | 利用日の記帳と買い物後の不足 | consult.TestPostponeMixedBills consult.TestPurchaseLedger consult.TestAdviceCashflow cmd/demo.TestMonthlyPolicy | チャージ・ATM出金・カード利用が混在する月の予算残 |
 | E2-04 | 月末と補填期限、同日順序、予測期間の更新 | consult.TestSixPeriodsIncomeTransition consult.TestCashflowDeadlinesAndMonthEnds forecast.TestOrderAndUnknowns consult.TestRollingBasis | 実機の起動時に半年分の不足理由と未確認分をたどる操作 |
-| E2-05 | 予算込みの比較、日割りと未請求分 | consult.TestCompare consult.TestDailyPreviewBounds consult.TestCardRisk | 指定のない変動費と請求確認後の残額を同時に比較 |
+| E2-05 | 予算込みの比較、日割りと未請求分 | consult.TestPostponeMixedBills consult.TestCompare consult.TestDailyPreviewBounds consult.TestCardRisk | 指定のない変動費と請求確認後の残額を同時に比較 |
 | E2-06 | 期間重複、曖昧な取引、破棄と再投入 | consult.TestCSVOverlap consult.TestCSVAmbiguous consult.TestAmbiguityCancelAndEdit | 各社の現行形式、確定後の再発行ファイルで差分確認 |
 | E2-07 | 取得停止とCSV受け渡し | cmd/statement.TestStopped cmd/statement.TestHandoff cmd/statement.TestSMBCHandoff | 端末ロック・追加認証を伴う継続取得。保存済みファイルだけでは新規取得を証明できない |
 | E2-08 | P2の決済履歴とカードの突合 | — | 対象期間・取得方法が未合意。銀行とカードが混在するPayPay履歴は未検証 |

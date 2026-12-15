@@ -123,7 +123,10 @@ function Bundles({ items }: { items?: Bundle[] }) {
   ));
 }
 
+type Move = { PurchaseID: string; From: string; To: string; Fee: number };
+const billKey = (b: Bill) => "bill/" + b.Card + "/" + b.Payment.slice(0,7);
 type Data = {
+  MovableBills?: string[] | null;
   Bundles?: Bundle[];
   Start: string;
   End: string;
@@ -144,6 +147,7 @@ type IncomeOverlap = {
   Choice: string;
 };
 type Review = {
+  Postponed?: { Label: string; Use: string; Amount: number; Fee: number; Before: string; After: string };
   IncomeOverlaps?: IncomeOverlap[];
   Bundles?: Bundle[];
   Single?: { Before: Line; After: Line };
@@ -157,7 +161,7 @@ type Review = {
   Schedule: { Lines: Line[] | null };
   Before: Report;
   After: Report;
-  BillDifferences: { Card: string; Month: string; Delta: number }[] | null;
+  BillDifferences: { Card: string; Month: string; Delta: number; Before?: Bill; After: Bill }[] | null;
 };
 const blankRule = (start: string): Rule => ({
   ID: crypto.randomUUID(),
@@ -353,6 +357,43 @@ function RuleForm({ r, update }: { r: Rule; update: (r: Rule) => void }) {
       </details>
     </>
   );
+}
+
+function PostponeEditor({ data, busy, preview }: {
+  data: Data; busy: boolean; preview: (move: Move) => void;
+}) {
+  const [id, choose] = useState("");
+  const [fee, setFee] = useState("");
+  const movable = new Set(data.MovableBills ?? []);
+  const bills = (data.Bills ?? []).filter(b => movable.has(billKey(b)));
+  const options = (p: CardPurchase) => {
+    const from = bills.find(b => billKey(b) === p.PaymentID);
+    return from ? bills.filter(b => b.Card === from.Card && b.Payment > from.Payment) : [];
+  };
+  const purchases = (data.CardPurchases ?? []).filter(p => options(p).length);
+  const item = purchases.find(p => p.ID === id);
+  if (!purchases.length) return null;
+  return <article>
+    <h2>購入の支払月を延期</h2>
+    <p>同じカードの見込み請求の間で購入額を移します。利用月の予算は変わりません。カード会社への手続きは行いません。</p>
+    <fieldset disabled={busy}>
+      <label>延期する購入
+        <select value={id} onChange={e => { choose(e.target.value); setFee(""); }}>
+          <option value="">選んでください</option>
+          {purchases.map(p => <option key={p.ID} value={p.ID}>{p.Use}　{p.Label}　{yen(p.Amount)} ・ {p.Payment}引落</option>)}
+        </select>
+      </label>
+      {item && <>
+        <label>追加手数料（なしは0円）
+          <input value={fee} inputMode="numeric" onChange={e => setFee(e.target.value)} />
+        </label>
+        {options(item).map(b => <button key={billKey(b)} disabled={!/^[0-9]{1,9}$/.test(fee)}
+          onClick={() => preview({PurchaseID: item.ID, From: item.PaymentID, To: billKey(b), Fee: Number(fee)})}>
+          {b.Card}　{b.Payment}への延期を確認
+        </button>)}
+      </>}
+    </fieldset>
+  </article>;
 }
 
 function BillForm({
@@ -735,6 +776,23 @@ export function ScheduleEditor({
         ByMonth: c.ByMonth,
       });
     });
+  const [transfer, setTransfer] = useState<Move>();
+  const postpone = (move: Move) => run(async () => {
+    if (!data) return;
+    const r = await post<Review>("facts/schedule", {
+      Version: data.Version, Postpone: move, Decisions: match.choices,
+    });
+    if (r.Pairs?.length) {
+      setTransfer(move);
+      match.reset(r.Pairs);
+      return;
+    }
+    if (!r.ID || !r.Postponed) {
+      setError("支払月の変更を確認できませんでした。");
+      return;
+    }
+    setReview(r);
+  });
   const preview = () =>
     run(async () => {
       if (!data || !draft) return;
@@ -849,6 +907,8 @@ export function ScheduleEditor({
   const discard = async () => {
     if (review) await post("facts/discard", { ID: review.ID });
     setReview(undefined);
+    setTransfer(undefined);
+    match.reset();
   };
   const confirm = () =>
     run(async () => {
@@ -1028,6 +1088,14 @@ export function ScheduleEditor({
           <>
             <article>
               <h2>反映前の確認</h2>
+              {review.Postponed && (
+                <p>
+                  {review.Postponed.Label}　{review.Postponed.Use} 利用　{yen(review.Postponed.Amount)}<br />
+                  {review.Postponed.Before} → {review.Postponed.After}<br />
+                  変更先の追加手数料　{yen(review.Postponed.Fee)}<br />
+                  家計の見込みだけを更新します。
+                </p>
+              )}
               {review.IncomeOverlaps?.map((o) => (
                 <p key={o.Token}>{o.Date}　{o.Category}（{o.Month}分）　
                   {o.Choice === "skip" ? "単発だけを残す" : "別の入金として両方残す"}</p>
@@ -1094,8 +1162,9 @@ export function ScheduleEditor({
                 </p>
               )}
               {review.BillDifferences?.map((d) => (
-                <p key={d.Month}>
+                <p key={d.Card + d.Month}>
                   {d.Card}　{d.Month}の請求額の増減　{yen(d.Delta)}
+                  {d.Before && <><br />{yen(d.Before.Amount)} → {yen(d.After.Amount)}</>}
                 </p>
               ))}
               <table>
@@ -1141,6 +1210,11 @@ export function ScheduleEditor({
               ))}
             </article>
           </>
+        ) : transfer ? (
+          <article>
+            <button disabled={busy || match.incomplete} onClick={() => postpone(transfer)}>照合して延期を確認</button>
+            <button disabled={busy} onClick={() => { setTransfer(undefined); match.reset(); setError(""); }}>一覧へ戻る</button>
+          </article>
         ) : invoice && !bill?.Card ? null : draft ? (
           <article>
             <h2>{"ID" in draft ? "繰り返し予定" : "カード請求"}</h2>
@@ -1469,6 +1543,7 @@ export function ScheduleEditor({
                 請求を追加
               </button>
             </article>
+            <PostponeEditor data={data} busy={busy} preview={postpone} />
           </>
         )}
       </section>

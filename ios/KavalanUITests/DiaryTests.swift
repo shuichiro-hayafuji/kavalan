@@ -1815,6 +1815,23 @@ final class DiaryTests: XCTestCase {
     press("請求の差額と残高を確認")
     XCTAssertTrue(app.staticTexts["変更はありません。"].waitForExistence(timeout: 10))
   }
+  @MainActor func testPostponePurchase() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["入出金を入力"], in: app)
+    reach(app.buttons["カード請求を更新"], in: app)
+    reach(app.buttons["支払月を延期　石けん　300円"], in: app)
+    let fee = app.textFields["postponeFee"]
+    waitForAction(fee)
+    fee.tap()
+    fee.typeText("10")
+    reach(app.buttons["見本　2032-05-18への延期を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["2032-04-18 → 2032-05-18"].waitForExistence(timeout: 10))
+    reach(app.buttons["請求を反映"], in: app)
+    reach(app.buttons["完了"], in: app)
+  }
+
   @MainActor func testMyJCBInvoice() throws {
     let app = XCUIApplication()
     app.launch()

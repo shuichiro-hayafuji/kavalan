@@ -164,7 +164,7 @@ struct BillingScreen: View {
             .borderedProminent
           )
           .disabled(
-            (recurring ? series == nil : drafts.isEmpty) || choices.count != pairs.count
+            (recurring ? series == nil : drafts.isEmpty && input?.Postpone == nil) || choices.count != pairs.count
               || incomes.contains { incomeChoices[$0.Token] == nil }
               || unresolved.contains { targets[$0.ID, default: ""].isEmpty })
         } else {
@@ -228,6 +228,16 @@ struct BillingScreen: View {
         }
       }
     } else if directBill == nil {
+      if drafts.isEmpty {
+        ForEach(desk.CardPurchases ?? [], id: \.ID) { p in
+          let bills = desk.destinations(p)
+          if !bills.isEmpty {
+            PostponeEditor(purchase: p, bills: bills) { move in
+              preview(desk, postponing: move)
+            }
+          }
+        }
+      }
       Section("更新する請求を選択") {
         Text("カード別に、引落月ごとの総額を入力します。複数月をまとめて反映できます。").font(.footnote)
         Button("請求を追加") { drafts.append(.init(nil, date: basis.Start)) }
@@ -438,9 +448,14 @@ struct BillingScreen: View {
       }
     }
   }
-  private func preview(_ desk: Billing.Desk) {
+  private func preview(_ desk: Billing.Desk, postponing: Billing.Postponement? = nil) {
     run {
-      var request = try input ?? series?.input(desk) ?? Billing.input(desk, drafts)
+      var request: Billing.Input
+      if let postponing {
+        request = Billing.Input(Postpone: postponing, Version: desk.Version, Bills: [])
+      } else {
+        request = try input ?? series?.input(desk) ?? Billing.input(desk, drafts)
+      }
       if let invoice {
         request.StatementKey = invoice.StatementKey
         request.InvoiceSource = .init(
@@ -537,11 +552,42 @@ private struct BillEditor: View {
   }
 }
 
+private struct PostponeEditor: View {
+  let purchase: Billing.Purchase
+  let bills: [Billing.Bill]
+  let preview: (Billing.Postponement) -> Void
+  @State private var fee = ""
+  var body: some View {
+    Section {
+      DisclosureGroup("支払月を延期　" + purchase.Label + "　" + yen(purchase.Amount)) {
+        Text(purchase.Use + " 利用 ・ 現在の引落 " + purchase.Payment)
+        Text("同じカードの見込み請求の間で購入額を移します。利用月の予算は変わりません。カード会社への手続きは行いません。").font(.footnote)
+        TextField("追加手数料（なしは0円）", text: $fee).keyboardType(.numberPad)
+          .accessibilityIdentifier("postponeFee")
+        ForEach(bills) { bill in
+          Button(bill.Card + "　" + bill.Payment + "への延期を確認") {
+            guard let n = Int(fee) else { return }
+            preview(.init(PurchaseID: purchase.ID, From: purchase.PaymentID, To: bill.id, Fee: n))
+          }.disabled(!(0...999_999_999).contains(Int(fee) ?? -1))
+        }
+      }
+    }
+  }
+}
+
 struct BillingImpact: View {
   let review: Billing.Review
   var ruleID: String? = nil
   var body: some View {
     MatchedPayments(pairs: (review.MatchedIncome ?? []) + (review.MatchedDebits ?? []))
+    if let move = review.Postponed {
+      Section("支払月の変更案") {
+        Text(move.Label + "　" + move.Use + " 利用　" + yen(move.Amount))
+        Text(move.Before + " → " + move.After)
+        Text("変更先の追加手数料　" + yen(move.Fee))
+        Text("家計の見込みだけを更新します。").font(.footnote)
+      }
+    }
     ForEach(review.BillDifferences ?? [], id: \.After.id) { delta in
       Section(delta.After.Card + "　請求額の差額 " + (delta.Delta > 0 ? "+" : "") + yen(delta.Delta)) {
         Text("前　" + (delta.Before?.label ?? "未登録"))

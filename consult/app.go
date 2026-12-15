@@ -150,8 +150,9 @@ func App(resolve ResolveBook, next Next) http.Handler {
 					ScheduleData
 					Lines         []Allocation
 					CardPurchases []CardPurchase
+					MovableBills  []string
 					Bundles       []BundleHistory `json:",omitempty"`
-				}{s.Window(), s.Schedule, plan.Lines, s.cardPurchases(), bundles})
+				}{s.Window(), s.Schedule, plan.Lines, s.cardPurchases(), s.movableBills(), bundles})
 				return
 			}
 			overview, e := s.Cashflow()

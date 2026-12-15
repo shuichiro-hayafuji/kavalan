@@ -23,8 +23,16 @@ enum Billing {
     let Review: Bool
   }
   struct Purchase: Decodable {
-    let ID, Label, Use, Payment: String
+    let ID, Label, Use, Payment, PaymentID: String
     let Amount: Int
+  }
+  struct Postponement: Encodable {
+    let PurchaseID, From, To: String
+    let Fee: Int
+  }
+  struct Shift: Decodable {
+    let Label, Use, Before, After: String
+    let Amount, Fee: Int
   }
   struct Assignment: Encodable {
     let PurchaseID, Target: String
@@ -47,6 +55,15 @@ enum Billing {
     let Months: [Month]?
   }
   struct Desk: Decodable {
+    let CardPurchases: [Purchase]?
+    let MovableBills: [String]?
+    func destinations(_ p: Purchase) -> [Bill] {
+      let keys = Set(MovableBills ?? [])
+      guard keys.contains(p.PaymentID), let from = bill(p.PaymentID) else { return [] }
+      return (Bills ?? []).filter {
+        keys.contains($0.id) && $0.Card == from.Card && $0.Payment > from.Payment
+      }.sorted { $0.Payment < $1.Payment }
+    }
     let Bundles: [Bundle]?
     let Version: String
     let Rules: [Rule]?
@@ -87,6 +104,7 @@ enum Billing {
     let CanSkip: Bool
   }
   struct Review: Decodable {
+    let Postponed: Shift?
     let IncomeOverlaps: [IncomeOverlap]?
     let Bundles: [Bundle]?
     let Overlap: BundleOverlap?
@@ -104,6 +122,7 @@ enum Billing {
   }
   struct InvoiceSource: Encodable { let Service, Alias, Payment: String }
   struct Input: Encodable {
+    var Postpone: Postponement?
     var Single: SinglePayment?
     var StatementKey: String?
     var InvoiceSource: Billing.InvoiceSource?

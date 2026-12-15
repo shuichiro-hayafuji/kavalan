@@ -212,6 +212,33 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		}
 		return book
 	}
+	if name == "testPostponePurchase" {
+		a := consult.Bill{Card: "見本", Payment: "2032-04-18", Amount: 1000}
+		z := consult.Bill{Card: "見本", Payment: "2032-05-18", Amount: 400}
+		r, e := book.ReviewSchedule(consult.ScheduleInput{Version: s.Version, Bills: []consult.Bill{a, z}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		v, e := book.Import(consult.ConfirmImport{ID: r.ID, Version: r.Version, OperationID: "seed"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		p := consult.Purchase{ID: "soap", BudgetID: "home", Use: "2032-04-04", Label: "石けん", Amount: 300, PaymentID: "bill/見本/2032-04", Method: "card"}
+		d, e := book.ReviewFacts(consult.Intake{Version: v.Version, Purchase: &consult.PurchaseChange{Purchase: p}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = book.Import(consult.ConfirmImport{ID: d.ID, Version: d.Version, OperationID: "buy"}); e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() {
+			last := book.Snapshot()
+			if len(last.Purchases) != 1 || last.Purchases[0].PaymentID != "bill/見本/2032-05" || last.Schedule.Bills[0].Amount != 700 || last.Schedule.Bills[1].Amount != 710 {
+				t.Error("支払月の変更が一致しません")
+			}
+		})
+		return book
+	}
 	switch name {
 	case "testScopedCardFunding", "testCardRiskFunding", "testCardRiskConsultation", "testCardRiskComparison":
 	default:
