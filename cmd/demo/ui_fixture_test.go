@@ -76,6 +76,9 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		})
 		return b
 	}
+	if name == "testCashPeriods" {
+		s.Facts = append(s.Facts, consult.Fact{ID: "missing-final", Category: "更新料", Date: "2032-09-14", Confidence: "unknown"})
+	}
 	if name == "testPendingAmountChoice" {
 		s.Facts = append(s.Facts, consult.Fact{ID: "missing-amount", Category: "追加収入", Date: "2032-04-05", Confidence: "unknown"})
 	}

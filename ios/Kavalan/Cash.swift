@@ -168,6 +168,37 @@ struct Cash: Decodable {
   func included(_ date: String, _ planned: Bool) -> [Entry] {
     Entries.filter { $0.Date == date && $0.Reason.isEmpty && (planned || !$0.Budget) }
   }
+  struct PeriodReview {
+    let period: Period
+    let days: [Row]
+    let missing: [Entry]
+    var debitCount: Int { days.filter { $0.DebitFirstGap > 0 }.count }
+    var summary: String {
+      var lines = [String]()
+      if !period.FirstGap.isEmpty { lines.append("最初の不足 " + period.FirstGap) }
+      if debitCount > 0 { lines.append("出金順に注意 " + String(debitCount) + "日") }
+      if !missing.isEmpty { lines.append("金額未確認 " + String(missing.count) + "件") }
+      return lines.isEmpty ? "反映分では不足なし" : lines.joined(separator: " ・ ")
+    }
+    func unknown(_ day: Row) -> [String] {
+      missing.filter { $0.Date == day.Date }.map(\.Category)
+    }
+  }
+
+  func periodReviews(_ planned: Bool) -> [PeriodReview] {
+    let days = planned ? Planned.Days : Required.Days
+    let periods = planned ? PlannedFunding.Periods : RequiredFunding.Periods
+    let missing = excluded(planned).filter { $0.Yen == nil && !$0.Date.isEmpty }
+    return periods.map { period in
+      PeriodReview(
+        period: period,
+        days: days.filter { day in
+          period.contains(day.Date)
+            && (day.Closing < 0 || day.DebitFirstGap > 0 || missing.contains { $0.Date == day.Date })
+        },
+        missing: missing.filter { period.contains($0.Date) })
+    }
+  }
   var alert: String {
     [PlannedAlerts.text, WithoutIncome?.Planned.notice, CardRisk?.notice].compactMap { $0 }.joined(
       separator: "\n")

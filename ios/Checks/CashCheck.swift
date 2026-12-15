@@ -15,6 +15,16 @@ import Foundation
     for planned in [false, true] {
       let report = planned ? cash.Planned : cash.Required
       let funding = planned ? cash.PlannedFunding : cash.RequiredFunding
+      let periods = cash.periodReviews(planned)
+      precondition(periods.count == 6 && periods.last?.period.End == "2032-09-14")
+      precondition(periods.allSatisfy { $0.missing.isEmpty })
+      precondition(periods.flatMap { $0.days }.map(\.Date) == report.Days.filter {
+        $0.Closing < 0 || $0.DebitFirstGap > 0
+      }.map(\.Date))
+      if planned {
+        precondition(periods[0].days.first?.Date == "2032-04-10")
+        precondition(periods[1].days.first?.Date == "2032-04-15" && periods[1].debitCount > 0)
+      }
       var balance = cash.Balance.Yen
       var total = 0
       for day in report.Days {

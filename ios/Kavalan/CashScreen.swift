@@ -119,6 +119,9 @@ struct CashScreen: View {
                 impact: planned ? comparison.Planned : comparison.Required, planned: planned)
             }.accessibilityIdentifier("incomeComparison")
           }
+          NavigationLink("期間別の不足と未確認") {
+            CashPeriods(cash: cash, planned: planned) { retry = UUID() }
+          }.accessibilityIdentifier("cashPeriods")
           NavigationLink("期末・月末・給与日前を比較") { BalanceDates(cash: cash) }
           Button("副業と支払いを試算") { funding = true }.disabled(loading || !message.isEmpty)
         }
@@ -220,6 +223,66 @@ struct CashScreen: View {
         if let warning = day.warning { Text(warning).font(.caption).foregroundStyle(.orange) }
       }
     }.accessibilityIdentifier("cash-" + day.Date)
+  }
+}
+
+private struct CashPeriods: View {
+  let cash: Cash
+  let planned: Bool
+  let refresh: () -> Void
+
+  var body: some View {
+    let undated = cash.excluded(planned).filter { $0.Date.isEmpty }
+    List {
+      Section {
+        Text("見込みの入金を含む補填前の残高です。追加手取りは前の期間までに補った分を除きます。")
+          .font(.footnote)
+        if !undated.isEmpty {
+          DisclosureGroup("日付未定 ・ 全期間の計算対象外　" + String(undated.count) + "件") {
+            CashLines(rows: undated, dates: false)
+          }.accessibilityIdentifier("periodUndated")
+        }
+      } header: {
+        Text(planned ? "予算込み" : "必須支出のみ")
+      }
+      ForEach(cash.periodReviews(planned), id: \.period.Start) { review in
+        let p = review.period
+        Section {
+          DisclosureGroup {
+            LabeledContent("追加で必要な手取り", value: yen(p.Additional))
+            if p.MaxGap > 0 {
+              LabeledContent("最大不足額", value: yen(p.MaxGap) + " ・ " + p.WorstDate)
+            }
+            if review.days.isEmpty { Text("反映分では不足なし") }
+            ForEach(review.days, id: \.Date) { day in
+              NavigationLink {
+                CashBreakdown(cash: cash, day: day, planned: planned, refresh: refresh)
+              } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                  LabeledContent(day.Date, value: yen(day.Closing))
+                  if let warning = day.warning {
+                    Text(warning).font(.caption).foregroundStyle(.orange)
+                  }
+                  let names = review.unknown(day)
+                  if !names.isEmpty {
+                    Text("金額未確認 ・ " + names.joined(separator: "、")).font(.caption)
+                  }
+                }
+              }.accessibilityIdentifier("periodDay-" + day.Date)
+            }
+          } label: {
+            VStack(alignment: .leading, spacing: 5) {
+              Text(p.label).font(.headline)
+              LabeledContent("期末残高") {
+                Text(yen(p.Closing)).monospacedDigit()
+                  .foregroundStyle(p.Closing < 0 ? Color.red : Color.primary)
+              }
+              Text(review.summary).font(.caption)
+            }
+          }
+        }
+      }
+    }.navigationTitle("期間別の不足と未確認").navigationBarTitleDisplayMode(.inline)
   }
 }
 
