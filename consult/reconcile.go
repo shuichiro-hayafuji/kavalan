@@ -89,10 +89,14 @@ func (s *Snapshot) resolvePairs(choices []Decision, touched map[string]bool, vis
 	for payment, id := range s.Food.Refs {
 		refs[id] = payment
 	}
+	referenced := map[string]Fact{}
 	prior := map[string][]Fact{}
 	indexed := map[payment][]Fact{}
 	incomes := map[string][]Fact{}
 	for _, f := range s.Facts {
+		if id := s.Food.Refs[f.ID]; id != "" {
+			referenced[id] = f
+		}
 		if csv := s.linked[f.ID]; csv != "" {
 			prior[csv] = append(prior[csv], f)
 		}
@@ -109,7 +113,12 @@ func (s *Snapshot) resolvePairs(choices []Decision, touched map[string]bool, vis
 	links := map[string]string{}
 	var unresolved []Pair
 	for _, f := range s.Facts {
-		for _, bill := range prior[f.ID] {
+		// 指定された明細と支払いが一致しないときは、登録順を問わず確認する。
+		check := prior[f.ID]
+		if bill, ok := referenced[f.ID]; ok && (touched[f.ID] || touched[bill.ID]) && s.linked[bill.ID] != f.ID {
+			check = append(check, bill)
+		}
+		for _, bill := range check {
 			if debitMatch(f, bill) || incomeMatch(f, bill) {
 				continue
 			}
@@ -117,6 +126,9 @@ func (s *Snapshot) resolvePairs(choices []Decision, touched map[string]bool, vis
 			if same, ok := input[k]; ok {
 				if same {
 					return nil, ErrCandidate
+				}
+				if refs[f.ID] == bill.ID {
+					delete(s.Food.Refs, bill.ID)
 				}
 				delete(input, k)
 			} else {

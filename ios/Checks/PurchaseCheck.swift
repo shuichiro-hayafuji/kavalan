@@ -193,6 +193,68 @@ import Foundation
     let oneDay = try await overview.ask("では4月15日は？")
     precondition(
       oneDay.last?.Text.contains("対象日の方針は休止") == true && oneDay.last?.Text.contains("外食") == false)
+    try await checkReceiptReference()
     print("Purchase checks passed")
+  }
+
+  static func checkReceiptReference() async throws {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd"
+    for first in [true, false] {
+      let source = "見本"
+      let ref = first ? "test-a" : "test-b"
+      let amount = first ? 446 : 447
+      let kind = first ? "card_payment" : "bank"
+      let date = first ? "2032-04-09" : "2032-04-10"
+      let paid = first ? "2032-05-12" : date
+      let path = "meals?date=" + date
+      var draft = MealDraft(date: formatter.date(from: date)!)
+      draft.items[0].name = "見本の食品"
+      draft.total = String(amount)
+      draft.card = first
+      draft.payment = formatter.date(from: paid)
+      draft.csvKind = kind
+      draft.useReference = true
+      draft.csvSource = " " + source
+      let start: MealWeek = try await API.request(path)
+      let current: Basket = try await API.request("purchases")
+      do {
+        _ = try draft.build(start, current)
+        preconditionFailure("missing reference")
+      } catch is API.Issue {}
+      draft.transactionID = ref + " "
+      draft.mealOnly = true
+      let omitted = try draft.build(start, current)
+      precondition(omitted.Food.Reference == nil)
+      draft.mealOnly = false
+      for receipt in [first, !first] {
+        let week: MealWeek = try await API.request(path)
+        let token: FactInput.Token
+        if receipt {
+          let basket: Basket = try await API.request("purchases")
+          let payload = try draft.build(week, basket)
+          precondition(payload.Food.Reference?.ID == ref && payload.Food.Reference?.Source == source)
+          let result: MealReview = try await API.request("facts/review", body: JSONEncoder().encode(payload))
+          precondition(result.Pairs?.isEmpty != false && !result.ID.isEmpty)
+          precondition((result.MatchedDebits?.count ?? 0) == (first ? 0 : 1))
+          token = .init(ID: result.ID, Version: result.Version, OperationID: UUID().uuidString)
+        } else {
+          let csv = "kind,source,id,date,yen,category,confidence,included\n" +
+            "\(kind),\(source),\(ref),\(paid),-\(amount),食費,confirmed,false\n"
+          let statement = try await Statement.parse(week.Version, csv)
+          let result = try await statement.preview([0], distinct: [])
+          precondition(!result.ID.isEmpty && (result.MatchedDebits?.count ?? 0) == (first ? 1 : 0))
+          token = .init(ID: result.ID, Version: result.Version, OperationID: UUID().uuidString)
+        }
+        _ = try await FactInput.confirm(token)
+      }
+      let after: Basket = try await API.request("purchases")
+      precondition(after.Linked?["purchase/" + draft.id]?.hasPrefix("csv/") == true)
+      precondition(after.Purchases?.count == (current.Purchases?.count ?? 0) + 1)
+      let final: MealWeek = try await API.request(path)
+      precondition(final.lot(for: draft.items[0].id)?.PurchaseID == draft.id)
+      precondition(final.Remaining[draft.items[0].id] == 0)
+    }
   }
 }

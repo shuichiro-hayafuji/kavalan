@@ -9,7 +9,7 @@ struct MealRoute: Identifiable {
 struct MealScreen: View {
   @Environment(\.dismiss) private var dismiss
   private enum Field: Hashable {
-    case portion, clock, total, correction
+    case portion, clock, total, correction, csvSource, transactionID
     case name(FoodDraft.ID)
     case price(FoodDraft.ID)
     case unit(FoodDraft.ID)
@@ -361,6 +361,20 @@ struct MealScreen: View {
       }
     }
   }
+  @ViewBuilder private var referenceFields: some View {
+    Toggle("共通CSVの明細を指定", isOn: $draft.useReference)
+    if draft.useReference {
+      Text("この購入だけの支払いに対応する明細を指定してください。複数の購入を含む請求総額は指定しないでください。").font(.caption)
+      Picker("明細の種類", selection: $draft.csvKind) {
+        Text("銀行").tag("bank")
+        Text("カード引落").tag("card_payment")
+      }
+      TextField("取得元", text: $draft.csvSource).focused($activeField, equals: .csvSource)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+      TextField("取引ID", text: $draft.transactionID).focused($activeField, equals: .transactionID)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+    }
+  }
   @ViewBuilder func payment(_ week: MealWeek, _ basket: Basket) -> some View {
     Section("支払い") {
       TextField("支払合計（円・空欄なら食事のみ）", text: $draft.total).focused($activeField, equals: .total)
@@ -416,6 +430,7 @@ struct MealScreen: View {
               Button("引落日を指定") { draft.payment = draft.bought }
             }
           }
+          referenceFields
           let day = draft.card ? draft.payment.map(stamp) ?? "" : stamp(draft.bought)
           if basket.outsideForecast(day) {
             Text("支払日が予測期間外のため、この出金は予測残高に含みません。").font(.caption)
@@ -485,8 +500,11 @@ struct MealScreen: View {
       Section("同じ支払いですか？") {
         ForEach(pairs.indices, id: \.self) { i in
           let pair = pairs[i]
-          Text(pair.CSV.Date + " " + pair.CSV.Category + " " + String(pair.CSV.Yen ?? 0) + "円")
-          Text(pair.Scheduled.Date + " " + pair.Scheduled.Category)
+          Text("CSV　" + pair.CSV.summary)
+          Text("予定　" + pair.Scheduled.summary)
+          if !pair.CanLink {
+            Text("この組は照合できません。日付・金額や取引IDを見直すか、別の支払いと確認してください。").font(.caption)
+          }
           Picker("照合", selection: Binding(get: { decisions[i] ?? "" }, set: { decisions[i] = $0 }))
           {
             Text("未確認").tag("")
@@ -520,6 +538,18 @@ struct MealScreen: View {
           }
           if let p = request.Purchase {
             Text("支出合計　" + String(p.Purchase.Amount) + "円")
+            if let ref = request.Food.Reference {
+              Text((ref.Kind == "bank" ? "銀行" : "カード引落") + " ・ " + ref.Source + " ・ " + ref.ID)
+              if review.MatchedDebits?.contains(where: { $0.Scheduled.ID == p.Purchase.PaymentID })
+                == true
+              {
+                Text("明細と照合しました。出金は1回だけ計上します。")
+              } else if !request.Decisions.isEmpty {
+                Text("照合の判断を反映します。")
+              } else {
+                Text("指定した確定明細とは未照合です。取引ID・取得元・種類・支払日・金額が一致したときに照合します。")
+              }
+            }
             if !p.PaymentDate.isEmpty { Text("引落日　" + p.PaymentDate) }
             if basket?.outsideForecast(p.PaymentDate.isEmpty ? lot.Bought : p.PaymentDate) == true {
               Text("支払日は予測期間外です。食費予算から差し引きますが、出金は予測残高に含みません。")

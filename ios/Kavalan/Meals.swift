@@ -107,7 +107,11 @@ struct MealRequest: Encodable {
     let LotID, PreviousID, PurchaseID: String
     let Unlink: Bool
   }
+  struct Reference: Encodable {
+    let Kind, Source, ID: String
+  }
   struct Change: Encodable {
+    var Reference: MealRequest.Reference? = nil
     var Link: MealRequest.Link? = nil
     let Lot: FoodLot?
     let Meals: [Serving]
@@ -200,13 +204,17 @@ struct MealReview: Decodable {
   struct Line: Decodable {
     let ID, Category, Date: String
     let Yen: Int?
+    var summary: String {
+      let day = Date.isEmpty ? "日付未確認" : Date
+      return day + " " + Category + " " + (Yen.map { String($0) + "円" } ?? "金額未確認")
+    }
   }
   struct Pair: Decodable {
     let CSV, Scheduled: Line
     let CanLink: Bool
   }
   let Version, ID: String
-  let Pairs: [Pair]?
+  let Pairs, MatchedDebits: [Pair]?
 }
 struct Confirmation: Encodable { let ID, Version, OperationID: String }
 struct Ack: Decodable {}
@@ -253,6 +261,8 @@ struct MealDraft {
   var eaten: Date
   var clock = "", slot = "昼", total = "", stockID = "", portion = "1", existing = ""
   var card = false, distinct = false, mealOnly = false
+  var useReference = false
+  var csvKind = "bank", csvSource = "", transactionID = ""
   var payment: Date?
   var photoID = ""
   init(date: Date, photoID: String = "") {
@@ -348,7 +358,17 @@ struct MealDraft {
         ID: id, PhotoID: photoID, PurchaseID: purchaseID, Bought: stamp(bought), Clock: clock,
         Items: foods, Prices: prices)
     }
-    return MealRequest(
-      Version: week.Version, Food: MealRequest.Change(Lot: lot, Meals: meals), Purchase: purchase)
+    var change = MealRequest.Change(Lot: lot, Meals: meals)
+    if purchase != nil && useReference {
+      let source = csvSource.trimmingCharacters(in: .whitespacesAndNewlines)
+      let ref = transactionID.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard ["bank", "card_payment"].contains(csvKind), !source.isEmpty, !ref.isEmpty,
+        (source + ref).rangeOfCharacter(from: .controlCharacters) == nil
+      else {
+        throw API.Issue("共通CSVの取得元と取引IDを両方入力してください。")
+      }
+      change.Reference = .init(Kind: csvKind, Source: source, ID: ref)
+    }
+    return MealRequest(Version: week.Version, Food: change, Purchase: purchase)
   }
 }

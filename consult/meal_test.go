@@ -397,3 +397,68 @@ func TestMoveServingIntoSkippedSlot(t *testing.T) {
 		t.Fatal("other serving changed")
 	}
 }
+
+func TestReceiptReferenceConflict(t *testing.T) {
+	for _, receiptFirst := range []bool{false, true} {
+		for _, wrongDate := range []bool{false, true} {
+			b := spendingBook(t)
+			food := lunch("")
+			food.Food.Reference = &PaymentRef{"card_payment", "sample", "receipt-ref"}
+			id := sourceID("card_payment", "sample", "receipt-ref")
+			f := Fact{id, "見本", "2032-02-15", yen(-13), "confirmed"}
+			if wrongDate {
+				f.Date = "2032-02-16"
+				f.Yen = yen(-12)
+			}
+			csv := Intake{Rows: []Candidate{{Fact: f, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}}
+			a, z := csv, food
+			if receiptFirst {
+				a, z = z, a
+			}
+			mealCommit(t, b, a)
+			before := b.Snapshot()
+			z.Version = before.Version
+			r, e := b.ReviewFacts(z)
+			if e != nil || r.ID != "" || len(r.Pairs) != 1 || r.Pairs[0].CanLink || r.Pairs[0].Scheduled.ID != "purchase/lunch" {
+				t.Fatal("conflict", e, r.Pairs)
+			}
+			z.Decisions = []Decision{{id, "purchase/lunch", "same"}}
+			if _, e = b.ReviewFacts(z); !errors.Is(e, ErrCandidate) || !reflect.DeepEqual(before, b.Snapshot()) {
+				t.Fatal("forced link", e)
+			}
+			z.Decisions[0].Choice = "distinct"
+			mealCommit(t, b, z)
+			s := b.Snapshot()
+			if s.linked["purchase/lunch"] != "" || len(s.Food.Refs) != 0 || len(s.Purchases) != 1 || len(s.Food.Meals) != 1 {
+				t.Fatal("distinct")
+			}
+		}
+	}
+}
+
+func TestReceiptReferenceChangedAfterLink(t *testing.T) {
+	b := spendingBook(t)
+	food := lunch("")
+	food.Food.Reference = &PaymentRef{"card_payment", "sample", "changed"}
+	mealCommit(t, b, food)
+	id := sourceID("card_payment", "sample", "changed")
+	row := Candidate{Fact: Fact{id, "見本", "2032-02-15", yen(-12), "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}
+	mealCommit(t, b, Intake{Rows: []Candidate{row}})
+	before := b.Snapshot()
+	if before.linked["purchase/lunch"] != id {
+		t.Fatal("not matched")
+	}
+	row.Fact.Yen = yen(-13)
+	change := Intake{Version: before.Version, Rows: []Candidate{row}}
+	r, err := b.ReviewFacts(change)
+	if err != nil || r.ID != "" || len(r.Pairs) != 1 || r.Pairs[0].CanLink {
+		t.Fatal(err, r.Pairs)
+	}
+	change.Decisions = []Decision{{id, "purchase/lunch", "distinct"}}
+	mealCommit(t, b, change)
+	row.Fact.Yen = yen(-12)
+	r, err = b.ReviewFacts(Intake{Version: b.Snapshot().Version, Rows: []Candidate{row}})
+	if err != nil || r.ID != "" || len(r.Pairs) != 1 || !r.Pairs[0].CanLink {
+		t.Fatal("古い指定が再適用されました", err, r.Pairs)
+	}
+}

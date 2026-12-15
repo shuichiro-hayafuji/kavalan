@@ -151,6 +151,35 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.staticTexts["間食 ・ demo"].exists)
   }
 
+  @MainActor func testReceiptReference() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let open = app.buttons["食事と購入を記録"]
+    waitForAction(open)
+    if !open.isHittable { app.swipeUp() }
+    open.tap()
+    waitForAction(app.buttons["反映結果を確認"])
+    func fill(_ label: String, _ value: String) {
+      let field = app.textFields[label]
+      if !field.isHittable { app.swipeUp() }
+      field.tap()
+      field.typeText(value)
+      app.buttons["入力完了"].tap()
+    }
+    fill("foodName", "fruit")
+    fill("支払合計（円・空欄なら食事のみ）", "427")
+    let toggle = app.switches["共通CSVの明細を指定"]
+    if !toggle.isHittable { app.swipeUp() }
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    fill("取得元", "demo")
+    fill("取引ID", "fruit")
+    app.buttons["反映結果を確認"].tap()
+    XCTAssertTrue(app.staticTexts["明細と照合しました。出金は1回だけ計上します。"].waitForExistence(timeout: 8))
+    app.buttons["記録を保存"].tap()
+    XCTAssertTrue(app.staticTexts["昼 ・ fruit"].waitForExistence(timeout: 8))
+  }
+
   @MainActor func testSkippedRemoval() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

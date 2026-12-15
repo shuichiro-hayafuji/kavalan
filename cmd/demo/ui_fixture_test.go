@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
@@ -10,6 +11,18 @@ import (
 func uiBook(t *testing.T, name string) *consult.Book {
 	t.Helper()
 	s := sample()
+	if name == "testReceiptReference" {
+		today := time.Now()
+		start, end := today.AddDate(0, 0, -10).Format(time.DateOnly), today.AddDate(0, 0, 12).Format(time.DateOnly)
+		s = consult.Snapshot{Version: "demo", Start: start, End: end, Anchor: 15, Opening: 5000, Budgets: []consult.Budget{{ID: "food", Category: "食費", Start: start, End: end, Mode: "daily", Limit: 2000}}}
+		csv, e := s.ParseCSV(consult.CSVInput{Version: s.Version, CSV: "kind,source,id,date,yen,category,confidence,included\nbank,demo,fruit," + today.Format(time.DateOnly) + ",-427,見本,confirmed,false\n"})
+		if e != nil || len(csv.Rows) != 1 {
+			t.Fatal(e)
+		}
+		row := csv.Rows[0].Candidate
+		s.Facts = []consult.Fact{row.Fact}
+		s.Evidence = map[string]consult.Evidence{row.Fact.ID: row.Evidence}
+	}
 	if name == "testPeriodChoices" {
 		s.Budgets = s.Budgets[:12]
 	}

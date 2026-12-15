@@ -249,6 +249,7 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 			}
 		}
 		out.Food.Refs[in.Purchase.Purchase.PaymentID] = key
+		touched[in.Purchase.Purchase.PaymentID] = true
 	}
 	rev.Pairs, err = out.reconcileRows(in.Decisions, touched)
 	if err != nil {
