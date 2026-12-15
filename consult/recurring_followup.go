@@ -45,6 +45,7 @@ func (r *Reply) recurringChoices(s Snapshot) {
 	}
 	q := c.spans[0]
 	if q.Category != "" {
+		r.SpendingChoices = append(r.SpendingChoices, stopQuestion, "この期間でやめたら？")
 		r.SpendingChoices = append(r.SpendingChoices, "全費目で比較")
 	} else {
 		for _, name := range c.categories {
@@ -92,6 +93,10 @@ func (c recurringContext) follow(s Snapshot, question string) (Reply, bool, erro
 	var category string
 	filter := false
 	switch raw {
+	case "このサービスを今月でやめたら", "今月でやめたら", "今月末でやめたら", "今月で解約したら":
+		return c.stop(s, r, false)
+	case "この期間でやめたら", "この期間で解約したら":
+		return c.stop(s, r, true)
 	case "その次の月は", "その次の月", "その翌月は", "その次は", "次の期間は", "次期は":
 		c.shift = 1
 	case "その前の月は", "その前の月", "その前は", "前の期間は", "前期は":

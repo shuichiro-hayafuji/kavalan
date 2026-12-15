@@ -837,7 +837,7 @@ func TestRecurringComparisonByModel(t *testing.T) {
 			return response(200, delta(`{"Query":{"Kind":"recurring_change","Start":"2032-04-15","End":"2032-04-15","Category":"動画"}}`)+done)
 		case 3:
 			raw := turn.History[1].Result
-			if !strings.Contains(raw, `"DueDelta":-20`) || strings.Contains(raw, "41") || !strings.Contains(raw, "利用終了") {
+			if !strings.Contains(raw, `"DueDelta":-20`) || strings.Contains(strings.ReplaceAll(raw, saved.Version, ""), "41") || !strings.Contains(raw, "利用終了") {
 				t.Fatal(raw)
 			}
 			return response(200, delta(`{"Answer":"動画の予定が終了し、決済見込みが20円減ります。"}`)+done)

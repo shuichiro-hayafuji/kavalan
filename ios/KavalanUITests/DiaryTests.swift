@@ -529,6 +529,8 @@ final class DiaryTests: XCTestCase {
     press("今月と翌月の継続支出を比べて")
     press("Videoだけなら？")
     shows("Videoの継続支出を確認しました。2032-04-15〜2032-05-14")
+    press("このサービスを今月でやめたら？")
+    shows("Videoを2032-03-31まで利用した場合、2032-05-12")
     press("その次の月は？")
     shows("Videoの継続支出を確認しました。2032-05-15〜2032-06-14")
     press("全費目で比較")
