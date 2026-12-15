@@ -51,6 +51,7 @@ func (s Snapshot) shiftPreview(p Proposal, f *FundingResult, shift *cardShift) s
 	if err != nil {
 		return "変更案の未使用額の範囲で金額を指定し、元の支払日（日割りは期間末）より後、見通しの最終日までの引落日を年月日で入力してください。"
 	}
+	f.CardRelief = result.CardRelief
 	f.CurrentUndated, f.ProposedUndated = f.ProposedUndated, result.ProposedUndated
 	f.Current, f.Proposed, f.Moves = f.Proposed, result.Proposed, result.Moves
 	return ""

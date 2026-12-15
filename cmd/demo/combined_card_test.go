@@ -12,6 +12,9 @@ func TestCombinedCard(t *testing.T) {
 		if e != nil || len(r.Proposals) != 1 || len(r.Funding) != 1 || len(r.Funding[0].Moves) != 1 {
 			t.Fatal(i, e, r.Text)
 		}
+		if w := r.Funding[0].CardRelief; len(w) != 1 || w[0].Start != "2032-04-10" || w[0].Initial != 500 || w[0].Ends != "" {
+			t.Fatal(w)
+		}
 		change := r.Proposals[0].Result.Impact.FirstIncrease
 		if change == nil || change.Date != "2032-04-10" || change.Extra != 300 || r.Funding[0].FirstIncrease != nil {
 			t.Fatal(change, r.Funding[0].FirstIncrease)
@@ -32,6 +35,9 @@ func TestSeparateCardFeeDeadline(t *testing.T) {
 	r, err := thread.Discuss(t.Context(), s, 1, "この案で日用品のうち500円を4月12日のカード引落に回すと、手数料10円", nil)
 	if err != nil || len(r.Proposals) != 1 || len(r.Funding) != 1 {
 		t.Fatal(err, r.Text)
+	}
+	if w := r.Funding[0].CardRelief; len(w) != 1 || w[0].Start != "2032-04-10" || w[0].Ends != "2032-04-12" {
+		t.Fatal(w)
 	}
 	budget, card := r.Proposals[0].Result.Impact.FirstIncrease, r.Funding[0].FirstIncrease
 	if budget == nil || budget.Date != "2032-04-10" || budget.Extra != 300 || card == nil || card.Date != "2032-04-12" || card.Extra != 10 {

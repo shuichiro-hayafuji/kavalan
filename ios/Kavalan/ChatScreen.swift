@@ -265,6 +265,7 @@ struct ChatScreen: View {
             }
           }
         }
+        if let relief = result.reliefSummary { Text(relief) }
         if let change = result.FirstIncrease {
           Text(change.summary(shifted ? "カード振替前" : "現行")).bold()
         }

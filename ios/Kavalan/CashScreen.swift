@@ -452,6 +452,7 @@ private struct FundingScreen: View {
             let category = cash.eligible.first { $0.ID == move.BudgetID }?.Category ?? "振替"
             Text(category + "　" + move.Payment + " に" + yen(move.Amount) + " ＋ 手数料" + yen(move.Fee))
           }
+          if let relief = result.reliefSummary { Text(relief) }
           if let change = result.FirstIncrease { Text(change.summary("変更前")).bold() }
           comparison(result.Current, "現在の予算", !result.AvailableFrom.isEmpty)
           comparison(result.Proposed, "変更後", !result.AvailableFrom.isEmpty)

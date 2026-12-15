@@ -82,6 +82,7 @@ func firstFundingIncrease(current, proposed FundingPlan) *FundingIncrease {
 }
 
 type FundingResult struct {
+	CardRelief                      []ReliefWindow   `json:",omitempty"`
 	FirstIncrease                   *FundingIncrease `json:",omitempty"`
 	UnknownFacts                    int
 	Unknown                         RoomUnknown
@@ -247,6 +248,18 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 			delays = append(delays, DelayedIncome{delay, f.Category, f.Date})
 		}
 	}
+	base, e = s.applyTrial(base, q, distinct, &result)
+	if e != nil {
+		return FundingResult{}, e
+	}
+	var withoutMoves FundingPlan
+	if len(q.Moves) > 0 {
+		unchanged, err := s.scenario(base, nil, nil)
+		if err != nil {
+			return FundingResult{}, err
+		}
+		withoutMoves = summarizeFunding(unchanged.Forecast, q.AvailableFrom)
+	}
 	budgets := map[string]Budget{}
 	for _, b := range s.Budgets {
 		budgets[b.ID] = b
@@ -275,10 +288,6 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 		debit := -(m.Amount + m.Fee)
 		base = append(base, forecast.Event{ID: "hypothesis/" + b.ID, Date: m.Payment, Yen: &debit, Budget: true})
 	}
-	base, e = s.applyTrial(base, q, distinct, &result)
-	if e != nil {
-		return FundingResult{}, e
-	}
 	after, e := s.scenario(base, changes, nil)
 	if e != nil {
 		return FundingResult{}, ErrChange
@@ -289,6 +298,9 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	result.CurrentUndated, result.ProposedUndated = len(before.Undated), len(after.Undated)
 	result.Current = summarizeFunding(before.Forecast, q.AvailableFrom)
 	result.Proposed = summarizeFunding(after.Forecast, q.AvailableFrom)
+	if len(q.Moves) > 0 {
+		result.CardRelief = reliefWindows(withoutMoves, result.Proposed)
+	}
 	result.FirstIncrease = firstFundingIncrease(result.Current, result.Proposed)
 	return result, nil
 }

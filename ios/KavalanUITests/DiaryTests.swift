@@ -1,10 +1,12 @@
 import XCTest
 
 final class DiaryTests: XCTestCase {
-  @MainActor private func waitForAction(_ button: XCUIElement) {
+  @MainActor private func waitForAction(
+    _ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+  ) {
     let ready = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == true AND enabled == true"), object: button)
-    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, file: file, line: line)
   }
 
   @MainActor func testSaveAndReopen() throws {
@@ -883,6 +885,8 @@ final class DiaryTests: XCTestCase {
     }
     ask("交際費を22000円にして、日用品のうち500円を4月17日のカード引落に回すと、手数料10円")
     XCTAssertTrue(contains("5500円から5000円"))
+    XCTAssertTrue(contains("2032-04-10 時点で必要な手取りの累計が 500円 減ります。"))
+    XCTAssertTrue(contains("予測期間の末日まで振替前を下回ります。"))
     XCTAssertTrue(contains("2032-04-10 までに現行より 300円 多く必要です。"))
     ask("2032-04-15に副業手取り81000円")
     XCTAssertTrue(contains("両案とも加算を保留"))

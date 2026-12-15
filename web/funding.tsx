@@ -44,6 +44,7 @@ const scopeKey = (charge: Risk["Charges"][number]) =>
   JSON.stringify([charge.Card, charge.Payment.slice(0, 7)]);
 
 export type Funding = UnknownBreakdown & {
+  CardRelief?: { Start: string; Ends: string; Initial: number; Peak: number; PeakDate: string }[];
   FirstIncrease?: FundingIncrease;
   CurrentUndated: number;
   ProposedUndated: number;
@@ -183,6 +184,18 @@ export function FundingCard({
             ? "現行予算と変更案の必要手取り"
             : "追加で必要な手取り"}
         </h2>
+        {!!data.Moves?.length && (
+          <section>
+            <h3>カード払いの効果（ほかの条件は同じ）</h3>
+            {data.CardRelief?.length ? data.CardRelief.map(w => (
+              <p key={w.Start}>
+                {calendarDate(w.Start)}時点で必要な手取りの累計が<strong>{yen(w.Initial)}</strong>減ります。
+                {w.Peak > w.Initial && <>差が最大になるのは{calendarDate(w.PeakDate)}で、{yen(w.Peak)}です。</>}
+                {w.Ends ? calendarDate(w.Ends) + "に振替前と同額以上になります。" : "予測期間の末日まで振替前を下回ります。"}
+              </p>
+            )) : <p>必要な手取りの累計が減る日はありません。</p>}
+          </section>
+        )}
         {data.FirstIncrease && (
           <p><strong>{increaseSummary(data.FirstIncrease, shifted ? "カード振替前" : "現行")}</strong></p>
         )}
