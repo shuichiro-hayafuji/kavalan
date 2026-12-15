@@ -17,6 +17,7 @@ struct ChatScreen: View {
   @State private var pending: BudgetChat.Selection?
   @State private var cash: Cash?
   @State private var flow = false
+  @State private var trialIncome: BudgetChat.TrialIncome?
   @State private var serviceEnd: BudgetChat.ServiceEnd?
   @State private var scheduleSaved = false
   @State private var distinct: [String: FundingPreview] = [:]
@@ -116,6 +117,14 @@ struct ChatScreen: View {
         }
         .interactiveDismissDisabled(busy || pending != nil)
         .task { if !ready && lines.isEmpty { await start() } }
+        .sheet(item: $trialIncome, onDismiss: {
+          if scheduleSaved {
+            scheduleSaved = false
+            Task { await start() }
+          }
+        }) { draft in
+          FactScreen(trialIncome: draft, onIncomeSaved: { scheduleSaved = true })
+        }
         .sheet(item: $serviceEnd, onDismiss: {
           if scheduleSaved {
             scheduleSaved = false
@@ -332,6 +341,10 @@ struct ChatScreen: View {
           funding(result.Proposed, result.BudgetPreview == true ? after : "変更後")
         }
       }
+    }
+    if current, let draft = r.TrialIncome {
+      Button("副業の入金候補を確認") { trialIncome = draft }
+        .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || cash?.Version != draft.Version)
     }
     if let answers = r.Advice {
       ForEach(answers.indices, id: \.self) { i in

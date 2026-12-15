@@ -39,6 +39,7 @@ type Row = {
   RecurringIncome?: { Yen: number; Delta: number; Linked: boolean; Included: boolean }[];
   Matches: string[] | null;
 };
+export type TrialIncome = { Version: string; Row: Row };
 type Group = { Recurring?: PayCorrection[]; Line: number; Choices: Row[] | null; Problem: string };
 const needsChoice = (g: Group) => (g.Choices?.length ?? 0) > 1 || !!g.Recurring?.length;
 type Extraction = {
@@ -123,12 +124,14 @@ const problem = (e: unknown) => {
 };
 
 export function Intake({
+  trialIncome,
   ai,
   refreshConnection,
   close,
   start: initialStart,
   end: initialEnd,
 }: {
+  trialIncome?: TrialIncome;
   ai?: boolean;
   refreshConnection: () => Promise<void>;
   start: string;
@@ -148,8 +151,14 @@ export function Intake({
   const [targets, setTargets] = useState<Record<number, number>>({});
   const lines = text.trim().split("\n");
   const [report, setReport] = useState<Acquisition>();
-  const [batch, setBatch] = useState<Batch>();
+  const [batch, setBatch] = useState<Batch | undefined>(() => trialIncome && ({
+    Version: trialIncome.Version,
+    Manual: true,
+    Rows: [trialIncome.Row],
+    Lines: [1],
+  }));
   const [review, setReview] = useState<Review>();
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<FactResult>();
@@ -172,6 +181,7 @@ export function Intake({
       ({ Candidate: c }) =>
         (requiresChoice(c) && !c.BasisChoice) ||
         !c.Fact.ID ||
+        (!!trialIncome && !c.Evidence.Source.trim()) ||
         !c.Fact.Category.trim() ||
         (c.Fact.Yen !== null && !Number.isSafeInteger(c.Fact.Yen)) ||
         (c.Fact.Confidence !== "unknown" &&
@@ -184,6 +194,11 @@ export function Intake({
     try {
       await action();
     } catch (e) {
+      if (trialIncome && e instanceof Error && e.message === "409") {
+        setError("家計が更新されました。相談に戻って最新の予定で試算してください。");
+        setStale(true);
+        return;
+      }
       if (batch?.Manual && e instanceof Error && e.message === "409") {
         setBatch(undefined);
         setReview(undefined);
@@ -363,7 +378,7 @@ export function Intake({
                 ...update,
                 ...(changed ? { Distinct: false, IncomeToken: undefined } : {}),
                 ...(("Date" in fact || "Yen" in fact || "Confidence" in fact) &&
-                (!batch.Manual || batch.EditingPending) &&
+                (!batch.Manual || batch.EditingPending || trialIncome) &&
                 (requiresChoice(r.Candidate) ||
                   "Date" in fact ||
                   "Confidence" in fact)
@@ -444,6 +459,13 @@ export function Intake({
       }
     });
   }
+  if (stale)
+    return (
+      <main className="intake">
+        <p role="alert">{error}</p>
+        <button onClick={() => close(true)}>最新の家計で相談する</button>
+      </main>
+    );
   if (showMatches)
     return (
       <MatchHistory
@@ -903,6 +925,7 @@ export function Intake({
                   ? "入力候補を確認"
                   : "取り込む行を選択"}
             </h2>
+            {trialIncome && <p>予算相談の仮定です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。</p>}
             {batch.Manual && (
               <p>
                 {batch.AsOf && (
@@ -978,13 +1001,13 @@ export function Intake({
                         </>
                       ) : !!Matches?.length && (
                         <p>
-                          同日同額の候補です。カード請求と口座引落が同じ支払いなら片方だけを選んでください。
+                          {trialIncome ? "同日同額の入金候補があります。別の入金か確認してください。" : "同日同額の候補です。カード請求と口座引落が同じ支払いなら片方だけを選んでください。"}
                         </p>
                       )
                     )}
                     {c.Select && (
                       <fieldset disabled={locked}>
-                        {batch.EditingPending &&
+                        {(batch.EditingPending || trialIncome) &&
                           f.Date === start &&
                           f.Confidence === "confirmed" && (
                             <label>
@@ -1003,7 +1026,7 @@ export function Intake({
                               基準残高に反映済み
                             </label>
                           )}
-                        {batch.EditingPending && (
+                        {(batch.EditingPending || trialIncome) && (
                           <label>
                             根拠
                             <input
@@ -1123,7 +1146,7 @@ export function Intake({
         {review ? (
           <>
             <button className="primary" disabled={busy} onClick={confirm}>
-              {pending ? "反映結果を確認" : "選択した明細を反映"}
+              {pending ? "反映結果を確認" : trialIncome ? "入金予定を反映" : "選択した明細を反映"}
             </button>
             <button disabled={busy || !!pending} onClick={() => run(discard)}>
               訂正する
@@ -1144,12 +1167,13 @@ export function Intake({
               <button
                 disabled={busy}
                 onClick={() => {
+                  if (trialIncome) return close(false);
                   match.reset();
                   setBatch(undefined);
                   setError("");
                 }}
               >
-                {batch.EditingPending
+                {trialIncome ? "候補を破棄して相談に戻る" : batch.EditingPending
                   ? "入力に戻る"
                   : batch.Manual
                     ? "説明を直す"

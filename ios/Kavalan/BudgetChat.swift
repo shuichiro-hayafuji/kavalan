@@ -184,7 +184,13 @@ struct BudgetChat {
     let Version, Category, Last, RuleID, Question: String
     var id: String { Category }
   }
+  struct TrialIncome: Decodable, Identifiable {
+    let Version: String
+    let Row: FactInput.Row
+    var id: String { Row.Candidate.Fact.ID }
+  }
   struct Reply: Decodable {
+    let TrialIncome: BudgetChat.TrialIncome?
     let ServiceEnds: [ServiceEnd]?
     let Rechecked: Bool?
     let Reallocated: Bool?

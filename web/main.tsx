@@ -26,7 +26,7 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 
 import { ScheduleEditor, type ServiceEnd } from "./schedule";
-import { Intake } from "./intake";
+import { Intake, type TrialIncome } from "./intake";
 import {
   type Report,
   post,
@@ -74,6 +74,7 @@ type Spending = {
   Due: number; Earlier: number; EstimatedDue: number; DueCount: number;
 };
 type Reply = {
+  TrialIncome?: TrialIncome;
   ServiceEnds?: ServiceEnd[];
   Rechecked?: boolean;
   Reallocated?: boolean;
@@ -347,6 +348,7 @@ function App() {
   const [purchases, setPurchases] = useState(false);
   const [diary, setDiary] = useState(false);
   const [serviceEnd, setServiceEnd] = useState<ServiceEnd>();
+  const [trialIncome, setTrialIncome] = useState<TrialIncome>();
   const [importing, setImporting] = useState(false);
   const [period, setPeriod] = useState({
     Start: "",
@@ -616,15 +618,17 @@ function App() {
         }}
       />
     );
-  if (importing)
+  if (importing || trialIncome)
     return (
       <Intake
+        trialIncome={trialIncome}
         ai={plan.enabled && plan.ready}
         refreshConnection={plan.refresh}
         start={period.Start}
         end={period.Through}
         close={(changed) => {
           setImporting(false);
+          setTrialIncome(undefined);
           if (changed) reset();
         }}
       />
@@ -990,6 +994,15 @@ function App() {
                 }
               />
             ))}
+            {i === messages.length - 1 && reply?.TrialIncome && (
+              <button
+                className="example"
+                disabled={busy || !!error || !!retry || !!input || reply.TrialIncome.Version !== version}
+                onClick={() => setTrialIncome(reply.TrialIncome)}
+              >
+                副業の入金候補を確認
+              </button>
+            )}
             {reply?.Advice?.map((a, j) => (
               <ShoppingCard key={j} a={a} />
             ))}

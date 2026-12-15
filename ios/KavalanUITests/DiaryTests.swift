@@ -466,6 +466,26 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 
+  @MainActor func testTrialToIncome() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["4月12日に副業の手取り3,000円が入ったらあといくら必要？"], in: app)
+    let open = app.buttons["副業の入金候補を確認"]
+    reach(open, in: app)
+    XCTAssertTrue(app.textFields["factAmount"].waitForExistence(timeout: 10))
+    XCTAssertEqual(app.textFields["factAmount"].value as? String, "3000")
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    reach(app.buttons["破棄"], in: app)
+    reach(open, in: app)
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    reach(app.buttons["家計に反映"], in: app)
+    XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 10))
+    reach(app.buttons["完了"], in: app)
+    XCTAssertTrue(open.waitForNonExistence(timeout: 10))
+  }
+
   @MainActor func testTrialNetChat() throws {
     let app = XCUIApplication()
     app.launch()

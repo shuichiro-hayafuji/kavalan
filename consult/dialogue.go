@@ -62,6 +62,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	TrialIncome *TrialIncome `json:",omitempty"`
 	ServiceEnds []ServiceEnd `json:",omitempty"`
 
 	allocationChanges []Change
@@ -180,6 +181,7 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	if e == nil {
 		s.checkChatBudgets(&r)
 		r.serviceEndChoices(s)
+		r.trialIncomeChoice(s)
 	}
 	return r, e
 }

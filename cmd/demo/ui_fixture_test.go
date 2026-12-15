@@ -136,6 +136,19 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			}
 		}
 	}
+	if name == "testTrialToIncome" {
+		t.Cleanup(func() {
+			saved := book.Snapshot()
+			if len(saved.Facts) != len(s.Facts)+1 {
+				t.Error("入金件数が一致しません")
+				return
+			}
+			f := saved.Facts[len(saved.Facts)-1]
+			if f.Category != "副業" || f.Date != "2032-04-12" || f.Confidence != "estimated" || f.Yen == nil || *f.Yen != 3000 {
+				t.Error("副業の入金候補と登録結果が違います")
+			}
+		})
+	}
 	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" || name == "testStopIncome" || name == "testServiceEnd" || name == "testStopToInput" || name == "testStopRoom" {
 		rule := consult.Series{ID: "existing-video", Category: "Video", Card: "見本カード", First: "2032-03-31", Every: 1, MonthsLater: 1, PaymentDay: 12, Yen: -445}
 		rules := []consult.Series{rule}

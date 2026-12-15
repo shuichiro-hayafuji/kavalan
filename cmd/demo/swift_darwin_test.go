@@ -122,8 +122,8 @@ func runSwiftCheck(t *testing.T, binary string, args ...string) {
 }
 
 func TestSwiftChecks(t *testing.T) {
-	const budget = "LocalAPI Cash BudgetChat"
-	const fact = budget + " FactInput"
+	const budget = "LocalAPI Cash BudgetChat FactInput"
+	const fact = budget
 	const statement = fact + " Statement"
 	const billing = statement + " Billing"
 	for _, check := range []struct{ name, sources string }{

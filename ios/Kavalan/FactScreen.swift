@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct FactScreen: View {
+  var trialIncome: BudgetChat.TrialIncome?
+  var onIncomeSaved: (() -> Void)?
   @Environment(\.dismiss) private var dismiss
   @State private var basis: FactInput.Basis?
   @State private var editingPending = false
@@ -57,7 +59,7 @@ struct FactScreen: View {
               Text(balanceMode ? "基準残高を更新しました。" : String(saved.Count) + "件の入出金予定を更新しました。")
               BudgetGapNotice(gaps: saved.BudgetGaps)
               SavedForecast(current: saved.Current)
-              Button("続けて入力") { Task { await load(clear: true) } }
+              if trialIncome == nil { Button("続けて入力") { Task { await load(clear: true) } } }
             }
           } else if let review {
             Impact(
@@ -84,10 +86,14 @@ struct FactScreen: View {
             } else if !drafts.isEmpty {
               Section("選んだ行だけを反映します") {
                 Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
-                Button(editingPending ? "入力に戻る" : "説明に戻る") {
-                  editingPending = false
-                  drafts = []
-                  warning = ""
+                if trialIncome != nil {
+                  Text("予算相談の仮定です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。")
+                } else {
+                  Button(editingPending ? "入力に戻る" : "説明に戻る") {
+                    editingPending = false
+                    drafts = []
+                    warning = ""
+                  }
                 }
               }
               ForEach($drafts) { $draft in
@@ -107,7 +113,11 @@ struct FactScreen: View {
           if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
           if !busy && saved == nil {
             if stale || basis == nil {
-              Button("最新の記録を取得") { Task { await load(clear: false) } }
+              if trialIncome != nil && stale {
+                Button("相談に戻る") { dismiss() }
+              } else {
+                Button("最新の記録を取得") { Task { await load(clear: false) } }
+              }
             } else if let review {
               if pending == nil {
                 Button("訂正する") { Task { await discard(review, close: false) } }
@@ -387,6 +397,14 @@ struct FactScreen: View {
       guard let stamp = ISO8601DateFormatter().date(from: b.Balance.AsOf) else {
         throw API.Issue("基準日時を確認してください。")
       }
+      if let trialIncome {
+        guard trialIncome.Version == b.Version else {
+          stale = true
+          warning = "家計が更新されました。最新の家計で再試算してください。"
+          return
+        }
+        drafts = [FactInput.Draft(trialIncome.Row)]
+      }
       date = stamp
       basis = b
     } catch { warning = error.localizedDescription }
@@ -517,6 +535,7 @@ struct FactScreen: View {
     pending = token
     do {
       saved = try await FactInput.confirm(token)
+      onIncomeSaved?()
       pending = nil
       review = nil
     } catch let e as API.Issue {
