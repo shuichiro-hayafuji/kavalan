@@ -26,6 +26,24 @@ func selectionSource(q Query, r Selection) Source {
 	}
 	scope := category + " ・ " + sourcePeriod(q.Start, q.End)
 	switch q.Kind {
+	case "recurring_change", "recurring_period":
+		detail := "繰り返し予定だけを集計。利用額と決済額は合算しません。"
+		if r.Recurring != nil {
+			if prev := r.Recurring.Previous; prev != nil {
+				detail += fmt.Sprintf(" 前期（%s）は利用%d円、決済%d円、未確認%d円。", sourcePeriod(prev.Start, prev.End), prev.Used, prev.Due, prev.Pending)
+			}
+			current := r.Recurring.Current
+			detail += fmt.Sprintf(" 対象期（%s）は利用%d円、決済%d円（うち見込み%d円）、未確認%d円。", sourcePeriod(current.Start, current.End), current.Used, current.Due, current.Estimated, current.Pending)
+			detail += r.Recurring.Missing
+			for i, v := range r.Recurring.Changes {
+				if i == 8 {
+					detail += "ほかの変更もあります。"
+					break
+				}
+				detail += fmt.Sprintf(" %s　%s（利用%+d円、決済%+d円）。", v.Category, v.Reason, v.UsedDelta, v.DueDelta)
+			}
+		}
+		return source("継続支出の利用と決済", category+" ・ "+sourcePeriod(r.Start, r.End), detail)
 	case "spending", "spending_period":
 		return source("購入実績とカード引落", category+" ・ "+sourcePeriod(r.Start, r.End), "登録した購入を利用日で集計。カード引落は購入分だけを別に集計し、見込み分を区別。品名と明細IDは含めません。")
 	case "invoices":

@@ -784,6 +784,12 @@ function App() {
           </button>
         )}
         {!messages.length && (
+          <button className="example" disabled={busy || !plan.ready}
+            onClick={() => send("今月と翌月の継続支出を比べて")}>
+            今月と翌月の継続支出を比べて ↗
+          </button>
+        )}
+        {!messages.length && (
           <button
             className="example"
             disabled={busy || !plan.ready}

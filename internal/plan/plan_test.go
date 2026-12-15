@@ -792,3 +792,64 @@ func TestBudgetSlotAndNewPreview(t *testing.T) {
 		t.Fatal(w.Code, calls, reply.Text)
 	}
 }
+
+func TestRecurringComparisonByModel(t *testing.T) {
+	s := consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-06-14", Anchor: 15, Opening: 1000}
+	book, err := consult.NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := book.ReviewSchedule(consult.ScheduleInput{Version: s.Version, Rules: []consult.Series{
+		{ID: "private-id", Category: "動画", First: "2032-03-20", Every: 1, Card: "private-card", PaymentDay: 25, Yen: -20, Last: "2032-04-14"},
+		{ID: "unrelated", Category: "private-name", First: "2032-04-15", Every: 1, Yen: -41},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := book.Import(consult.ConfirmImport{ID: draft.ID, Version: draft.Version, OperationID: "seed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock-access", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, `"Kind":"recurring_change"`) {
+			t.Fatal("instructions", err)
+		}
+		var turn consult.Turn
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-") {
+			t.Fatal("context", err)
+		}
+		switch calls {
+		case 1:
+			return response(200, delta(`{"Query":{"Kind":"recurring_period","Start":"2032-03-15","End":"2032-03-15","Category":""}}`)+done)
+		case 2:
+			if !strings.Contains(turn.History[0].Result, `"End":"2032-04-14"`) {
+				t.Fatal("end")
+			}
+			return response(200, delta(`{"Query":{"Kind":"recurring_change","Start":"2032-04-15","End":"2032-04-15","Category":"動画"}}`)+done)
+		case 3:
+			raw := turn.History[1].Result
+			if !strings.Contains(raw, `"DueDelta":-20`) || strings.Contains(raw, "41") || !strings.Contains(raw, "利用終了") {
+				t.Fatal(raw)
+			}
+			return response(200, delta(`{"Answer":"動画の予定が終了し、決済見込みが20円減ります。"}`)+done)
+		default:
+			t.Fatal("unexpected provider call")
+			return nil
+		}
+	})
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return book, nil }, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"今期の継続支出と、動画の次期の増減は？"}`)
+	var reply consult.Reply
+	if w.Code != 200 || calls != 3 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.Sources) != 2 || !strings.Contains(reply.Sources[1].Detail, "動画") || len(reply.Proposals) != 0 || book.Snapshot().Version != saved.Version {
+		t.Fatal(w.Code, calls, w.Body.String())
+	}
+}
