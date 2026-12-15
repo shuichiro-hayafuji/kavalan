@@ -1141,6 +1141,12 @@ final class DiaryTests: XCTestCase {
       let field = app.textFields.matching(identifier: label).element(boundBy: index)
       reveal(field)
       XCTAssertTrue(field.waitForExistence(timeout: 5), label)
+      let footer = app.buttons[label == "空欄で継続" ? "予定と残高を確認" : "判断と残高を確認"]
+      for _ in 0..<3 {
+        if field.frame.maxY < footer.frame.minY { break }
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.41))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -145)))
+      }
       field.tap()
       field.typeText(value)
     }

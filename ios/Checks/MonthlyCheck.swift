@@ -134,6 +134,22 @@ import Foundation
     let accepted = try await check.preview()
     precondition(!accepted.ID.isEmpty && accepted.Overlap == nil)
     try await FactInput.discard(id: accepted.ID)
+    let combinedCSV = csv + "\ncard,見本カード,m1,2032-01-31,合算D,1160\ncard,見本カード,m2,2032-02-29,合算D,1160"
+    let combined = try await Monthly.analyze(result.Version, combinedCSV)
+    var group = Monthly.Draft(combined.Candidates!.first { $0.Merchant == "合算D" }!)
+    group.selection = "continue"
+    group.day = "12"
+    group.parts = [.init(name: "別名", amount: "960"), .init(name: "新規", amount: "200")]
+    var reuse = try Monthly.request(combined, combinedCSV, [group])
+    let hold = try await reuse.preview()
+    precondition(hold.ID.isEmpty && hold.Overlap?.Options?.count == 1)
+    let option = hold.Overlap!.Options![0]
+    reuse.OverlapToken = hold.Overlap!.Token
+    reuse.Reuse = [option.Part: option.Rule]
+    let partial = try await reuse.preview()
+    precondition(partial.Reused == [option] && partial.Changes?.count == 6)
+    precondition(partial.After.Forecast.Days!.last!.Closing == partial.Before.Forecast.Days!.last!.Closing - 1200)
+    try await FactInput.discard(id: partial.ID)
     let splitCSV = csv + "\ncard,見本カード,s1,2032-01-19,配信A,790\ncard,見本カード,s2,2032-02-19,配信A,790"
     let split = try await Monthly.analyze(result.Version, splitCSV)
     let relatedCards = (split.Candidates ?? []).filter { $0.Merchant == "配信A" }
