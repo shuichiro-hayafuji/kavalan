@@ -942,6 +942,12 @@ function App() {
           </button>
         )}
         {!messages.length && (
+          <button className="example" disabled={busy || !plan.ready}
+            onClick={() => send("次に増額する支出は？")}>
+            次に増額する支出は？ ↗
+          </button>
+        )}
+        {!messages.length && (
           <button
             className="example"
             disabled={busy || !plan.ready}

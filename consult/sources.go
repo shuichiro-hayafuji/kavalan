@@ -26,6 +26,8 @@ func selectionSource(q Query, r Selection) Source {
 	}
 	scope := category + " ・ " + sourcePeriod(q.Start, q.End)
 	switch q.Kind {
+	case "recurring_increase":
+		return source("継続支出の増額", scope, r.Increases.description())
 	case "recurring_stop":
 		return source("継続支出の終了試算", category+" ・ "+sourcePeriod(r.Start, r.End), "利用日が"+q.Start+"より後の支払見込みだけを除外。請求に含まれる分、照合済みの明細、確定分は残します。"+r.Stop.Description(category))
 	case "recurring_change", "recurring_period":

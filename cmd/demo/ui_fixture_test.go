@@ -198,8 +198,11 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			}
 		})
 	}
-	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" || name == "testStopIncome" || name == "testServiceEnd" || name == "testStopToInput" || name == "testStopRoom" {
+	if name == "testNextIncrease" || name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" || name == "testStopIncome" || name == "testServiceEnd" || name == "testStopToInput" || name == "testStopRoom" {
 		rule := consult.Series{ID: "existing-video", Category: "Video", Card: "見本カード", First: "2032-03-31", Every: 1, MonthsLater: 1, PaymentDay: 12, Yen: -445}
+		if name == "testNextIncrease" {
+			rule.ByMonth = map[time.Month]int64{time.April: -780}
+		}
 		rules := []consult.Series{rule}
 		if name == "testCombinedStop" || name == "testStopIncome" {
 			rules = append(rules, consult.Series{ID: "audio", Category: "Audio", First: "2032-03-28", Every: 1, Yen: -200})

@@ -53,27 +53,7 @@ func (s Snapshot) recurringQuery(q Query) (Selection, error) {
 	if err != nil {
 		return Selection{}, err
 	}
-	facts := map[string]Fact{}
-	for _, f := range s.Facts {
-		facts[f.ID] = f
-	}
-	type payment struct {
-		date               string
-		amount             int64
-		estimated, pending bool
-	}
-	covered := map[string][]payment{}
-	for _, bill := range s.Schedule.Bills {
-		due, estimated := bill.Payment, !bill.Confirmed
-		if f, ok := facts[s.linked["bill/"+bill.Card+"/"+bill.Payment[:7]]]; ok {
-			due, estimated = f.Date, f.Confidence != "confirmed"
-		}
-		for key, n := range bill.Included {
-			if n > 0 {
-				covered[key] = append(covered[key], payment{due, n, estimated, false})
-			}
-		}
-	}
+	paymentsFor := s.recurringPayments()
 	byRule := map[string][]Allocation{}
 	for _, l := range schedule.Lines {
 		if l.Yen >= 0 || q.Category != "" && l.Category != q.Category {
@@ -108,16 +88,7 @@ func (s Snapshot) recurringQuery(q Query) (Selection, error) {
 				if r.Card != "" {
 					expected = date(clamped(month(use).AddDate(0, r.MonthsLater, 0), r.PaymentDay))
 				}
-				payments := covered[l.Key]
-				if l.Remaining < 0 {
-					item := payment{l.Payment, -l.Remaining, true, l.Review}
-					if f, ok := facts[s.linked["series/"+l.Key]]; ok {
-						item.date = f.Date
-						item.estimated = f.Confidence != "confirmed"
-						item.pending = f.Confidence == "unknown"
-					}
-					payments = append(payments, item)
-				}
+				payments := paymentsFor(l)
 				for _, v := range payments {
 					if !v.pending && (expected >= p.Start && expected <= p.End) != (v.date >= p.Start && v.date <= p.End) {
 						shifted = true
@@ -208,4 +179,46 @@ func (c RecurringChange) Description() string {
 		}
 	}
 	return text + c.Missing
+}
+
+type recurringPayment struct {
+	date                         string
+	amount                       int64
+	estimated, pending, included bool
+}
+
+// カード請求の割当額と残りを別々に照合し、銀行明細と一致した場合はその日付を使う。
+func (s Snapshot) recurringPayments() func(Allocation) []recurringPayment {
+	facts := map[string]Fact{}
+	for _, f := range s.Facts {
+		facts[f.ID] = f
+	}
+	covered := map[string][]recurringPayment{}
+	for _, bill := range s.Schedule.Bills {
+		due, estimated := bill.Payment, !bill.Confirmed
+		pending, included := false, false
+		if f, ok := facts[s.linked["bill/"+bill.Card+"/"+bill.Payment[:7]]]; ok {
+			due, estimated = f.Date, f.Confidence != "confirmed"
+			pending, included = f.Confidence == "unknown", s.Evidence[f.ID].Included
+		}
+		for key, n := range bill.Included {
+			if n > 0 {
+				covered[key] = append(covered[key], recurringPayment{due, n, estimated, pending, included})
+			}
+		}
+	}
+	return func(l Allocation) []recurringPayment {
+		payments := covered[l.Key]
+		if l.Remaining < 0 {
+			item := recurringPayment{l.Payment, -l.Remaining, true, l.Review, false}
+			if f, ok := facts[s.linked["series/"+l.Key]]; ok {
+				item.date = f.Date
+				item.estimated = f.Confidence != "confirmed"
+				item.pending = f.Confidence == "unknown"
+				item.included = s.Evidence[f.ID].Included
+			}
+			payments = append(payments, item)
+		}
+		return payments
+	}
 }

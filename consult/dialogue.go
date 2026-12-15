@@ -63,12 +63,13 @@ type Proposal struct {
 }
 
 type Reply struct {
-	holdWait    *holdSelection
-	holdLocal   bool
-	holdDate    *HoldPreview
-	DelayIncome *TrialIncome `json:",omitempty"`
-	TrialIncome *TrialIncome `json:",omitempty"`
-	ServiceEnds []ServiceEnd `json:",omitempty"`
+	holdWait      *holdSelection
+	increaseLocal bool
+	holdLocal     bool
+	holdDate      *HoldPreview
+	DelayIncome   *TrialIncome `json:",omitempty"`
+	TrialIncome   *TrialIncome `json:",omitempty"`
+	ServiceEnds   []ServiceEnd `json:",omitempty"`
 
 	allocationChanges []Change
 	Reallocated       bool `json:",omitempty"`

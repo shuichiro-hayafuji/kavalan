@@ -95,7 +95,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if h, ok, e := s.holdQuestion(raw, holdDate); ok {
+		if inc, ok, e := s.increaseQuestion(raw, recurring); ok {
+			reply, err = inc, e
+		} else if h, ok, e := s.holdQuestion(raw, holdDate); ok {
 			reply, err = h, e
 		} else if amount, ok, e := s.followHoldAmount(raw, previous, holdWait, pending); ok {
 			reply, err = amount, e
@@ -174,6 +176,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 				item.Answer += "（指定費目のみ）"
 			}
 		}
+	}
+	if reply.increaseLocal {
+		item.Question = "継続支出の増額"
+		item.Answer = "アプリ内で確認"
 	}
 	if reply.holdLocal {
 		item.LocalHold = true

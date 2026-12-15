@@ -45,7 +45,7 @@ func (r *Reply) recurringChoices(s Snapshot) {
 	}
 	q := c.spans[0]
 	if q.Category != "" {
-		r.SpendingChoices = append(r.SpendingChoices, stopQuestion, "この期間でやめたら？")
+		r.SpendingChoices = append(r.SpendingChoices, "次の増額はいつ？", stopQuestion, "この期間でやめたら？")
 		r.SpendingChoices = append(r.SpendingChoices, "全費目で比較")
 	} else {
 		for _, name := range c.categories {

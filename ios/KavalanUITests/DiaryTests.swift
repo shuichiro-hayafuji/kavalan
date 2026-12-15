@@ -1041,6 +1041,20 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(next.waitForExistence(timeout: 10))
   }
 
+  @MainActor func testNextIncrease() throws {
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["次に増額する支出は？"], in: app)
+    for text in ["Video　2032-04-30", "通常445円 → 総額780円（+335円）", "2032-05-12に780円引落（見込み）"] {
+      let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+      XCTAssertTrue(answer.waitForExistence(timeout: 10), text)
+    }
+    reach(app.buttons["Videoの次の増額はいつ？"], in: app)
+    XCTAssertTrue(app.buttons["次に増額する支出は？"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testRecurringFollowup() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
