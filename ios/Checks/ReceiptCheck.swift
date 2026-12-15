@@ -350,6 +350,40 @@ struct ReceiptCheck {
       precondition(purchases.Purchases?.map(\.Amount) == unchanged.Purchases?.map(\.Amount))
       precondition(purchases.Budgets.map(\.Spent) == unchanged.Budgets.map(\.Spent))
     }
+    let original = current.Days.first(where: { $0.Date == "2032-04-04" })!.Meals.first(where: {
+      $0.ItemID == id
+    })!
+    let nextPath = "meals?date=2032-04-05"
+    let upcoming: MealWeek = try await API.request(nextPath)
+    precondition(upcoming.Start == "2032-04-05")
+    for (day, amount) in [
+      ("2032-04-02", "0.5"), ("2032-04-05", "0.501"), ("2032-04-05", "0"), ("2032-04-05", "0.0001"),
+    ] {
+      do {
+        _ = try MealRequest.correctServing(
+          current, id: original.ID, date: day, slot: "間食", amount: amount)
+        preconditionFailure("serving")
+      } catch is API.Issue {}
+    }
+    let move = try MealRequest.correctServing(
+      current, id: original.ID, date: "2032-04-05", slot: "間食", amount: "0.25")
+    precondition(move.Purchase == nil && move.Food.Lot == nil && move.Food.Meals.count == 1)
+    try await commit(move)
+    let source: MealWeek = try await API.request(path)
+    let destination: MealWeek = try await API.request(nextPath)
+    precondition(source.Kcal == current.Kcal - 150 && destination.Kcal == upcoming.Kcal + 75)
+    precondition(!source.Days.flatMap { $0.Meals }.contains { $0.ID == original.ID })
+    let moved = destination.Days[0].Meals.filter { $0.ID == original.ID }
+    precondition(
+      moved.count == 1 && moved[0].Slot == "間食" && moved[0].ItemID == id && moved[0].Units == 250)
+    precondition(destination.Remaining[id] == 250 && source.Remaining[id] == 250)
+    precondition(
+      destination.lot(for: id)?.PhotoID == photo
+        && destination.lot(for: id)?.PurchaseID == separate.id)
+    let kept: Basket = try await API.request("purchases")
+    precondition(kept.Purchases?.map(\.ID) == unchanged.Purchases?.map(\.ID))
+    precondition(kept.Purchases?.map(\.Amount) == unchanged.Purchases?.map(\.Amount))
+    precondition(kept.Budgets.map(\.Spent) == unchanged.Budgets.map(\.Spent))
     let (stored, response) = try await URLSession.shared.data(
       from: URL(string: API.endpoint + "?photo=" + photo)!)
     precondition((response as? HTTPURLResponse)?.statusCode == 200 && stored == image)

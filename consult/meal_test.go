@@ -372,3 +372,28 @@ func TestCorrectFoodLink(t *testing.T) {
 	mealCommit(t, b, change("", "lunch", false))
 	check("lunch")
 }
+
+func TestMoveServingIntoSkippedSlot(t *testing.T) {
+	b := openTest(t, privateDir(t), privateDir(t))
+	in := lunch("")
+	in.Food.Meals = append(in.Food.Meals, Meal{"skip", "", "2032-02-16", "昼", 0, true})
+	mealCommit(t, b, in)
+	before := b.Snapshot()
+	move := in.Food.Meals[0]
+	move.Date = "2032-02-16"
+	move.Slot = "昼"
+	move.Units = 750
+	change := Intake{Version: before.Version, Food: &FoodChange{Meals: []Meal{move}}}
+	if _, err := b.ReviewFacts(change); !errors.Is(err, ErrCandidate) || !reflect.DeepEqual(before, b.Snapshot()) {
+		t.Fatal("skipped slot", err)
+	}
+	change.Food.Meals[0].Slot = "間食"
+	mealCommit(t, b, change)
+	after := b.Snapshot()
+	if !reflect.DeepEqual(before.Purchases, after.Purchases) || !reflect.DeepEqual(before.Facts, after.Facts) || !reflect.DeepEqual(before.Food.Lots, after.Food.Lots) {
+		t.Fatal("purchase changed")
+	}
+	if len(after.Food.Meals) != 2 || after.Food.Meals[0] != change.Food.Meals[0] || after.Food.Meals[1] != before.Food.Meals[1] {
+		t.Fatal("other serving changed")
+	}
+}

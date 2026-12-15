@@ -32,9 +32,13 @@ struct MealScreen: View {
   @State private var pending: Confirmation?
   @State private var viewing: URL?
   @State private var saved = false
+  @State private var serving: Serving?
+  @State private var revisedDate = Date()
+  @State private var revisedSlot = ""
+  @State private var revisedAmount = ""
   @State private var correcting: FoodItem?
   @State private var revisedEnergy = ""
-  @State private var energyNotice = ""
+  @State private var correctionNotice = ""
   @State private var linked: FoodLot?
 
   init(route: MealRoute) {
@@ -46,6 +50,8 @@ struct MealScreen: View {
       Form {
         if let review, let request {
           confirmation(request, review)
+        } else if let serving, let week {
+          servingEditor(serving, week)
         } else if let correcting {
           Section(correcting.Name + " ・ 1" + correcting.Unit + "あたり") {
             TextField("概算kcal", text: $revisedEnergy).keyboardType(.numberPad)
@@ -57,7 +63,7 @@ struct MealScreen: View {
             }
           }
         } else if let week, let basket {
-          if !energyNotice.isEmpty { Text(energyNotice) }
+          if !correctionNotice.isEmpty { Text(correctionNotice) }
           if route.photo.isEmpty {
             summary(week)
           } else {
@@ -125,6 +131,30 @@ struct MealScreen: View {
         }
     }
   }
+  @ViewBuilder private func servingEditor(_ original: Serving, _ week: MealWeek) -> some View {
+    if let lot = week.lot(for: original.ItemID),
+      let item = lot.Items.first(where: { $0.ID == original.ItemID })
+    {
+      Section(item.Name + " ・ 購入日 " + lot.Bought) {
+        DatePicker("食べた日", selection: $revisedDate, displayedComponents: .date)
+        Picker("区分", selection: $revisedSlot) {
+          ForEach(["朝", "昼", "夜", "間食"], id: \.self) { Text($0) }
+        }.pickerStyle(.segmented)
+        LabeledContent("食べた量（" + item.Unit + "）") {
+          TextField("食べた量", text: $revisedAmount).keyboardType(.decimalPad)
+            .multilineTextAlignment(.trailing).focused($activeField, equals: .correction)
+            .accessibilityIdentifier("revisedAmount")
+        }
+        let limit = original.Units + (week.Remaining[item.ID] ?? 0)
+        Text("元の量を含めて" + String(Double(limit) / 1000) + item.Unit + "まで入力できます。").font(.footnote)
+        Button("訂正をやめる") {
+          serving = nil
+          warning = ""
+        }
+      }
+    }
+  }
+
   @ViewBuilder func summary(_ week: MealWeek) -> some View {
     if let day = week.Days.first(where: { $0.Date == stamp(saved ? draft.eaten : route.date) }) {
       Section(day.Date) {
@@ -150,9 +180,17 @@ struct MealScreen: View {
                   + (item.Kcal.map { String(($0 * meal.Units + 500) / 1000) + " kcal（概算）" } ?? "未確認")
               ).font(.footnote)
               if !saved {
+                Button("日付・区分・量を訂正") {
+                  warning = ""
+                  correctionNotice = ""
+                  revisedDate = route.date
+                  revisedSlot = meal.Slot
+                  revisedAmount = String(Double(meal.Units) / 1000)
+                  serving = meal
+                }.buttonStyle(.borderless)
                 Button(item.Kcal == nil ? "概算kcalを入力" : "概算kcalを訂正") {
                   warning = ""
-                  energyNotice = ""
+                  correctionNotice = ""
                   revisedEnergy = item.Kcal.map(String.init) ?? ""
                   correcting = item
                 }.buttonStyle(.borderless)
@@ -371,8 +409,22 @@ struct MealScreen: View {
       }
     }
   }
+  private func servingLabel(_ meal: Serving, _ item: FoodItem) -> String {
+    let amount = String(Double(meal.Units) / 1000) + item.Unit
+    let kcal = item.Kcal.map { String(($0 * meal.Units + 500) / 1000) + " kcal（概算）" } ?? "未確認"
+    return meal.Date + " " + meal.Slot + " " + amount + " " + kcal
+  }
+
   @ViewBuilder func confirmation(_ request: MealRequest, _ review: MealReview) -> some View {
-    if let correcting, let lot = request.Food.Lot,
+    if let serving, let revised = request.Food.Meals.first,
+      let item = week?.lot(for: serving.ItemID)?.Items.first(where: { $0.ID == serving.ItemID })
+    {
+      Section(item.Name) {
+        Text("変更前　" + servingLabel(serving, item))
+        Text("変更後　" + servingLabel(revised, item))
+        Text("この食事だけを訂正します。購入日、支払額、写真は変わりません。")
+      }
+    } else if let correcting, let lot = request.Food.Lot,
       let updated = lot.Items.first(where: { $0.ID == correcting.ID })
     {
       Section(updated.Name + " ・ 1" + updated.Unit + "あたり") {
@@ -518,13 +570,15 @@ struct MealScreen: View {
         pending = token
         let _: Ack = try await API.request("facts/confirm", body: JSONEncoder().encode(token))
         let linkChange = request?.Food.Link
+        let revised = serving == nil ? nil : request?.Food.Meals.first
+        serving = nil
         pending = nil
         self.review = nil
         request = nil
-        energyNotice = ""
-        let energyChanged = correcting != nil
+        correctionNotice = ""
+        let edited = correcting != nil || revised != nil
         correcting = nil
-        saved = !energyChanged
+        saved = !edited
         note = "記録を保存しました。"
         if let linkChange {
           note = linkChange.Unlink ? "関連付けを解除しました。購入と食事は残っています。" : "購入に関連付けました。支出の追加はありません。"
@@ -532,12 +586,16 @@ struct MealScreen: View {
         }
         do {
           self.week = try await API.request(
-            "meals?date=" + stamp(energyChanged ? route.date : draft.eaten))
-          if linkChange != nil || energyChanged {
+            "meals?date=" + stamp(edited ? route.date : draft.eaten))
+          if linkChange != nil || edited {
             let refreshed: Basket = try await API.request("purchases")
             guard self.week?.Version == refreshed.Version else { throw API.Issue("記録が更新されました。") }
             self.basket = refreshed
-            if energyChanged { energyNotice = "概算kcalを更新しました。" }
+            if let revised {
+              correctionNotice = revised.Date + "の" + revised.Slot + "に食事を訂正しました。"
+            } else if edited {
+              correctionNotice = "概算kcalを更新しました。"
+            }
             self.linked = self.week?.Lots?.first {
               !$0.PhotoID.isEmpty && $0.PhotoID == route.photo
             }
@@ -549,7 +607,10 @@ struct MealScreen: View {
         return
       }
       var payload: MealRequest
-      if let correcting {
+      if let serving {
+        payload = try MealRequest.correctServing(
+          week, id: serving.ID, date: stamp(revisedDate), slot: revisedSlot, amount: revisedAmount)
+      } else if let correcting {
         payload = try MealRequest.correctEnergy(week, itemID: correcting.ID, text: revisedEnergy)
       } else {
         payload = try link ?? request ?? draft.build(week, basket)

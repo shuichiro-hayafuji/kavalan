@@ -112,6 +112,38 @@ struct MealRequest: Encodable {
     let Lot: FoodLot?
     let Meals: [Serving]
   }
+  static func correctServing(
+    _ week: MealWeek, id: String, date: String, slot: String,
+    amount: String
+  ) throws -> MealRequest {
+    guard let old = week.Days.flatMap({ $0.Meals }).first(where: { $0.ID == id }),
+      !old.Skipped, let lot = week.lot(for: old.ItemID),
+      let left = week.Remaining[old.ItemID]
+    else {
+      throw API.Issue("訂正する食事を確認できません。")
+    }
+    guard date >= lot.Bought else {
+      throw API.Issue("食べた日は購入日（" + lot.Bought + "）以降を選んでください。")
+    }
+    guard ["朝", "昼", "夜", "間食"].contains(slot),
+      week.Days.first(where: { $0.Date == date })?.Meals.contains(where: {
+        $0.Slot == slot && $0.Skipped
+      }) != true
+    else {
+      throw API.Issue("食事の区分と「食べなかった」の記録を確認してください。")
+    }
+    guard let n = FoodDraft.amount(amount), n > 0, n <= left + old.Units else {
+      throw API.Issue("今回の量は0より大きく、元の量と残量の合計以下で入力してください。")
+    }
+    guard date != old.Date || slot != old.Slot || n != old.Units else {
+      throw API.Issue("変更がありません。")
+    }
+    let updated = Serving(
+      ID: id, ItemID: old.ItemID, Date: date, Slot: slot, Units: n, Skipped: false)
+    return MealRequest(
+      Version: week.Version, Food: Change(Lot: nil, Meals: [updated]), Purchase: nil)
+  }
+
   static func correctEnergy(_ week: MealWeek, itemID: String, text: String) throws -> MealRequest {
     guard let lot = week.lot(for: itemID),
       let index = lot.Items.firstIndex(where: { $0.ID == itemID })

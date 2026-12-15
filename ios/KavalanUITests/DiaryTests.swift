@@ -121,6 +121,19 @@ final class DiaryTests: XCTestCase {
     open.tap()
     XCTAssertTrue(app.buttons["概算kcalを訂正"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.staticTexts["1.0個　241 kcal（概算）"].exists)
+    app.buttons["日付・区分・量を訂正"].tap()
+    app.segmentedControls.buttons["間食"].tap()
+    let amount = app.textFields["revisedAmount"]
+    amount.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+    amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + "0.5")
+    app.buttons["入力完了"].tap()
+    app.buttons["反映結果を確認"].tap()
+    let after = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "間食 0.5個 121 kcal")).firstMatch
+    XCTAssertTrue(after.waitForExistence(timeout: 6))
+    save.tap()
+    XCTAssertTrue(app.staticTexts["間食 ・ demo"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.staticTexts["昼 ・ demo"].exists)
+    XCTAssertTrue(app.staticTexts["0.5個　121 kcal（概算）"].exists)
   }
 
   @MainActor func testWeeklyGoal() throws {
