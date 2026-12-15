@@ -227,13 +227,18 @@ func main() {
 	var book *consult.Book
 	var e error
 	primary, backup := os.Getenv("KAVALAN_DEMO_PRIMARY"), os.Getenv("KAVALAN_DEMO_BACKUP")
-	if primary == "" && backup == "" {
+	witness := os.Getenv("KAVALAN_DEMO_WITNESS")
+	if primary == "" && backup == "" && witness == "" {
 		book, e = consult.NewBook(sample())
 	} else {
 		if primary == "" || backup == "" {
 			log.Fatal("主系と復元用の両方の保存先を設定してください")
 		}
-		book, e = consult.OpenLocalBook(primary, backup, sample())
+		if witness != "" {
+			book, e = consult.OpenWitnessedBook(primary, backup, witness, sample())
+		} else {
+			book, e = consult.OpenLocalBook(primary, backup, sample())
+		}
 		if e != nil {
 			log.Fatal("家計の復元に失敗しました。保存先と記録を確認してください")
 		}

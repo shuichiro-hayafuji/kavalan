@@ -15,6 +15,7 @@ import (
 // 1利用者・1書込プロセスを前提とする。保存するのは本人が確定した版だけ。
 type journal struct {
 	primary, backup string
+	witness         string
 	sequence        int
 	previous        string
 	interrupted     bool
@@ -59,12 +60,34 @@ func put(dir string, seq int, data []byte) error {
 	if err = os.Link(f.Name(), filepath.Join(dir, fileName(seq))); err != nil {
 		return err
 	}
+	return syncJournalDir(dir)
+}
+
+func syncJournalDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
 	return d.Sync()
+}
+
+// 保存先が途中で空のディレクトリに置き換わっても、連番を飛ばして成功にしない。
+func (j *journal) tailMatches() bool {
+	if !matchesWitness(j.witness, j.sequence, j.previous) {
+		return false
+	}
+	for _, dir := range []string{j.primary, j.backup} {
+		sealed, err := os.ReadFile(filepath.Join(dir, fileName(j.sequence)))
+		if err != nil {
+			return false
+		}
+		hash, data, ok := bytes.Cut(sealed, []byte("\n"))
+		if !ok || string(hash) != j.previous || sum(data) != j.previous {
+			return false
+		}
+	}
+	return true
 }
 
 func (j *journal) save(e entry) error {
@@ -75,6 +98,13 @@ func (j *journal) save(e entry) error {
 		return ErrRecovery
 	}
 	e.Format = 1
+	if j.witness != "" {
+		e.Format = 2
+		if j.sequence > 0 && !j.tailMatches() {
+			j.interrupted = true
+			return ErrRecovery
+		}
+	}
 	e.Sequence = j.sequence + 1
 	e.Previous = j.previous
 	e.Decisions = e.State.decisions
@@ -91,6 +121,10 @@ func (j *journal) save(e entry) error {
 			j.interrupted = true
 			return ErrRecovery
 		}
+	}
+	if j.witness != "" && put(j.witness, e.Sequence, []byte(digest)) != nil {
+		j.interrupted = true
+		return ErrRecovery
 	}
 	j.sequence = e.Sequence
 	j.previous = digest
@@ -181,6 +215,24 @@ func (b *Book) replay(e entry) error {
 // OpenLocalBook は独立した2つの空ディレクトリで開始するか、保存済みの家計を開く。
 // 主系を新しい空ディレクトリにすれば、復元用の全記録を検証して再構築する。
 func OpenLocalBook(primary, backup string, initial Snapshot) (*Book, error) {
+	return openLocalBook(primary, backup, "", initial)
+}
+
+// OpenWitnessedBook は独立した照合先への同期後に限り保存成功を返す。
+// 旧形式の記録と混在させず、照合先の設定漏れで保護が外れるのを防ぐ。
+func OpenWitnessedBook(primary, backup, witness string, initial Snapshot) (*Book, error) {
+	if witness == "" {
+		return nil, ErrRecovery
+	}
+	return openLocalBook(primary, backup, witness, initial)
+}
+
+func matchesWitness(dir string, seq int, digest string) bool {
+	data, err := os.ReadFile(filepath.Join(dir, fileName(seq)))
+	return err == nil && string(data) == digest
+}
+
+func openLocalBook(primary, backup, witness string, initial Snapshot) (*Book, error) {
 	a, err := os.Lstat(primary)
 	if err != nil {
 		return nil, err
@@ -200,8 +252,19 @@ func OpenLocalBook(primary, backup string, initial Snapshot) (*Book, error) {
 	if err != nil || n > total {
 		return nil, ErrRecovery
 	}
-	j := &journal{primary: primary, backup: backup}
+	j := &journal{primary: primary, backup: backup, witness: witness}
+	if witness != "" {
+		w, err := os.Lstat(witness)
+		if err != nil || !w.IsDir() || w.Mode().Perm()&0077 != 0 || os.SameFile(a, w) || os.SameFile(z, w) {
+			return nil, ErrRecovery
+		}
+	}
 	if total == 0 {
+		if witness != "" {
+			if count, err := records(witness); err != nil || count != 0 {
+				return nil, ErrRecovery
+			}
+		}
 		b, err := NewBook(initial)
 		if err != nil {
 			return nil, err
@@ -212,12 +275,38 @@ func OpenLocalBook(primary, backup string, initial Snapshot) (*Book, error) {
 		b.journal = j
 		return b, nil
 	}
-	return replayJournal(j, n, total)
+	b, err := replayJournal(j, n, total)
+	if err != nil {
+		return nil, err
+	}
+	if witness != "" {
+		// 前回の同期失敗後に名前だけ見えている場合も、再送への成功応答前に同期する。
+		for _, dir := range []string{backup, primary, witness} {
+			if syncJournalDir(dir) != nil {
+				return nil, ErrRecovery
+			}
+		}
+	}
+	return b, nil
 }
 
 // 主系の指定がなければ復元用の内容を読み取るだけで、ファイルを作成しない。
 func replayJournal(j *journal, n, total int) (*Book, error) {
 	b := &Book{journal: j, threads: map[string]*Thread{}, completed: map[string]receipt{}, imports: map[string]importReceipt{}}
+	var witnessed, format int
+	if j.witness != "" {
+		count, err := records(j.witness)
+		// 失敗後は書き込みを止めるため、途中で止まった操作は末尾の1件だけ。
+		if err != nil || count > total || total-count > 1 {
+			return nil, ErrRecovery
+		}
+		// 照合先にない末尾を補うには、前回の保存分までの主系が必要。
+		if count != total && (j.primary == "" || n < count) {
+			return nil, ErrRecovery
+		}
+		witnessed = count
+	}
+	var missing []string
 	for i := 1; i <= total; i++ {
 		sealed, err := os.ReadFile(filepath.Join(j.backup, fileName(i)))
 		if err != nil {
@@ -225,7 +314,19 @@ func replayJournal(j *journal, n, total int) (*Book, error) {
 		}
 		hash, data, found := bytes.Cut(sealed, []byte("\n"))
 		var e entry
-		if !found || sum(data) != string(hash) || json.Unmarshal(data, &e) != nil || e.Format != 1 || e.Sequence != i || e.Previous != j.previous || b.replay(e) != nil {
+		if !found || sum(data) != string(hash) || json.Unmarshal(data, &e) != nil || e.Sequence != i || e.Previous != j.previous {
+			return nil, ErrRecovery
+		}
+		if i == 1 {
+			format = e.Format
+			if format != 1 && format != 2 {
+				return nil, ErrRecovery
+			}
+			if (j.primary != "" || j.witness != "") && (format == 2) != (j.witness != "") {
+				return nil, ErrRecovery
+			}
+		}
+		if e.Format != format || (i <= witnessed && !matchesWitness(j.witness, i, string(hash))) || b.replay(e) != nil {
 			return nil, ErrRecovery
 		}
 		if i <= n {
@@ -233,11 +334,24 @@ func replayJournal(j *journal, n, total int) (*Book, error) {
 			if err != nil || !bytes.Equal(existing, sealed) {
 				return nil, ErrRecovery
 			}
-		} else if j.primary != "" && put(j.primary, i, sealed) != nil {
-			return nil, ErrRecovery
+		} else if j.primary != "" {
+			missing = append(missing, sum(sealed))
 		}
 		j.previous = string(hash)
 		j.sequence = i
+	}
+	// 末尾を含む全件の検証が済むまで主系を変更しない。
+	for k, want := range missing {
+		seq := n + k + 1
+		sealed, err := os.ReadFile(filepath.Join(j.backup, fileName(seq)))
+		if err != nil || sum(sealed) != want || put(j.primary, seq, sealed) != nil {
+			return nil, ErrRecovery
+		}
+	}
+	if j.primary != "" && j.witness != "" && witnessed < total {
+		if err := put(j.witness, total, []byte(j.previous)); err != nil {
+			return nil, ErrRecovery
+		}
 	}
 	return b, nil
 }

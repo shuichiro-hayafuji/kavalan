@@ -109,3 +109,38 @@ func RestoreCheckpoint(target, backup string, want RecoveryPoint) error {
 	}
 	return nil
 }
+
+// RestoreWitnessed は全件の照合情報がそろったバックアップだけを空の主系へ復元する。
+// 書き込み途中の1件を補完するのは元の環境での再起動時に限る。
+func RestoreWitnessed(target, backup, witness string) (RecoveryPoint, error) {
+	files, err := os.ReadDir(target)
+	if err != nil || len(files) != 0 || witness == "" {
+		return RecoveryPoint{}, ErrRecovery
+	}
+	total, err := records(backup)
+	if err != nil || total == 0 {
+		return RecoveryPoint{}, ErrRecovery
+	}
+	for _, dir := range []string{backup, witness} {
+		info, e := os.Lstat(dir)
+		if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+			return RecoveryPoint{}, ErrRecovery
+		}
+	}
+	b, err := replayJournal(&journal{backup: backup, witness: witness}, 0, total)
+	if err != nil {
+		return RecoveryPoint{}, ErrRecovery
+	}
+	want, err := b.recoveryPoint()
+	if err != nil {
+		return RecoveryPoint{}, ErrRecovery
+	}
+	if _, err := OpenWitnessedBook(target, backup, witness, Snapshot{}); err != nil {
+		return RecoveryPoint{}, ErrRecovery
+	}
+	actual, err := LocalCheckpoint(target, backup)
+	if err != nil || actual != want {
+		return RecoveryPoint{}, ErrRecovery
+	}
+	return actual, nil
+}

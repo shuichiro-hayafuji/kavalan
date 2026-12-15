@@ -12,6 +12,13 @@ import (
 )
 
 func run(args []string, in io.Reader, out io.Writer) error {
+	if len(args) == 4 && args[0] == "restore-auto" {
+		point, err := consult.RestoreWitnessed(args[1], args[2], args[3])
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(point)
+	}
 	if len(args) != 3 {
 		return consult.ErrRecovery
 	}
@@ -47,6 +54,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "照合または復元に失敗しました。記録と照合情報を確認してください。")
 		fmt.Fprintln(os.Stderr, "recovery checkpoint PRIMARY BACKUP")
 		fmt.Fprintln(os.Stderr, "recovery restore EMPTY_TARGET BACKUP < point.json")
+		fmt.Fprintln(os.Stderr, "recovery restore-auto EMPTY_TARGET BACKUP WITNESS")
 		os.Exit(1)
 	}
 }

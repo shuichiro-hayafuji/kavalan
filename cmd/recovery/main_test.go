@@ -58,6 +58,29 @@ func TestRecoveryCLI(t *testing.T) {
 		}
 		return out
 	}
+	t.Run("automatic", func(t *testing.T) {
+		p, z, w, dest := dir(), dir(), dir(), dir()
+		auto, e := consult.OpenWitnessedBook(p, z, w, initial)
+		if e != nil {
+			t.Fatal(e)
+		}
+		photo := consult.DayChange{OperationID: "receipt", Date: date, Photo: buf.Bytes()}
+		if _, e := auto.SaveDay(photo); e != nil {
+			t.Fatal(e)
+		}
+		expected := execute(nil, "checkpoint", p, z)
+		got := execute(nil, "restore-auto", dest, z, w)
+		if !bytes.Equal(got, expected) {
+			t.Fatal("automated restore mismatch")
+		}
+		rebuilt, e := consult.OpenWitnessedBook(dest, z, w, consult.Snapshot{})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if rev, e := rebuilt.SaveDay(photo); e != nil || rev != 1 {
+			t.Fatal("retry", e)
+		}
+	})
 	expected := execute(nil, "checkpoint", primary, backup)
 	var point consult.RecoveryPoint
 	if json.Unmarshal(expected, &point) != nil || point.DayRevision != 3 || point.Records != 4 || point.Photos != 1 || point.Weights != 1 {
