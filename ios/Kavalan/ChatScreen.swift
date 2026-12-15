@@ -189,6 +189,8 @@ struct ChatScreen: View {
       ForEach(plans.indices, id: \.self) { i in
         let key = lineID.uuidString + "-" + String(i)
         let result = distinct[key] ?? plans[i]
+        let shifted = result.BudgetPreview == true && !(result.Moves ?? []).isEmpty
+        let after = shifted ? "変更案・カード振替後" : "変更案"
         if current && cash?.Version == result.Version {
           TrialCheck(plan: result) { distinct[key] = $0 }.disabled(!enabled)
         }
@@ -199,13 +201,13 @@ struct ChatScreen: View {
         }
         if !result.AvailableFrom.isEmpty && result.TrialNet == nil && result.HeldTrial == nil {
           GroupBox("最短入金日　" + result.AvailableFrom) {
-            split(result.Current, "現行予算")
+            split(result.Current, shifted ? "変更案・カード振替前" : "現行予算")
             if result.BudgetPreview == true || result.ExcludeEstimatedIncome {
-              split(result.Proposed, result.BudgetPreview == true ? "変更案" : "見込み入金を除外")
+              split(result.Proposed, result.BudgetPreview == true ? after : "見込み入金を除外")
             }
           }
         }
-        funding(result.Current, "現在の予算")
+        funding(result.Current, shifted ? "変更案・カード振替前" : "現在の予算")
         if result.BudgetPreview == true || result.TrialNet != nil || result.cardSummary != nil
           || result.ExcludeEstimatedIncome
           || !(result.Delays ?? []).isEmpty
@@ -227,7 +229,7 @@ struct ChatScreen: View {
           ForEach(moves, id: \.BudgetID) { m in
             Text(m.Payment + " 引落　" + yen(m.Amount) + " ＋ 手数料" + yen(m.Fee))
           }
-          funding(result.Proposed, result.BudgetPreview == true ? "変更案" : "変更後")
+          funding(result.Proposed, result.BudgetPreview == true ? after : "変更後")
         }
       }
     }

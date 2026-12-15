@@ -160,7 +160,9 @@ export function FundingCard({
   }
   const a = data.Current,
     b = data.Proposed;
-  const changed = data.BudgetPreview ? "変更案" : "変更後";
+  const shifted = data.BudgetPreview && !!data.Moves?.length;
+  const original = shifted ? "振替前" : "現行";
+  const changed = shifted ? "振替後" : data.BudgetPreview ? "変更案" : "変更後";
   const compare =
     data.BudgetPreview ||
     !!data.TrialNet ||
@@ -172,7 +174,7 @@ export function FundingCard({
     <>
       <article>
         <h2>
-          {data.BudgetPreview
+          {shifted ? "変更案でカード払いに回す前後の必要手取り" : data.BudgetPreview
             ? "現行予算と変更案の必要手取り"
             : "追加で必要な手取り"}
         </h2>
@@ -256,7 +258,7 @@ export function FundingCard({
           <thead>
             <tr>
               <th>対象</th>
-              <th>現行</th>
+              <th>{original}</th>
               {compare && <th>{changed}</th>}
             </tr>
           </thead>
@@ -305,7 +307,7 @@ export function FundingCard({
           </p>
         ))}
       </article>
-      <Schedule plan={a} title="現行" />
+      <Schedule plan={a} title={original} />
       {compare && <Schedule plan={b} title={changed} />}
       <article>
         <h2>期間ごとの見通し</h2>
@@ -336,7 +338,7 @@ export function FundingCard({
                 <thead>
                   <tr>
                     <th>項目</th>
-                    <th>現行</th>
+                    <th>{original}</th>
                     {compare && <th>{changed}</th>}
                   </tr>
                 </thead>
