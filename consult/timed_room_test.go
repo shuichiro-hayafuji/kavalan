@@ -52,7 +52,7 @@ func TestTimedDraftRoom(t *testing.T) {
 		}
 		initial := ask("食費を変更", model)
 		delayed := ask("4月17日の給与を5月10日に延期", nil)
-		if len(delayed.DraftChoices) != 2 || !reflect.DeepEqual(initial.Proposals, delayed.Proposals) {
+		if len(delayed.DraftChoices) != 3 || !strings.Contains(strings.Join(delayed.DraftChoices, " "), "食費の日額は？") || !reflect.DeepEqual(initial.Proposals, delayed.Proposals) {
 			t.Fatal(delayed.Text)
 		}
 		ask("5月12日の賞与を除外", nil)

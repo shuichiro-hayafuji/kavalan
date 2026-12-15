@@ -167,7 +167,7 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	r.Proposals = []Proposal{p}
 	r.Sources = []Source{source("最新の家計で再試算", sourcePeriod(s.since(), s.End), "本人が選んだ予算額を維持。変更された入出金は外部AIに送信していません。")}
 	s.checkChatBudgets(&r)
-	r.draftChoices()
+	r.draftChoices(s)
 	id, e := identifier()
 	if e != nil {
 		return refreshedProposal{}, e

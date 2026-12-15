@@ -115,7 +115,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	s.checkChatBudgets(&reply)
 	reply.spendingChoices(s)
 	reply.recurringChoices(s)
-	reply.draftChoices()
+	reply.draftChoices(s)
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
 	// 端末内の候補から選んだサービス名は、次のモデル呼び出しの履歴に含めない。
 	if reply.LocalPreview && len(reply.recurring.spans) > 0 {

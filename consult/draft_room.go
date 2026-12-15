@@ -13,9 +13,20 @@ func draftAvailable(p *fundingSelection) bool {
 	return p == nil || len(p.delays) == 0 && p.trial == nil && p.shift == nil && !p.waitingDate
 }
 
-func (r *Reply) draftChoices() {
+func (r *Reply) draftChoices(s Snapshot) {
 	if len(r.Proposals) == 1 && r.pendingFunding.timedRoom() && len(r.Funding) == 1 && len(r.Proposals[0].Result.Differences) > 0 && r.Proposals[0].Result.Differences[0].New == nil {
 		r.DraftChoices = append(r.DraftChoices, "この案で交際費の上限は？", "この案で日用品の上限は？")
+		for _, b := range s.Budgets {
+			if b.Category != "食費" || b.Mode != "daily" || b.Start > s.End || b.End < s.since() {
+				continue
+			}
+			for _, d := range r.Proposals[0].Result.Differences {
+				if b.Start <= d.End && d.Start <= b.End {
+					r.DraftChoices = append(r.DraftChoices, "この案で食費の日額は？")
+					return
+				}
+			}
+		}
 		return
 	}
 	if len(r.Proposals) != 1 || (!draftAvailable(r.pendingFunding) && !r.pendingFunding.timedRoom()) {
@@ -28,7 +39,7 @@ func (r *Reply) draftChoices() {
 		}
 	}
 	for _, d := range rows {
-		if d.Category != "交際費" && d.Category != "日用品" {
+		if d.Category != "交際費" && d.Category != "日用品" && !(d.Category == "食費" && d.New.Mode != "dated") {
 			continue
 		}
 		name := d.Category
@@ -38,7 +49,11 @@ func (r *Reply) draftChoices() {
 				break
 			}
 		}
-		r.DraftChoices = append(r.DraftChoices, "この案で"+name+"の上限は？")
+		suffix := "の上限は？"
+		if d.Category == "食費" {
+			suffix = "の日額は？"
+		}
+		r.DraftChoices = append(r.DraftChoices, "この案で"+name+suffix)
 	}
 }
 
@@ -65,11 +80,12 @@ func (s Snapshot) askDraftRoom(question string, previous []string, wait *newClar
 			return r, true, e
 		}
 	}
-	m := draftQuestion.FindStringSubmatch(input)
-	if m == nil {
+	q, ok := draftTarget(input)
+	if !ok {
 		return Reply{}, false, nil
 	}
-	r, e := s.draftRoom(rows, DraftRoomRequest{s.Version, m[2], m[1]}, p, keepFoodPrefix.MatchString(raw) || wait != nil && wait.keepFood)
+	q.Version = s.Version
+	r, e := s.draftRoom(rows, q, p, keepFoodPrefix.MatchString(raw) || wait != nil && wait.keepFood)
 	return r, true, e
 }
 
@@ -131,8 +147,8 @@ func (s Snapshot) draftRoom(rows []Difference, q DraftRoomRequest, p *fundingSel
 		r.Text += "固定した予算は" + strings.Join(fixed, "、") + "です。費目ごとの上限は合算できません。"
 	}
 	r.Sources = []Source{source("未保存の予算案", d.Category+" ・ "+sourcePeriod(d.Start, d.End), "ほかの費目と登録済みの入出金を維持し、"+room.Through+"までの日末残高を確認。")}
-	if keep && d.Category == "食費" {
-		r.Text += "食費を維持するため変更案は作りません。"
+	if d.Category == "食費" {
+		r.describeFood(trial, true, rows)
 		return r, nil
 	}
 	if d.New.Mode == "rate" {

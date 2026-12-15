@@ -27,7 +27,7 @@ func TestDraftRoomBoundary(t *testing.T) {
 		return r
 	}
 	first := ask("3費目", budgetGroup)
-	if len(first.DraftChoices) != 2 {
+	if len(first.DraftChoices) != 3 || !strings.Contains(strings.Join(first.DraftChoices, " "), "食費の日額は？") {
 		t.Fatal(first.DraftChoices)
 	}
 	r := ask("食費を維持して、この案で交際費の上限は？", nil)

@@ -39,7 +39,7 @@ func (p *fundingSelection) roomChoices() []string {
 }
 
 func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundingSelection, keep bool) (Reply, error) {
-	if q.Category != "交際費" && q.Category != "日用品" {
+	if q.Category != "交際費" && q.Category != "日用品" && q.Category != "食費" {
 		return Reply{}, ErrChange
 	}
 	if q.Version != s.Version {
@@ -130,6 +130,10 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 		r.Sources = append(r.Sources, source("見込み入金の試算", change.Original, change.Category+" → "+end))
 	}
 	r.Sources = append(r.Sources, source("未保存の予算案", b.Category+" ・ "+sourcePeriod(b.Start, b.End), "指定した入出金条件で"+s.End+"までの日末残高を確認。入金予定と予算は未変更。"))
+	if b.Category == "食費" {
+		r.describeFood(trial, fresh, rows)
+		return r, nil
+	}
 	if room.Reserved > 0 {
 		r.Text += fmt.Sprintf("カード払いに回す%d円は残額から除きました。", room.Reserved)
 	}
@@ -218,9 +222,5 @@ func timedQuestion(raw string, previous []string, p *fundingSelection) (DraftRoo
 	if !p.timedRoom() || len(p.roomHistory(previous)) == 0 {
 		return DraftRoomRequest{}, false
 	}
-	m := draftQuestion.FindStringSubmatch(keepFoodPrefix.ReplaceAllString(strings.TrimSpace(raw), ""))
-	if m == nil {
-		return DraftRoomRequest{}, false
-	}
-	return DraftRoomRequest{Category: m[2], Start: m[1]}, true
+	return draftTarget(keepFoodPrefix.ReplaceAllString(strings.TrimSpace(raw), ""))
 }
