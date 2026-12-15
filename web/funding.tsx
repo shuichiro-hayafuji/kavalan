@@ -39,6 +39,7 @@ type Plan = {
   BeforeAvailable: number;
 };
 export type Funding = {
+  TrialNet?: number;
   SeparatePendingCards: boolean;
   PendingCount: number;
   PendingAmount: number;
@@ -96,6 +97,7 @@ export function FundingCard({ data }: { data: Funding }) {
   const a = data.Current,
     b = data.Proposed;
   const compare =
+    !!data.TrialNet ||
     data.SeparatePendingCards ||
     data.ExcludeEstimatedIncome ||
     !!data.Moves?.length ||
@@ -104,6 +106,12 @@ export function FundingCard({ data }: { data: Funding }) {
     <>
       <article>
         <h2>追加で必要な手取り</h2>
+        {data.TrialNet != null && (
+          <p>
+            {calendarDate(data.AvailableFrom)}に副業手取り {yen(data.TrialNet)}
+            を一度だけ受け取る仮定です。入金は登録していません。
+          </p>
+        )}
         {data.SeparatePendingCards && (
           <p>
             {data.PendingCount > 0
@@ -262,6 +270,7 @@ export function FundingEditor({
   };
   const [moves, setMoves] = useState<Move[]>([]);
   const [available, setAvailable] = useState("");
+  const [trial, setTrial] = useState("");
   const [result, setResult] = useState<Funding>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -282,6 +291,19 @@ export function FundingEditor({
   async function calculate() {
     if (busy) return;
     setError("");
+    if (
+      trial !== "" &&
+      (!/^[0-9]+$/.test(trial) ||
+        Number(trial) < 1 ||
+        Number(trial) > 999999999 ||
+        available < start ||
+        available > end)
+    ) {
+      setError(
+        "予測期間内の入金日と、1〜999,999,999円の手取り額を指定してください。",
+      );
+      return;
+    }
     for (const d of excludeAll ? [] : delays) {
       const f = incomes.find((f) => f.ID === d.FactID);
       if (!f || (!d.Exclude && (d.Date <= f.Date || d.Date > end))) {
@@ -312,6 +334,7 @@ export function FundingEditor({
       const r = await post<Funding>("consult/funding", {
         Version: version,
         AvailableFrom: available,
+        TrialNet: trial ? Number(trial) : undefined,
         Moves: moves,
         Delays: excludeAll ? [] : delays,
         ExcludeEstimatedIncome: excludeAll,
@@ -349,7 +372,7 @@ export function FundingEditor({
             <article>
               <h2>副業の入金時期</h2>
               <p>
-                最短入金日当日は支払いより先に着金する想定です。空欄でも必要な手取りと期限を確認できます。副業収入は残高に加算しません。
+                最短入金日当日は支払いより先に着金する想定です。手取り額を入力すると、登録済みの入金に加えて、この日に一度だけ受け取ると仮定します。
               </p>
               <fieldset disabled={busy}>
                 <label>
@@ -357,9 +380,27 @@ export function FundingEditor({
                   <input
                     type="date"
                     value={available}
-                    onChange={(e) => setAvailable(e.target.value)}
+                    onChange={(e) => {
+                      setAvailable(e.target.value);
+                      if (!e.target.value) setTrial("");
+                      setError("");
+                    }}
                   />
                 </label>
+                {available && (
+                  <label>
+                    副業の手取り（円・任意）
+                    <input
+                      inputMode="numeric"
+                      value={trial}
+                      onChange={(e) => {
+                        setTrial(e.target.value);
+                        setError("");
+                      }}
+                      placeholder="空欄なら日付だけで比較"
+                    />
+                  </label>
+                )}
               </fieldset>
             </article>
             {risk && (
@@ -619,7 +660,11 @@ export function FundingEditor({
           <button onClick={() => setResult(undefined)}>条件を変える</button>
         ) : (
           <button className="primary" disabled={busy} onClick={calculate}>
-            {separateCards || excludeAll || moves.length || delays.length
+            {trial ||
+            separateCards ||
+            excludeAll ||
+            moves.length ||
+            delays.length
               ? "現行と比較する"
               : "必要な手取りを確認"}
           </button>

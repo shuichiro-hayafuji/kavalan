@@ -360,6 +360,7 @@ private struct FundingScreen: View {
   @State private var excludeAll = false
   @State private var separateCards = false
   @State private var available: Date?
+  @State private var trial = ""
   @State private var busy = false
   @State private var message = ""
   @State private var result: FundingPreview?
@@ -369,6 +370,7 @@ private struct FundingScreen: View {
         if let result {
           Text("試算のみです。入金の登録やカードの手続きは行いません。")
           Button("条件を変更") { self.result = nil }
+          if let summary = result.trialSummary { Text(summary) }
           if let summary = result.cardSummary { Text(summary) }
           if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }
           Text(result.comparisonSummary).bold()
@@ -401,7 +403,13 @@ private struct FundingScreen: View {
               DatePicker(
                 "入金できる初日", selection: Binding(get: { available }, set: { self.available = $0 }),
                 displayedComponents: .date)
-              Button("日付を外す") { self.available = nil }
+              TextField("副業の手取り（円・任意）", text: $trial).keyboardType(.numberPad)
+                .accessibilityIdentifier("trialNet")
+              Text("入力すると、登録済みの入金に加えて、この日に一度だけ受け取ると仮定します。空欄なら日付だけで比較します。").font(.footnote)
+              Button("日付を外す") {
+                self.available = nil
+                trial = ""
+              }
             } else {
               Button("入金できる初日を指定") { available = TransferDraft.date(cash.start) }
             }
@@ -498,7 +506,8 @@ private struct FundingScreen: View {
     message = ""
     do {
       result = try await FundingPreview.preview(
-        cash, available, drafts, income, excludeAll: excludeAll, separateCards: separateCards)
+        cash, available, drafts, income, excludeAll: excludeAll, separateCards: separateCards,
+        trial: trial)
     } catch {
       message = error.localizedDescription
     }

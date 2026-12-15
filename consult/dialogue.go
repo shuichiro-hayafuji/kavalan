@@ -179,6 +179,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if plan.SeparatePendingCards {
 				detail += fmt.Sprintf("カード請求に含まれるか未確認の残額%d件、計%d円を各引落予定日に別払いと仮定。", plan.PendingCount, plan.PendingAmount)
 			}
+			if plan.TrialNet != nil {
+				detail += fmt.Sprintf("%sに副業の手取り%d円が一度入ると仮定。入金前の不足は残し、当日は支払い前に着金。入金登録なし。", plan.AvailableFrom, *plan.TrialNet)
+			}
 			reply.Sources = append(reply.Sources, source("補填の試算", period, detail))
 			result = plan
 		} else if action.Shopping != nil {

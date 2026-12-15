@@ -198,6 +198,15 @@ struct FundingPreview: Decodable {
     }
   }
   let ExcludeEstimatedIncome: Bool
+  let TrialNet: Int?
+  var trialSummary: String? {
+    guard let net = TrialNet else { return nil }
+    return AvailableFrom + " に副業手取り " + yen(net) + "を仮定（未登録）"
+  }
+  var remainingSummary: String {
+    "入金日前 " + yen(Proposed.BeforeAvailable) + " ・ 当日以降に追加 "
+      + yen(Proposed.Total - Proposed.BeforeAvailable)
+  }
   let SeparatePendingCards: Bool?
   let PendingCount, PendingAmount: Int?
   var cardSummary: String? {
@@ -226,13 +235,14 @@ struct FundingPreview: Decodable {
     let Delays: [Delay]
     let Moves: [Move]
     var SeparatePendingCards = false
+    var TrialNet: Int? = nil
   }
   let Version, AvailableFrom: String
   let Current, Proposed: Cash.Plan
   let Moves: [Move]?
   static func preview(
     _ cash: Cash, _ available: Date?, _ drafts: [TransferDraft], _ income: [IncomeDraft],
-    excludeAll: Bool = false, separateCards: Bool = false
+    excludeAll: Bool = false, separateCards: Bool = false, trial: String = ""
   ) async throws
     -> FundingPreview
   {
@@ -255,10 +265,16 @@ struct FundingPreview: Decodable {
       }
       delays.append(Delay(FactID: item.id, Date: date, Exclude: item.exclude))
     }
+    let net = Int(trial)
+    if !trial.isEmpty {
+      guard let net, (1...999_999_999).contains(net), let available,
+        stamp(available) >= cash.start, stamp(available) <= cash.end
+      else { throw API.Issue("予測期間内の入金日と、1〜999,999,999円の手取り額を指定してください。") }
+    }
     let req = Input(
       Version: cash.Version, AvailableFrom: available.map(stamp) ?? "",
       ExcludeEstimatedIncome: excludeAll, Delays: delays, Moves: moves,
-      SeparatePendingCards: separateCards
+      SeparatePendingCards: separateCards, TrialNet: net
     )
     let result: FundingPreview = try await API.request(
       "consult/funding", body: JSONEncoder().encode(req))

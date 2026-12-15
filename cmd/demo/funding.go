@@ -10,10 +10,23 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
+var trialQuestion = regexp.MustCompile(`^` + dateToken + `に副業の手取り([0-9]+)円が入ったら(?:あといくら必要|足りる)[？?。]?$`)
+
 var moveQuestion = regexp.MustCompile(`^(食費|日用品|交際費)(の|を)([0-9]+)円を` + dateToken + `(払い|引落)にしたら副業は[？?]?$`)
 
 func fundingStep(t consult.Turn) (string, error) {
 	q := strings.ReplaceAll(strings.TrimSpace(t.Question), ",", "")
+	if m := trialQuestion.FindStringSubmatch(q); m != nil {
+		day := consultationDate(t, m[1])
+		n, err := strconv.ParseInt(m[2], 10, 64)
+		if day == "" || err != nil || n <= 0 || n > 999999999 {
+			return operation("Answer", "予測期間内の入金日と、1〜999,999,999円の手取り額を指定してください。")
+		}
+		if len(t.History) == 0 {
+			return operation("Funding", consult.FundingRequest{Version: t.Version, AvailableFrom: day, TrialNet: &n})
+		}
+		return fundingComparison(t.History[0].Result)
+	}
 	switch strings.TrimRight(q, "？?。") {
 	case "未確認分を別払いにして見込み入金も除くと副業はいくら必要", "未確認分を別払いにすると副業はいくら必要":
 		if len(t.History) == 0 {
@@ -25,6 +38,9 @@ func fundingStep(t consult.Turn) (string, error) {
 			return operation("Funding", consult.FundingRequest{Version: t.Version, ExcludeEstimatedIncome: true})
 		}
 		return fundingComparison(t.History[0].Result)
+	}
+	if strings.Contains(q, "副業の手取り") {
+		return operation("Answer", "登録済みの収入と重ならない追加の手取り額と入金日を教えてください。例「4月12日に副業の手取り3000円が入ったら足りる？」")
 	}
 	if m := delayQuestion.FindStringSubmatch(q); m != nil {
 		return incomeStep(t, m)
@@ -122,6 +138,19 @@ func fundingComparison(raw string) (string, error) {
 		} else {
 			msg = fmt.Sprintf("未確認のカード利用%d件、計%d円を各引落予定日に別途支払うと仮定しました。", r.PendingCount, r.PendingAmount) + msg
 		}
+	}
+	if r.TrialNet != nil {
+		early, later := r.Proposed.BeforeAvailable, r.Proposed.Total-r.Proposed.BeforeAvailable
+		timing := ""
+		switch {
+		case early > 0 && later > 0:
+			timing = fmt.Sprintf("入金日前に%d円、当日以降にさらに%d円の補填が必要です。", early, later)
+		case early > 0:
+			timing = fmt.Sprintf("入金日前に%d円の補填が必要です。これを確保できれば、当日以降に追加の補填は不要です。", early)
+		case later > 0:
+			timing = fmt.Sprintf("入金日前に不足はありません。当日以降にあと%d円必要です。", later)
+		}
+		msg = fmt.Sprintf("%sに副業の手取り%d円を追加で受け取ると仮定しました。", r.AvailableFrom, *r.TrialNet) + timing + msg
 	}
 	if len(r.Proposed.Deadlines) > 0 {
 		msg += "試算後の最初の不足日は" + r.Proposed.Deadlines[0].Date + "です。"

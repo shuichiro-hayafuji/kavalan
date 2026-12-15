@@ -24,6 +24,7 @@ type DelayedIncome struct {
 }
 
 type FundingRequest struct {
+	TrialNet               *int64 `json:",omitempty"`
 	SeparatePendingCards   bool
 	ExcludeEstimatedIncome bool
 	Delays                 []IncomeDelay
@@ -57,6 +58,7 @@ type FundingPlan struct {
 	Total, BeforeAvailable int64
 }
 type FundingResult struct {
+	TrialNet               *int64 `json:",omitempty"`
 	SeparatePendingCards   bool
 	PendingCount           int
 	PendingAmount          int64
@@ -103,6 +105,9 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 		if _, e := time.Parse(time.DateOnly, q.AvailableFrom); e != nil {
 			return FundingResult{}, ErrChange
 		}
+	}
+	if q.TrialNet != nil && (q.AvailableFrom < s.since() || q.AvailableFrom > s.End || *q.TrialNet <= 0 || *q.TrialNet > 999999999) {
+		return FundingResult{}, ErrChange
 	}
 	if q.ExcludeEstimatedIncome && len(q.Delays) > 0 {
 		return FundingResult{}, ErrChange
@@ -194,6 +199,12 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 		changes = append(changes, Change{b.ID, &limit})
 		debit := -(m.Amount + m.Fee)
 		base = append(base, forecast.Event{ID: "hypothesis/" + b.ID, Date: m.Payment, Yen: &debit, Budget: true})
+	}
+	// 実際の入金を選ぶ処理が終わってから、仮の手取りを一度だけ加える。
+	if q.TrialNet != nil {
+		net := *q.TrialNet
+		result.TrialNet = &net
+		base = append(base, forecast.Event{ID: "trial/net", Date: q.AvailableFrom, Yen: &net})
 	}
 	after, e := s.scenario(base, changes, nil)
 	if e != nil {

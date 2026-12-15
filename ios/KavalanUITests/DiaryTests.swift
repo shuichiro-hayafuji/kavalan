@@ -169,6 +169,45 @@ final class DiaryTests: XCTestCase {
       app.descendants(matching: .any)["この日までの追加手取り　1,100円"].firstMatch.waitForExistence(timeout: 5))
   }
 
+  @MainActor func testTrialNet() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ title: String) {
+      let b = app.buttons[title].firstMatch
+      waitForAction(b)
+      if !b.isHittable { app.swipeUp(velocity: .slow) }
+      b.tap()
+    }
+    press("cashNotice")
+    press("副業と支払いを試算")
+    press("入金できる初日を指定")
+    let input = app.textFields["trialNet"]
+    XCTAssertTrue(input.waitForExistence(timeout: 8))
+    input.tap()
+    input.typeText("3000")
+    press("追加手取りを試算")
+    XCTAssertTrue(app.staticTexts["必要な手取り　5,200円 → 2,200円"].waitForExistence(timeout: 10))
+    press("条件を変更")
+    press("日付を外す")
+    press("追加手取りを試算")
+    XCTAssertTrue(app.staticTexts["必要な手取り　5,200円 → 5,200円"].waitForExistence(timeout: 10))
+  }
+
+  @MainActor func testTrialNetChat() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    let q = app.buttons["4月12日に副業の手取り3,000円が入ったらあといくら必要？"]
+    waitForAction(q)
+    if !q.isHittable { app.swipeUp() }
+    q.tap()
+    XCTAssertTrue(app.staticTexts["入金日前 1,900円 ・ 当日以降に追加 300円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["必要な手取り　5,200円 → 2,200円"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testCardRiskFunding() throws {
     let app = XCUIApplication()
     app.launch()

@@ -111,3 +111,36 @@ func TestPendingCardConsultation(t *testing.T) {
 		t.Fatal(err, r.Text)
 	}
 }
+
+func TestTrialQuestion(t *testing.T) {
+	s := sample()
+	r, err := s.Discuss(t.Context(), "4月12日に副業の手取り3,000円が入ったらあといくら必要？", simulate)
+	if err != nil || len(r.Funding) != 1 || len(r.Proposals) != 0 || len(r.Sources) != 1 || !strings.Contains(r.Sources[0].Detail, "3000円") || !strings.Contains(r.Text, "入金日前に1900円、当日以降にさらに300円") {
+		t.Fatal(r.Text, r.Sources, err)
+	}
+	f := r.Funding[0]
+	if f.AvailableFrom != "2032-04-12" || f.Current.Total != 5200 || f.Proposed.Total != 2200 || f.Proposed.BeforeAvailable != 1900 {
+		t.Fatal(f)
+	}
+	for _, question := range []string{"4月12日に副業の手取り0円が入ったら足りる？", "副業の手取り3000円が入ったらあといくら必要？", "12月12日に副業の手取り3000円が入ったら足りる？"} {
+		out, err := s.Discuss(t.Context(), question, simulate)
+		if err != nil || len(out.Funding) != 0 || out.Text == "" {
+			t.Fatal(question, err, out.Text)
+		}
+	}
+}
+
+func TestTrialTiming(t *testing.T) {
+	s := sample()
+	for _, tc := range []struct{ q, want string }{
+		{"4月10日に副業の手取り5200円が入ったら足りる？", "日末残高に不足はありません"},
+		{"4月10日に副業の手取り5000円が入ったら足りる？", "当日以降にあと200円"},
+		{"4月15日に副業の手取り5200円が入ったら足りる？", "入金日前に5200円の補填が必要"},
+		{"副業の手取り3000円が入ったら足りる？", "手取り額と入金日を教えてください"},
+	} {
+		r, err := s.Discuss(t.Context(), tc.q, simulate)
+		if err != nil || !strings.Contains(r.Text, tc.want) || strings.Contains(r.Text, "さらに0円") {
+			t.Fatal(tc, err, r.Text)
+		}
+	}
+}

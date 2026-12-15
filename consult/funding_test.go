@@ -249,3 +249,33 @@ func TestPendingCardsAndAvailableDay(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestTrialNet(t *testing.T) {
+	s := fundingFixture()
+	before := clone(s)
+	for _, tc := range []struct {
+		day               string
+		net, early, total int64
+	}{
+		{"2032-02-13", 8, 0, 2}, {"2032-02-14", 8, 10, 10}, {"2032-02-13", 11, 0, 0}, {"2032-03-17", 11, 10, 10},
+	} {
+		q := FundingRequest{Version: s.Version, AvailableFrom: tc.day, TrialNet: yen(tc.net)}
+		r, err := s.Funding(q)
+		if err != nil || r.Current.Total != 10 || r.Proposed.BeforeAvailable != tc.early || r.Proposed.Total != tc.total || r.TrialNet == nil || *r.TrialNet != tc.net || r.Proposed.Periods[2].Closing != tc.net-9 {
+			t.Fatal(tc, r, err)
+		}
+		if tc.day == s.Start && (len(r.Proposed.DebitRisks) == 0 || r.Proposed.DebitRisks[0].Additional != 10) {
+			t.Fatal(r.Proposed)
+		}
+	}
+	for _, q := range []FundingRequest{{TrialNet: yen(1)}, {TrialNet: yen(-1), AvailableFrom: s.Start}, {TrialNet: yen(0), AvailableFrom: s.Start}, {TrialNet: yen(1000000000), AvailableFrom: s.Start}, {TrialNet: yen(5), AvailableFrom: "2032-03-18"}, {TrialNet: yen(5), AvailableFrom: "2032-02-12"}} {
+		q.Version = s.Version
+		if _, err := s.Funding(q); !errors.Is(err, ErrChange) {
+			t.Fatal(q, err)
+		}
+	}
+	r, err := s.Funding(FundingRequest{Version: s.Version, TrialNet: yen(4), AvailableFrom: "2032-02-15", ExcludeEstimatedIncome: true, Moves: []Deferral{{"home", "2032-02-16", 12, 2}}})
+	if err != nil || r.ExcludedCount != 1 || r.Proposed.Total != 13 || r.Proposed.BeforeAvailable != 0 || !reflect.DeepEqual(before, s) {
+		t.Fatal(r, err)
+	}
+}

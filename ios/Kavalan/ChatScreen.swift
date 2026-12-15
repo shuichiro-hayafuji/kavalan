@@ -113,7 +113,7 @@ struct ChatScreen: View {
         "食費を1日1,200円にして交際費で調整",
         "食費は維持して、交際費を14800円に",
         "4月15日からの交際費を14800円に",
-        "副業はいつ必要？",
+        "副業はいつ必要？", "4月12日に副業の手取り3,000円が入ったらあといくら必要？",
         "食費で外食に1200円使っていい？", "4月14日に食費で1200円買う。カード引落は5月10日", "4月15日から4月16日までの給与の照合結果は？",
         "見込み入金をすべて除くと副業はいくら必要？",
       ], id: \.self
@@ -167,13 +167,17 @@ struct ChatScreen: View {
       ForEach(plans.indices, id: \.self) { i in
         let result = plans[i]
         funding(result.Current, "現在の予算")
-        if result.cardSummary != nil || result.ExcludeEstimatedIncome
+        if result.TrialNet != nil || result.cardSummary != nil || result.ExcludeEstimatedIncome
           || !(result.Delays ?? []).isEmpty
           || !(result.Moves ?? []).isEmpty
         {
+          if let summary = result.trialSummary {
+            Text(summary)
+            Text(result.remainingSummary)
+          }
           if let summary = result.cardSummary { Text(summary) }
           if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }
-          if result.ExcludeEstimatedIncome || result.cardSummary != nil {
+          if result.TrialNet != nil || result.ExcludeEstimatedIncome || result.cardSummary != nil {
             Text(result.comparisonSummary).bold()
           }
           ForEach((result.Delays ?? []).indices, id: \.self) { j in

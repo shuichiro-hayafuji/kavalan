@@ -9,7 +9,8 @@ import Foundation
     let cash = try await Cash.load()
     precondition(cash.PlannedFunding.Periods.first?.label == "2032-03-15 〜 04-14")
     precondition(cash.PlannedFunding.Periods.count == 6 && cash.MonthEnds?.count == 6)
-    precondition(cash.RequiredAlerts.firstDate == nil && cash.PlannedAlerts.firstDate == "2032-04-10")
+    precondition(
+      cash.RequiredAlerts.firstDate == nil && cash.PlannedAlerts.firstDate == "2032-04-10")
     precondition(cash.excluded(true).contains { $0.Date.isEmpty && $0.Reason == "日付未確認" })
     for planned in [false, true] {
       let report = planned ? cash.Planned : cash.Required
@@ -63,6 +64,17 @@ import Foundation
     precondition(
       all.ExcludeEstimatedIncome && all.ExcludedCount == 5 && all.Proposed.Total == 395700)
     precondition(all.Proposed.Periods.count == 6 && all.Current.Total == 5200)
+    let trial = try await FundingPreview.preview(
+      cash, TransferDraft.date("2032-04-12"), [], [], trial: "3000")
+    precondition(
+      trial.TrialNet == 3000 && trial.Proposed.BeforeAvailable == 1900
+        && trial.Proposed.Total == 2200)
+    precondition(
+      trial.Current.Total == 5200 && trial.Proposed.Deadlines?.last?.Date == "2032-04-14")
+    do {
+      _ = try await FundingPreview.preview(cash, nil, [], [], trial: "3000")
+      preconditionFailure()
+    } catch is API.Issue {}
     let unchanged = try await Cash.load()
     precondition(
       unchanged.Version == cash.Version

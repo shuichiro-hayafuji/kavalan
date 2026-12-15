@@ -661,6 +661,17 @@ function App() {
           <button
             className="example"
             disabled={busy || !plan.ready}
+            onClick={() =>
+              send("4月12日に副業の手取り3,000円が入ったらあといくら必要？")
+            }
+          >
+            4月12日に副業の手取り3,000円が入ったらあといくら必要？ ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
             onClick={() => send("4月15日から4月16日までの給与の照合結果は？")}
           >
             4月15日から4月16日までの給与の照合結果は？ ↗
