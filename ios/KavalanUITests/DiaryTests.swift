@@ -2269,6 +2269,14 @@ final class DiaryTests: XCTestCase {
     waitForAction(choice)
     XCTAssertFalse(app.buttons["判断と残高を確認"].isEnabled)
     choice.tap()
+    let distinct = app.switches["bank-distinct"].firstMatch
+    for _ in 0..<3 {
+      if distinct.waitForExistence(timeout: 2) && distinct.isHittable { break }
+      app.swipeUp(velocity: .slow)
+    }
+    waitForAction(distinct)
+    distinct.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    XCTAssertEqual(distinct.value as? String, "1")
     press("判断と残高を確認")
     XCTAssertTrue(app.staticTexts["会費B　月額 915円（見込み）"].waitForExistence(timeout: 8))
     press("判断を訂正")

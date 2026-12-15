@@ -81,6 +81,10 @@ func (s Snapshot) monthly(input MonthlyInput, origins map[string][]statement.Loc
 	seen := map[string]item{}
 	groups := map[merchant][]Observation{}
 	add := func(id string, m merchant, o Observation, line int) error {
+		if m.Kind == "bank" && (m.Name == "銀行出金" || statement.CardSettlement(m.Name)) {
+			out.Ignored++
+			return nil
+		}
 		record := item{m, o.Date, o.Amount}
 		if prior, ok := seen[id]; ok {
 			if prior != record {
@@ -351,7 +355,7 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 				return ScheduleReview{}, ErrSchedule
 			}
 		case "continue":
-			if len(c.Matches) > 0 && !d.Distinct || d.Amount <= 0 || d.Amount > 999999999 || strings.TrimSpace(d.Category) == "" || d.First < analysis.Start || d.First > analysis.End {
+			if (c.Kind == "bank" || len(c.Matches) > 0) && !d.Distinct || d.Amount <= 0 || d.Amount > 999999999 || strings.TrimSpace(d.Category) == "" || d.First < analysis.Start || d.First > analysis.End {
 				return ScheduleReview{}, ErrSchedule
 			}
 			rule := Series{ID: "monthly-" + c.Key, First: d.First, Yen: -d.Amount, Category: d.Category, Every: 1, MonthsLater: d.MonthsLater, PaymentDay: d.PaymentDay}

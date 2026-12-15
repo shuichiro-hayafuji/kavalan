@@ -129,7 +129,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         !d.First ||
         d.First < data!.Start ||
         d.First > data!.End ||
-        (!!c.Matches?.length && !d.Distinct) ||
+        ((c.Kind === "bank" || !!c.Matches?.length) && !d.Distinct) ||
         (c.Kind === "card" &&
           (!Number.isInteger(d.PaymentDay) ||
             d.PaymentDay < 1 ||
@@ -336,19 +336,20 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
               架空の明細で試す
             </button>
             <details>
-              <summary>公式カード明細から探す</summary>
+              <summary>銀行・カードの公式明細から探す</summary>
               <label>明細の種類
                 <select disabled={busy} value={service} onChange={e => setService(e.target.value)}>
                   <option value="myjcb">MyJCB</option>
                   <option value="amex">アメックス</option>
+                  <option value="smbc">三井住友銀行</option>
                 </select>
               </label>
-              <label>カードの識別名
-                <input disabled={busy} value={sourceName} maxLength={48} placeholder="例 main-card"
+              <label>{service === "smbc" ? "口座の識別名" : "カードの識別名"}
+                <input disabled={busy} value={sourceName} maxLength={48} placeholder={service === "smbc" ? "例 main-bank" : "例 main-card"}
                   onChange={e => setSourceName(e.target.value)} />
               </label>
-              <small>登録済みのカードと同じ識別名を半角英数字・ハイフン・下線で入力してください。カード番号は不要です。</small>
-              <p>同じカードのCSVを複数月分選べます。Macで照合し、外部AIに送りません。返金やMyJCBのスキップ払いは対象外です。</p>
+              <small>登録時と同じ識別名を半角英数字・ハイフン・下線で入力してください。口座番号やカード番号は不要です。</small>
+              <p>{service === "smbc" ? "同じ口座の7列のCSVを選びます。出金の摘要を照合し、入金とカード代金らしい行を除きます。" : "同じカードのCSVを複数月分選べます。返金やMyJCBのスキップ払いは対象外です。"}Macで照合し、外部AIに送りません。</p>
               <label>公式CSVを選択
                 <input type="file" accept=".csv" multiple
                   disabled={busy || invalidSource}
@@ -470,7 +471,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
             <h2>{list.length}件の月額候補</h2>
             {audits.length ? (
               <article>
-                <h2>カード明細の内訳</h2>
+                <h2>明細の内訳</h2>
                 <p>{cardNote}</p>
                 {audits.map((file, i) => (
                   <details key={i}>
@@ -645,7 +646,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                           {!!d.Parts?.length && !!c.Matches?.length && (
                             <p role="alert">合算額の予定がすでにある場合は保留にしてください。照合で選べるのは内訳と条件が一致した予定だけです。</p>
                           )}
-                          {!!c.Matches?.length && (
+                          {(c.Kind === "bank" || !!c.Matches?.length) && (
                             <label>
                               <input
                                 type="checkbox"
@@ -654,7 +655,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                                   update({ Distinct: e.target.checked })
                                 }
                               />
-                              {d.Parts?.length ? "合算額は登録済みの予定とは別の支払いです" : "別の支払いとして追加する"}
+                              {c.Kind === "bank" ? "カード代金の引落や登録済みの予定とは別の支払いです" : d.Parts?.length ? "合算額は登録済みの予定とは別の支払いです" : "別の支払いとして追加する"}
                             </label>
                           )}
                         </>

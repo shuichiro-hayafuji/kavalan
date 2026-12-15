@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Location は選択順と元の明細の開始行。どちらも1から数える。
@@ -63,7 +64,7 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 	if _, err := time.Parse(time.DateOnly, since); err != nil {
 		return MonthlyCSV{}, errInvoice
 	}
-	if !alias.MatchString(source) || len(files) == 0 || len(files) > 12 || service != "myjcb" && service != "amex" {
+	if !alias.MatchString(source) || len(files) == 0 || len(files) > 12 || service != "myjcb" && service != "amex" && service != "smbc" {
 		return MonthlyCSV{}, errInvoice
 	}
 	result.Origins = make(map[string][]Location)
@@ -97,6 +98,24 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 			return MonthlyCSV{}, MonthlyError{index + 1, "文字コードをUTF-8またはCP932にしてください。"}
 		}
 		occurrences := map[string]int{}
+		emit := func(kind, id, day, name string, amount int64, line int) {
+			if day < since {
+				result.Origins[id] = append(result.Origins[id], Location{index + 1, line})
+			}
+			if prior := seen[id]; prior != 0 {
+				audit.omit(fmt.Sprintf("ファイル%dと重複", prior), line)
+				result.Overlaps++
+				return
+			}
+			seen[id] = index + 1
+			if day >= since {
+				audit.omit("基準日以後の利用", line)
+			} else {
+				audit.Inspected++
+			}
+			lines++
+			w.Write([]string{kind, source, id, day, name, strconv.FormatInt(amount, 10)})
+		}
 		add := func(day, processed, name string, amount int64, line int) {
 			name = strings.TrimSpace(name)
 			switch {
@@ -113,24 +132,29 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 			base := fmt.Sprintf("%s/%s/%s/%d/%s", service, day, processed, amount, name)
 			occurrences[base]++
 			id := Digest(strconv.Itoa(occurrences[base]) + "/" + base)
-			if day < since {
-				result.Origins[id] = append(result.Origins[id], Location{index + 1, line})
-			}
-			if prior := seen[id]; prior != 0 {
-				audit.omit(fmt.Sprintf("ファイル%dと重複", prior), line)
-				result.Overlaps++
-				return
-			}
-			seen[id] = index + 1
-			if day >= since {
-				audit.omit("基準日以後の利用", line)
-			} else {
-				audit.Inspected++
-			}
-			lines++
-			w.Write([]string{"card", source, id, day, name, strconv.FormatInt(amount, 10)})
+			emit("card", id, day, name, amount, line)
 		}
-		if service == "myjcb" {
+		if service == "smbc" {
+			rows, counts, err := (Run{From: "0001-01-01", Through: "9999-12-31"}).bankRows(data)
+			if err != nil {
+				return MonthlyCSV{}, MonthlyError{index + 1, "三井住友銀行の7列と入出金・残高の並びを確認してください。"}
+			}
+			for _, row := range rows {
+				audit.Rows++
+				switch {
+				case row.amount > 0:
+					exclude(row.line, "銀行入金")
+				case counts[row.id] > 1:
+					return MonthlyCSV{}, MonthlyError{index + 1, "同じ日の同額・同じ摘要・同じ残高の出金を区別できません。対象期間を確認してください。"}
+				case row.description == "" || row.description == "銀行出金" || len(row.description) > 256 || row.amount < -999999999:
+					exclude(row.line, "摘要または金額を確認してください")
+				case CardSettlement(row.description):
+					exclude(row.line, "カード代金の引落の可能性")
+				default:
+					emit("bank", row.id, row.date, row.description, -row.amount, row.line)
+				}
+			}
+		} else if service == "myjcb" {
 			r := Run{Alias: source, Service: service, From: "0001-01-01", Through: "9999-12-31"}
 			_, err := r.parseJCB(data, nil, func(row []string, paid int64, line int) {
 				audit.Rows++
@@ -193,4 +217,16 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 	}
 	result.CSV = output.String()
 	return result, nil
+}
+
+// CardSettlement は二重計上を避けるため、カード代金らしい摘要を候補から外す。
+// 表記だけでは判別できない支払先は、継続予定の作成前にも本人が確認する。
+func CardSettlement(description string) bool {
+	name := strings.ToUpper(strings.Join(strings.Fields(norm.NFKC.String(description)), ""))
+	for _, token := range []string{"カード", "JCB", "ジェーシービー", "ジェイシービー", "アメックス", "AMEX", "アメリカンエキスプレス", "AMERICANEXPRESS", "VISA", "ビザ", "クレジット", "マスターカード", "MASTERCARD"} {
+		if strings.Contains(name, token) {
+			return true
+		}
+	}
+	return false
 }

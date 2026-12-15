@@ -53,14 +53,15 @@ struct MonthlyEditor: View {
         case .failure: error = "ファイルを読み込めませんでした。"
         }
       }
-      Section("公式カード明細から探す") {
+      Section("銀行・カードの公式明細から探す") {
         Picker("明細の種類", selection: $service) {
           Text("MyJCB").tag("myjcb")
           Text("アメックス").tag("amex")
+          Text("三井住友銀行").tag("smbc")
         }
-        TextField("カードの識別名", text: $source).textInputAutocapitalization(.never).autocorrectionDisabled()
-        Text("登録済みのカードと同じ識別名を半角英数字・ハイフン・下線で入力してください。カード番号は不要です。").font(.caption)
-        Button("同じカードの公式CSVを選択") { replacing = nil; pickingCards = true }
+        TextField(service == "smbc" ? "口座の識別名" : "カードの識別名", text: $source).textInputAutocapitalization(.never).autocorrectionDisabled()
+        Text("登録時と同じ識別名を半角英数字・ハイフン・下線で入力してください。口座番号やカード番号は不要です。").font(.caption)
+        Button(service == "smbc" ? "同じ口座の公式CSVを選択" : "同じカードの公式CSVを選択") { replacing = nil; pickingCards = true }
           .disabled(invalidSource)
         if !session.pending.isEmpty {
           Text("照合は完了していません。差し替えると全件を再照合します。").font(.footnote)
@@ -73,7 +74,7 @@ struct MonthlyEditor: View {
           Button("選択中の明細で再照合") { analyzeCards([], service, source, nil) }.disabled(invalidSource)
           Button("明細の選択を解除") { session.pending = [] }
         }
-        Text("複数月分を選べます。Macで照合し、外部AIに送りません。返金やMyJCBのスキップ払いは対象外です。").font(.footnote)
+        Text(service == "smbc" ? "7列のCSVから出金の摘要をMacで照合し、入金とカード代金らしい行を除きます。外部AIに送りません。" : "複数月分を選べます。Macで照合し、外部AIに送りません。返金やMyJCBのスキップ払いは対象外です。").font(.footnote)
       }.fileImporter(isPresented: $pickingCards, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: replacing == nil) { result in
         switch result {
         case .success(let urls):
@@ -202,7 +203,9 @@ private struct MonthlyRow: View {
             LabeledContent("引落日") { TextField("1〜31", text: $draft.day).keyboardType(.numberPad) }
           }
           MonthlyParts(draft: $draft)
-          if draft.parts.isEmpty && !(c.Matches ?? []).isEmpty { Toggle("既存の予定とは別に計上する", isOn: $draft.distinct) }
+          if c.Kind == "bank" {
+            Toggle("カード代金の引落や登録済みの予定とは別の支払いです", isOn: $draft.distinct).accessibilityIdentifier("bank-distinct")
+          } else if draft.parts.isEmpty && !(c.Matches ?? []).isEmpty { Toggle("既存の予定とは別に計上する", isOn: $draft.distinct) }
         }
       }
     }
@@ -262,7 +265,7 @@ private struct MonthlyParts: View {
         Button("内訳を消して一括で登録する形式に戻す") { draft.parts = [] }
         if !(draft.candidate.Matches ?? []).isEmpty {
           Text("合算額の予定がすでにある場合は保留にしてください。照合で選べるのは内訳と条件が一致した予定だけです。").foregroundStyle(.orange)
-          Toggle("合算額は登録済みの予定とは別の支払いです", isOn: $draft.distinct)
+          if draft.candidate.Kind != "bank" { Toggle("合算額は登録済みの予定とは別の支払いです", isOn: $draft.distinct) }
         }
       }
     }.onChange(of: draft.parts) { draft.distinct = false }

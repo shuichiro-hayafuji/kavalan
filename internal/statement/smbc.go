@@ -22,8 +22,9 @@ var (
 )
 
 type movement struct {
-	date, id        string
-	amount, balance int64
+	date, id, description string
+	line                  int
+	amount, balance       int64
 }
 
 // 最大千行を合計しても整数の範囲内に収める。
@@ -52,7 +53,7 @@ func (r Run) movement(fields []string) (movement, error) {
 	amount := credit - debit
 	// メモ、ラベル、行番号、取得期間は再取得で変わり得るため識別に使わない。
 	key := fmt.Sprintf("smbc/v1\x00%s\x00%d\x00%d\x00%s", date, amount, balance, fields[3])
-	return movement{date, Digest(key), amount, balance}, nil
+	return movement{date: date, id: Digest(key), amount: amount, balance: balance}, nil
 }
 
 func statementDate(value string) string {
@@ -75,43 +76,9 @@ func (r Run) SMBC(raw []byte) (string, error) {
 	if err != nil || bytes.ContainsRune(data, '\uFFFD') || bytes.IndexByte(data, 0) >= 0 {
 		return "", errBank
 	}
-	reader := csv.NewReader(bytes.NewReader(data))
-	reader.FieldsPerRecord = len(bankColumns)
-	header, err := reader.Read()
-	if err != nil || !slices.Equal(header, bankColumns) {
-		return "", errBank
-	}
-	var rows []movement
-	counts := map[string]int{}
-	ascending, descending := true, true
-	for {
-		fields, err := reader.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil || len(rows) >= 1000 {
-			return "", errBank
-		}
-		for i := range fields {
-			fields[i] = strings.TrimSpace(fields[i])
-		}
-		row, err := r.movement(fields)
-		if err != nil {
-			return "", err
-		}
-		if len(rows) > 0 {
-			prior := rows[len(rows)-1]
-			ascending = ascending && prior.date <= row.date && prior.balance+row.amount == row.balance
-			descending = descending && prior.date >= row.date && row.balance+prior.amount == prior.balance
-			if !ascending && !descending {
-				return "", errBank
-			}
-		}
-		rows = append(rows, row)
-		counts[row.id]++
-	}
-	if len(rows) == 0 {
-		return "", errBank
+	rows, counts, err := r.bankRows(data)
+	if err != nil {
+		return "", err
 	}
 	var out strings.Builder
 	w := csv.NewWriter(&out)
@@ -137,4 +104,48 @@ func (r Run) SMBC(raw []byte) (string, error) {
 		return "", errBank
 	}
 	return out.String(), nil
+}
+
+func (r Run) bankRows(data []byte) ([]movement, map[string]int, error) {
+	reader := csv.NewReader(bytes.NewReader(data))
+	reader.FieldsPerRecord = len(bankColumns)
+	header, err := reader.Read()
+	if err != nil || !slices.Equal(header, bankColumns) {
+		return nil, nil, errBank
+	}
+	var rows []movement
+	counts := map[string]int{}
+	ascending, descending := true, true
+	for {
+		fields, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil || len(rows) >= 1000 {
+			return nil, nil, errBank
+		}
+		for i := range fields {
+			fields[i] = strings.TrimSpace(fields[i])
+		}
+		row, err := r.movement(fields)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(rows) > 0 {
+			prior := rows[len(rows)-1]
+			ascending = ascending && prior.date <= row.date && prior.balance+row.amount == row.balance
+			descending = descending && prior.date >= row.date && row.balance+prior.amount == prior.balance
+			if !ascending && !descending {
+				return nil, nil, errBank
+			}
+		}
+		row.description = fields[3]
+		row.line, _ = reader.FieldPos(0)
+		rows = append(rows, row)
+		counts[row.id]++
+	}
+	if len(rows) == 0 {
+		return nil, nil, errBank
+	}
+	return rows, counts, nil
 }

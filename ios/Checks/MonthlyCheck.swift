@@ -8,6 +8,29 @@ import Foundation
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: dir) }
+    let bankURL = dir.appendingPathComponent("bank.csv")
+    let bankCSV = """
+      年月日,お引出し,お預入れ,お取り扱い内容,残高,メモ,ラベル
+      2032/1/22,310,,水道,9690,確認用,
+      2032/1/25,700,,ＪＣＢ,8990,,
+      2032/2/22,330,,水道,8660,,
+      2032/2/25,720,,カード引落,7940,,
+      """
+    try Data(bankCSV.utf8).write(to: bankURL)
+    let bankFiles = try await Monthly.selectedFiles([bankURL, bankURL], replacing: nil, in: [])
+    let bank = try await Monthly.analyzeCards(initial.Version, "smbc", "main", bankFiles)
+    precondition(bank.drafts.count == 1 && bank.drafts[0].candidate.Merchant == "水道")
+    precondition(!bank.csv.contains("確認用") && !bank.csv.contains("ＪＣＢ"))
+    var water = bank.drafts[0]
+    water.selection = "continue"
+    do {
+      _ = try Monthly.request(bank.report!, bank.csv, [water])
+      preconditionFailure()
+    } catch is API.Issue {}
+    water.distinct = true
+    let bankPreview = try await Monthly.request(bank.report!, bank.csv, [water]).preview()
+    precondition(bankPreview.Schedule.Lines?.first?.Yen == -330)
+    try await FactInput.discard(id: bankPreview.ID)
     let jan = dir.appendingPathComponent("jan.csv")
     let feb = dir.appendingPathComponent("feb.csv")
     let header = "利用日,データ処理日,利用内容,金額,海外通貨利用金額,換算レート\n"
