@@ -55,3 +55,25 @@ func TestPaymentMixChat(t *testing.T) {
 		t.Fatal(e, r)
 	}
 }
+
+func pairSpendingSample(s *consult.Snapshot) {
+	mixedSpendingSample(s)
+	s.Purchases = append(s.Purchases, consult.Purchase{ID: "next", BudgetID: "food1", Use: "2032-04-15", Method: "charge", PaymentID: "charge", Label: "見本", Amount: 350})
+	s.Budgets[3].Spent = 350
+}
+
+func TestPaymentMixPairChat(t *testing.T) {
+	s := sample()
+	pairSpendingSample(&s)
+	if _, e := consult.NewBook(s); e != nil {
+		t.Fatal(e)
+	}
+	r, e := s.Discuss(t.Context(), "今月と翌月の購入実績と資金移動を比べて", simulate)
+	if e != nil || len(r.Spending) != 2 || len(r.Sources) != 1 || !strings.Contains(r.Text, "350円は期間前") || strings.Contains(r.Text, "対象外") {
+		t.Fatal(e, r)
+	}
+	a, b := r.Spending[0], r.Spending[1]
+	if a.Mix.Transfers.Later != 350 || b.Mix.Prior != 350 || b.Mix.Transfers != nil || b.Due != 600 {
+		t.Fatal(a, b)
+	}
+}

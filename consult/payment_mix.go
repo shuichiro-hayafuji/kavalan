@@ -12,9 +12,10 @@ type PaymentMix struct {
 type TransferTotals struct {
 	Charge, ATM, Excluded, Estimated int64
 	Count                            int
+	Later                            int64 `json:",omitempty"`
 }
 
-func (s Snapshot) paymentMix(row SpendingSummary, categories map[string]string, payments map[string]Fact) (*PaymentMix, error) {
+func (s Snapshot) paymentMix(row SpendingSummary, through string, categories map[string]string, payments map[string]Fact) (*PaymentMix, error) {
 	m := &PaymentMix{}
 	if row.Category != "" {
 		// 期間を切り取った照会や重複予算に月全体の残額を混ぜない。
@@ -36,28 +37,46 @@ func (s Snapshot) paymentMix(row SpendingSummary, categories map[string]string, 
 	seen := map[string]bool{}
 	var total int64
 	for _, p := range s.Purchases {
-		if p.Use < row.Start || p.Use > row.End || row.Category != "" && categories[p.BudgetID] != row.Category {
+		if p.Use < row.Start || p.Use > through || row.Category != "" && categories[p.BudgetID] != row.Category {
 			continue
 		}
-		switch p.Method {
-		case "debit":
-			m.Debit += p.Amount
-			continue
-		case "charge":
-			m.Charge += p.Amount
-		case "atm":
-			m.ATM += p.Amount
-		default:
+		later := p.Use > row.End
+		if !later {
+			switch p.Method {
+			case "debit":
+				m.Debit += p.Amount
+			case "charge":
+				m.Charge += p.Amount
+			case "atm":
+				m.ATM += p.Amount
+			}
+		}
+		if p.Method != "charge" && p.Method != "atm" {
 			continue
 		}
 		id := s.paymentID(p.PaymentID)
 		f := payments[id]
 		if f.Date < row.Start {
-			m.Prior += p.Amount
+			if !later {
+				m.Prior += p.Amount
+			}
 			continue
 		}
-		// 他の費目にも使える移動総額は全費目の照会に限り、支払元単位で一度だけ返す。
-		if row.Category != "" || seen[id] {
+		if row.Category != "" || f.Date > row.End {
+			continue
+		}
+		if m.Transfers == nil {
+			m.Transfers = &TransferTotals{}
+		}
+		v := m.Transfers
+		// 1件の資金移動を複数回の購入に使える。購入額は毎回、移動額は一度だけ数える。
+		if later {
+			if p.Amount > math.MaxInt64-v.Later {
+				return nil, ErrCandidate
+			}
+			v.Later += p.Amount
+		}
+		if seen[id] {
 			continue
 		}
 		seen[id] = true
@@ -66,10 +85,6 @@ func (s Snapshot) paymentMix(row SpendingSummary, categories map[string]string, 
 		}
 		n := -*f.Yen
 		total += n
-		if m.Transfers == nil {
-			m.Transfers = &TransferTotals{}
-		}
-		v := m.Transfers
 		v.Count++
 		if p.Method == "atm" {
 			v.ATM += n

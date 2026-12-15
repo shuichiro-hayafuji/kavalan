@@ -14,14 +14,28 @@ type SpendingSummary struct {
 }
 
 func (s Snapshot) spending(q Query) (Selection, error) {
-	period := q.Kind == "spending_period" || q.Kind == "payment_mix_period"
-	mix := q.Kind == "payment_mix" || q.Kind == "payment_mix_period"
+	pair := q.Kind == "payment_mix_pair"
+	period := pair || q.Kind == "spending_period" || q.Kind == "payment_mix_period"
+	mix := pair || q.Kind == "payment_mix" || q.Kind == "payment_mix_period"
 	if q.Category != "" && strings.TrimSpace(q.Category) == "" || period && q.Start != q.End {
 		return Selection{}, ErrCandidate
 	}
 	ledger, err := s.Ledger()
 	if err != nil {
 		return Selection{}, err
+	}
+	// 2期をまとめて照会すると、翌期の購入だけに使った資金移動も元の期で集計できる。
+	if period {
+		for i, p := range ledger.Periods {
+			if p.Start <= q.Start && q.Start <= p.End {
+				q.Start = p.Start
+				q.End = p.End
+				if pair && i+1 < len(ledger.Periods) {
+					q.End = ledger.Periods[i+1].End
+				}
+				break
+			}
+		}
 	}
 	var payments map[string]Fact
 	if mix {
@@ -40,10 +54,6 @@ func (s Snapshot) spending(q Query) (Selection, error) {
 			continue
 		}
 		a, b := max(q.Start, p.Start), min(q.End, p.End)
-		if period {
-			a, b = p.Start, p.End
-			r.Start, r.End = a, b
-		}
 		row := SpendingSummary{Start: a, End: b, Category: q.Category}
 		matches := map[string]bool{}
 		for _, buy := range ledger.Purchases {
@@ -83,7 +93,7 @@ func (s Snapshot) spending(q Query) (Selection, error) {
 			}
 		}
 		if mix {
-			row.Mix, err = s.paymentMix(row, categories, payments)
+			row.Mix, err = s.paymentMix(row, r.End, categories, payments)
 			if err != nil {
 				return Selection{}, err
 			}

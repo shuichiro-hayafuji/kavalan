@@ -67,7 +67,118 @@ func TestPaymentMixOverflow(t *testing.T) {
 	s := spendingBook(t).Snapshot()
 	s.Purchases = []Purchase{{"a", "f", s.Start, "charge", "charge", "見本", 1}, {"b", "f", s.Start, "atm", "atm", "見本", 1}}
 	payments := map[string]Fact{"charge": {Yen: yen(-math.MaxInt64), Date: s.Start}, "atm": {Yen: yen(-1), Date: s.Start}}
-	if _, e := s.paymentMix(SpendingSummary{Start: s.Start, End: s.End}, nil, payments); e != ErrCandidate {
+	if _, e := s.paymentMix(SpendingSummary{Start: s.Start, End: s.End}, s.End, nil, payments); e != ErrCandidate {
 		t.Fatal(e)
+	}
+}
+
+func TestPaymentMixPair(t *testing.T) {
+	s := spendingBook(t).Snapshot()
+	s.Budgets = []Budget{
+		{"first", "食費", s.Start, "2032-02-14", 10, 4, "dated", "2032-02-14"},
+		{"second", "食費", "2032-02-15", s.End, 20, 12, "dated", s.End},
+	}
+	// 同じチャージを両方の期で使い、現金は翌期に初めて使う。記録順は利用日順に限らない。
+	s.Purchases = []Purchase{
+		{"b", "second", "2032-02-15", "charge", "charge", "品名", 3},
+		{"a", "first", "2032-02-14", "charge", "charge", "品名", 4},
+		{"c", "second", s.End, "atm", "atm", "品名", 7},
+		{"d", "second", s.End, "charge", "charge", "品名", 2},
+	}
+	flow, e := s.Compare(nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i, want := range []struct{ required, planned int64 }{{75, 75}, {105, 99}, {117, 111}, {97, 83}} {
+		if flow.Required.Days[i].Closing != want.required || flow.Current.Forecast.Days[i].Closing != want.planned {
+			t.Fatal(i, flow.Required.Days, flow.Current.Forecast.Days)
+		}
+	}
+	var th Thread
+	r, e := th.Discuss(t.Context(), s, 0, "2期比較", cardSteps(t, `{"Query":{"Kind":"payment_mix_pair","Start":"2032-02-14","End":"2032-02-14"}}`, `{"Answer":"集計しました"}`))
+	if e != nil || len(r.Spending) != 2 {
+		t.Fatal(e, r)
+	}
+	a, b := r.Spending[0], r.Spending[1]
+	want := &TransferTotals{Charge: 15, ATM: 10, Count: 2, Later: 12}
+	if a.Purchases != 4 || a.Mix.Prior != 0 || !reflect.DeepEqual(a.Mix.Transfers, want) || b.Purchases != 12 || b.Mix.Prior != 12 || b.Mix.Transfers != nil || b.Mix.Charge != 5 || b.Mix.ATM != 7 {
+		t.Fatal(a, b, a.Mix, b.Mix)
+	}
+	filtered, e := th.Discuss(t.Context(), s, 1, "食費だけなら？", nil)
+	if e != nil || len(filtered.Spending) != 2 {
+		t.Fatal(e, filtered)
+	}
+	for i, row := range filtered.Spending {
+		if row.Mix.Transfers != nil || row.Mix.Budget == nil || row.Mix.Budget.Remaining != []int64{6, 8}[i] {
+			t.Fatal(row.Mix)
+		}
+	}
+	all, e := th.Discuss(t.Context(), s, 2, "全費目で比較", nil)
+	if e != nil || !reflect.DeepEqual(all.Spending, r.Spending) {
+		t.Fatal(e, all)
+	}
+	// 指定範囲を超える購入や資金移動との関連を返さない。
+	for _, tc := range []struct {
+		end   string
+		later int64
+	}{{"2032-02-14", 0}, {"2032-02-15", 3}} {
+		v, e := s.Select(Query{"payment_mix", s.Start, tc.end, ""})
+		if e != nil || !reflect.DeepEqual(v.Spending[0].Mix.Transfers, &TransferTotals{Charge: 15, Count: 1, Later: tc.later}) {
+			t.Fatal(e, v)
+		}
+	}
+	v, e := s.Select(Query{"payment_mix_pair", s.End, s.End, ""})
+	if e != nil || len(v.Spending) != 1 || !reflect.DeepEqual(v.Spending[0], b) {
+		t.Fatal(e, v)
+	}
+	if _, e = s.Select(Query{"payment_mix_pair", s.Start, s.End, ""}); e == nil {
+		t.Fatal("日付が一致しない")
+	}
+}
+
+func TestPaymentMixReconcile(t *testing.T) {
+	s := spendingBook(t).Snapshot()
+	s.Facts[2].Confidence = "estimated"
+	s.Purchases = []Purchase{{"a", "f", s.Start, "charge", "charge", "見本", 2}, {"b", "f", s.End, "charge", "charge", "見本", 3}}
+	book, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	before, e := s.Compare(nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	in := Intake{Version: s.Version, Rows: []Candidate{{Fact: Fact{"csv/b", "チャージ", s.Start, yen(-15), "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}}}
+	r, e := book.ReviewFacts(in)
+	if e != nil || len(r.Pairs) != 1 || r.ID != "" {
+		t.Fatal(e, r.Pairs)
+	}
+	in.Decisions = []Decision{{"csv/b", "charge", "same"}}
+	r, e = book.ReviewFacts(in)
+	if e != nil || r.ID == "" {
+		t.Fatal(e)
+	}
+	if _, e = book.Import(ConfirmImport{r.ID, r.Version, "link"}); e != nil {
+		t.Fatal(e)
+	}
+	linked := book.Snapshot()
+	after, e := linked.Compare(nil)
+	if e != nil || !reflect.DeepEqual(before.Required.Days, after.Required.Days) {
+		t.Fatal(e, after.Required.Days)
+	}
+	// 照合前は見込み、照合後は確定。残高更新後は出金済みとして扱う。
+	for i, state := range []Snapshot{s, linked, linked} {
+		want := TransferTotals{Charge: 15, Count: 1, Later: 3}
+		if i == 0 {
+			want.Estimated = 15
+		}
+		if i == 2 {
+			state.ForecastStart, state.AsOf, state.BalanceSource = "2032-02-15", "2032-02-15T09:00:00+09:00", "demo"
+			want.Excluded = 15
+		}
+		v, e := state.Select(Query{"payment_mix_pair", s.Start, s.Start, ""})
+		if e != nil || len(v.Spending) != 2 || !reflect.DeepEqual(v.Spending[0].Mix.Transfers, &want) || v.Spending[1].Mix.Prior != 3 || v.Spending[1].Mix.Transfers != nil {
+			t.Fatal(i, e, v.Spending)
+		}
 	}
 }

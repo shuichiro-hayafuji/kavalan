@@ -42,6 +42,9 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		return b
 	}
 	s := sample()
+	if name == "testPaymentMixPair" {
+		pairSpendingSample(&s)
+	}
 	if name == "testPaymentMix" {
 		mixedSpendingSample(&s)
 	}

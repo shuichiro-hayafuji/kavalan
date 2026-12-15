@@ -1070,6 +1070,20 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["その次の月は？"].exists)
   }
 
+  @MainActor func testPaymentMixPair() throws {
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["予算を相談", "今月と翌月の購入実績と資金移動を比べて"] {
+      waitForAction(app.buttons[label])
+      app.buttons[label].tap()
+    }
+    XCTAssertTrue(app.staticTexts["この期間に移したうち、後の期間に使った分 350円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["うち期間前に移した分 350円"].waitForExistence(timeout: 10))
+    waitForAction(app.buttons["食費だけなら？"])
+    app.buttons["食費だけなら？"].tap()
+    XCTAssertTrue(app.staticTexts["予算残 33,750円"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testPaymentMix() throws {
     let app = XCUIApplication()
     app.launch()
