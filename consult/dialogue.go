@@ -36,6 +36,7 @@ type Exchange struct {
 }
 
 type step struct {
+	HoldPreview         *HoldPreview
 	Allocation          *AllocationRequest
 	StopRoom            *DraftRoomRequest
 	StopTogether        *StopTogether
@@ -62,6 +63,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	holdLocal   bool
 	DelayIncome *TrialIncome `json:",omitempty"`
 	TrialIncome *TrialIncome `json:",omitempty"`
 	ServiceEnds []ServiceEnd `json:",omitempty"`
@@ -110,6 +112,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.HoldPreview != nil {
+		n++
+	}
 	if op.Allocation != nil {
 		n++
 	}
@@ -172,7 +177,10 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	if err := ctx.Err(); err != nil {
 		return Reply{}, err
 	}
-	r, local, e := s.followAllocation(nil, nil, strings.TrimRight(strings.TrimSpace(question), "？?。"))
+	r, local, e := s.holdQuestion(question)
+	if !local {
+		r, local, e = s.followAllocation(nil, nil, strings.TrimRight(strings.TrimSpace(question), "？?。"))
+	}
 	if !local {
 		r, local, e = s.namedStop(question)
 	}
@@ -268,6 +276,12 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		}
 		if card != nil && action.Query == nil && action.CardPreview == nil && action.ReviseCard == nil {
 			return Reply{}, ErrStep
+		}
+		if action.HoldPreview != nil {
+			if len(turn.History) != 0 {
+				return Reply{}, ErrStep
+			}
+			return s.previewHold(*action.HoldPreview)
 		}
 		if action.Allocation != nil {
 			if len(turn.History) == 1 {

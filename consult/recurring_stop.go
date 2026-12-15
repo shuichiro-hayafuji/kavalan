@@ -258,10 +258,10 @@ func (s Snapshot) stopCategories(names []string, cutoff, end string) (Selection,
 func (o StopResult) Description(category string) string { return o.describe(category, false) }
 
 func (o StopResult) describe(category string, exclude bool) string {
-	scope := "登録済みの見込みを含み、未確認分と支払日未定の予算は含みません。"
+	scope := "登録済みの見込みを含み、未確認分と未配分の予算は含みません。"
 	if alt := o.WithoutIncome; exclude && alt != nil {
 		o.Before, o.After = alt.Before, alt.After
-		scope = fmt.Sprintf("見込み入金%d件を除外。確定入金と見込みの支出は残し、未確認分と支払日未定の予算は含みません。", alt.Count)
+		scope = fmt.Sprintf("見込み入金%d件を除外。確定入金と見込みの支出は残し、未確認分と未配分の予算は含みません。", alt.Count)
 	}
 	retained := ""
 	if o.FirstRetained != "" {

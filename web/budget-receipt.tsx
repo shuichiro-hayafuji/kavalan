@@ -56,7 +56,7 @@ export function BudgetReceipt({
         latest={version}
       />
       {Object.keys(saved.Current.Undated ?? {}).length > 0 && (
-        <p>支払日未定の予算は対象外です。</p>
+        <p>未配分の予算は対象外です。</p>
       )}
       {saved.Payments?.filter((p) => p.Outside).map((p) => (
         <p key={p.ID}>{p.Date} の一括払いは予測期間外です。</p>

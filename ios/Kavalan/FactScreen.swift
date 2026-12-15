@@ -773,7 +773,7 @@ struct ForecastImpact: View {
         }
         Text("予算を含む日末残高で計算し、同じ不足は一度だけ数えます。").font(.caption)
         if !(before.Undated ?? [:]).isEmpty || !(after.Undated ?? [:]).isEmpty {
-          Text("支払日未定の予算は対象外です。")
+          Text("未配分の予算は対象外です。")
         }
         if a.Total > 0 || b.Total > 0 {
           Button {
@@ -842,7 +842,7 @@ struct SavedForecast: View {
       } else {
         Text("保存時の未確認件数は記録されていません。").font(.caption)
       }
-      if !(current.Undated ?? [:]).isEmpty { Text("支払日未定の予算は対象外です。") }
+      if !(current.Undated ?? [:]).isEmpty { Text("未配分の予算は対象外です。") }
       if !deadlines.isEmpty {
         Button("期限ごとの追加手取り") { expanded.toggle() }
           .accessibilityValue(expanded ? "展開中" : "折りたたみ中")

@@ -42,7 +42,14 @@ func modelHistory(previous []string) []string {
 	out := append([]string(nil), previous...)
 	for i, raw := range out {
 		var item historyItem
-		if json.Unmarshal([]byte(raw), &item) == nil && item.LocalAllocation {
+		if json.Unmarshal([]byte(raw), &item) != nil {
+			continue
+		}
+		if item.LocalHold {
+			out[i] = `{"Question":"未配分の予算","Answer":"アプリ内で確認"}`
+			continue
+		}
+		if item.LocalAllocation {
 			out[i] = `{"Question":"生活費の配分","Answer":"アプリ内で確認"}`
 		}
 	}

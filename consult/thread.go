@@ -9,6 +9,7 @@ import (
 
 // Difference は本人の予算からアプリが算出した費目ごとの差分。
 type Difference struct {
+	Hold                     *BudgetHold   `json:",omitempty"`
 	New                      *NewBudgetRow `json:",omitempty"`
 	ID, Category, Start, End string
 	Before, After, Delta     int64
@@ -22,7 +23,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 	diffs := []Difference{}
 	for _, b := range s.Budgets {
 		if n, ok := limits[b.ID]; ok && n != b.Limit {
-			diffs = append(diffs, Difference{nil, b.ID, b.Category, b.Start, b.End, b.Limit, n, n - b.Limit})
+			diffs = append(diffs, Difference{nil, nil, b.ID, b.Category, b.Start, b.End, b.Limit, n, n - b.Limit})
 		}
 	}
 	return diffs
@@ -49,6 +50,7 @@ type Thread struct {
 }
 
 type historyItem struct {
+	LocalHold        bool             `json:",omitempty"`
 	LocalAllocation  bool             `json:",omitempty"`
 	Card             *cardHistory     `json:",omitempty"`
 	Daily            *DailyConversion `json:",omitempty"`
@@ -89,7 +91,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if alloc, ok, e := s.followAllocation(allocation, stop, raw); ok {
+		if h, ok, e := s.holdQuestion(raw); ok {
+			reply, err = h, e
+		} else if alloc, ok, e := s.followAllocation(allocation, stop, raw); ok {
 			reply, err = alloc, e
 		} else if room, ok, e := s.followStopRoom(stop, raw); ok {
 			reply, err = room, e
@@ -165,6 +169,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 			}
 		}
 	}
+	if reply.holdLocal {
+		item.LocalHold = true
+	}
 	if reply.allocation != nil {
 		item.LocalAllocation = true
 		item.Question = "生活費の配分"
@@ -175,6 +182,11 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	for _, proposal := range reply.Proposals {
 		item.Alternatives = append(item.Alternatives, proposal.Result.Differences)
+		for _, d := range proposal.Result.Differences {
+			if d.Hold != nil {
+				item.LocalHold = true
+			}
+		}
 	}
 	b, err := json.Marshal(item)
 	if err != nil || len(b) > 65536 {

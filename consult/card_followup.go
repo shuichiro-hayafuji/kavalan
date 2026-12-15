@@ -42,9 +42,17 @@ func (s Snapshot) previousProposal(diffs []Difference, daily *DailyConversion) (
 		limit := d.After
 		input.Changes = append(input.Changes, Change{ID: d.ID, Limit: &limit})
 	}
-	trial, e := s.prepareNew(diffs)
+	trial, e := s.prepareProposal(diffs)
 	if e != nil {
 		return Proposal{}, e
+	}
+	if len(diffs) > 0 && diffs[0].Hold != nil {
+		c, e := s.compareWith(trial, input.Changes)
+		if e != nil {
+			return Proposal{}, e
+		}
+		c.Differences = diffs
+		return Proposal{Input: input, Result: c}, nil
 	}
 	c, e := trial.Compare(input.Changes)
 	if e != nil {

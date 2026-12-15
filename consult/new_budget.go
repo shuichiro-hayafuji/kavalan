@@ -89,12 +89,38 @@ func (s Snapshot) newDifference(row NewBudgetRow) (Difference, error) {
 	return Difference{}, ErrChange
 }
 
-// 予算を追加する案だけに上限ゼロの行を用意し、通常の差分計算と採用時の再検証で共用する。
-func (s Snapshot) prepareNew(diffs []Difference) (Snapshot, error) {
+// 予算額の変更に先立ち、新規行と未配分からの切り替えを複製上で検証する。
+func (s Snapshot) prepareProposal(diffs []Difference) (Snapshot, error) {
 	copied := false
-	for _, d := range diffs {
+	for index, d := range diffs {
+		if d.Hold != nil {
+			if index != 0 {
+				return Snapshot{}, ErrChange
+			}
+			found := false
+			for i, b := range s.Budgets {
+				if b.ID != d.ID {
+					continue
+				}
+				expected, e := s.holdDifference(b)
+				if e != nil || !reflect.DeepEqual(d, expected) {
+					return Snapshot{}, ErrStale
+				}
+				s.Budgets = append([]Budget(nil), s.Budgets...)
+				s.Budgets[i].Mode = "hold"
+				copied, found = true, true
+				break
+			}
+			if !found {
+				return Snapshot{}, ErrStale
+			}
+			continue
+		}
 		if d.New == nil {
 			continue
+		}
+		if diffs[0].Hold != nil {
+			return Snapshot{}, ErrChange
 		}
 		valid, e := s.newDifference(*d.New)
 		if e != nil || !reflect.DeepEqual(valid, d) {

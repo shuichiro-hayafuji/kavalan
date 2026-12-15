@@ -39,7 +39,7 @@ export function SavedForecast({ current }: { current: Report }) {
         <FactExclusions after={current} />
       </div>
       {!!Object.keys(current.Undated ?? {}).length && (
-        <p>支払日未定の予算は対象外です。</p>
+        <p>未配分の予算は対象外です。</p>
       )}
       {!!due.length && (
         <details>

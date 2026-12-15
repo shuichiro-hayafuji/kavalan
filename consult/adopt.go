@@ -160,7 +160,7 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 	if len(diffs) == 0 {
 		return Adoption{}, ErrChange
 	}
-	updated, err := clone(b.state).prepareNew(diffs)
+	updated, err := clone(b.state).prepareProposal(diffs)
 	if err != nil {
 		return Adoption{}, err
 	}

@@ -228,6 +228,11 @@ func (s Snapshot) explain(r forecast.Report) {
 
 // Compare は基準日から同じ期間で3案を計算する。元データに書き込まない。
 func (s Snapshot) Compare(changes []Change) (Comparison, error) {
+	return s.compareWith(s, changes)
+}
+
+// 変更案だけに適用した配分を現行の見通しに混ぜない。
+func (s Snapshot) compareWith(trial Snapshot, changes []Change) (Comparison, error) {
 	events, err := s.base()
 	if err != nil {
 		return Comparison{}, err
@@ -240,7 +245,7 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 	if err != nil {
 		return Comparison{}, err
 	}
-	proposed, err := s.scenario(events, changes, nil)
+	proposed, err := trial.scenario(events, changes, nil)
 	if err != nil {
 		return Comparison{}, err
 	}
@@ -264,7 +269,7 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 		result.Current.WithoutIncome = &currentOnly
 		result.Proposed.WithoutIncome = &currentOnly
 		if len(changes) > 0 {
-			b, err := s.scenario(events, changes, nil)
+			b, err := trial.scenario(events, changes, nil)
 			if err != nil {
 				return Comparison{}, err
 			}

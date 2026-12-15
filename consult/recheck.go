@@ -250,7 +250,7 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 		options = append(options, option.Result.Differences)
 		coverages = append(coverages, option.Result.Impact.Proposed)
 	}
-	data, e := json.Marshal(historyItem{LocalAllocation: old.localAllocation, Daily: daily, Question: "選択した案を最新の家計で再試算", Answer: "未反映の予算案です。", Alternatives: options})
+	data, e := json.Marshal(historyItem{LocalHold: rows[0].Hold != nil, LocalAllocation: old.localAllocation, Daily: daily, Question: "選択した案を最新の家計で再試算", Answer: "未反映の予算案です。", Alternatives: options})
 	if e != nil {
 		return refreshedProposal{}, e
 	}

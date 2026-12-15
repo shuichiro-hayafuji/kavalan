@@ -194,7 +194,7 @@ struct ChatScreen: View {
       [
         "食費を維持して日用品と交際費にいくら使える？",
         "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "食費を1日1,200円にしたい", "翌月の交際費の予算と方針は？",
-        "未設定の食費を1日1,200円で試算", "未設定の交通費を4,800円で試算", "今月と翌月の食費を比べて", "今月と翌月の購入実績とカード引落を比べて",
+        "未設定の食費を1日1,200円で試算", "未設定の交通費を4,800円で試算", "未配分の予算を確認", "今月と翌月の食費を比べて", "今月と翌月の購入実績とカード引落を比べて",
         "今月の購入実績と資金移動を比べて", "今月と翌月の購入実績と資金移動を比べて",
         "今月と翌月の継続支出を比べて",
         "食費を1日1,200円にして交際費で調整",
@@ -457,6 +457,9 @@ struct ChatScreen: View {
       pending = nil
       session = BudgetChat()
       let changes = result.Differences.map {
+        if let hold = $0.Hold {
+          return hold.Date + " に" + $0.Category + "の残り" + yen(hold.Remaining) + "を確保しました。"
+        }
         let action = $0.New == nil ? "に反映しました。" : "で追加しました。"
         return $0.Start + " からの" + $0.Category + "を" + yen($0.After) + action
       }.joined(separator: "\n")
@@ -514,13 +517,17 @@ private struct BudgetCard<Actions: View>: View {
         } else {
           ForEach(diff.Differences, id: \.ID) { d in
             Text(d.Start + " 〜 " + d.End).font(.caption)
-            if let row = d.New {
+            if let hold = d.Hold {
+              Text(d.Category + "　未配分 → 残額を確保").font(.headline)
+              Text(hold.Date + " に確保　" + yen(hold.Remaining))
+              Text("予算額 " + yen(d.Before) + " と支払日未定の扱いは変わりません。").font(.caption)
+            } else if let row = d.New {
               Text(d.Category + "を追加 ・ " + row.label)
               Text("未設定 → " + yen(d.After)).font(.headline)
             } else {
               Text(d.Category + "　" + yen(d.Before) + " → " + yen(d.After)).font(.headline)
             }
-            Text("差額 " + (d.Delta > 0 ? "+" : "") + yen(d.Delta))
+            if d.Hold == nil { Text("差額 " + (d.Delta > 0 ? "+" : "") + yen(d.Delta)) }
             if let p = diff.Impact.Payments?.first(where: { $0.ID == d.ID }) {
               Text("一括支払日　" + p.Date + (p.Outside ? "（予測期間外のため対象外）" : ""))
             }
@@ -567,7 +574,7 @@ struct FundingExclusions: View {
       }.font(.subheadline)
     }
     if result.CurrentUndated > 0 || result.ProposedUndated > 0 {
-      Text("支払日未定で除いた予算　" + String(result.CurrentUndated) + "件 → " + String(result.ProposedUndated) + "件")
+      Text("計算から除いた未配分予算　" + String(result.CurrentUndated) + "件 → " + String(result.ProposedUndated) + "件")
     }
   }
 }
@@ -737,7 +744,7 @@ private struct SpendingRoomCard: View {
           (room.Mode == "daily" ? "日割り" : room.Mode == "hold" ? "残額をまとめて確保する想定" : room.Payment + " に一括") + "で計算。他の予算を維持して " + room.Through
             + " まで確認しました。")
         Text(
-          "見込み入金 " + String(room.EstimatedIncomes) + "件。支払日未定の予算 " + String(room.UndatedBudgets) + "件は対象外です。"
+          "見込み入金 " + String(room.EstimatedIncomes) + "件。未配分の予算 " + String(room.UndatedBudgets) + "件は対象外です。"
             + (room.WithoutIncome != nil && room.UnknownFacts > 0 ? "未確認の入出金はどちらの試算にも含みません。" : "")
         ).font(.footnote).foregroundStyle(.secondary)
       }.frame(maxWidth: .infinity, alignment: .leading).font(.subheadline)
@@ -794,7 +801,7 @@ private struct BudgetImpact: View {
     }
     BudgetExclusions(unknown: impact.Unknown, version: diff.Version, latest: version)
     if !(diff.Proposed.Undated ?? [:]).isEmpty || !(diff.Current.Undated ?? [:]).isEmpty {
-      Text("支払日未定の予算は日末残高に含みません。")
+      Text("日末残高に含めない未配分予算　" + String(diff.Current.Undated?.count ?? 0) + "件 → " + String(diff.Proposed.Undated?.count ?? 0) + "件")
     }
     DisclosureGroup("全期間の残高と補填期限") {
       ForEach(diff.Current.Forecast.Periods, id: \.Start) { p in
@@ -851,7 +858,7 @@ private struct BudgetReceipt: View {
           Text("除外時の最初の期限　" + alt.deadline)
         }
         BudgetExclusions(unknown: saved.Unknown, version: saved.Version, latest: version)
-        if !(saved.Current.Undated ?? [:]).isEmpty { Text("支払日未定の予算は対象外です。") }
+        if !(saved.Current.Undated ?? [:]).isEmpty { Text("未配分の予算は対象外です。") }
         ForEach((saved.Payments ?? []).filter { $0.Outside }, id: \.ID) { p in
           Text(p.Date + " の一括払いは予測期間外です。")
         }

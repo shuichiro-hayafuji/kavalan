@@ -129,7 +129,7 @@ export function BudgetImpact({
       {!!(
         Object.keys(a.Undated ?? {}).length ||
         Object.keys(b.Undated ?? {}).length
-      ) && <p>支払日未定の予算は日末残高に含みません。</p>}
+      ) && <p>日末残高に含めない未配分予算　{Object.keys(a.Undated ?? {}).length}件 → {Object.keys(b.Undated ?? {}).length}件</p>}
       <BudgetExclusions unknown={x.Unknown} version={version} latest={latest} />
       <details>
         <summary>全期間の残高と補填期限</summary>

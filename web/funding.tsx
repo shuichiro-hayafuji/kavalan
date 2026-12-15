@@ -299,7 +299,7 @@ export function FundingCard({
         )}
         {(data.CurrentUndated > 0 || data.ProposedUndated > 0) && (
           <p>
-            支払日未定で除いた予算　{data.CurrentUndated}件
+            計算から除いた未配分予算　{data.CurrentUndated}件
             {compare && " → " + data.ProposedUndated + "件"}
           </p>
         )}

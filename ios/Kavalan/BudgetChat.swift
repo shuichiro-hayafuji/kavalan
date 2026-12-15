@@ -24,6 +24,11 @@ struct BudgetChat {
         }
       }
     }
+    struct HoldAmount: Decodable, Equatable {
+      let Date: String
+      let Remaining: Int
+    }
+    let Hold: HoldAmount?
     let New: Creation?
     let ID, Category, Start, End: String
     let Before, After, Delta: Int

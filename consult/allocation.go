@@ -262,7 +262,7 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		r.Text += fmt.Sprintf("未確認の入出金%d件は計算外です。", n)
 	}
 	if len(final.Undated) > 0 {
-		r.Text += fmt.Sprintf("支払日未定の予算%d件は計算外です。", len(final.Undated))
+		r.Text += fmt.Sprintf("未配分の予算%d件は計算外です。", len(final.Undated))
 	}
 	r.Text += "予算や予定は変更していません。"
 	r.Sources = []Source{source("生活費の配分", sourcePeriod(s.since(), s.End), r.Text)}

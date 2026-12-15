@@ -159,7 +159,7 @@ export function FactCoverage({
       {!!(
         Object.keys(before.Undated ?? {}).length ||
         Object.keys(after.Undated ?? {}).length
-      ) && <p>支払日未定の予算は対象外です。</p>}
+      ) && <p>未配分の予算は対象外です。</p>}
       {!!dates.length && (
         <details>
           <summary>期限ごとの追加手取り</summary>

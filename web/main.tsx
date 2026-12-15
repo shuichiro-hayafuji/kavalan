@@ -36,6 +36,7 @@ import {
   yen,
 } from "./api";
 type Diff = {
+  Hold?: { Date: string; Remaining: number };
   New?: { Mode: string; Yen: number };
   ID: string;
   Start: string;
@@ -200,8 +201,8 @@ function Card({
   const grouped = periods.length > 1 && diffs.every(d => !!d.New);
   const rows = (grouped ? [] : diffs).map((d) => [
     d.Category + "（" + calendarRange(d.Start, d.End) + "）",
-    d.New ? "未設定" : yen(d.Before),
-    yen(d.After),
+    d.Hold ? "未配分" : d.New ? "未設定" : yen(d.Before),
+    d.Hold ? yen(d.Hold.Remaining) + "を確保" : yen(d.After),
   ]);
   for (const [i, p] of a.Forecast.Periods.entries()) {
     const next = b.Forecast.Periods[i];
@@ -216,6 +217,10 @@ function Card({
     <article>
       <h2>{allocationLabel ?? "予算案の比較"}</h2>
       {simulation && <p>ここからは入出金を登録どおりに戻し、予算だけを変更した場合です。</p>}
+      {diffs.map(d => d.Hold && <p key={d.ID}>
+        {calendarDate(d.Hold.Date)} に{d.Category}の残り{yen(d.Hold.Remaining)}を確保します。
+        予算額{yen(d.Before)}と支払日未定の扱いは変わりません。
+      </p>)}
       {grouped && periods.map(start => {
         const additions = diffs.filter(d => d.Start === start);
         return (
@@ -541,6 +546,7 @@ function App() {
           text:
             result.Differences.map(
               (d) =>
+                d.Hold ? calendarDate(d.Hold.Date) + " に" + d.Category + "の残り" + yen(d.Hold.Remaining) + "を確保しました。" :
                 calendarDate(d.Start) +
                 "からの" +
                 d.Category +
@@ -807,6 +813,15 @@ function App() {
             onClick={() => send("未設定の交通費を4,800円で試算")}
           >
             未設定の交通費を4,800円で試算 ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("未配分の予算を確認")}
+          >
+            未配分の予算を確認 ↗
           </button>
         )}
         {!messages.length && groupExample && (

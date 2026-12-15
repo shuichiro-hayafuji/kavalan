@@ -142,7 +142,7 @@ func (s Snapshot) draftRoom(rows []Difference, q DraftRoomRequest, p *fundingSel
 		r.Text = "直前の新規案に該当する費目と期間がありません。費目と開始日を確認してください。"
 		return r, nil
 	}
-	trial, e := s.prepareNew(rows)
+	trial, e := s.prepareProposal(rows)
 	if e != nil {
 		return Reply{}, e
 	}

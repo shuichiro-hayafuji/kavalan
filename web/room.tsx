@@ -145,7 +145,7 @@ export function RoomCard({
         で計算。他の予算を維持して {r.Through} まで確認しました。
       </p>
       <small>
-        見込み入金 {r.EstimatedIncomes}件。支払日未定の予算 {r.UndatedBudgets}
+        見込み入金 {r.EstimatedIncomes}件。未配分の予算 {r.UndatedBudgets}
         件は対象外です。
         {r.WithoutIncome &&
           r.UnknownFacts > 0 &&

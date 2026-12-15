@@ -65,7 +65,7 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 		return Reply{}, ErrStep
 	}
 	rows := item.Alternatives[0]
-	trial, e := s.prepareNew(rows)
+	trial, e := s.prepareProposal(rows)
 	if e != nil {
 		return Reply{}, e
 	}
@@ -76,7 +76,7 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 	}
 	opts := *p
 	opts.roomBasis = previous[len(previous)-1]
-	r := Reply{Version: s.Version, LocalPreview: true, pendingFunding: &opts, DraftChoices: p.roomChoices()}
+	r := Reply{Version: s.Version, LocalPreview: true, pendingFunding: &opts, holdLocal: rows[0].Hold != nil, DraftChoices: p.roomChoices()}
 	fresh := rows[0].New != nil
 	if fresh {
 		opts.keepFood = keep || p.keepFood
@@ -163,6 +163,10 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 	} else {
 		r.Text += fmt.Sprintf("この条件で使える残額の上限は%d円です。", room.Maximum)
 	}
+	// 同じ費目の残額を確保する案では、登録済みの予算額を維持する。
+	if changes[b.ID].Hold != nil {
+		return r, nil
+	}
 	if changes[b.ID].New != nil && changes[b.ID].New.Mode == "rate" || item.Daily != nil && item.Daily.BudgetID == b.ID {
 		return r, nil
 	}
@@ -190,7 +194,7 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 		return Reply{}, ErrStep
 	}
 	rows := item.Alternatives[0]
-	trial, e := s.prepareNew(rows)
+	trial, e := s.prepareProposal(rows)
 	if e != nil {
 		return Reply{}, e
 	}
@@ -247,9 +251,12 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 			changes = append(changes, Change{ID: d.ID, Limit: &amount})
 		}
 	}
-	comparison, e := s.Compare(changes)
+	comparison, e := s.compareWith(trial, changes)
 	if e != nil {
 		return Reply{}, e
+	}
+	if rows[0].Hold != nil {
+		comparison.Differences = append([]Difference{rows[0]}, comparison.Differences...)
 	}
 	if len(comparison.Differences) == 0 {
 		r.DraftChoices = p.roomChoices()

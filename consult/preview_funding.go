@@ -263,8 +263,9 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 	opts.moves = nil
 	p := r.Proposals[0]
 	c := p.Result
+	original := s
 	var prepareErr error
-	s, prepareErr = s.prepareNew(c.Differences)
+	s, prepareErr = s.prepareProposal(c.Differences)
 	if prepareErr != nil {
 		return Reply{}, true, prepareErr
 	}
@@ -306,7 +307,7 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 			}
 			opts.held = f.HeldTrial != nil
 		}
-		if a, e = s.scenario(base, nil, nil); e != nil {
+		if a, e = original.scenario(base, nil, nil); e != nil {
 			return Reply{}, true, e
 		}
 		if b, e = s.scenario(base, p.Input.Changes, nil); e != nil {
@@ -360,7 +361,7 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 		r.Text += "食費は維持しています。"
 	}
 	if len(a.Undated)+len(b.Undated) > 0 {
-		r.Text += "支払日未定の予算は除いています。"
+		r.Text += "未配分の予算は除いています。"
 	}
 	for _, x := range c.Impact.Payments {
 		if x.Outside {
