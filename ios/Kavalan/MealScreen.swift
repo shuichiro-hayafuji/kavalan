@@ -548,14 +548,14 @@ struct MealScreen: View {
             }
             if let ref = request.Food.Reference {
               Text((ref.Kind == "bank" ? "銀行" : "カード引落") + " ・ " + ref.Source + " ・ " + ref.ID)
-              if review.MatchedDebits?.contains(where: { $0.Scheduled.ID == p.Purchase.PaymentID })
-                == true
-              {
+              if review.ReceiptReference == "released" {
+                Text("照合の回答に合わせて、この指定を解除します。")
+              } else if review.ReceiptReference == "matched" {
                 Text("明細と照合しました。出金は1回だけ計上します。")
-              } else if !request.Decisions.isEmpty {
-                Text("照合の判断を反映します。")
-              } else {
+              } else if review.ReceiptReference == "pending" {
                 Text("指定した確定明細とは未照合です。取引ID・取得元・種類・支払日・金額が一致したときに照合します。")
+              } else {
+                Text("指定した明細の照合状況は未確認です。")
               }
             }
             if !p.PaymentDate.isEmpty { Text("引落日　" + p.PaymentDate) }

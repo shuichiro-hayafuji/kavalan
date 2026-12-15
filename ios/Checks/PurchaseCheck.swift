@@ -237,6 +237,7 @@ import Foundation
           precondition(payload.Food.Reference?.ID == ref && payload.Food.Reference?.Source == source)
           let result: MealReview = try await API.request("facts/review", body: JSONEncoder().encode(payload))
           precondition(result.Pairs?.isEmpty != false && !result.ID.isEmpty)
+          precondition(result.ReceiptReference == (first ? "pending" : "matched"))
           precondition((result.MatchedDebits?.count ?? 0) == (first ? 0 : 1))
           token = .init(ID: result.ID, Version: result.Version, OperationID: UUID().uuidString)
         } else {

@@ -467,3 +467,43 @@ func TestReceiptReferenceChangedAfterLink(t *testing.T) {
 		t.Fatal("古い指定が再適用されました", err, r.Pairs)
 	}
 }
+
+func TestReceiptReferenceReview(t *testing.T) {
+	for _, tc := range []struct {
+		ref, decision, status string
+		amount                int64
+		linked                bool
+	}{
+		{"a", "", "matched", -12, true},
+		{"b", "same", "released", -12, true},
+		{"a", "distinct", "released", -13, false},
+		{"b", "distinct", "pending", -12, false},
+		{"b", "", "pending", -13, false},
+		{"", "same", "", -12, true},
+	} {
+		t.Run(tc.ref+"-"+tc.decision+"-"+tc.status, func(t *testing.T) {
+			b := spendingBook(t)
+			id := sourceID("card_payment", "sample", "a")
+			mealCommit(t, b, Intake{Rows: []Candidate{{Fact: Fact{id, "見本", "2032-02-15", yen(tc.amount), "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}})
+			before := b.Snapshot()
+			in := lunch("")
+			in.Version = before.Version
+			if tc.ref != "" {
+				in.Food.Reference = &PaymentRef{"card_payment", "sample", tc.ref}
+			}
+			if tc.decision != "" {
+				in.Decisions = []Decision{{id, "purchase/lunch", tc.decision}}
+			}
+			r, err := b.ReviewFacts(in)
+			if err != nil || r.ID == "" || r.ReceiptReference != tc.status || (len(r.MatchedDebits) == 1) != tc.linked || !reflect.DeepEqual(before, b.Snapshot()) {
+				t.Fatal(err, r.ReceiptReference, r.MatchedDebits)
+			}
+			mealCommit(t, b, in)
+			s := b.Snapshot()
+			keep := tc.status == "pending" || tc.status == "matched"
+			if (s.linked["purchase/lunch"] == id) != tc.linked || (len(s.Food.Refs) > 0) != keep || len(s.Food.Meals) != 1 {
+				t.Fatal("照合先または指定の保存結果が確認内容と違います")
+			}
+		})
+	}
+}

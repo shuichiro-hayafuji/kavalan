@@ -167,6 +167,10 @@ func (s *Snapshot) resolvePairs(choices []Decision, touched map[string]bool, vis
 				continue
 			}
 			same, ok := input[k]
+			// 本人が別の明細を選んだ場合や指定先を否定した場合は、古い指定を再適用しない。
+			if ref := s.Food.Refs[bill.ID]; ok && ref != "" && ((same && ref != f.ID) || (!same && ref == f.ID)) {
+				delete(s.Food.Refs, bill.ID)
+			}
 			if ok {
 				delete(input, k)
 			} else {

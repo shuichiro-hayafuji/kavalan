@@ -1,5 +1,5 @@
 import { FactCoverage } from "./fact-coverage";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { calendarRange, post, yen, type Report, final } from "./api";
 import { useMatching, type Pair } from "./reconcile";
 type Item = {
@@ -88,6 +88,8 @@ type Review = {
   Version: string;
   ID: string;
   Pairs: Pair[] | null;
+  MatchedDebits?: Pair[];
+  ReceiptReference?: "matched" | "pending" | "released";
   Before: Report;
   After: Report;
 };
@@ -148,6 +150,10 @@ export function Meals({
   const [revision, reload] = useState(0);
   const [lotID, setLotID] = useState(id);
   const match = useMatching();
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (match.active && !review) section.current?.scrollTo(0, 0);
+  }, [match.active, review]);
   useEffect(() => {
     let active = true;
     const get = async (path: string) => {
@@ -233,6 +239,9 @@ export function Meals({
   const matches = choices(bought, Number(amount));
   const linked = matches.find((p) => p.id === existing && !p.used);
   const paid = mode === "new" && !!amount && !mealOnly;
+  const matched = review?.MatchedDebits?.find(
+    (pair) => pair.Scheduled.ID === "purchase/" + lotID,
+  );
   const chosen = foods.find((f) => f.ID === selected);
   const invalid =
     mode === "new"
@@ -411,6 +420,7 @@ export function Meals({
   const [removal, setRemoval] = useState<Meal>();
   async function discard() {
     if (review) await post("facts/discard", { ID: review.ID });
+    match.reset();
     setReview(undefined);
     setRemoval(undefined);
     setAttachment(undefined);
@@ -455,8 +465,8 @@ export function Meals({
           記録に戻る
         </button>
       </header>
-      <section key={review?.ID || (match.active ? "match" : mode + revision)}>
-        {match.view(busy || !!review)}
+      <section ref={section} key={review?.ID || mode + revision}>
+        {!review && match.view(busy)}
         {!week || !day ? (
           <p>読み込み中…</p>
         ) : review ? (
@@ -534,6 +544,38 @@ export function Meals({
                       (existing ? "（登録済みの購入に関連付け）" : "")
                     : "支出の追加なし"}
                 </p>
+                {paid && !existing && review.ReceiptReference && (
+                  <p className="receipt-choice">
+                    指定した明細　{kind === "bank" ? "銀行" : "カード引落"} ・{" "}
+                    {source.trim()} ・ {ref.trim()}
+                    <br />
+                    {review.ReceiptReference === "matched"
+                      ? "指定した明細と照合しました。"
+                      : review.ReceiptReference === "released"
+                        ? "照合の回答に合わせて、この指定を解除します。"
+                        : "未照合です。種類・取得元・取引IDに加えて支払日と金額が一致する確定明細を取り込むと照合します。"}
+                  </p>
+                )}
+                {paid && !existing && matched && (
+                  <p className="receipt-choice">
+                    照合先　{matched.CSVSource}
+                    <br />
+                    {matched.CSV.Date} ・ {matched.CSV.Category} ・{" "}
+                    {matched.CSV.Yen === null
+                      ? "金額未確認"
+                      : yen(matched.CSV.Yen)}
+                    （
+                    {matched.CSV.Confidence === "confirmed" ? "確定" : "見込み"}
+                    ）
+                    <br />
+                    出金は明細だけを計上します。
+                  </p>
+                )}
+                {paid && !existing && !matched && match.active && (
+                  <p>
+                    別の支払いとして、購入と明細をそれぞれの確度に従って計上します。
+                  </p>
+                )}
                 {paid && linked && (
                   <p className="receipt-choice">
                     {linked.label}

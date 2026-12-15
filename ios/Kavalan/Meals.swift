@@ -218,6 +218,7 @@ struct MealReview: Decodable {
   }
   let Version, ID: String
   let Pairs, MatchedDebits: [Pair]?
+  var ReceiptReference: String?
 
   func conflict(_ index: Int, choices: [Int: String]) -> Int? {
     guard let pairs = Pairs, pairs.indices.contains(index) else { return nil }

@@ -46,6 +46,7 @@ type RowReview struct {
 	Matches        []string
 }
 type Review struct {
+	ReceiptReference             string `json:",omitempty"`
 	MatchedIncome, MatchedDebits []Pair `json:",omitempty"`
 	BeforePolicy, AfterPolicy    string
 	BeforeLedger, AfterLedger    *Ledger
@@ -262,6 +263,17 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		return rev, Snapshot{}, 0, nil
 	}
 	rev.MatchedIncome, rev.MatchedDebits = out.matchedPayments(touched)
+	if in.Food != nil && in.Food.Reference != nil {
+		payment := in.Purchase.Purchase.PaymentID
+		switch {
+		case out.Food.Refs[payment] == "":
+			rev.ReceiptReference = "released"
+		case out.linked[payment] == out.Food.Refs[payment]:
+			rev.ReceiptReference = "matched"
+		default:
+			rev.ReceiptReference = "pending"
+		}
+	}
 	for i, row := range rev.Rows {
 		if row.Candidate.Select {
 			rev.Rows[i].Candidate.Evidence = out.Evidence[row.Candidate.Fact.ID]
