@@ -258,6 +258,46 @@ final class DiaryTests: XCTestCase {
     }
   }
 
+  @MainActor func testWeeklyNavigation() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ title: String) {
+      let button = app.buttons[title]
+      waitForAction(button)
+      if !button.isHittable { app.swipeUp() }
+      button.tap()
+    }
+    press("週の振り返り")
+    let monday = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "60.1 kg")).firstMatch
+    press("前週")
+    waitForAction(monday)
+    press("翌週")
+    XCTAssertTrue(monday.waitForNonExistence(timeout: 8))
+    press("閉じる")
+    XCTAssertTrue(app.buttons["体重を入力"].waitForExistence(timeout: 10))
+    press("週の振り返り")
+    press("前週")
+    waitForAction(monday)
+    monday.tap()
+    let open = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "の記録へ")).firstMatch
+    waitForAction(open)
+    open.tap()
+    XCTAssertTrue(app.staticTexts["60.1 kg"].waitForExistence(timeout: 10))
+    press("言葉で訂正")
+    let field = app.textFields["correctionText"]
+    waitForAction(field)
+    field.tap()
+    field.typeText("体重を62.4kgに直して")
+    press("訂正を反映")
+    XCTAssertTrue(app.staticTexts["体重を60.1kgから62.4kgに訂正しました。"].waitForExistence(timeout: 10))
+    press("閉じる")
+    XCTAssertTrue(app.staticTexts["62.4 kg"].waitForExistence(timeout: 10))
+    press("週の振り返り")
+    let average = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "63.2 kg")).firstMatch
+    XCTAssertTrue(average.waitForExistence(timeout: 10))
+  }
+
   @MainActor func testWeeklyGoal() throws {
     let app = XCUIApplication()
     app.launch()

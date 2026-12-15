@@ -73,6 +73,16 @@ func uiBook(t *testing.T, name string) *consult.Book {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if name == "testWeeklyNavigation" {
+		now := time.Now()
+		monday := now.AddDate(0, 0, -7-(int(now.Weekday())+6)%7)
+		for i, grams := range []int{60100, 64000} {
+			date := monday.AddDate(0, 0, i).Format(time.DateOnly)
+			if _, err := book.SaveDay(consult.DayChange{Date: date, Revision: i, OperationID: "fixture-" + date, Grams: grams}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if name == "testReuseBundle" || name == "testRecurringFollowup" {
 		rule := consult.Series{ID: "existing-video", Category: "Video", Card: "見本カード", First: "2032-03-31", Every: 1, MonthsLater: 1, PaymentDay: 12, Yen: -445}
 		review, err := book.ReviewSchedule(consult.ScheduleInput{Version: s.Version, Rules: []consult.Series{rule}})

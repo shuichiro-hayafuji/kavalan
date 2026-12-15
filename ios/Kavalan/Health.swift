@@ -48,11 +48,29 @@ struct HealthScreen: View {
   @State private var week: HealthWeek?
   @State private var error = ""
   @State private var edit = false
-  init(date: Date) { _date = State(initialValue: date) }
+  private let openDay: (Date) -> Void
+
+  init(date: Date, openDay: @escaping (Date) -> Void) {
+    _date = State(initialValue: date)
+    self.openDay = openDay
+  }
+
+  private var navigation: some View {
+    HStack {
+      let previous = adjacentWeek(date, offset: -1)
+      let next = adjacentWeek(date, offset: 1)
+      Button("前週") { if let previous { date = previous } }.disabled(previous == nil)
+      Spacer()
+      DatePicker("基準日", selection: $date, displayedComponents: .date).labelsHidden()
+      Spacer()
+      Button("翌週") { if let next { date = next } }.disabled(next == nil)
+    }.buttonStyle(.borderless)
+  }
+
   var body: some View {
     NavigationStack {
       List {
-        DatePicker("基準日", selection: $date, displayedComponents: .date)
+        navigation
         if let h = week, h.Date == stamp(date) {
           overview(h)
           Section("体重と摂取量") {
@@ -69,6 +87,12 @@ struct HealthScreen: View {
                   }
                 } else {
                   Text("目標未設定")
+                }
+                if let selected = diaryDate(d.Date) {
+                  Button(d.Date + " の記録へ") {
+                    openDay(selected)
+                    dismiss()
+                  }
                 }
               } label: {
                 HStack {

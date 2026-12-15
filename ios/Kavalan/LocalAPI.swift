@@ -66,12 +66,30 @@ enum API {
   }
 }
 
-func stamp(_ date: Date) -> String {
+private func diaryFormatter() -> DateFormatter {
   let f = DateFormatter()
   f.locale = Locale(identifier: "en_US_POSIX")
   f.timeZone = .current
   f.dateFormat = "yyyy-MM-dd"
-  return f.string(from: date)
+  return f
+}
+
+func stamp(_ date: Date) -> String { diaryFormatter().string(from: date) }
+
+func diaryDate(_ key: String) -> Date? {
+  let formatter = diaryFormatter()
+  guard let value = formatter.date(from: key), formatter.string(from: value) == key else {
+    return nil
+  }
+  return value
+}
+
+func adjacentWeek(_ date: Date, offset: Int) -> Date? {
+  var calendar = Calendar(identifier: .gregorian)
+  calendar.timeZone = .current
+  guard let next = calendar.date(byAdding: .weekOfYear, value: offset, to: date) else { return nil }
+  let key = stamp(next)
+  return key.count == 10 && key >= "0002-01-01" && key <= "9998-12-31" ? next : nil
 }
 
 extension API {

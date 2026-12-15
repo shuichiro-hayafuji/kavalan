@@ -23,6 +23,7 @@ struct Diary: View {
   @State private var facts = false
   @State private var chat = false
   @State private var health = false
+  @State private var selectedDay: Date?
   @State private var mealRoute: MealRoute?
   @State private var viewing: URL?
   @State private var saving = false
@@ -191,8 +192,15 @@ struct Diary: View {
             } catch { self.error = "写真を読み込めませんでした。" }
           }
         }
-        .sheet(isPresented: $health, onDismiss: { Task { await reload() } }) {
-          HealthScreen(date: date)
+        .sheet(isPresented: $health, onDismiss: {
+          defer { selectedDay = nil }
+          if let selectedDay, stamp(selectedDay) != key {
+            date = selectedDay
+          } else {
+            Task { await reload() }
+          }
+        }) {
+          HealthScreen(date: date) { selectedDay = $0 }
         }
         .sheet(item: $mealRoute, onDismiss: { Task { await reload() } }) { route in
           MealScreen(route: route)
