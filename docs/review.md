@@ -37,15 +37,15 @@ git diff d574bea...6feef00 -- scripts docs go.mod go.sum
 | E1-05 | 接続先探索と読み取り結果の表示 | internal/msgraph.TestDiscovery cmd/graphcheck.TestReadOnlyReport | 指定した予定表とリストで登録し、再取得できること |
 | E2-01 | 基準残高、定期支出、最終給与、単発入金の延期 | consult.TestBasisRollAndHistory consult.TestSeriesDates consult.TestSixPeriodsIncomeTransition consult.TestFinalPay consult.TestDelayIncomeReview | 増額月と給与切替を含む半年間を実機から登録し、日別残高と照合 |
 | E2-02 | 利用と請求の割当、請求変更、解約後の請求保護 | consult.TestPostponeMixedBills consult.TestPostponeGuards consult.TestPostponeBankMatch consult.TestPostponeFeeRecovery consult.TestAssignCardPurchases consult.TestCycleDraftReview consult.TestStopProtectsBills | 実際の確定明細と延期手数料を突合 |
-| E2-03 | 利用日の記帳と買い物後の不足 | consult.TestPostponeMixedBills consult.TestPurchaseLedger consult.TestAdviceCashflow cmd/demo.TestMonthlyPolicy | チャージ・ATM出金・カード利用が混在する月の予算残 |
+| E2-03 | 利用日の記帳と買い物後の不足 | consult.TestPaymentMix consult.TestPostponeMixedBills consult.TestPurchaseLedger consult.TestAdviceCashflow cmd/demo.TestMonthlyPolicy | 期をまたいで同じチャージを使う場合の説明 |
 | E2-04 | 月末と補填期限、同日順序、予測期間の更新 | consult.TestSixPeriodsIncomeTransition consult.TestCashflowDeadlinesAndMonthEnds forecast.TestOrderAndUnknowns consult.TestRollingBasis | 実機の起動時に半年分の不足理由と未確認分をたどる操作 |
-| E2-05 | 予算込みの比較、日割りと未請求分 | consult.TestPostponeComparison consult.TestPostponeMixedBills consult.TestCompare consult.TestDailyPreviewBounds consult.TestCardRisk | 指定のない変動費と請求確認後の残額を同時に比較 |
+| E2-05 | 予算込みの比較、日割りと未請求分 | consult.TestPaymentMix consult.TestPostponeComparison consult.TestPostponeMixedBills consult.TestCompare consult.TestDailyPreviewBounds consult.TestCardRisk | 指定のない変動費と請求確認後の残額を同時に比較 |
 | E2-06 | 期間重複、曖昧な取引、破棄と再投入 | consult.TestCSVOverlap consult.TestCSVAmbiguous consult.TestAmbiguityCancelAndEdit | 各社の現行形式、確定後の再発行ファイルで差分確認 |
 | E2-07 | 取得停止とCSV受け渡し | cmd/statement.TestStopped cmd/statement.TestHandoff cmd/statement.TestSMBCHandoff | 端末ロック・追加認証を伴う継続取得。保存済みファイルだけでは新規取得を証明できない |
 | E2-08 | P2の決済履歴とカードの突合 | — | 対象期間・取得方法が未合意。銀行とカードが混在するPayPay履歴は未検証 |
 | E2-09 | 残高候補、翌月への移動、月額候補、再送 | consult.TestBalanceQuotes cmd/demo.TestNextMonthOptions consult.TestMonthlyApprovedOnly consult.TestReviewImportAndRepeat | 実モデルで資料の根拠と金額不明の表示を照合 |
-| E2-10 | 会話の続き、採用、旧版の再試算 | consult.TestFollowUp consult.TestAdoptAndReplay consult.TestRecheckAfterIncomeChange | 実モデルで曖昧な追加入力を続けたときの確認と採用範囲 |
-| E2-11 | 連続照会、上限、参照範囲 | consult.TestModelLoop consult.TestModelLimits consult.TestSourcesScopeAndHistory | 接続したモデルの追加照会と未取得時の説明、画面や登録内容が変わらないこと |
+| E2-10 | 会話の続き、採用、旧版の再試算 | cmd/demo.TestPaymentMixChat consult.TestFollowUp consult.TestAdoptAndReplay consult.TestRecheckAfterIncomeChange | 実モデルで曖昧な追加入力を続けたときの確認と採用範囲 |
+| E2-11 | 連続照会、上限、参照範囲 | consult.TestPaymentMix consult.TestPaymentMixOverflow consult.TestModelLoop consult.TestModelLimits consult.TestSourcesScopeAndHistory | 接続したモデルの追加照会と未取得時の説明、画面や登録内容が変わらないこと |
 | E2-12 | 不足の繰越、支払変更と副業の仮入金 | consult.TestPostponeComparison consult.TestPostponePartialFeeImpact consult.TestPostponeNoFeeAgainstPriorGap consult.TestSixPeriodsIncomeTransition forecast.TestCarryAcrossPeriods consult.TestFundingMovesOnlyUnspent consult.TestFundingIncomeEndpoint | 入金が間に合わない場合の対応と次期の引落を実機で比較 |
 | E3-01 | 写真の保存、読めない項目の扱い | consult.TestDayRecovery consult.TestMealsMissingAndCorrection | 実機のカメラと文字認識、送信前の確認 |
 | E3-02 | 分割して食べた量、未入力分の訂正 | consult.TestMealsMissingAndCorrection consult.TestMoveServingIntoSkippedSlot | 複数日の実機入力と一件の購入記録を照合 |

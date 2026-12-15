@@ -42,6 +42,9 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		return b
 	}
 	s := sample()
+	if name == "testPaymentMix" {
+		mixedSpendingSample(&s)
+	}
 	if name == "testIncomeOverlap" {
 		b, err := consult.NewBook(s)
 		if err != nil {

@@ -9,16 +9,20 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
-var spendingQuestion = regexp.MustCompile(`^(?:(今月と翌月|今期と次期|今月|今期)|(` + calendar.String() + `)から(` + calendar.String() + `)まで)の(?:(.+?)の)?(?:購入実績とカード引落|カード利用と引落)(?:を比較|を比べて|を教えて|は)?[？?。]?$`)
+var spendingQuestion = regexp.MustCompile(`^(?:(今月と翌月|今期と次期|今月|今期)|(` + calendar.String() + `)から(` + calendar.String() + `)まで)の(?:(.+?)の)?(購入実績とカード引落|カード利用と引落|購入実績と資金移動|支払方法別の購入実績|チャージとATM出金を含む購入実績)(?:を比較|を比べて|を教えて|は)?[？?。]?$`)
 
 func spendingStep(t consult.Turn, m []string) (string, error) {
 	category := m[4]
 	if category == "全費目" {
 		category = ""
 	}
-	query := consult.Query{Kind: "spending_period", Start: t.Start, End: t.Start, Category: category}
+	kind := "spending"
+	if m[5] != "購入実績とカード引落" && m[5] != "カード利用と引落" {
+		kind = "payment_mix"
+	}
+	query := consult.Query{Kind: kind + "_period", Start: t.Start, End: t.Start, Category: category}
 	if m[2] != "" {
-		query.Kind = "spending"
+		query.Kind = kind
 		query.Start, query.End = consultationDate(t, m[2]), consultationDate(t, m[3])
 		if query.Start == "" || query.End == "" || query.Start > query.End {
 			return operation("Answer", "対象期間の開始日と終了日を確認してください。")
@@ -47,11 +51,21 @@ func spendingStep(t consult.Turn, m []string) (string, error) {
 			lines = "翌期は見通しの対象外です。"
 		}
 		for _, row := range result.Spending {
+			if row.Mix != nil && row.Mix.Budget != nil {
+				b := row.Mix.Budget
+				lines += fmt.Sprintf("%sの予算%d円から使用済みの%d円を引くと残りは%d円です。", row.Category, b.Limit, b.Spent, b.Remaining)
+			}
 			if row.Count == 0 && row.DueCount == 0 {
 				lines += row.Start + "〜" + row.End + "の該当記録はありません。"
 				continue
 			}
 			lines += fmt.Sprintf("%s〜%sの購入実績は%d円（カード利用%d円）、登録した購入に対応するカード引落は%d円（うち見込み%d円）です。", row.Start, row.End, row.Purchases, row.Used, row.Due, row.EstimatedDue)
+			if mix := row.Mix; mix != nil {
+				lines += fmt.Sprintf("購入実績のうち即時払いは%d円、チャージ残高の利用は%d円、ATMで引き出した現金の利用は%d円です。", mix.Debit, mix.Charge, mix.ATM)
+				if v := mix.Transfers; v != nil {
+					lines += fmt.Sprintf("対応する期間内の資金移動%d円は購入実績に足していません。", v.Charge+v.ATM)
+				}
+			}
 		}
 	}
 	return operation("Answer", lines+"引落は購入実績に加算していません。")

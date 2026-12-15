@@ -7,18 +7,28 @@ import (
 
 // SpendingSummary は登録した購入の集計だけを返す。品名、カード名、明細IDは照会結果に含めない。
 type SpendingSummary struct {
+	Mix                                                *PaymentMix `json:",omitempty"`
 	Start, End, Category                               string
 	Purchases, Used, Later, Due, Earlier, EstimatedDue int64
 	Count, DueCount                                    int
 }
 
 func (s Snapshot) spending(q Query) (Selection, error) {
-	if q.Category != "" && strings.TrimSpace(q.Category) == "" || q.Kind == "spending_period" && q.Start != q.End {
+	period := q.Kind == "spending_period" || q.Kind == "payment_mix_period"
+	mix := q.Kind == "payment_mix" || q.Kind == "payment_mix_period"
+	if q.Category != "" && strings.TrimSpace(q.Category) == "" || period && q.Start != q.End {
 		return Selection{}, ErrCandidate
 	}
 	ledger, err := s.Ledger()
 	if err != nil {
 		return Selection{}, err
+	}
+	var payments map[string]Fact
+	if mix {
+		payments = map[string]Fact{}
+		for _, f := range s.Facts {
+			payments[f.ID] = f
+		}
 	}
 	categories := make(map[string]string)
 	for _, b := range ledger.Budgets {
@@ -30,7 +40,7 @@ func (s Snapshot) spending(q Query) (Selection, error) {
 			continue
 		}
 		a, b := max(q.Start, p.Start), min(q.End, p.End)
-		if q.Kind == "spending_period" {
+		if period {
 			a, b = p.Start, p.End
 			r.Start, r.End = a, b
 		}
@@ -70,6 +80,12 @@ func (s Snapshot) spending(q Query) (Selection, error) {
 						row.EstimatedDue += item.Amount
 					}
 				}
+			}
+		}
+		if mix {
+			row.Mix, err = s.paymentMix(row, categories, payments)
+			if err != nil {
+				return Selection{}, err
 			}
 		}
 		r.Spending = append(r.Spending, row)

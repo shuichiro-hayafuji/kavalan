@@ -458,7 +458,11 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				recurring.record(*action.Query, selected.Recurring)
 			}
 			if len(selected.Spending) > 0 {
-				ranges = append(ranges, Query{Kind: "spending", Start: selected.Start, End: selected.End})
+				kind := "spending"
+				if selected.Spending[0].Mix != nil {
+					kind = "payment_mix"
+				}
+				ranges = append(ranges, Query{Kind: kind, Start: selected.Start, End: selected.End})
 				reply.Spending = append(reply.Spending, selected.Spending...)
 			}
 			if pair := selected.BudgetPair; pair != nil {

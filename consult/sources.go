@@ -46,6 +46,8 @@ func selectionSource(q Query, r Selection) Source {
 			}
 		}
 		return source("継続支出の利用と決済", category+" ・ "+sourcePeriod(r.Start, r.End), detail)
+	case "payment_mix", "payment_mix_period":
+		return source("購入と資金移動", category+" ・ "+sourcePeriod(r.Start, r.End), "購入は利用日で集計。全費目の場合のみ、期間内の購入に使った同じ期間のチャージとATM出金を明細ごとに一度だけ集計します。")
 	case "spending", "spending_period":
 		return source("購入実績とカード引落", category+" ・ "+sourcePeriod(r.Start, r.End), "登録した購入を利用日で集計。カード引落は購入分だけを別に集計し、見込み分を区別。品名と明細IDは含めません。")
 	case "invoices":

@@ -58,7 +58,7 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 		return s.stopQuery(q)
 	case "recurring_period", "recurring_change":
 		return s.recurringQuery(q)
-	case "spending", "spending_period":
+	case "spending", "spending_period", "payment_mix", "payment_mix_period":
 		return s.spending(q)
 	case "invoices":
 		invoices, err := s.invoiceSummaries(q)

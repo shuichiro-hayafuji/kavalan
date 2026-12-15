@@ -69,6 +69,11 @@ type Proposal = {
   };
 };
 type Spending = {
+  Mix?: {
+    Debit: number; Charge: number; ATM: number; Prior: number;
+    Transfers?: { Charge: number; ATM: number; Count: number; Excluded: number; Estimated: number };
+    Budget?: { Limit: number; Spent: number; Remaining: number };
+  };
   Start: string; End: string; Category: string;
   Purchases: number; Count: number; Used: number; Later: number;
   Due: number; Earlier: number; EstimatedDue: number; DueCount: number;
@@ -118,6 +123,7 @@ type Token = {
   Number: number;
 };
 function SpendingCard({ row }: { row: Spending }) {
+  const m = row.Mix, t = m?.Transfers, b = m?.Budget;
   return (
     <article>
       <h2>{row.Category || "全費目"}</h2>
@@ -137,6 +143,27 @@ function SpendingCard({ row }: { row: Spending }) {
           <small>引落は登録した購入分のみです。期間前の利用と見込みは重なる場合があります。</small>
         </>
       )}
+      {m && row.Count > 0 && <p>
+        <b>購入実績の内訳（カード以外）</b><br />
+        即時払い　{yen(m.Debit)}<br />
+        チャージ残高で購入　{yen(m.Charge)}<br />
+        ATMの現金で購入　{yen(m.ATM)}<br />
+        <small>うち期間前に移した分　{yen(m.Prior)}</small>
+      </p>}
+      {t && <p>
+        <b>対応する期間内の資金移動（{t.Count}件）</b><br />
+        チャージ　{yen(t.Charge)}<br />
+        ATM出金　{yen(t.ATM)}<br />
+        基準日前・残高反映済み　{yen(t.Excluded)}<br />
+        口座から差し引く分　{yen(t.Charge + t.ATM - t.Excluded)}<br />
+        うち見込み　{yen(t.Estimated)}<br />
+        <small>購入に使った資金移動を各1回集計します。購入実績には加えません。</small>
+      </p>}
+      {m && row.Category && <p><small>費目別の表示では資金移動の総額を省いています。</small></p>}
+      {b && <p>予算　{yen(b.Limit)}<br />使用済み　{yen(b.Spent)}<br />
+        <b>予算残　{yen(b.Remaining)}</b><br />
+        {b.Spent !== row.Purchases && <small>予算の使用済み額と登録済みの購入実績に差があります。</small>}
+      </p>}
     </article>
   );
 }
@@ -817,6 +844,12 @@ function App() {
           <button className="example" disabled={busy || !plan.ready}
             onClick={() => send("今月と翌月の購入実績とカード引落を比べて")}>
             今月と翌月の購入実績とカード引落を比べて ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button className="example" disabled={busy || !plan.ready}
+            onClick={() => send("今月の購入実績と資金移動を比べて")}>
+            今月の購入実績と資金移動を比べて ↗
           </button>
         )}
         {!messages.length && (

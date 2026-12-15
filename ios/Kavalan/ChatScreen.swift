@@ -195,6 +195,7 @@ struct ChatScreen: View {
         "食費を維持して日用品と交際費にいくら使える？",
         "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "食費を1日1,200円にしたい", "翌月の交際費の予算と方針は？",
         "未設定の食費を1日1,200円で試算", "今月と翌月の食費を比べて", "今月と翌月の購入実績とカード引落を比べて",
+        "今月の購入実績と資金移動を比べて",
         "今月と翌月の継続支出を比べて",
         "食費を1日1,200円にして交際費で調整",
         "食費は維持して、交際費を14800円に",
@@ -968,6 +969,35 @@ private struct SpendingCard: View {
           LabeledContent("うち期間前の利用", value: yen(row.Earlier))
           LabeledContent("うち見込み", value: yen(row.EstimatedDue))
           Text("引落は登録した購入分のみです。期間前の利用と見込みは重なる場合があります。").font(.caption)
+        }
+        if let m = row.Mix {
+          Divider()
+          if row.Count > 0 {
+            Text("購入実績の内訳（カード以外）").bold()
+            LabeledContent("即時払い", value: yen(m.Debit))
+            LabeledContent("チャージ残高で購入", value: yen(m.Charge))
+            LabeledContent("ATMの現金で購入", value: yen(m.ATM))
+            Text("うち期間前に移した分 " + yen(m.Prior)).font(.footnote)
+          }
+          if let t = m.Transfers {
+            Text("対応する期間内の資金移動（" + String(t.Count) + "件）").bold()
+            LabeledContent("チャージ", value: yen(t.Charge))
+            LabeledContent("ATM出金", value: yen(t.ATM))
+            LabeledContent("基準日前・残高反映済み", value: yen(t.Excluded))
+            Text("口座から差し引く分 " + yen(t.Charge + t.ATM - t.Excluded))
+            LabeledContent("うち見込み", value: yen(t.Estimated))
+            Text("購入に使った資金移動を各1回集計します。購入実績には加えません。").font(.caption)
+          } else if !row.Category.isEmpty {
+            Text("費目別の表示では資金移動の総額を省いています。").font(.caption)
+          }
+          if let b = m.Budget {
+            LabeledContent("予算", value: yen(b.Limit))
+            LabeledContent("使用済み", value: yen(b.Spent))
+            Text("予算残 " + yen(b.Remaining)).bold()
+            if b.Spent != row.Purchases {
+              Text("予算の使用済み額と登録済みの購入実績に差があります。").font(.caption)
+            }
+          }
         }
       }.frame(maxWidth: .infinity, alignment: .leading)
     }
