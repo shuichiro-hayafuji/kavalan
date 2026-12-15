@@ -9,6 +9,14 @@ private struct HealthWeek: Decodable {
     let Date: String
     let Grams, Kcal, Target, Burn: Int
     let Known, Partial: Bool
+    let Entries: Int
+    let Missing, SkippedSlots, UnknownSlots: [String]?
+    var intake: String {
+      if Entries == 0 { return "未記録" }
+      if !Known { return "kcal不明" }
+      if Entries == SkippedSlots?.count { return "欠食のみ" }
+      return String(Kcal) + " kcal" + (Partial ? "＊" : "")
+    }
   }
   struct Finding: Decodable {
     let Label: String
@@ -16,7 +24,7 @@ private struct HealthWeek: Decodable {
     let Share: Double
   }
   struct Totals: Decodable {
-    let Kcal, Recorded, Days, ComparedKcal, Target, Burn, VsBurn, VsTarget: Int
+    let Kcal, Recorded, MealDays, Days, ComparedKcal, Target, Burn, VsBurn, VsTarget: Int
   }
   struct Trend: Decodable {
     let Next, Reason, Arrival: String
@@ -50,9 +58,12 @@ struct HealthScreen: View {
           Section("体重と摂取量") {
             ForEach(h.Days, id: \.Date) { d in
               DisclosureGroup {
+                if let missing = d.Missing { Text("未記録　" + missing.joined(separator: "・")) }
+                if let skipped = d.SkippedSlots { Text("欠食　" + skipped.joined(separator: "・") + "（0 kcal）") }
+                if let unknown = d.UnknownSlots { Text("kcal不明　" + unknown.joined(separator: "・")) }
                 if d.Target > 0 {
                   Text("推定消費 " + String(d.Burn) + " ／ 目標 " + String(d.Target) + " kcal")
-                  if !d.Partial {
+                  if d.Known && !d.Partial {
                     LabeledContent("消費との差", value: delta(d.Kcal - d.Burn))
                     LabeledContent("目標との差", value: delta(d.Kcal - d.Target))
                   }
@@ -65,7 +76,7 @@ struct HealthScreen: View {
                   Spacer()
                   Text(kg(d.Grams))
                   Spacer()
-                  Text(d.Known ? String(d.Kcal) + " kcal" + (d.Partial ? "＊" : "") : "未確認")
+                  Text(d.intake)
                 }
                 .font(.subheadline).monospacedDigit()
               }
@@ -107,8 +118,9 @@ struct HealthScreen: View {
     Section(h.Start + " 〜 " + h.End) {
       LabeledContent("平均体重 ・ " + String(h.Count) + "日", value: kg(h.Average))
       if !h.Range.isEmpty { Text(h.Range) }
-      LabeledContent(
-        "摂取量", value: h.Summary.Recorded == 0 ? "未記録" : String(h.Summary.Kcal) + " kcal")
+      let s = h.Summary
+      Text("食事の記録 " + String(s.MealDays) + "日 ・ 集計 " + String(s.Recorded) + "日")
+      LabeledContent("摂取量", value: s.Recorded > 0 ? String(s.Kcal) + " kcal" : (s.MealDays > 0 ? "kcal不明" : "未記録"))
       if h.Summary.Recorded > 0 && h.Days.contains(where: { $0.Partial }) {
         Text("記録した分のみ").font(.footnote)
       }

@@ -1,3 +1,4 @@
+import { type MealCoverage, intake, MealDetails } from "./meal-coverage";
 import { WeekChoice, type Handoff } from "./weekchoice";
 import { useState, useEffect } from "react";
 import { post, yen, date } from "./api";
@@ -35,14 +36,7 @@ type Week = {
     WeekSpent: number;
   }[];
   Uses?: { Date: string; Category: string; Label: string; Amount: number }[];
-  Meals?: {
-    Date: string;
-    Kcal: number;
-    Entries: number;
-    Skipped: number;
-    Known: boolean;
-    Partial: boolean;
-  }[];
+  Meals?: (MealCoverage & { Date: string })[];
   Measurements?: { Date: string; Grams: number }[];
 };
 const clock = (n: number) =>
@@ -92,15 +86,14 @@ function details(w: Week, area: Area) {
     case "meals":
       return (
         <>
+          <small>＊は記録した分のみ</small>
           {w.Meals?.map((m) => (
-            <p key={m.Date}>
-              {date(m.Date)}　
-              {!m.Entries
-                ? "未入力"
-                : (m.Known ? m.Kcal + " kcal" : "熱量不明") +
-                  (m.Partial ? "（一部不明）" : "") +
-                  (m.Skipped ? " ・ 欠食" + m.Skipped + "件" : "")}
-            </p>
+            <details key={m.Date}>
+              <summary>
+                {date(m.Date)}　{intake(m)}
+              </summary>
+              <MealDetails day={m} />
+            </details>
           ))}
         </>
       );

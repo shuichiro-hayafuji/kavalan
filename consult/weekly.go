@@ -11,10 +11,11 @@ type WeekUse struct {
 	Amount                int64
 }
 type WeekMeal struct {
-	Date             string
-	Kcal             int64
-	Known, Partial   bool
-	Entries, Skipped int
+	MealCoverage
+	Date           string
+	Kcal           int64
+	Known, Partial bool
+	Skipped        int
 }
 type WeekWeight struct {
 	Date  string
@@ -73,13 +74,7 @@ func (b *Book) Week(date, detail string) (WeekReview, error) {
 			out.CompleteDays++
 		}
 		if detail == "meals" {
-			skips := 0
-			for _, m := range d.Meals {
-				if m.Skipped {
-					skips++
-				}
-			}
-			out.Meals = append(out.Meals, WeekMeal{d.Date, d.Kcal, d.Known, d.Partial, len(d.Meals), skips})
+			out.Meals = append(out.Meals, WeekMeal{d.MealCoverage, d.Date, d.Kcal, d.Known, d.Partial, len(d.SkippedSlots)})
 		}
 	}
 	if out.Weights > 0 {

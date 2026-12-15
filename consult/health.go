@@ -25,6 +25,7 @@ func (g HealthGoal) valid() bool {
 }
 
 type Energy struct {
+	MealCoverage
 	Date           string
 	Grams          int
 	Kcal           int64
@@ -43,7 +44,7 @@ type Pace struct {
 }
 type EnergySummary struct {
 	Kcal, ComparedKcal, Burn, Target, VsBurn, VsTarget int64
-	Days, Recorded                                     int
+	Days, Recorded, MealDays                           int
 }
 type Health struct {
 	Summary                            EnergySummary
@@ -155,7 +156,10 @@ func (b *Book) Health(date string) (Health, error) {
 			h.Count++
 			h.Average += grams
 		}
-		h.Days = append(h.Days, Energy{d.Date, grams, d.Kcal, d.Known, d.Partial, g.Target, g.Burn})
+		h.Days = append(h.Days, Energy{d.MealCoverage, d.Date, grams, d.Kcal, d.Known, d.Partial, g.Target, g.Burn})
+		if d.Entries > 0 {
+			h.Summary.MealDays++
+		}
 		if d.Known {
 			h.Summary.Kcal += d.Kcal
 			h.Summary.Recorded++

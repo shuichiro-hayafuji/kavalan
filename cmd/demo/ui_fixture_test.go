@@ -63,6 +63,12 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			consult.Fact{ID: "unverified", Date: "2032-03-27", Category: "見本費用", Confidence: "unknown", Yen: &unknown},
 		)
 	}
+	if name == "testWeeklyFoodCoverage" {
+		now := time.Now()
+		monday := now.AddDate(0, 0, -(int(now.Weekday())+6)%7).Format(time.DateOnly)
+		s.Food.Lots = []consult.Lot{{ID: "fruit", Bought: monday, Items: []consult.Food{{ID: "sample", Name: "見本", Unit: "個", Units: 1000}}}}
+		s.Food.Meals = []consult.Meal{{ID: "skip", Date: monday, Slot: "朝", Skipped: true}, {ID: "fruit-meal", ItemID: "sample", Date: monday, Slot: "昼", Units: 1000}}
+	}
 	book, err := consult.NewBook(s)
 	if err != nil {
 		t.Fatal(err)

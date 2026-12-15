@@ -197,3 +197,55 @@ func TestHealthIdentityAndPreviewBoundary(t *testing.T) {
 	send("writer", "day", strings.Replace(save, "2413", "2313", 1), 409)
 	send("writer", "health/estimate", `{"Revision":0,"Date":"2032-02-02","HeightMM":1740,"Mode":"maintain"}`, 409)
 }
+
+func TestWeeklyFoodCoverage(t *testing.T) {
+	b := spendingBook(t)
+	const fri, sat, sun = "2032-02-13", "2032-02-14", "2032-02-15"
+	g := HealthGoal{Mode: "loss", HeightMM: 1700, Aim: 69000, Target: 2000, Burn: 2200}
+	if _, err := b.SaveDay(DayChange{Date: fri, Goal: &g, OperationID: "goal"}); err != nil {
+		t.Fatal(err)
+	}
+	in := lunch("")
+	in.Food.Meals = []Meal{{"skip", "", "2032-02-13", "朝", 0, true}, {"unknown", "cake", fri, "昼", 500, false}}
+	mealCommit(t, b, in)
+	check := func(entries, known, complete int, total int64) Health {
+		t.Helper()
+		h, err := b.Health(sun)
+		if err != nil || h.Summary.MealDays != entries || h.Summary.Recorded != known || h.Summary.Days != complete || h.Summary.Kcal != total {
+			t.Fatal(err, h.Summary)
+		}
+		w, err := b.Week(fri, "meals")
+		if err != nil || w.MealDays != entries || w.KnownDays != known || w.CompleteDays != complete || w.Kcal != total {
+			t.Fatal(err, w)
+		}
+		for i, d := range h.Days {
+			m := w.Meals[i]
+			if !reflect.DeepEqual(d.MealCoverage, m.MealCoverage) || d.Known != m.Known || d.Partial != m.Partial || d.Kcal != m.Kcal {
+				t.Fatal(i, d, m)
+			}
+		}
+		return h
+	}
+	h := check(1, 0, 0, 0)
+	d := h.Days[4]
+	if d.Known || !d.Partial || d.Entries != 2 || strings.Join(d.SkippedSlots, "") != "朝" || strings.Join(d.UnknownSlots, "") != "昼" || strings.Join(d.Missing, "") != "夜" || h.Days[3].Entries != 0 {
+		t.Fatal(h.Days)
+	}
+	mealCommit(t, b, Intake{Food: &FoodChange{Meals: []Meal{
+		{"eat", "bread", fri, "夜", 500, false},
+		{"skip2", "", sat, "昼", 0, true},
+		{"eat2", "bread", sun, "朝", 500, false},
+		{"skip3", "", sun, "昼", 0, true}, {"skip4", "", sun, "夜", 0, true},
+	}}})
+	h = check(3, 3, 1, 200)
+	if !h.Days[4].Partial || !h.Days[5].Known || h.Days[5].Kcal != 0 || h.Summary.ComparedKcal != 100 || h.Summary.VsTarget != -1900 {
+		t.Fatal(h)
+	}
+	lot := b.Snapshot().Food.Lots[0]
+	lot.Items[1].Kcal = yen(0)
+	mealCommit(t, b, Intake{Food: &FoodChange{Lot: &lot}})
+	h = check(3, 3, 2, 200)
+	if h.Days[4].Partial || len(h.Days[4].UnknownSlots) > 0 || h.Summary.ComparedKcal != 200 {
+		t.Fatal(h)
+	}
+}

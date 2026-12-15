@@ -1,3 +1,4 @@
+import { type MealCoverage, intake, MealDetails } from "./meal-coverage";
 import { useEffect, useState } from "react";
 import { post } from "./api";
 type Goal = {
@@ -9,12 +10,9 @@ type Goal = {
   Low: number;
   High: number;
 };
-type Day = {
+type Day = MealCoverage & {
   Date: string;
   Grams: number;
-  Kcal: number;
-  Partial: boolean;
-  Known: boolean;
   Burn: number;
   Target: number;
 };
@@ -43,6 +41,7 @@ type Health = {
     Kcal: number;
     ComparedKcal: number;
     Recorded: number;
+    MealDays: number;
     Days: number;
     Target: number;
     Burn: number;
@@ -372,9 +371,14 @@ function Week({
           {s.Recorded > 0 && h.Days.some((d) => d.Partial)
             ? " ・ 記録した分のみ"
             : ""}
-          <b>{s.Recorded ? s.Kcal + " kcal" : "未記録"}</b>
+          <b>
+            {s.Recorded ? s.Kcal + " kcal" : s.MealDays ? "kcal不明" : "未記録"}
+          </b>
         </div>
       </div>
+      <p>
+        食事の記録 {s.MealDays}日 ・ 集計 {s.Recorded}日
+      </p>
       <h2>体重と摂取量</h2>
       <small>日付を開くと内訳を確認できます。＊は記録した分のみ。</small>
       {h.Days.map((d, i) => (
@@ -384,16 +388,15 @@ function Week({
               {d.Date.slice(5).replace("-", "/")} {"月火水木金土日"[i]}
             </span>
             <span>{kg(d.Grams)}</span>
-            <span>
-              {d.Known ? d.Kcal + " kcal" + (d.Partial ? "＊" : "") : "未確認"}
-            </span>
+            <span>{intake(d)}</span>
           </summary>
+          <MealDetails day={d} />
           <p>
             {d.Target
               ? "推定消費 " + d.Burn + " ／ 目標 " + d.Target + " kcal"
               : "目標未設定"}
           </p>
-          {d.Target > 0 && !d.Partial && (
+          {d.Target > 0 && d.Known && !d.Partial && (
             <p>
               消費との差 {sign(d.Kcal - d.Burn)}
               <br />

@@ -241,6 +241,23 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(skip.exists)
   }
 
+  @MainActor func testWeeklyFoodCoverage() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let open = app.buttons["週の振り返り"]
+    waitForAction(open)
+    if !open.isHittable { app.swipeUp() }
+    open.tap()
+    XCTAssertTrue(app.staticTexts["食事の記録 1日 ・ 集計 0日"].waitForExistence(timeout: 10))
+    let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "kcal不明")).firstMatch
+    waitForAction(first)
+    first.tap()
+    for text in ["欠食　朝（0 kcal）", "kcal不明　昼", "未記録　夜"] {
+      XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 4))
+    }
+  }
+
   @MainActor func testWeeklyGoal() throws {
     let app = XCUIApplication()
     app.launch()

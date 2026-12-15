@@ -64,12 +64,17 @@ func (p Pantry) clone() Pantry {
 	return p
 }
 
+type MealCoverage struct {
+	Entries                             int
+	Missing, SkippedSlots, UnknownSlots []string
+}
+
 type MealDay struct {
+	MealCoverage
 	Known   bool
 	Date    string
 	Kcal    int64
 	Partial bool
-	Missing []string
 	Meals   []Meal
 }
 type MealView struct {
@@ -253,7 +258,7 @@ func (s Snapshot) MealWeek(date string) (MealView, error) {
 			day.Meals = append(day.Meals, m)
 			present[m.Slot] = true
 			if m.Skipped {
-				day.Known = true
+				day.SkippedSlots = append(day.SkippedSlots, m.Slot)
 				continue
 			}
 			if kcal := items[m.ItemID].Kcal; kcal != nil {
@@ -261,7 +266,15 @@ func (s Snapshot) MealWeek(date string) (MealView, error) {
 				total += m.Units * *kcal
 			} else {
 				day.Partial = true
+				if !slices.Contains(day.UnknownSlots, m.Slot) {
+					day.UnknownSlots = append(day.UnknownSlots, m.Slot)
+				}
 			}
+		}
+		day.Entries = len(day.Meals)
+		// 欠食の0 kcalだけで、熱量が分からない食品の摂取量を0としない。
+		if day.Entries > 0 && day.Entries == len(day.SkippedSlots) {
+			day.Known = true
 		}
 		for _, slot := range slots[:3] {
 			if !present[slot] {
