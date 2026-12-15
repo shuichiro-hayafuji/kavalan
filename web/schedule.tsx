@@ -383,6 +383,9 @@ function BillForm({
   );
 }
 
+export type Correction =
+  | { Key: string }
+  | { Bill: { Card: string; Payment: string; Total: number } };
 export function ScheduleEditor({
   direct,
   ai,
@@ -391,7 +394,7 @@ export function ScheduleEditor({
   invoice,
 }: {
   ai?: boolean;
-  direct?: { Version: string; Key: string };
+  direct?: Correction & { Version: string };
   refreshConnection?: () => Promise<void>;
   invoice?: Invoice;
   close: (changed: boolean) => void;
@@ -467,7 +470,23 @@ export function ScheduleEditor({
         return r.json();
       })
       .then((data: Data) => {
-        if (direct) {
+        if (direct && "Bill" in direct) {
+          const target = direct.Bill;
+          const current = data.Bills?.find(
+            (b) =>
+              b.Card === target.Card &&
+              b.Payment === target.Payment &&
+              b.Amount === target.Total,
+          );
+          if (data.Version !== direct.Version || !current) {
+            setError(
+              "記録が更新されました。資金繰りに戻り、請求を確認してください。",
+            );
+            return;
+          }
+          setOriginal(current);
+          setDraft(current);
+        } else if (direct) {
           const line = data.Lines?.find((l) => l.Key === direct.Key);
           const rule = data.Rules?.find(
             (r) => r.ID === direct.Key.slice(0, -8),

@@ -149,3 +149,38 @@ func TestBillDifferenceAndReservedIDs(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestCorrectInvoiceFromCashflow(t *testing.T) {
+	b, err := NewBook(Snapshot{Version: "v1", Start: "2032-02-01", End: "2032-03-31", Opening: 100, Anchor: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bill := Bill{Card: "A", Payment: "2032-02-15", Amount: 30}
+	seed, err := b.ReviewSchedule(ScheduleInput{Version: "v1", Rules: []Series{cardSeries("monthly")}, Bills: []Bill{bill, {Card: "A", Payment: "2032-03-15", Amount: 10}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{seed.ID, seed.Version, "seed"}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := b.Snapshot().Cashflow()
+	if err != nil || view.Required.Days[59].Closing != 60 || view.Entries[0].Invoice.Items[0].Reason == "" {
+		t.Fatal(err, view.Entries)
+	}
+	bill.Included = map[string]int64{"monthly/2032-02": 0}
+	input := ScheduleInput{Version: view.Version, Bills: []Bill{bill}}
+	preview, err := b.ReviewSchedule(input)
+	if err != nil || preview.After.Forecast.Days[59].Closing != 40 || b.Snapshot().Version != view.Version {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{preview.ID, preview.Version, "correct"}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := b.Snapshot().Cashflow()
+	if err != nil || after.Required.Days[59].Closing != 40 || after.Entries[0].Invoice.Items[0].Reason != "" || !reflect.DeepEqual(after.Entries[1], view.Entries[1]) {
+		t.Fatal(err, after.Entries)
+	}
+	if _, err = b.ReviewSchedule(input); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+}

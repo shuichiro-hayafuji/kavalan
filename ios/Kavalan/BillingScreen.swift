@@ -4,6 +4,7 @@ struct BillingScreen: View {
   let basis: FactInput.Basis
   var recurring = false
   var correctionKey: String?
+  var directBill: Cash.Entry.InvoiceDetail?
   var invoice: WeeklyStatement.CardInvoice? = nil
   @State private var finding = false
   @State private var monthly = Monthly.Session()
@@ -187,7 +188,7 @@ struct BillingScreen: View {
           }
         }
       }
-    } else {
+    } else if directBill == nil {
       Section("更新する請求を選択") {
         Text("カード別に、引落月ごとの総額を入力します。複数月をまとめて反映できます。").font(.footnote)
         Button("請求を追加") { drafts.append(.init(nil, date: basis.Start)) }
@@ -209,7 +210,7 @@ struct BillingScreen: View {
       }
     }
     ForEach($drafts) { $draft in
-      BillEditor(draft: $draft, desk: desk, importing: invoice != nil) {
+      BillEditor(draft: $draft, desk: desk, importing: invoice != nil, direct: directBill != nil) {
         drafts.removeAll { $0.id == draft.id }
       }
     }
@@ -256,6 +257,14 @@ struct BillingScreen: View {
     run {
       let data: Billing.Desk = try await API.request("schedule")
       guard data.Version == basis.Version else { throw API.Issue("記録が更新されました。", conflict: true) }
+      if let target = directBill {
+        guard
+          let bill = data.Bills?.first(where: {
+            $0.Card == target.Card && $0.Payment == target.Payment && $0.Amount == target.Total
+          })
+        else { throw API.Issue("請求が変わりました。資金繰りを開き直してください。", conflict: true) }
+        drafts = [.init(bill, date: bill.Payment)]
+      }
       if let key = correctionKey {
         guard let line = data.Lines?.first(where: { $0.Key == key }),
           let rule = data.Rules?.first(where: { $0.ID == String(key.dropLast(8)) }),
@@ -397,6 +406,7 @@ private struct BillEditor: View {
   @Binding var draft: Billing.Draft
   let desk: Billing.Desk
   let importing: Bool
+  let direct: Bool
   let remove: () -> Void
   var body: some View {
     Section(draft.original == nil ? "追加" : "更新") {
@@ -404,7 +414,10 @@ private struct BillEditor: View {
       LabeledContent("引落日") {
         TextField("YYYY-MM-DD", text: $draft.date).keyboardType(.numbersAndPunctuation)
       }
-      LabeledContent("請求総額") { TextField("円", text: $draft.amount).keyboardType(.numberPad) }
+      LabeledContent("請求総額") {
+        TextField("円", text: $draft.amount).keyboardType(.numberPad).accessibilityIdentifier(
+          "billAmount")
+      }
       Toggle("確定済み", isOn: $draft.confirmed).disabled(importing)
       let lines = (desk.Lines ?? []).filter {
         !$0.Card.isEmpty && $0.Card == draft.name
@@ -426,7 +439,7 @@ private struct BillEditor: View {
           }
         }
       }
-      if !importing { Button("更新対象から外す", role: .destructive, action: remove) }
+      if !importing && !direct { Button("更新対象から外す", role: .destructive, action: remove) }
     }.onChange(of: draft.name) { _, _ in draft.included = [:] }
   }
 }

@@ -3,11 +3,12 @@ import { FundingEditor, type Budget, type Income } from "./funding";
 import { useEffect, useState } from "react";
 import { date, yen, calendarRange, calendarDate } from "./api";
 import "./cashflow.css";
-import { ScheduleEditor } from "./schedule";
+import { ScheduleEditor, type Correction } from "./schedule";
 
 type Entry = {
   Invoice?: {
     Card: string;
+    Payment: string;
     Total: number;
     Unassigned: number;
     Items: {
@@ -87,7 +88,7 @@ function Entries({
   correct,
 }: {
   rows: Entry[];
-  correct?: (key: string) => void;
+  correct?: (target: Correction) => void;
 }) {
   return (
     <>
@@ -113,6 +114,14 @@ function Entries({
               <details className="invoice">
                 <summary>{e.Invoice.Card}の請求内訳</summary>
                 <small>請求総額 {yen(e.Invoice.Total)}</small>
+                {correct && (
+                  <button
+                    aria-label={e.Invoice.Card + "の請求を訂正"}
+                    onClick={() => correct({ Bill: e.Invoice! })}
+                  >
+                    この請求を訂正
+                  </button>
+                )}
                 {e.Invoice.Items.map((item, j) => (
                   <p key={j}>
                     {calendarDate(item.Use)} {item.Label}
@@ -134,7 +143,7 @@ function Entries({
             {e.CorrectionKey && correct && (
               <button
                 aria-label={e.Category + "のこの回を訂正"}
-                onClick={() => correct(e.CorrectionKey!)}
+                onClick={() => correct({ Key: e.CorrectionKey! })}
               >
                 この回を訂正
               </button>
@@ -157,7 +166,7 @@ function DayBreakdown({
   data: Overview;
   day: Day;
   planned: boolean;
-  correct: (key: string) => void;
+  correct: (target: Correction) => void;
   entries: Entry[];
   excluded: Entry[];
 }) {
@@ -226,7 +235,7 @@ export function Cashflow({
   close: () => void;
   initial: string;
 }) {
-  const [target, setTarget] = useState<{ Version: string; Key: string }>();
+  const [target, setTarget] = useState<Correction & { Version: string }>();
   const [funding, setFunding] = useState(false);
   const [data, set] = useState<Overview>();
   const [error, fail] = useState(false);
@@ -294,7 +303,7 @@ export function Cashflow({
       <DayBreakdown
         data={data}
         day={day}
-        correct={(Key) => setTarget({ Version: data.Version, Key })}
+        correct={(target) => setTarget({ Version: data.Version, ...target })}
         planned={planned}
         entries={(byDate.get(day.Date) ?? []).filter((e) => !e.Reason)}
         excluded={(byDate.get(day.Date) ?? []).filter((e) => e.Reason)}

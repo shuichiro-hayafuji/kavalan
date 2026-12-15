@@ -216,7 +216,11 @@ struct CashScreen: View {
 }
 
 private struct CashBreakdown: View {
-  private struct Target: Identifiable { let id: String }
+  private struct Target: Identifiable {
+    let id: UUID = UUID()
+    var key: String?
+    var bill: Cash.Entry.InvoiceDetail?
+  }
   @Environment(\.dismiss) private var dismiss
   @State private var target: Target?
   let cash: Cash
@@ -240,7 +244,8 @@ private struct CashBreakdown: View {
           amount("当日の入金", value: yen(impact.Income))
           amount("当日の必須支出", value: yen(impact.Expense))
           CashLines(
-            rows: entries.filter { !$0.Budget }, dates: false, correct: { target = Target(id: $0) })
+            rows: entries.filter { !$0.Budget }, dates: false,
+            correct: { target = Target(key: $0) }, editBill: { target = Target(bill: $0) })
           if planned {
             amount("当日予算を引く前", value: yen(impact.BeforeAllocation))
             amount("当日の予算合計", value: yen(impact.Allocation))
@@ -275,7 +280,8 @@ private struct CashBreakdown: View {
           Balance: .init(
             AsOf: cash.Balance.AsOf, Source: cash.Balance.Source, Yen: cash.Balance.Yen), Items: nil
         )
-        BillingScreen(basis: basis, recurring: true, correctionKey: item.id)
+        BillingScreen(
+          basis: basis, recurring: item.key != nil, correctionKey: item.key, directBill: item.bill)
       }
   }
 }
@@ -284,6 +290,7 @@ private struct CashLines: View {
   let rows: [Cash.Entry]
   let dates: Bool
   var correct: ((String) -> Void)?
+  var editBill: ((Cash.Entry.InvoiceDetail) -> Void)?
   var body: some View {
     ForEach(rows.indices, id: \.self) { i in
       let e = rows[i]
@@ -297,6 +304,10 @@ private struct CashLines: View {
           DisclosureGroup(bill.Card + "の請求内訳") {
             VStack(alignment: .leading, spacing: 10) {
               Text("請求総額 " + yen(bill.Total))
+              if let editBill {
+                Button("この請求を訂正") { editBill(bill) }.buttonStyle(.bordered)
+                  .accessibilityLabel(bill.Card + "の請求を訂正")
+              }
               ForEach(bill.Items.indices, id: \.self) { index in
                 let item = bill.Items[index]
                 VStack(alignment: .leading) {

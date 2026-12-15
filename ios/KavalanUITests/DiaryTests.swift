@@ -705,6 +705,22 @@ final class DiaryTests: XCTestCase {
     press("cash-2032-06-18")
     press("デモカードの請求内訳")
     XCTAssertTrue(app.staticTexts["うち内訳未登録 6,100円"].waitForExistence(timeout: 5))
+    press("デモカードの請求を訂正")
+    let amount = app.textFields["billAmount"]
+    XCTAssertTrue(amount.waitForExistence(timeout: 10))
+    XCTAssertEqual(amount.value as? String, "6100")
+    XCTAssertFalse(app.buttons["請求を追加"].exists)
+    amount.tap()
+    amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "6200")
+    press("請求の差額と残高を確認")
+    press("請求を反映")
+    press("完了")
+    XCTAssertTrue(app.navigationBars["資金繰り"].waitForExistence(timeout: 10))
+    press("cash-2032-06-18")
+    XCTAssertTrue(
+      app.descendants(matching: .any)["当日の必須支出　-6,200円"].firstMatch.waitForExistence(timeout: 10))
+    press("デモカードの請求内訳")
+    XCTAssertTrue(app.staticTexts["うち内訳未登録 6,200円"].waitForExistence(timeout: 5))
   }
 
   @MainActor func testCashCorrection() throws {

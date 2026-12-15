@@ -21,7 +21,7 @@ struct Cash: Decodable {
         let Label, Use, Payment, Reason: String
         let Included, OtherBills, Remaining: Int
       }
-      let Card: String
+      let Card, Payment: String
       let Total, Unassigned: Int
       let Items: [Item]
     }
