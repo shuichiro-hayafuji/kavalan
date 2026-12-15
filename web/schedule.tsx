@@ -443,13 +443,23 @@ export type PayCorrection = { Key: string; Use: string; Payment: string; Before:
 export type Correction =
   | { Key: string; pay?: PayCorrection }
   | { Bill: { Card: string; Payment: string; Total: number } };
+export type ServiceEnd = {
+  Version: string;
+  Category: string;
+  Last: string;
+  RuleID: string;
+  Question: string;
+};
+
 export function ScheduleEditor({
+  serviceEnd,
   direct,
   ai,
   refreshConnection,
   close,
   invoice,
 }: {
+  serviceEnd?: ServiceEnd;
   ai?: boolean;
   direct?: Correction & { Version: string };
   refreshConnection?: () => Promise<void>;
@@ -533,7 +543,16 @@ export function ScheduleEditor({
         return r.json();
       })
       .then((data: Data) => {
-        if (direct && "Bill" in direct) {
+        if (serviceEnd) {
+          const rule = data.Rules?.find(r => r.ID === serviceEnd.RuleID);
+          if (!rule || serviceEnd.Version !== data.Version || serviceEnd.Question ||
+              rule.Category !== serviceEnd.Category || rule.Yen >= 0 || rule.Last || rule.First > serviceEnd.Last) {
+            setError("継続予定を確認できません。最新の家計で再試算してください。");
+            return;
+          }
+          setDraft({ ...rule, Last: serviceEnd.Last });
+          setSource("予算相談での仮定　" + rule.Category + "を" + serviceEnd.Last + "まで利用。実際の最終利用日を確認してください。");
+        } else if (direct && "Bill" in direct) {
           const target = direct.Bill;
           const current = data.Bills?.find(
             (b) =>
@@ -592,7 +611,7 @@ export function ScheduleEditor({
             : "登録済みの予定を取得できませんでした。入力画面から開き直してください。",
         ),
       );
-  }, [invoice, direct]);
+  }, [invoice, direct, serviceEnd]);
   const edit = (d?: Rule | Bill) => {
     if (
       !bill ||
@@ -854,7 +873,7 @@ export function ScheduleEditor({
     return (
       <FactComplete
         title="予定・請求を反映しました"
-        returnLabel={direct ? ("pay" in direct ? "入力に戻る" : "資金繰りに戻る") : undefined}
+        returnLabel={serviceEnd ? "予算相談に戻る" : direct ? ("pay" in direct ? "入力に戻る" : "資金繰りに戻る") : undefined}
         saved={saved}
         close={close}
       />
@@ -875,7 +894,7 @@ export function ScheduleEditor({
             })
           }
         >
-          {direct && !("pay" in direct) ? "資金繰りに戻る" : "入力に戻る"}
+          {serviceEnd ? "予算相談に戻る" : direct && !("pay" in direct) ? "資金繰りに戻る" : "入力に戻る"}
         </button>
       </header>
       <div className="context">
@@ -1483,9 +1502,9 @@ export function ScheduleEditor({
               </button>
               <button
                 disabled={busy}
-                onClick={() => (invoice || direct ? close(false) : edit())}
+                onClick={() => (invoice || direct || serviceEnd ? close(false) : edit())}
               >
-                {direct
+                {serviceEnd ? "候補を破棄して相談に戻る" : direct
                   ? "訂正をやめる"
                   : invoice
                     ? "取り込みを中止"

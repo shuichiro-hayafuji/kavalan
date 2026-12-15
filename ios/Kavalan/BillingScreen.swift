@@ -3,6 +3,7 @@ import SwiftUI
 struct BillingScreen: View {
   let basis: FactInput.Basis
   var recurring = false
+  var serviceEnd: BudgetChat.ServiceEnd?
   var inputGrant: BudgetChat.Grant? = nil
   var correctionKey: String?
   var payCorrection: FactInput.PayCorrection?
@@ -101,7 +102,7 @@ struct BillingScreen: View {
           } else if recurring {
             RecurrenceEditor(
               desk: desk, start: basis.Start, series: $series, explanation: $explanation,
-              sourceText: $sourceText, direct: correctionKey != nil, suggest: { suggest(nil) },
+              sourceText: $sourceText, direct: correctionKey != nil || serviceEnd != nil, suggest: { suggest(nil) },
               suggestAI: inputGrant.map { grant in { suggest(grant) } },
               adjust: adjust
             ) {
@@ -300,6 +301,16 @@ struct BillingScreen: View {
     run {
       let data: Billing.Desk = try await API.request("schedule")
       guard data.Version == basis.Version else { throw API.Issue("記録が更新されました。", conflict: true) }
+      if let end = serviceEnd {
+        guard end.Version == data.Version, end.Question.isEmpty,
+          let rule = data.Rules?.first(where: { $0.ID == end.RuleID }),
+          rule.Category == end.Category, rule.Yen < 0, rule.Last.isEmpty, rule.First <= end.Last
+        else { throw API.Issue("継続予定を確認できません。最新の家計で再試算してください。", conflict: true) }
+        var draft = Billing.Recurrence(rule, start: basis.Start)
+        draft.last = end.Last
+        series = draft
+        sourceText = "予算相談での仮定　" + end.Category + "を" + end.Last + "まで利用。実際の最終利用日を確認してください。"
+      }
       if let target = directBill {
         guard
           let bill = data.Bills?.first(where: {

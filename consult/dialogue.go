@@ -62,6 +62,8 @@ type Proposal struct {
 }
 
 type Reply struct {
+	ServiceEnds []ServiceEnd `json:",omitempty"`
+
 	allocationChanges []Change
 	Reallocated       bool `json:",omitempty"`
 
@@ -177,6 +179,7 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	}
 	if e == nil {
 		s.checkChatBudgets(&r)
+		r.serviceEndChoices(s)
 	}
 	return r, e
 }

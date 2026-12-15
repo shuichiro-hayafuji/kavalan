@@ -17,6 +17,8 @@ struct ChatScreen: View {
   @State private var pending: BudgetChat.Selection?
   @State private var cash: Cash?
   @State private var flow = false
+  @State private var serviceEnd: BudgetChat.ServiceEnd?
+  @State private var scheduleSaved = false
   @State private var distinct: [String: FundingPreview] = [:]
   @State private var ready = false
   @State private var usesPlan = false
@@ -114,6 +116,20 @@ struct ChatScreen: View {
         }
         .interactiveDismissDisabled(busy || pending != nil)
         .task { if !ready && lines.isEmpty { await start() } }
+        .sheet(item: $serviceEnd, onDismiss: {
+          if scheduleSaved {
+            scheduleSaved = false
+            Task { await start() }
+          }
+        }) { end in
+          if let cash {
+            let basis = FactInput.Basis(
+              Version: end.Version, Start: cash.start, End: cash.end,
+              Balance: .init(AsOf: cash.Balance.AsOf, Source: cash.Balance.Source, Yen: cash.Balance.Yen),
+              Items: nil)
+            BillingScreen(basis: basis, recurring: true, serviceEnd: end, onPaySaved: { scheduleSaved = true })
+          }
+        }
         .sheet(isPresented: $flow) { if let cash { CashScreen(initial: cash) } }
     }
   }
@@ -216,6 +232,16 @@ struct ChatScreen: View {
       ForEach(r.followUpChoices, id: \.self) { choice in
         Button(choice) { Task { await send(choice) } }.buttonStyle(.bordered).disabled(
           !enabled || !question.isEmpty)
+      }
+    }
+    if current, let ends = r.ServiceEnds {
+      ForEach(ends) { end in
+        if end.Question.isEmpty {
+          Button(end.Category + "の最終利用日を確認") { serviceEnd = end }
+            .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || cash?.Version != end.Version)
+        } else {
+          Text(end.Category + "　" + end.Question).font(.footnote)
+        }
       }
     }
     if let options = r.Proposals {

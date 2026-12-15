@@ -34,6 +34,11 @@ func (s Snapshot) serviceEnd(text string) recurringDraft {
 	if date < s.since() || date > s.End {
 		return recurringDraft{Question: "予測期間内の最終利用日を指定してください。期間外の場合は継続予定から対象を確認してください。"}
 	}
+	return s.endCandidate(name, date)
+}
+
+// 予算相談と説明入力で、変更できる予定の判定を共有する。
+func (s Snapshot) endCandidate(name, date string) recurringDraft {
 	var target *Series
 	for i := range s.Schedule.Rules {
 		r := &s.Schedule.Rules[i]
@@ -80,4 +85,22 @@ func (s Snapshot) serviceEnd(text string) recurringDraft {
 		}
 	}
 	return recurringDraft{ExistingID: target.ID, Category: name, First: target.First, Last: date, Every: target.Every, Card: target.Card, PaymentDay: target.PaymentDay, MonthsLater: target.MonthsLater, Yen: target.Yen, ByMonth: target.ByMonth}
+}
+
+// ServiceEnd は本人が予定編集を開くための候補。契約や予定の変更は行わない。
+type ServiceEnd struct{ Version, Category, Last, RuleID, Question string }
+
+func (r *Reply) serviceEndChoices(s Snapshot) {
+	v := r.stopView
+	if v == nil || v.result == nil || v.result.Before == nil || len(r.Proposals) != 0 || r.allocation != nil {
+		return
+	}
+	date := v.result.Cutoff
+	if date < s.since() || date > s.End {
+		return
+	}
+	for _, name := range v.names {
+		candidate := s.endCandidate(name, date)
+		r.ServiceEnds = append(r.ServiceEnds, ServiceEnd{Version: s.Version, Category: name, Last: date, RuleID: candidate.ExistingID, Question: candidate.Question})
+	}
 }

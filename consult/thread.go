@@ -138,6 +138,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	reply.spendingChoices(s)
 	reply.recurringChoices(s)
 	reply.stopIncomeChoice(s)
+	reply.serviceEndChoices(s)
 	reply.draftChoices(s)
 	if nextOffset != nil {
 		label := adjustOffset

@@ -25,6 +25,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
+import { ScheduleEditor, type ServiceEnd } from "./schedule";
 import { Intake } from "./intake";
 import {
   type Report,
@@ -73,6 +74,7 @@ type Spending = {
   Due: number; Earlier: number; EstimatedDue: number; DueCount: number;
 };
 type Reply = {
+  ServiceEnds?: ServiceEnd[];
   Rechecked?: boolean;
   Reallocated?: boolean;
   BudgetChecks?: BudgetCheck[];
@@ -344,6 +346,7 @@ function App() {
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [purchases, setPurchases] = useState(false);
   const [diary, setDiary] = useState(false);
+  const [serviceEnd, setServiceEnd] = useState<ServiceEnd>();
   const [importing, setImporting] = useState(false);
   const [period, setPeriod] = useState({
     Start: "",
@@ -599,6 +602,16 @@ function App() {
       <Diary
         close={(changed) => {
           setDiary(false);
+          if (changed) reset();
+        }}
+      />
+    );
+  if (serviceEnd)
+    return (
+      <ScheduleEditor
+        serviceEnd={serviceEnd}
+        close={changed => {
+          setServiceEnd(undefined);
           if (changed) reset();
         }}
       />
@@ -979,6 +992,18 @@ function App() {
             ))}
             {reply?.Advice?.map((a, j) => (
               <ShoppingCard key={j} a={a} />
+            ))}
+            {i === messages.length - 1 && reply?.ServiceEnds?.map(end => end.Question ? (
+              <p key={end.Category}>{end.Category}　{end.Question}</p>
+            ) : (
+              <button
+                key={end.Category}
+                className="example"
+                disabled={busy || !!error || !!retry || !!input || end.Version !== version}
+                onClick={() => setServiceEnd(end)}
+              >
+                {end.Category}の最終利用日を確認
+              </button>
             ))}
             {reply?.Proposals?.map((p, j) => (
               <Card

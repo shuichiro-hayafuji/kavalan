@@ -1900,6 +1900,28 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["完了"], in: app)
   }
 
+  @MainActor func testStopToInput() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    reach(field, in: app)
+    field.typeText("Videoを今月末で解約したら？")
+    reach(app.buttons["送信"], in: app)
+    let open = app.buttons["Videoの最終利用日を確認"]
+    reach(open, in: app)
+    XCTAssertTrue(app.staticTexts["終了日なし → 2032-03-31"].waitForExistence(timeout: 10))
+    reach(app.buttons["予定と残高を確認"], in: app)
+    reach(app.buttons["破棄"], in: app)
+    reach(open, in: app)
+    reach(app.buttons["予定と残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["2032-03-31 → 2032-04-12　-445円"].waitForExistence(timeout: 10))
+    reach(app.buttons["予定を反映"], in: app)
+    reach(app.buttons["完了"], in: app)
+    XCTAssertTrue(open.waitForNonExistence(timeout: 10))
+  }
+
   @MainActor func testServiceEnd() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

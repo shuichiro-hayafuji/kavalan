@@ -136,7 +136,7 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			}
 		}
 	}
-	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" || name == "testStopIncome" || name == "testServiceEnd" || name == "testStopRoom" {
+	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" || name == "testStopIncome" || name == "testServiceEnd" || name == "testStopToInput" || name == "testStopRoom" {
 		rule := consult.Series{ID: "existing-video", Category: "Video", Card: "見本カード", First: "2032-03-31", Every: 1, MonthsLater: 1, PaymentDay: 12, Yen: -445}
 		rules := []consult.Series{rule}
 		if name == "testCombinedStop" || name == "testStopIncome" {
@@ -149,7 +149,7 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		if _, err = book.Import(consult.ConfirmImport{ID: review.ID, Version: review.Version, OperationID: "seed-video"}); err != nil {
 			t.Fatal(err)
 		}
-		if name == "testServiceEnd" {
+		if name == "testServiceEnd" || name == "testStopToInput" {
 			t.Cleanup(func() {
 				s := book.Snapshot()
 				if len(s.Schedule.Rules) != 1 || s.Schedule.Rules[0].ID != rule.ID || s.Schedule.Rules[0].Last != "2032-03-31" {

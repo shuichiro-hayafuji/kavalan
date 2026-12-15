@@ -180,7 +180,12 @@ struct BudgetChat {
       Scope + "の未設定区間（" + String(Gaps?.count ?? 0) + "件）"
     }
   }
+  struct ServiceEnd: Decodable, Identifiable {
+    let Version, Category, Last, RuleID, Question: String
+    var id: String { Category }
+  }
   struct Reply: Decodable {
+    let ServiceEnds: [ServiceEnd]?
     let Rechecked: Bool?
     let Reallocated: Bool?
     let BudgetChecks: [BudgetCheck]?
