@@ -15,8 +15,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
 func uiBuild(t *testing.T, args ...string) string {
@@ -32,17 +30,14 @@ func uiBuild(t *testing.T, args ...string) string {
 	return string(data)
 }
 
-func uiServer(t *testing.T) *atomic.Int64 {
+func uiServer(t *testing.T, name string) *atomic.Int64 {
 	t.Helper()
 	listener, err := net.Listen("tcp4", addr)
 	if err != nil {
 		t.Fatalf("テスト専用に %s を確保できません。デモの起動状況を確認してください。%v", addr, err)
 	}
 	t.Cleanup(func() { listener.Close() })
-	book, err := consult.NewBook(sample())
-	if err != nil {
-		t.Fatal(err)
-	}
+	book := uiBook(t, name)
 	handler := localHandler(book, nil)
 	var requests atomic.Int64
 	srv := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second}
@@ -88,7 +83,7 @@ func TestIsolatedUI(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			count++
 			ready = false
-			requests := uiServer(t)
+			requests := uiServer(t, name)
 			ready = true
 			if !built {
 				uiBuild(t, append(args, "build-for-testing")...)
