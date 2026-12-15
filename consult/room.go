@@ -142,16 +142,7 @@ func (s Snapshot) spendingLimit(q RoomRequest, opts *fundingSelection) (Spending
 		Limit: target.Limit, Spent: target.Spent, Remaining: max(0, target.Limit-target.Spent), EstimatedIncomes: len(estimates)}
 	available := ""
 	if opts != nil {
-		if len(opts.stopOmit) > 0 {
-			// 終了試算で除外できた見込み出金だけを、上限の計算からも外す。
-			kept := base[:0]
-			for _, event := range base {
-				if !opts.stopOmit[event.ID] {
-					kept = append(kept, event)
-				}
-			}
-			base = kept
-		}
+		base = keepPayments(base, opts.stopOmit)
 		available = opts.available
 		req := FundingRequest{Delays: opts.delays, TrialNet: opts.trial, AvailableFrom: available, ExcludeEstimatedIncome: opts.exclude, Moves: opts.moves}
 		var f FundingResult

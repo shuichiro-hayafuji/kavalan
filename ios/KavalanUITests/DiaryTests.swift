@@ -829,6 +829,24 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-08-15 〜 2032-09-14"].exists)
   }
 
+  @MainActor func testHouseholdAllocation() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    func shows(_ phrase: String) {
+      let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", phrase)).firstMatch
+      XCTAssertTrue(row.waitForExistence(timeout: 10), phrase)
+    }
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["食費を維持して日用品と交際費にいくら使える？"], in: app)
+    shows("交際費はあと16500円")
+    reach(app.buttons["交際費を優先して配分"].firstMatch, in: app)
+    shows("日用品はあと3300円")
+    reach(app.buttons["見込み入金を除くと？"].firstMatch, in: app)
+    shows("両方を使わなくても追加の手取りが必要です")
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testStopRoom() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

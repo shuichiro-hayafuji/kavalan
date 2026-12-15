@@ -21,9 +21,13 @@ const stopExclude = "見込み入金を除くと？"
 const stopInclude = "見込み入金を含めると？"
 
 func (r *Reply) stopIncomeChoice(s Snapshot) {
+	if r.allocation != nil {
+		return
+	}
 	v := r.stopView
 	if v != nil {
 		r.stopBudgetChoices(s)
+		r.SpendingChoices = append(r.SpendingChoices, "解約後の日用品と交際費の配分は？")
 	}
 	if v == nil || v.result.WithoutIncome == nil {
 		return

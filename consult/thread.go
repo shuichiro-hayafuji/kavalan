@@ -31,6 +31,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	allocation     *AllocationRequest
 	stopView       *stopView
 	offset         *offsetReview
 	coverages      []Coverage
@@ -60,6 +61,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
+	allocation := t.allocation
 	stop := t.stopView
 	offset := t.offset
 	recurring := t.recurring
@@ -86,7 +88,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if room, ok, e := s.followStopRoom(stop, raw); ok {
+		if alloc, ok, e := s.followAllocation(allocation, stop, raw); ok {
+			reply, err = alloc, e
+		} else if room, ok, e := s.followStopRoom(stop, raw); ok {
 			reply, err = room, e
 		} else if compared, ok := stop.follow(raw, recurring); ok {
 			reply = compared
@@ -158,6 +162,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 			}
 		}
 	}
+	if reply.allocation != nil {
+		item.Question = "生活費の配分"
+		item.Answer = "アプリ内で確認"
+	}
 	if len(reply.Proposals) == 1 {
 		item.Daily = reply.Proposals[0].Result.Daily
 	}
@@ -187,6 +195,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	t.offset = nextOffset
 	t.lastRoom = ""
+	t.allocation = reply.allocation
 	t.stopView = reply.stopView
 	t.recurring = reply.recurring
 	t.spending = reply.spending

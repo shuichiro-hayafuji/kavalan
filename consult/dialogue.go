@@ -36,6 +36,7 @@ type Exchange struct {
 }
 
 type step struct {
+	Allocation          *AllocationRequest
 	StopRoom            *DraftRoomRequest
 	StopTogether        *StopTogether
 	ProposalFunding     *ProposalFunding
@@ -61,6 +62,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	allocation      *AllocationRequest
 	stopView        *stopView
 	groupStop       bool
 	stopCompared    bool
@@ -101,6 +103,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.Allocation != nil {
+		n++
+	}
 	if op.StopRoom != nil {
 		n++
 	}
@@ -160,7 +165,10 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	if err := ctx.Err(); err != nil {
 		return Reply{}, err
 	}
-	r, local, e := s.namedStop(question)
+	r, local, e := s.followAllocation(nil, nil, strings.TrimRight(strings.TrimSpace(question), "？?。"))
+	if !local {
+		r, local, e = s.namedStop(question)
+	}
 	if !local {
 		r, e = s.discuss(ctx, question, next, nil, nil, nil, nil)
 	}
@@ -250,6 +258,17 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		}
 		if card != nil && action.Query == nil && action.CardPreview == nil && action.ReviseCard == nil {
 			return Reply{}, ErrStep
+		}
+		if action.Allocation != nil {
+			if len(turn.History) == 1 {
+				stop = reply.stopView
+			}
+			if len(turn.History) > 1 || len(turn.History) == 1 && stop == nil {
+				return Reply{}, ErrStep
+			}
+			a, e := s.allocate(*action.Allocation, stop)
+			a.Sources = append(reply.Sources, a.Sources...)
+			return a, e
 		}
 		if action.StopRoom != nil {
 			if len(turn.History) == 1 {
