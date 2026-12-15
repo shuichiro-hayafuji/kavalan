@@ -67,6 +67,7 @@ type Proposal = {
 };
 type Reply = {
   LocalPreview?: boolean;
+  PairPrompt?: string;
   PreviousCount: number;
   Sources: {
     Title: string;
@@ -721,7 +722,7 @@ function App() {
                 <summary>照会と試算（{reply.Sources.length}件）</summary>
                 <p>
                   {reply.LocalPreview
-                    ? "アプリ内で再計算しました。外部AIへの送信はありません。"
+                    ? "今回はアプリ内で処理しました。外部AIへの送信はありません。"
                     : connected
                       ? "ChatGPTに質問と照会条件を送りました。"
                       : "ローカルの模擬応答です。外部AIへの送信はありません。"}
@@ -753,6 +754,20 @@ function App() {
             {reply?.BudgetPairs?.map((pair, j) => (
               <BudgetPairCard key={j} pair={pair} />
             ))}
+            {reply?.PairPrompt === "month" &&
+              i === messages.length - 1 &&
+              ["今月だけ変更して", "翌月だけ変更して"].map((choice) => (
+                <button
+                  key={choice}
+                  className="example"
+                  disabled={
+                    busy || !!error || !!retry || !plan.ready || !!input
+                  }
+                  onClick={() => send(choice)}
+                >
+                  {choice}
+                </button>
+              ))}
             {reply?.Rooms?.map((r, j) => (
               <RoomCard key={j} room={r} />
             ))}

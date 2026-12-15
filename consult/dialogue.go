@@ -49,6 +49,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	PairPrompt    string       `json:",omitempty"`
 	BudgetPairs   []BudgetPair `json:",omitempty"`
 	roomID        string
 	LocalPreview  bool           `json:",omitempty"`

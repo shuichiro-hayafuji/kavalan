@@ -39,6 +39,31 @@ import Foundation
     precondition(funding.last?.Funding?.first?.Current.Total == after.PlannedFunding.Total)
     let shopping = try await BudgetChat().ask("3月20日に食費で1200円買う。カード引落は4月10日")
     precondition(shopping.last?.Advice?.first?.Amount == 1200)
+    let pair = try await BudgetChat().ask("今月と翌月の食費を比べて")
+    precondition(pair.last?.PairPrompt == "month")
+    let amount = try await pair.ask("３５，０００円なら？")
+    precondition(
+      amount.last?.LocalPreview == true && amount.last?.PairPrompt == "month"
+        && amount.choose(0) == nil)
+    let proposal = try await amount.ask("翌月だけ変更して")
+    let invalid = proposal.choose(0)!
+    precondition(proposal.last?.Proposals?.first?.Result.Differences.first?.After == 35000)
+    let revised = try await proposal.ask("36000円なら？")
+    let change = revised.last!.Proposals![0].Result
+    precondition(
+      change.Differences.count == 1 && change.Differences[0].ID == "food1"
+        && change.Differences[0].After == 36000)
+    let unchanged = try await Cash.load()
+    precondition(unchanged.Version == after.Version)
+    do {
+      _ = try await BudgetChat.apply(invalid)
+      preconditionFailure()
+    } catch is API.Issue {}
+    let receipt = try await BudgetChat.apply(revised.choose(0)!)
+    let final = try await Cash.load()
+    precondition(final.Version == receipt.Version && receipt.Differences == change.Differences)
+    precondition(final.Planned.Days.map(\.Closing) == change.Proposed.Forecast.Days.map(\.Closing))
+    precondition(final.Required.Days.map(\.Closing) == after.Required.Days.map(\.Closing))
     print("budget OK")
   }
 }

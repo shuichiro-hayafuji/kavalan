@@ -528,6 +528,33 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["翌月　2032-04-15〜2032-05-14"].waitForExistence(timeout: 5))
   }
 
+  @MainActor func testBudgetPairFollowup() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    let compare = app.buttons["今月と翌月の食費を比べて"]
+    waitForAction(compare)
+    compare.tap()
+    let next = app.buttons["翌月だけ変更して"]
+    waitForAction(next)
+    next.tap()
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "変更後の予算総額")).firstMatch
+        .waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    let field = app.descendants(matching: .any)["question"]
+    field.tap()
+    field.typeText("35000")
+    app.buttons["送信"].tap()
+    XCTAssertTrue(
+      app.staticTexts.matching(
+        NSPredicate(format: "label CONTAINS %@", "翌月（2032-04-15〜2032-05-14）の食費だけ")
+      ).firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["予算に反映"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testBudgetPolicy() throws {
     let app = XCUIApplication()
     app.launch()

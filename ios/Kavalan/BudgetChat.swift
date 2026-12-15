@@ -146,6 +146,7 @@ struct BudgetChat {
   struct Reply: Decodable {
     let BudgetPairs: [BudgetPair]?
     let LocalPreview: Bool?
+    let PairPrompt: String?
     let Rooms: [Room]?
     let Sources: [Source]?
     let PreviousCount: Int?

@@ -35,6 +35,7 @@ type Thread struct {
 	revision uint64
 	previous []string
 	lastRoom string
+	pair     pairContext
 }
 
 type historyItem struct {
@@ -50,9 +51,11 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		return Reply{}, ErrStale
 	}
 	lastRoom := t.lastRoom
+	pair := t.pair
 	previous := append([]string(nil), t.previous...)
 	t.mu.Unlock()
 	var reply Reply
+	var follow pairContext
 	var err error
 	switch strings.TrimRight(strings.TrimSpace(question), "？?。") {
 	case "この上限で試算して", "その上限で試算して", "この上限で予算を比較":
@@ -62,7 +65,18 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = s.previewRoom(lastRoom, "exclude")
 	default:
-		reply, err = s.discuss(ctx, question, next, previous)
+		if p, ok := pair.parse(question); ok {
+			reply, follow, err = s.pairPreview(p)
+		} else {
+			reply, err = s.discuss(ctx, question, next, previous)
+			if err == nil && len(reply.BudgetPairs) == 1 && len(reply.Rooms)+len(reply.Proposals)+len(reply.Funding)+len(reply.Advice) == 0 {
+				result := reply.BudgetPairs[0]
+				if result.Current != nil && result.Next != nil {
+					follow = pairContext{category: result.Category}
+					reply.PairPrompt = "month"
+				}
+			}
+		}
 	}
 	if err != nil {
 		return Reply{}, err
@@ -92,6 +106,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	t.previous = append(t.previous, string(b))
 	t.lastRoom = ""
+	t.pair = follow
 	if len(reply.Rooms) == 1 && len(reply.Proposals) == 0 && reply.Rooms[0].Feasible {
 		t.lastRoom = reply.roomID
 	}

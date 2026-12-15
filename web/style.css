@@ -261,3 +261,7 @@ div[role="alert"] {
 .consult-sources li {
   margin: 10px 0;
 }
+
+.answer .example + .example {
+  margin-inline-start: 8px;
+}
