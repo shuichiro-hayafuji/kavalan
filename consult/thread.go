@@ -65,15 +65,18 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	var reply Reply
 	var follow pairContext
 	var err error
+	preview := func(mode string) (Reply, error) { return s.previewSelectedRoom(lastRoom, mode, clarify, pending) }
 	switch strings.TrimRight(strings.TrimSpace(question), "？?。") {
 	case "この上限で試算して", "その上限で試算して", "この上限で予算を比較":
-		reply, err = s.previewRoom(lastRoom, "")
+		reply, err = preview("")
 	case "見込み入金を含む上限で試算して":
-		reply, err = s.previewRoom(lastRoom, "include")
+		reply, err = preview("include")
 	case "見込み入金を除いた上限で試算して":
-		reply, err = s.previewRoom(lastRoom, "exclude")
+		reply, err = preview("exclude")
 	default:
-		if filtered, ok, e := spending.follow(s, question); ok {
+		if room, ok, e := s.askDraftRoom(question, previous, clarify, pending); ok {
+			reply, err = room, e
+		} else if filtered, ok, e := spending.follow(s, question); ok {
 			reply, err = filtered, e
 		} else if funding, ok, e := s.previewFunding(question, previous, pending); ok {
 			reply, err = funding, e
@@ -87,7 +90,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		} else if p, ok := pair.parse(question); ok {
 			reply, follow, err = s.pairPreview(p)
 		} else {
-			reply, err = s.discuss(ctx, question, next, previous, pending)
+			reply, err = s.discuss(ctx, question, next, previous, pending, clarify)
 			if err == nil && len(reply.BudgetPairs) == 1 && len(reply.Rooms)+len(reply.Proposals)+len(reply.Funding)+len(reply.Advice) == 0 {
 				result := reply.BudgetPairs[0]
 				if result.Current != nil && result.Next != nil {
@@ -101,6 +104,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		return Reply{}, err
 	}
 	reply.spendingChoices(s)
+	reply.draftChoices()
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
 	if len(reply.Proposals) == 1 {
 		item.Daily = reply.Proposals[0].Result.Daily

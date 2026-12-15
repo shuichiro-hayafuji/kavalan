@@ -14,6 +14,7 @@ type RoomLimit = {
   DebitRisk: Gap | null;
 };
 export type SpendingRoom = RoomLimit & {
+  Draft?: boolean;
   BudgetDaily?: DailyRate[];
   Category: string;
   Start: string;
@@ -56,7 +57,7 @@ export function RoomCard({ room: r }: { room: SpendingRoom }) {
         <>
           <DailyRates
             rates={r.BudgetDaily}
-            title={"今の予算を維持 ・ 残り" + yen(r.Remaining)}
+            title={"予算を維持 ・ 残り" + yen(r.Remaining)}
           />
           {r.CurrentTotal > 0 && (
             <p>
@@ -68,12 +69,12 @@ export function RoomCard({ room: r }: { room: SpendingRoom }) {
         </>
       )}
       {r.WithoutIncome && <h4>見込み入金を含む場合</h4>}
-      <Limit room={r} />
+      <Limit room={r} draft={r.Draft} />
       {r.WithoutIncome && (
         <>
           <hr />
           <h4>見込み入金を除いた場合</h4>
-          <Limit room={r.WithoutIncome} />
+          <Limit room={r.WithoutIncome} draft={r.Draft} />
         </>
       )}
       <hr />
@@ -92,7 +93,7 @@ export function RoomCard({ room: r }: { room: SpendingRoom }) {
   );
 }
 
-function Limit({ room: r }: { room: RoomLimit }) {
+function Limit({ room: r, draft }: { room: RoomLimit; draft?: boolean }) {
   return (
     <>
       {r.Feasible ? (
@@ -136,7 +137,7 @@ function Limit({ room: r }: { room: RoomLimit }) {
         </>
       )}
       <p>
-        現行予算で必要な手取り　{yen(r.CurrentTotal)}
+        {draft ? "未保存の案" : "現行予算"}で必要な手取り　{yen(r.CurrentTotal)}
         {r.CurrentDeadline && (
           <>
             <br />
@@ -150,7 +151,7 @@ function Limit({ room: r }: { room: RoomLimit }) {
 
 export function roomChoices(r: SpendingRoom): string[] {
   const choices: string[] = [];
-  if (!r.Feasible) return choices;
+  if (r.Draft || !r.Feasible) return choices;
   const alt = r.WithoutIncome;
   if (r.Spent + r.Maximum !== r.Limit)
     choices.push(alt ? "見込み入金を含む上限で試算して" : "この上限で試算して");

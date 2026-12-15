@@ -1357,4 +1357,21 @@ final class DiaryTests: XCTestCase {
       NSPredicate(format: "label CONTAINS %@", "交際費を12,800円で追加しました")).firstMatch
     XCTAssertTrue(saved.waitForExistence(timeout: 10))
   }
+
+  @MainActor func testDraftRoom() throws {
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["未設定の食費を1日1,100円、日用品を初日に一括6,500円、交際費を初日に一括17,000円"], in: app)
+    reach(app.buttons["この案で交際費の上限は？"], in: app)
+    let note = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "未保存の案で交際費だけ")).firstMatch
+    XCTAssertTrue(note.waitForExistence(timeout: 10))
+    let choice = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "上限で試算して")).firstMatch
+    reach(choice, in: app)
+    let revised = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "交際費は17000円から")).firstMatch
+    XCTAssertTrue(revised.waitForExistence(timeout: 10))
+    waitForAction(app.buttons["予算に反映"])
+  }
 }

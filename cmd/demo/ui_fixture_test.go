@@ -10,7 +10,10 @@ import (
 func uiBook(t *testing.T, name string) *consult.Book {
 	t.Helper()
 	s := sample()
-	if name == "testNewBudget" || name == "testGroupBudget" {
+	if name == "testDraftRoom" {
+		s.Opening = 900000
+	}
+	if name == "testDraftRoom" || name == "testNewBudget" || name == "testGroupBudget" {
 		s.Budgets = s.Budgets[:len(s.Budgets)-3]
 	}
 	if name == "testRollingBalance" {

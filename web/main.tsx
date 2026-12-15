@@ -73,6 +73,7 @@ type Spending = {
 };
 type Reply = {
   Spending?: Spending[];
+  DraftChoices?: string[];
   SpendingChoices?: string[];
   LocalPreview?: boolean;
   PairPrompt?: string;
@@ -843,7 +844,7 @@ function App() {
               </details>
             )}
             {reply?.Spending?.map((row, j) => <SpendingCard key={j} row={row} />)}
-            {i === messages.length - 1 && reply?.SpendingChoices?.map(choice => (
+            {i === messages.length - 1 && (reply?.DraftChoices ?? reply?.SpendingChoices)?.map(choice => (
               <button
                 key={choice}
                 className="example"

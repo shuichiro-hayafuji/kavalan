@@ -118,10 +118,11 @@ struct BudgetChat {
     let Deadlines: [Cash.Due]?
   }
   struct Room: Decodable {
+    let Draft: Bool?
     let BudgetDaily, WithinDaily: [DailyRate]?
     let WithoutIncome: AlternateRoom?
     var previewChoices: [String] {
-      guard Feasible else { return [] }
+      guard Draft != true, Feasible else { return [] }
       var choices = [String]()
       let alt = WithoutIncome
       let distinct = alt?.Feasible == true && alt?.Maximum != Maximum
@@ -161,13 +162,14 @@ struct BudgetChat {
   }
   struct Reply: Decodable {
     let Spending: [Spending]?
+    let DraftChoices: [String]?
     let SpendingChoices: [String]?
     let BudgetPairs: [BudgetPair]?
     let LocalPreview: Bool?
     let PairPrompt: String?
     let CardPrompt: String?
     var followUpChoices: [String] {
-      if let choices = SpendingChoices { return choices }
+      if let choices = DraftChoices ?? SpendingChoices { return choices }
       if CardPrompt == "date" { return ["カードの引落日", "副業の最短入金日", "変更しない"] }
       if CardPrompt == "yen" { return ["カード払いの金額", "手数料", "変更しない"] }
       return PairPrompt == "month" ? ["今月だけ変更して", "翌月だけ変更して"] : []

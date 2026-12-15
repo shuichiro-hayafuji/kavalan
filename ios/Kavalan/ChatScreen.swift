@@ -520,7 +520,7 @@ private struct SpendingRoomCard: View {
     GroupBox(room.Category + " ・ " + room.Start + " 〜 " + room.End) {
       VStack(alignment: .leading, spacing: 9) {
         if let rates = room.BudgetDaily {
-          DailyRates(title: "今の予算を維持 ・ 残り" + yen(room.Remaining), rates: rates)
+          DailyRates(title: "予算を維持 ・ 残り" + yen(room.Remaining), rates: rates)
           if room.CurrentTotal > 0 {
             Text("予算を維持するには全期間で手取り" + yen(room.CurrentTotal) + "が必要です（見込み入金を含む）。").font(.caption)
           }
@@ -544,7 +544,7 @@ private struct SpendingRoomCard: View {
             }
           }
         }
-        Text("現行予算で必要な手取り　" + yen(room.CurrentTotal))
+        Text((room.Draft == true ? "未保存の案" : "現行予算") + "で必要な手取り　" + yen(room.CurrentTotal))
         if !room.CurrentDeadline.isEmpty { Text("最初の不足日　" + room.CurrentDeadline) }
         Divider()
         if let alt = room.WithoutIncome {
@@ -564,7 +564,7 @@ private struct SpendingRoomCard: View {
               Text(first.Date + " までにまず" + yen(first.Additional) + "必要です。")
             }
           }
-          Text("今の予算で必要な手取り　" + yen(alt.CurrentTotal))
+          Text((room.Draft == true ? "未保存の案" : "今の予算") + "で必要な手取り　" + yen(alt.CurrentTotal))
           Divider()
         }
         Text("予算 " + yen(room.Limit) + " ・ 利用済み " + yen(room.Spent))

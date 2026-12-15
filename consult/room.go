@@ -30,6 +30,7 @@ func dailyRates(from, to time.Time, total int64) []DailyRate {
 }
 
 type SpendingRoom struct {
+	Draft                                        bool        `json:",omitempty"`
 	BudgetDaily                                  []DailyRate `json:",omitempty"`
 	Category, Start, End, Through, Mode, Payment string
 	Limit, Spent, Remaining                      int64

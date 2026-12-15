@@ -34,6 +34,7 @@ type Exchange struct {
 }
 
 type step struct {
+	DraftRoom        *DraftRoomRequest
 	ReviseNewBudget  *NewBudgetRevision
 	NewBudgetPreview *NewBudgetPreview
 	ReviseCard       *CardRevision
@@ -54,6 +55,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	DraftChoices    []string `json:",omitempty"`
 	newWait         *newClarification
 	spending        spendingContext
 	SpendingChoices []string          `json:",omitempty"`
@@ -101,6 +103,9 @@ func parseStep(raw string) (step, error) {
 	if op.DailyPreview != nil {
 		n++
 	}
+	if op.DraftRoom != nil {
+		n++
+	}
 	if op.Room != nil {
 		n++
 	}
@@ -127,16 +132,22 @@ func parseStep(raw string) (step, error) {
 
 // Discuss は一つの版を使い、最大6回の照会・試算と最後の返答を処理する。
 func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Reply, error) {
-	return s.discuss(ctx, question, next, nil, nil)
+	return s.discuss(ctx, question, next, nil, nil, nil)
 }
 
-func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string, pending *fundingSelection) (Reply, error) {
+func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string, pending *fundingSelection, wait *newClarification) (Reply, error) {
 	if next == nil || s.Version == "" || strings.TrimSpace(question) == "" || len(question) > 16384 {
 		return Reply{}, ErrStep
 	}
 	turn := Turn{Question: question, Version: s.Version, Start: s.since(), End: s.End}
 	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
 	period := sourcePeriod(turn.Start, turn.End)
+	draftRows := lastNew(previous)
+	keepDraftFood := keepFoodMention.MatchString(question) || pending != nil && pending.keepFood
+	if wait != nil {
+		draftRows = wait.rows
+		keepDraftFood = keepDraftFood || wait.keepFood
+	}
 	var card, revised *Reply
 	var ranges []Query
 	for {
@@ -215,13 +226,27 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			}
 			card = &preview
 			result = preview.Funding[0]
+		} else if action.DraftRoom != nil {
+			if len(reply.Proposals)+len(reply.Rooms)+len(reply.Funding)+len(reply.Advice) != 0 {
+				return Reply{}, ErrStep
+			}
+			calculated, e := s.draftRoom(draftRows, *action.DraftRoom, pending, keepDraftFood)
+			if e != nil {
+				return Reply{}, e
+			}
+			calculated.LocalPreview = false
+			revised = &calculated
+			result = struct {
+				Text  string
+				Rooms []SpendingRoom
+			}{calculated.Text, calculated.Rooms}
 		} else if action.ReviseNewBudget != nil {
 			if len(reply.Proposals)+len(reply.Funding) != 0 || pending != nil && (pending.waitingDate || pending.shift != nil || pending.trial != nil) {
 				return Reply{}, ErrStep
 			}
 			q := *action.ReviseNewBudget
-			q.KeepFood = q.KeepFood || keepFoodMention.MatchString(question) || pending != nil && pending.keepFood
-			rows := lastNew(previous)
+			q.KeepFood = q.KeepFood || keepDraftFood
+			rows := draftRows
 			proposal, msg, e := s.editNew(rows, q)
 			if e != nil {
 				return Reply{}, e
