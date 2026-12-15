@@ -19,7 +19,32 @@ type recurringDraft struct {
 
 const amountPattern = `([1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]{0,8})円`
 
-var recurringLine = regexp.MustCompile(`^([^、。\s]{1,40}?)は毎月([1-9]|[12][0-9]|3[01])日に?` + amountPattern + `(?:を|の)?(支払い|払う|引き落とし|入金|受け取る)(?:[、。](?:毎年)?([0-9]{1,2}月(?:[と・、][0-9]{1,2}月)*)は` + amountPattern + `(増額|増し|追加)?)?。?$`)
+var recurringLine = regexp.MustCompile(`^は毎月([1-9]|[12][0-9]|3[01])日に?` + amountPattern + `(?:を|の)?(支払い|払う|引き落とし|入金|受け取る)(?:[、。](?:毎年)?([0-9]{1,2}月(?:[と・、][0-9]{1,2}月)*)は` + amountPattern + `(増額|増し|追加)?)?。?$`)
+var monthlyPrefix = regexp.MustCompile(`^([^、。\r\n]*?)は[ 　]*毎[ 　]*月`)
+var monthlyName = regexp.MustCompile(`^[\p{L}0-9０-９][\p{L}0-9０-９ .・&+　-]{0,39}$`)
+var monthlyLetter = regexp.MustCompile(`\p{L}`)
+var ambiguousName = regexp.MustCompile(`[+-][0-9]`)
+
+// 「は毎月」の前だけを費目として扱い、名前の空白や数字をそのまま残す。
+func monthlyParts(text string) (string, string, bool) {
+	line := strings.Trim(text, " 　")
+	m := monthlyPrefix.FindStringSubmatchIndex(line)
+	if m == nil {
+		return "", line, false
+	}
+	name := strings.TrimRight(line[:m[3]], " 　")
+	return name, line[m[3]:], true
+}
+
+func validMonthlyName(name string) bool {
+	compact := strings.NewReplacer(" ", "", "　", "").Replace(narrowNumbers(name))
+	return monthlyName.MatchString(name) && monthlyLetter.MatchString(name) &&
+		!strings.Contains(compact, "は") && !strings.Contains(compact, "毎月") &&
+		!dateInCategory.MatchString(compact) && !ambiguousName.MatchString(compact) &&
+		!unsupportedRecurring.MatchString(strings.NewReplacer("+", "", "-", "").Replace(compact)) &&
+		!recurringDirection.MatchString(compact) && !recurringIncrease.MatchString(compact)
+}
+
 var splitNumber = regexp.MustCompile(`[0-9][ 　]+[0-9]`)
 var dateInCategory = regexp.MustCompile(`[0-9][年月日円]`)
 var monthSeparator = regexp.MustCompile(`月[と・、]`)
@@ -53,20 +78,21 @@ func (s Snapshot) recurring(q recurringInput) (recurringDraft, error) {
 	if strings.Contains(q.Text, "翌月") || strings.Contains(q.Text, "カード") {
 		return cycleQuestion(), nil
 	}
-	line := narrowNumbers(q.Text)
+	name, tail, _ := monthlyParts(q.Text)
+	line := narrowNumbers(tail)
 	if splitNumber.MatchString(line) {
 		return ask("日付や金額の数字の間に空白があります。数字を確認してください。")
 	}
 	line = strings.NewReplacer(" ", "", "　", "").Replace(line)
 	m := recurringLine.FindStringSubmatch(line)
-	if m == nil || dateInCategory.MatchString(m[1]) || strings.ContainsAny(m[1], "は、,") || strings.Contains(m[1], "カード") {
+	if m == nil || !validMonthlyName(name) {
 		return ask("口座の予定を1件ずつ、費目・毎月の日付・通常額・支払いか入金かの順で入力してください。指定月は「4月と8月は6000円」のように続けます。")
 	}
 	from, to, e := dates(s.since(), s.End)
 	if e != nil {
 		return recurringDraft{}, ErrSchedule
 	}
-	day, _ := strconv.Atoi(m[2])
+	day, _ := strconv.Atoi(m[1])
 	first := clamped(month(from), day)
 	if first.Before(from) {
 		first = clamped(month(from).AddDate(0, 1, 0), day)
@@ -78,29 +104,29 @@ func (s Snapshot) recurring(q recurringInput) (recurringDraft, error) {
 		return ask("予測期間内に初回がありません。手入力で開始日を確認してください。")
 	}
 	sign := int64(-1)
-	if m[4] == "入金" || m[4] == "受け取る" {
+	if m[3] == "入金" || m[3] == "受け取る" {
 		sign = 1
 	}
-	normal := recurringAmount(m[3])
+	normal := recurringAmount(m[2])
 	if normal == 0 {
 		return ask("通常額は1円から999,999,999円の範囲で指定してください。")
 	}
-	d := recurringDraft{Every: 1, Category: m[1], First: first.Format(time.DateOnly), Yen: sign * normal}
-	if m[5] == "" {
+	d := recurringDraft{Every: 1, Category: name, First: first.Format(time.DateOnly), Yen: sign * normal}
+	if m[4] == "" {
 		return d, nil
 	}
-	special := recurringAmount(m[6])
+	special := recurringAmount(m[5])
 	if special == 0 {
 		return ask("指定月の金額を確認してください。")
 	}
-	if m[7] != "" {
+	if m[6] != "" {
 		special += normal
 	}
 	if special > 999999999 {
 		return ask("増額後の金額が入力上限を超えています。")
 	}
 	d.ByMonth = map[time.Month]int64{}
-	for _, raw := range monthSeparator.Split(strings.TrimSuffix(m[5], "月"), -1) {
+	for _, raw := range monthSeparator.Split(strings.TrimSuffix(m[4], "月"), -1) {
 		n, _ := strconv.Atoi(raw)
 		key := time.Month(n)
 		if n < 1 || n > 12 || d.ByMonth[key] != 0 {

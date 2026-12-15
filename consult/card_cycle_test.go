@@ -118,3 +118,32 @@ func TestCycleReconcileBill(t *testing.T) {
 		}
 	}
 }
+
+func TestCycleServiceName(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-09-14", Anchor: 15}
+	x := cycleQuotes{"Studio　３６５+", "2032年3月31日", "毎月", "900円", "見本カード", "翌月10日"}
+	raw, _ := json.Marshal(x)
+	for _, line := range []string{"Studio　３６５+は2032年3月31日から毎月900円を見本カードで購入、翌月10日", "2032年3月31日から毎月にStudio　３６５+を見本カードで900円支払い、翌月10日"} {
+		q := recurringInput{"v", line}
+		d, e := s.recurring(q)
+		if e != nil || d.Category != x.Category || d.Yen != -900 || d.Card != x.Card || d.Every != 1 || d.MonthsLater != 1 || d.PaymentDay != 10 {
+			t.Fatal(line, d, e)
+		}
+		got, e := s.quotedRecurring(q, string(raw))
+		if e != nil || !reflect.DeepEqual(d, got) {
+			t.Fatal(got, e)
+		}
+		for _, name := range []string{"Studio", "Studio　365+", "３６５+"} {
+			got, e = s.quotedRecurring(q, strings.Replace(string(raw), x.Category, name, 1))
+			if e != nil || got.Question == "" {
+				t.Fatal(got, e)
+			}
+		}
+		for _, pair := range [][2]string{{"900円", "9 00円"}, {"翌月10日", "翌月1 0日"}, {"Studio", "解約Studio"}, {"見本カード", "見本 カード"}} {
+			got, e = s.recurring(recurringInput{"v", strings.Replace(line, pair[0], pair[1], 1)})
+			if e != nil || got.Question == "" {
+				t.Fatal(got, e)
+			}
+		}
+	}
+}

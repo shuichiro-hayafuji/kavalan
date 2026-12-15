@@ -46,7 +46,7 @@ func (s Snapshot) quotedRecurring(q recurringInput, raw string) (recurringDraft,
 				return cycleQuestion(), nil
 			}
 		}
-		if (cycleQuotes{narrowNumbers(quoted.Category), narrowNumbers(quoted.First), narrowNumbers(quoted.Every), narrowNumbers(quoted.Normal), narrowNumbers(quoted.Card), narrowNumbers(quoted.Payment)}) != expected {
+		if (cycleQuotes{quoted.Category, narrowNumbers(quoted.First), narrowNumbers(quoted.Every), narrowNumbers(quoted.Normal), narrowNumbers(quoted.Card), narrowNumbers(quoted.Payment)}) != expected {
 			return cycleQuestion(), nil
 		}
 		return s.cycleDraft(expected), nil
@@ -57,8 +57,11 @@ func (s Snapshot) quotedRecurring(q recurringInput, raw string) (recurringDraft,
 	if len(raw) > 4096 || d.Decode(&x) != nil || d.Decode(new(any)) != io.EOF || x.Category == "" || len(x.Months) > 12 || !strings.Contains(q.Text, x.Category) {
 		return ask, nil
 	}
-	line := q.Text
-	if strings.Count(line, "毎月") != 1 || unsupportedRecurring.MatchString(line) || strings.ContainsAny(x.Category, " \n\t、。は") || strings.Contains(x.Category, "毎月") {
+	name, line, explicit := monthlyParts(q.Text)
+	if explicit && name != x.Category || !validMonthlyName(x.Category) {
+		return ask, nil
+	}
+	if strings.Count(line, "毎月") != 1 || unsupportedRecurring.MatchString(line) {
 		return ask, nil
 	}
 	dir := recurringDirection.FindAllString(line, -1)

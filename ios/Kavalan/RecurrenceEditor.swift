@@ -115,6 +115,7 @@ struct RecurrenceEditor: View {
       BundleHistoryView(items: desk.Bundles)
       Section("説明から継続予定を作る") {
         TextField("口座の入出金かカードの定期購入を1件入力", text: $explanation, axis: .vertical)
+          .accessibilityIdentifier("monthlyExplanation")
         Button("説明から候補を作る", action: suggest).disabled(explanation.isEmpty)
         Button("架空の教材費を入力") { explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
         Button("架空の定期券を入力") {

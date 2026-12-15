@@ -1783,6 +1783,21 @@ final class DiaryTests: XCTestCase {
     press("破棄")
   }
 
+  @MainActor func testMonthlyServiceName() throws {
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["入出金を入力"], in: app)
+    reach(app.buttons["継続予定を管理"], in: app)
+    let field = app.descendants(matching: .any)["monthlyExplanation"]
+    reach(field, in: app)
+    field.typeText("Studio 365は毎月20日に900円を支払い")
+    reach(app.buttons["説明から候補を作る"], in: app)
+    reach(app.buttons["予定と残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["Studio 365　-900円 ・ 1か月ごと"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["2032-04-20 → 2032-04-20　-900円"].exists)
+    reach(app.buttons["破棄"], in: app)
+  }
+
   @MainActor func testRecurringInput() throws {
     let app = XCUIApplication()
     app.launch()

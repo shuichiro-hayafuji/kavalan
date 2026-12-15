@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRecurringQuotes(t *testing.T) {
@@ -95,5 +96,34 @@ func TestRecurringExtractionRequest(t *testing.T) {
 	call(body, 502)
 	if calls != 4 || !reflect.DeepEqual(before, b.Snapshot()) {
 		t.Fatal(calls)
+	}
+}
+
+func TestMonthlyName(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2031-12-15", End: "2032-05-14", Anchor: 15}
+	for _, name := range []string{"Studio 365", "Studio　３６５", "Book-Box+", "A & B", "Studio 2 3"} {
+		q := recurringInput{"v", "　" + name + " は 毎月２０日に900円を支払い、4月は50円増額"}
+		want := recurringDraft{Category: name, First: "2031-12-20", Every: 1, Yen: -900, ByMonth: map[time.Month]int64{4: -950}}
+		if d, e := s.recurring(q); e != nil || !reflect.DeepEqual(d, want) {
+			t.Fatal(q, d, e)
+		}
+		for _, cat := range []string{name, name[:1], name[1:]} {
+			raw, _ := json.Marshal(recurringQuotes{Category: cat, Day: "２０日", Normal: "900円", Direction: "支払い", Months: []string{"4月"}, Special: "50円", Increase: "増額"})
+			d, e := s.quotedRecurring(q, string(raw))
+			if e != nil || cat == name && !reflect.DeepEqual(d, want) || cat != name && (d.Question == "" || d.Category != "") {
+				t.Fatal(q, cat, d, e)
+			}
+		}
+	}
+	for _, line := range []string{"Studio 20日は毎月20日に900円支払い", "Studio 100 円は毎月20日に900円支払い", "解約Studio 365は毎月20日に900円支払い", "Studio 365は毎月20日に9 00円支払い", "Studio 365は毎月2 0日に900円支払い", "Studio 365は毎月20日に900円支払い、100円追加", "Studio 365は毎月20日に900円支払いを停止", "Studio 365は毎月20日に-900円支払い", strings.Repeat("A", 41) + "は毎月20日に900円支払い"} {
+		q := recurringInput{"v", line}
+		name, _, _ := monthlyParts(line)
+		raw, _ := json.Marshal(recurringQuotes{Category: name, Day: "20日", Normal: "900円", Direction: "支払い"})
+		if d, e := s.recurring(q); e != nil || d.Question == "" || d.Category != "" {
+			t.Fatal(line, d, e)
+		}
+		if d, e := s.quotedRecurring(q, string(raw)); e != nil || d.Question == "" || d.Category != "" {
+			t.Fatal(line, d, e)
+		}
 	}
 }

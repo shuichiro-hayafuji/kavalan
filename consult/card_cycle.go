@@ -22,7 +22,38 @@ var cardCycleAlt = regexp.MustCompile("^" + cycleDate + "から" + cycleEvery + 
 var cycleNumber = regexp.MustCompile(`^[0-9]+`)
 var uncertainCycle = regexp.MustCompile(`不明|未定|未確認|不要|停止|解約|変更|取消|中止|以外|または|もしくは|キャンセル|口座|現金|振込|未指定|なし|[0-9][年月日円]`)
 
+// 定期購入の費目だけを先に取り出す。カード名は請求照合に使うため従来の制約を保つ。
+var cycleCategory = regexp.MustCompile(`^[ 　]*([^は、。\r\n]+?)は`)
+var cycleAltCategory = regexp.MustCompile(`^[0-9０-９年月日 　-]+から[ 　]*(?:毎月|[0-9０-９]+[ヶカかケ]月(?:ごと|毎))[ 　]*に?[ 　]*([^を、。\r\n]+?)を`)
+
 func cycleFields(text string) (cycleQuotes, bool) {
+	if !strings.Contains(text, "翌月") {
+		return cycleQuotes{}, false
+	}
+	for _, pattern := range []*regexp.Regexp{cycleCategory, cycleAltCategory} {
+		pos := pattern.FindStringSubmatchIndex(text)
+		if pos == nil {
+			continue
+		}
+		name := strings.Trim(text[pos[2]:pos[3]], " 　")
+		if !validMonthlyName(name) || uncertainCycle.MatchString(strings.NewReplacer(" ", "", "　", "").Replace(narrowNumbers(name))) {
+			continue
+		}
+		fields, ok := parseCycle(text[:pos[2]] + "費目" + text[pos[3]:])
+		if ok && fields.Category == "費目" {
+			fields.Category = name
+			return fields, true
+		}
+	}
+	// 既存の書式で区切りに空白を含む場合も、費目の検証は省略しない。
+	fields, ok := parseCycle(text)
+	if !ok || !validMonthlyName(fields.Category) {
+		return cycleQuotes{}, false
+	}
+	return fields, true
+}
+
+func parseCycle(text string) (cycleQuotes, bool) {
 	line := narrowNumbers(text)
 	if splitNumber.MatchString(line) || strings.ContainsAny(line, "\r\n") {
 		return cycleQuotes{}, false
