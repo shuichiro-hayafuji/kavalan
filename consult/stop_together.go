@@ -69,8 +69,12 @@ func (s Snapshot) stopNames(text string) ([]string, bool) {
 
 func (req StopTogether) source(result Selection) Source {
 	label := strings.Join(req.Categories, "、")
-	detail := result.Stop.Description(label)
-	for i, day := range result.Stop.FirstByCategory {
+	return source("複数の継続支出の終了試算", label+" ・ "+sourcePeriod(result.Start, result.End), req.description(result.Stop, false))
+}
+
+func (req StopTogether) description(stop *StopResult, exclude bool) string {
+	detail := stop.describe(strings.Join(req.Categories, "、"), exclude)
+	for i, day := range stop.FirstByCategory {
 		if day == "" {
 			day = "期間内に減らせる支払見込みを確認できません"
 		} else {
@@ -78,7 +82,7 @@ func (req StopTogether) source(result Selection) Source {
 		}
 		detail += "\n" + req.Categories[i] + "　" + day
 	}
-	return source("複数の継続支出の終了試算", label+" ・ "+sourcePeriod(result.Start, result.End), detail)
+	return detail
 }
 
 func (s Snapshot) groupStopReply(req StopTogether) (Reply, bool, error) {
@@ -105,6 +109,9 @@ func (s Snapshot) groupStopReply(req StopTogether) (Reply, bool, error) {
 	r.Sources = []Source{src}
 	r.Text = src.Detail
 	r.stopCompared = result.Stop.Before != nil
+	if r.stopCompared {
+		r.stopView = &stopView{names: req.Categories, result: result.Stop}
+	}
 	if len(result.Stop.FirstByCategory) > 0 {
 		for _, name := range req.Categories {
 			r.SpendingChoices = append(r.SpendingChoices, name+"を今月末で解約したら？")

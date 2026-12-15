@@ -829,6 +829,30 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-08-15 〜 2032-09-14"].exists)
   }
 
+  @MainActor func testStopIncome() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    reach(field, in: app)
+    field.typeText("VideoとAudioを今月末で解約したら？")
+    reach(app.buttons["送信"], in: app)
+    reach(app.buttons["見込み入金を除くと？"].firstMatch, in: app)
+    let excluded = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@",
+        "見込み入金5件を除外", "Video　2032-05-12", "Audio　2032-04-28")
+    ).firstMatch
+    XCTAssertTrue(excluded.waitForExistence(timeout: 10))
+    reach(app.buttons["見込み入金を含めると？"].firstMatch, in: app)
+    let restored = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+        "解約後に必要な手取りは", "登録済みの見込みを含み")
+    ).firstMatch
+    XCTAssertTrue(restored.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testCombinedStop() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

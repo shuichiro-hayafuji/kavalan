@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/forecast"
 )
 
 const stopQuestion = "このサービスを今月でやめたら？"
@@ -80,12 +82,14 @@ func (c recurringContext) stop(s Snapshot, r Reply, period bool) (Reply, bool, e
 	r.Text = result.Stop.Description(q.Category)
 	if result.Stop.Before != nil {
 		r.stopCompared = true
+		r.stopView = &stopView{names: []string{q.Category}, result: result.Stop}
 	}
 	return r, true, nil
 }
 
 // StopResult は会話の再照会用。個々の入出金やサービス名は含めない。
 type StopResult struct {
+	WithoutIncome        *StopIncome `json:",omitempty"`
 	Cutoff, Through      string
 	FirstByCategory      []string     `json:",omitempty"`
 	FirstRetained        string       `json:",omitempty"`
@@ -213,7 +217,7 @@ func (s Snapshot) stopCategories(names []string, cutoff, end string) (Selection,
 	if err != nil {
 		return Selection{}, err
 	}
-	kept := events[:0]
+	kept := make([]forecast.Event, 0, len(events)-len(omit))
 	for _, e := range events {
 		if !omit[e.ID] {
 			kept = append(kept, e)
@@ -233,10 +237,30 @@ func (s Snapshot) stopCategories(names []string, cutoff, end string) (Selection,
 	}
 	out.FirstSaving = first
 	out.Before, out.After = summarize(before), summarize(after)
+	estimates := s.estimatedIncome(s.since(), s.End, "")
+	if count := omitEstimatedIncome(events, estimates); count > 0 {
+		omitEstimatedIncome(kept, estimates)
+		noIncome, err := s.scenario(events, nil, nil)
+		if err != nil {
+			return Selection{}, err
+		}
+		stopped, err := s.scenario(kept, nil, nil)
+		if err != nil {
+			return Selection{}, err
+		}
+		out.WithoutIncome = &StopIncome{Count: count, Before: summarize(noIncome), After: summarize(stopped), FirstIncrease: firstFundingIncrease(summarizeFunding(after.Forecast, ""), summarizeFunding(stopped.Forecast, ""))}
+	}
 	return result, nil
 }
 
-func (o StopResult) Description(category string) string {
+func (o StopResult) Description(category string) string { return o.describe(category, false) }
+
+func (o StopResult) describe(category string, exclude bool) string {
+	scope := "登録済みの見込みを含み、未確認分と支払日未定の予算は含みません。"
+	if alt := o.WithoutIncome; exclude && alt != nil {
+		o.Before, o.After = alt.Before, alt.After
+		scope = fmt.Sprintf("見込み入金%d件を除外。確定入金と見込みの支出は残し、未確認分と支払日未定の予算は含みません。", alt.Count)
+	}
 	retained := ""
 	if o.FirstRetained != "" {
 		retained = fmt.Sprintf("\n終了日までの利用分で、最初に残る引き落としは%sの%d円です（内訳を確認できる分、見込みを含む）。", o.FirstRetained, o.RetainedYen)
@@ -260,5 +284,5 @@ func (o StopResult) Description(category string) string {
 	if saved := o.Before.Funding - o.After.Funding; saved > 0 {
 		contrast = fmt.Sprintf("期末残高は%d円増え、必要な補填額は%d円減ります。", delta, saved)
 	}
-	return fmt.Sprintf("%sを%sまで利用した場合、%sの引き落としから支出が減ります。利用済みの支払いは残します。%s\n%s\n%sまでの見通し（補填前）\n継続　%s\n終了　%s\n登録済みの見込みを含み、未確認分と支払日未定の予算は含みません。契約や予定は変更していません。", category, o.Cutoff, o.FirstSaving, retained, contrast, o.Through, describe(o.Before), describe(o.After))
+	return fmt.Sprintf("%sを%sまで利用した場合、%sの引き落としから支出が減ります。利用済みの支払いは残します。%s\n%s\n%sまでの見通し（補填前）\n継続　%s\n終了　%s\n%s契約や予定は変更していません。", category, o.Cutoff, o.FirstSaving, retained, contrast, o.Through, describe(o.Before), describe(o.After), scope)
 }

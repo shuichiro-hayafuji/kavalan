@@ -31,6 +31,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	stopView       *stopView
 	offset         *offsetReview
 	coverages      []Coverage
 	periods        *periodChoice
@@ -59,6 +60,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
+	stop := t.stopView
 	offset := t.offset
 	recurring := t.recurring
 	spending := t.spending
@@ -84,7 +86,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if stopped, ok, e := s.namedStop(question); ok {
+		if compared, ok := stop.follow(raw, recurring); ok {
+			reply = compared
+			reply.Version = s.Version
+		} else if stopped, ok, e := s.namedStop(question); ok {
 			reply, err = stopped, e
 		} else if chosen, ok, e := s.applyPeriods(periods, question); ok {
 			reply, err = chosen, e
@@ -122,6 +127,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	s.checkChatBudgets(&reply)
 	reply.spendingChoices(s)
 	reply.recurringChoices(s)
+	reply.stopIncomeChoice()
 	reply.draftChoices(s)
 	if nextOffset != nil {
 		label := adjustOffset
@@ -132,7 +138,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
 	// 端末内の候補から選んだサービス名は、次のモデル呼び出しの履歴に含めない。
-	if reply.LocalPreview && (len(reply.recurring.spans) > 0 || reply.groupStop) {
+	if reply.LocalPreview && (len(reply.recurring.spans) > 0 || reply.groupStop || reply.stopView != nil) {
 		item.Question = "継続支出の追加照会"
 		item.Answer = "対象の確認待ち"
 		if reply.groupStop && reply.stopCompared {
@@ -174,6 +180,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	t.offset = nextOffset
 	t.lastRoom = ""
+	t.stopView = reply.stopView
 	t.recurring = reply.recurring
 	t.spending = reply.spending
 	t.pair = follow

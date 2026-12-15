@@ -59,6 +59,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	stopView        *stopView
 	groupStop       bool
 	stopCompared    bool
 	Rechecked       bool `json:",omitempty"`
@@ -229,6 +230,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 					}
 				}
 			}
+			if len(turn.History) != 1 {
+				reply.stopView = nil
+			}
 			reply.Text = action.Answer
 			return reply, nil
 		}
@@ -386,7 +390,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if e != nil {
 				return Reply{}, ErrStep
 			}
-			reply.stopCompared = reply.stopCompared || selected.Stop.Before != nil
+			if selected.Stop.Before != nil {
+				reply.stopCompared = true
+				reply.stopView = &stopView{names: req.Categories, result: selected.Stop}
+			}
 			reply.Sources = append(reply.Sources, req.source(selected))
 			result = selected
 		} else if action.Query != nil {
@@ -399,6 +406,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			}
 			if selected.Stop != nil && selected.Stop.Before != nil {
 				reply.stopCompared = true
+				reply.stopView = &stopView{names: []string{action.Query.Category}, result: selected.Stop}
 			}
 			if selected.Recurring != nil {
 				recurringCalls++
