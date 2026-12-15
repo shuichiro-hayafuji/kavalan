@@ -49,6 +49,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	BudgetPairs   []BudgetPair `json:",omitempty"`
 	roomID        string
 	LocalPreview  bool           `json:",omitempty"`
 	Rooms         []SpendingRoom `json:",omitempty"`
@@ -204,6 +205,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			selected, err := s.Select(*action.Query)
 			if err != nil {
 				return Reply{}, ErrStep
+			}
+			if pair := selected.BudgetPair; pair != nil {
+				reply.BudgetPairs = append(reply.BudgetPairs, *pair)
 			}
 			reply.Sources = append(reply.Sources, selectionSource(*action.Query, selected))
 			result = selected

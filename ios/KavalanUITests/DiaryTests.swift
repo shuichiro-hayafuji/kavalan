@@ -511,6 +511,23 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-08-15 〜 2032-09-14"].exists)
   }
 
+  @MainActor func testBudgetPair() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    let compare = app.buttons["今月と翌月の食費を比べて"]
+    waitForAction(compare)
+    compare.tap()
+    let periods = app.buttons["利用期間と方針"]
+    waitForAction(periods)
+    XCTAssertTrue(app.staticTexts["差額"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    periods.tap()
+    XCTAssertTrue(app.staticTexts["翌月　2032-04-15〜2032-05-14"].waitForExistence(timeout: 5))
+  }
+
   @MainActor func testBudgetPolicy() throws {
     let app = XCUIApplication()
     app.launch()

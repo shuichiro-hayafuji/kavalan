@@ -12,7 +12,12 @@ import { DayPlanner } from "./dayplanner";
 import { Diary } from "./diary";
 import { usePlan } from "./plan";
 import { FundingCard, type Funding } from "./funding";
-import { ShoppingCard, type Advice } from "./policy";
+import {
+  ShoppingCard,
+  type Advice,
+  BudgetPairCard,
+  type BudgetPair,
+} from "./policy";
 import { Purchases } from "./purchases";
 import { Cashflow } from "./cashflow";
 import { useEffect, useRef, useState } from "react";
@@ -70,6 +75,7 @@ type Reply = {
     FactQuery?: FactQuery;
   }[];
   Rooms?: SpendingRoom[];
+  BudgetPairs?: BudgetPair[];
   Funding: Funding[] | null;
   Advice: Advice[] | null;
   Revision: number;
@@ -643,6 +649,15 @@ function App() {
           <button
             className="example"
             disabled={busy || !plan.ready}
+            onClick={() => send("今月と翌月の食費を比べて")}
+          >
+            今月と翌月の食費を比べて ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
             onClick={() => send("食費で外食に1200円使っていい？")}
           >
             食費で外食に1,200円使っていい？ ↗
@@ -735,6 +750,9 @@ function App() {
                 </ol>
               </details>
             )}
+            {reply?.BudgetPairs?.map((pair, j) => (
+              <BudgetPairCard key={j} pair={pair} />
+            ))}
             {reply?.Rooms?.map((r, j) => (
               <RoomCard key={j} room={r} />
             ))}

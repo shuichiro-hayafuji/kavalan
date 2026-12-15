@@ -113,6 +113,7 @@ struct ChatScreen: View {
     ForEach(
       [
         "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "食費を1日1,200円にしたい", "翌月の交際費の予算と方針は？",
+        "今月と翌月の食費を比べて",
         "食費を1日1,200円にして交際費で調整",
         "食費は維持して、交際費を14800円に",
         "4月15日からの交際費を14800円に",
@@ -144,6 +145,9 @@ struct ChatScreen: View {
           }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
       }.font(.footnote)
+    }
+    if let pairs = r.BudgetPairs {
+      ForEach(pairs.indices, id: \.self) { i in BudgetPairCard(pair: pairs[i]) }
     }
     if let rooms = r.Rooms {
       ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i]) }
@@ -568,5 +572,48 @@ private struct BudgetReceipt: View {
         }
       }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
     }
+  }
+}
+
+private struct BudgetPairCard: View {
+  let pair: BudgetChat.BudgetPair
+  var body: some View {
+    GroupBox(pair.Category + "の予算比較") {
+      VStack(alignment: .leading, spacing: 10) {
+        if !pair.Missing.isEmpty { Text(pair.Missing) }
+        if let a = pair.Current {
+          Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+              Text("項目")
+              Text("今月")
+              Text("翌月")
+              Text("差額")
+            }.foregroundStyle(.secondary)
+            row("予算", a.Limit, pair.Next?.Limit, pair.Delta?.Limit)
+            row("実績", a.Spent, pair.Next?.Spent, pair.Delta?.Spent)
+            row("予算残", a.Remaining, pair.Next?.Remaining, pair.Delta?.Remaining).bold()
+          }.monospacedDigit().font(.footnote).frame(maxWidth: .infinity)
+          Text("差額は翌月から今月を引いた額です。実績は利用日で集計した記録済みの金額です。予算残は口座残高と異なります。").font(.caption)
+          DisclosureGroup("利用期間と方針") {
+            period("今月", a)
+            if let b = pair.Next { period("翌月", b) }
+          }.font(.footnote)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+  private func row(_ title: String, _ a: Int, _ b: Int?, _ diff: Int?) -> some View {
+    GridRow {
+      Text(title).gridColumnAlignment(.leading)
+      Text(yen(a))
+      Text(b.map(yen) ?? "—")
+      Text(diff.map { ($0 > 0 ? "+" : "") + yen($0) } ?? "—")
+    }
+  }
+  private func period(_ title: String, _ p: BudgetChat.BudgetPair.Period) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(title + "　" + p.Start + "〜" + p.End).bold()
+      ForEach(p.Policies, id: \.Start) { w in Text(verbatim: w.label) }
+    }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
   }
 }

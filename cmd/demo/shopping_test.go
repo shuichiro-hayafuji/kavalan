@@ -104,3 +104,27 @@ func TestMonthlyChangesAndFollowup(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareBudgetPair(t *testing.T) {
+	s := sample()
+	s.Budgets[0].Spent = 1500
+	s.Budgets[3].Limit = 32000
+	s.DefaultPolicies = map[string]string{"食費": "食事を優先"}
+	s.Policies = map[string]string{"food1": "翌月の方針"}
+	for _, q := range []string{"今月と翌月の食費を比べて", "食費の予算と実績、来月と今月でどう違う？"} {
+		r, e := s.Discuss(t.Context(), q, simulate)
+		if e != nil || len(r.BudgetPairs) != 1 || len(r.Proposals) != 0 || len(r.Sources) != 2 || r.Sources[1].Title != "今月と翌月の予算比較" {
+			t.Fatal(r, e)
+		}
+		p := r.BudgetPairs[0]
+		if p.Current.Remaining != 32600 || p.Next.Remaining != 32000 || p.Delta.Remaining != -600 || p.Current.Policies[0].Text != "食事を優先" || p.Next.Policies[0].Text != "翌月の方針" {
+			t.Fatal(p)
+		}
+	}
+	for _, q := range []string{"今月と翌月の食費と交際費の予算は？", "今月と再来月の食費の予算は？", "今月と翌月の予算は？", "翌月の食費の方針は？"} {
+		r, e := s.Discuss(t.Context(), q, simulate)
+		if e != nil || len(r.BudgetPairs) > 0 || len(r.Proposals) > 0 {
+			t.Fatal(q, e)
+		}
+	}
+}

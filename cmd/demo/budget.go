@@ -53,8 +53,12 @@ func protected(q, category string) bool {
 	return false
 }
 
+func comparePeriods(q string) bool {
+	return strings.Contains(q, "今月") && (strings.Contains(q, "翌月") || strings.Contains(q, "来月")) && !strings.Contains(q, "再来月") && strings.Count(q, "月") == 2 && !strings.Contains(q, "年")
+}
+
 func policyQuestion(q string) bool {
-	return !amount.MatchString(calendar.ReplaceAllString(q, "")) && (strings.Contains(q, "方針") || strings.Contains(q, "予算") || strings.Contains(q, "いくら使える"))
+	return !amount.MatchString(calendar.ReplaceAllString(q, "")) && (comparePeriods(q) || strings.Contains(q, "方針") || strings.Contains(q, "予算") || strings.Contains(q, "いくら使える"))
 }
 
 func dateOnlyFollowup(q string) bool {
@@ -137,6 +141,9 @@ func policyStep(t consult.Turn) (string, error) {
 		return ask("照会したい日を月日で指定してください。")
 	}
 	next := kind == "policy_period" && (strings.Contains(q, "翌月") || strings.Contains(q, "来月"))
+	if kind == "policy_period" && comparePeriods(q) {
+		kind = "budget_pair"
+	}
 	if kind == "policy_period" && (strings.Count(q, "月") > 1 || strings.Contains(q, "再来月") || strings.ContainsAny(q, "年月") && !next && !strings.Contains(q, "今月")) {
 		return ask("今月か翌月のどちらかを指定してください。")
 	}
@@ -167,6 +174,12 @@ func policyStep(t consult.Turn) (string, error) {
 		var s consult.Selection
 		if err := json.Unmarshal([]byte(x.Result), &s); err != nil {
 			return "", err
+		}
+		if pair := s.BudgetPair; pair != nil {
+			if pair.Missing != "" {
+				return ask(pair.Missing + "差額は計算できません。")
+			}
+			return ask(fmt.Sprintf("%sの予算残は、今月%d円、翌月%d円です。今月の余りは翌月に加えていません。", pair.Category, pair.Current.Remaining, pair.Next.Remaining))
 		}
 		if len(s.Budgets) != 1 {
 			return ask("対象期間の予算を一つに特定できません。期間と費目を確認してください。")

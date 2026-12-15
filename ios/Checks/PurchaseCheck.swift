@@ -34,6 +34,12 @@ import Foundation
     precondition(same.Version == initial.Version)
     let saved = try await save(item.request(initial).preview())
     precondition(saved.Periods[0].Net == -8700 && saved.Periods[0].Purchases == 8700)
+    let pairChat = try await BudgetChat().ask("今月と翌月の日用品を比べて")
+    let pair = pairChat.last!.BudgetPairs!.first!
+    precondition(pair.Current?.Spent == 8700 && pair.Current?.Remaining == -200)
+    precondition(pair.Next?.Spent == 0 && pair.Next?.Remaining == 8500)
+    precondition(pair.Delta?.Spent == -8700 && pair.Delta?.Remaining == 8700)
+    precondition(pairChat.choose(0) == nil)
     let record = saved.Purchases![0]
     precondition(saved.source(record.PaymentID)?.Date == item.date)
     var duplicate = PurchaseBook.Draft(saved, period: p)
@@ -52,6 +58,11 @@ import Foundation
     let moved = try await save(correction.request(saved).preview())
     precondition(moved.Periods[0].Purchases == 0 && moved.Periods[1].Purchases == 3300)
     precondition(moved.budget("home")?.Spent == 0 && moved.budget("home1")?.Spent == 3300)
+    let changed = try await BudgetChat().ask("今月と来月の日用品の予算と実績は？")
+    let revised = changed.last!.BudgetPairs!.first!
+    precondition(
+      revised.Current?.Spent == 0 && revised.Next?.Spent == 3300
+        && revised.Delta?.Remaining == -3300)
     let csv =
       Statement.example
       + "\nbank,見本銀行,a,2032-05-08,-3300,引落,confirmed,false\nbank,見本銀行,b,2032-03-15,-5000,チャージ,confirmed,false\nbank,見本銀行,c,2032-03-16,-8000,ATM,confirmed,false"

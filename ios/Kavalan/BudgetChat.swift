@@ -124,7 +124,27 @@ struct BudgetChat {
     let DebitRisk: Cash.Due?
     let EstimatedIncomes, UnknownFacts, UndatedBudgets: Int
   }
+  struct BudgetPair: Decodable {
+    struct Span: Decodable {
+      let Start, End: String
+      let Pause: Bool
+      let Text: String?
+      var label: String {
+        (Start == End ? Start : Start + "〜" + End) + "　" + (Pause ? "方針を休止" : Text ?? "未設定")
+      }
+    }
+    struct Period: Decodable {
+      let Start, End: String
+      let Limit, Spent, Remaining: Int
+      let Policies: [Span]
+    }
+    struct Totals: Decodable { let Limit, Spent, Remaining: Int }
+    let Category, Missing: String
+    let Current, Next: Period?
+    let Delta: Totals?
+  }
   struct Reply: Decodable {
+    let BudgetPairs: [BudgetPair]?
     let LocalPreview: Bool?
     let Rooms: [Room]?
     let Sources: [Source]?

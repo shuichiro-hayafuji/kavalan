@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { post, date, yen } from "./api";
+import { post, date, yen, calendarRange } from "./api";
 
 export type PolicyWindow = {
   Category: string;
@@ -351,6 +351,93 @@ export function ShoppingCard({ a }: { a: Advice }) {
         </p>
       )}
       <small>予算込みの試算です。購入は登録されません。</small>
+    </article>
+  );
+}
+
+type Totals = { Limit: number; Spent: number; Remaining: number };
+type PeriodBudget = Totals & {
+  Start: string;
+  End: string;
+  Policies: { Start: string; End: string; Pause: boolean; Text?: string }[];
+};
+export type BudgetPair = {
+  Category: string;
+  Current: PeriodBudget | null;
+  Next: PeriodBudget | null;
+  Delta: Totals | null;
+  Missing: string;
+};
+export function BudgetPairCard({ pair }: { pair: BudgetPair }) {
+  const periods = [pair.Current, pair.Next];
+  const rows = [
+    ["予算", "Limit"],
+    ["実績", "Spent"],
+    ["予算残", "Remaining"],
+  ] as const;
+  return (
+    <article>
+      <h2>{pair.Category}の予算比較</h2>
+      {pair.Missing && <p>{pair.Missing}</p>}
+      {pair.Current && (
+        <>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ whiteSpace: "nowrap" }}>
+              <thead>
+                <tr>
+                  <th>項目</th>
+                  <th>今月</th>
+                  <th>翌月</th>
+                  <th>差額</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(([label, key]) => (
+                  <tr key={key}>
+                    <th scope="row">{label}</th>
+                    {periods.map((p, i) => (
+                      <td key={i}>{p ? yen(p[key]) : "—"}</td>
+                    ))}
+                    <td>
+                      {pair.Delta
+                        ? (pair.Delta[key] > 0 ? "+" : "") +
+                          yen(pair.Delta[key])
+                        : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <small>
+            差額は翌月から今月を引いた額です。実績は利用日で集計した記録済みの金額です。予算残は口座残高と異なります。
+          </small>
+          <details>
+            <summary>利用期間と方針</summary>
+            {periods.map(
+              (p, i) =>
+                p && (
+                  <div key={i}>
+                    <p>
+                      <b>
+                        {i === 0 ? "今月" : "翌月"}　
+                        {calendarRange(p.Start, p.End)}
+                      </b>
+                    </p>
+                    {p.Policies.map((w) => (
+                      <p key={w.Start}>
+                        {w.Start === w.End
+                          ? date(w.Start)
+                          : calendarRange(w.Start, w.End)}
+                        　{w.Pause ? "方針を休止" : (w.Text ?? "未設定")}
+                      </p>
+                    ))}
+                  </div>
+                ),
+            )}
+          </details>
+        </>
+      )}
     </article>
   );
 }
