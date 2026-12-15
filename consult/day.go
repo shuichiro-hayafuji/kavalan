@@ -27,6 +27,7 @@ type DayChange struct {
 }
 type PhotoRef struct{ ID, Type string }
 type DayView struct {
+	Version         string
 	Date            string
 	Revision, Grams int
 	Photos          []PhotoRef
@@ -55,7 +56,7 @@ func (b *Book) Day(date string) (DayView, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return DayView{date, b.daily.revision, b.daily.weights[date], append([]PhotoRef{}, b.daily.photos[date]...)}, nil
+	return DayView{b.state.Version, date, b.daily.revision, b.daily.weights[date], append([]PhotoRef{}, b.daily.photos[date]...)}, nil
 }
 func (b *Book) SaveDay(d DayChange) (int, error) {
 	b.mu.Lock()

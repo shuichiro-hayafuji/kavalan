@@ -19,6 +19,8 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 	var result any
 	var err error
 	switch req := input.(type) {
+	case *correction:
+		result, err = b.correct(*req)
 	case *EvidenceRequest:
 		result, err = b.Snapshot().evidenceRows(*req)
 	case *MatchChange:

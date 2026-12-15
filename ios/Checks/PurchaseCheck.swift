@@ -117,6 +117,15 @@ import Foundation
     let after = try await BudgetChat().ask(question)
     precondition(
       after.last?.Advice?.first?.Policy == "外食は控える" && after.last?.Text.contains("見送り") == false)
+    let day = try await API.read("2032-03-22")
+    let command = "見本の支出を1029円に"
+    let choicesByName = try await DiaryCorrection.submit(day, command)
+    precondition(!choicesByName.Applied && choicesByName.Options?.count == 2)
+    let target = choicesByName.Options!.first { $0.Label.contains("1030円") }!
+    let result = try await DiaryCorrection.submit(day, command, target: target.Key)
+    let corrected = try await ledger()
+    precondition(result.Applied && corrected.Periods[0].Purchases == 2060)
+    precondition(corrected.Automatic!.isEmpty)
     print("Purchase checks passed")
   }
 }

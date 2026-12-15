@@ -19,6 +19,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 		start := r.URL.Path == "/v1/threads"
 		var intake any
 		switch r.URL.Path {
+		case "/v1/corrections":
+			intake = &correction{}
 		case "/v1/consult/evidence":
 			intake = &EvidenceRequest{}
 		case "/v1/facts/rematch":

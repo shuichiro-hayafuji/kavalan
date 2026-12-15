@@ -18,6 +18,7 @@ struct Diary: View {
   @State private var camera = false
   @State private var picker: PhotosPickerItem?
   @State private var photo: Data?
+  @State private var correcting = false
   @State private var purchases = false
   @State private var facts = false
   @State private var chat = false
@@ -40,7 +41,9 @@ struct Diary: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
-          CashNotice(mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases).disabled(
+          CashNotice(
+            mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases || correcting
+          ).disabled(
             editing || photo != nil || retry != nil)
           Button {
             purchases = true
@@ -146,6 +149,8 @@ struct Diary: View {
             } label: {
               Label("食事と購入を記録", systemImage: "fork.knife").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent).disabled(editing || photo != nil)
+            Button("言葉で訂正") { correcting = true }.buttonStyle(.bordered).disabled(
+              editing || photo != nil)
             Button("週の振り返り") { health = true }.disabled(editing || photo != nil)
             Text("ローカルデモ ・ 架空の記録専用").font(.footnote).foregroundStyle(.secondary)
           } else if loading {
@@ -159,9 +164,12 @@ struct Diary: View {
           Button("予算を相談") { chat = true }.disabled(
             editing || photo != nil || retry != nil || saving || loading)
         }
-        .sheet(isPresented: $purchases) { PurchaseScreen() }
-        .sheet(isPresented: $facts) { FactScreen() }
-        .sheet(isPresented: $chat) { ChatScreen() }
+        .sheet(isPresented: $correcting, onDismiss: { Task { await reload() } }) {
+          if let day { CorrectionSheet(day: day) }
+        }
+        .sheet(isPresented: $purchases, onDismiss: { Task { await reload() } }) { PurchaseScreen() }
+        .sheet(isPresented: $facts, onDismiss: { Task { await reload() } }) { FactScreen() }
+        .sheet(isPresented: $chat, onDismiss: { Task { await reload() } }) { ChatScreen() }
         .disabled(saving || loading)
         .task(id: key) { await reload() }
         .onChange(of: picker) { _, item in
@@ -186,7 +194,9 @@ struct Diary: View {
         .sheet(isPresented: $health, onDismiss: { Task { await reload() } }) {
           HealthScreen(date: date)
         }
-        .sheet(item: $mealRoute) { route in MealScreen(route: route) }
+        .sheet(item: $mealRoute, onDismiss: { Task { await reload() } }) { route in
+          MealScreen(route: route)
+        }
         .fullScreenCover(isPresented: $camera) {
           Camera { data in
             camera = false
@@ -265,5 +275,71 @@ struct Camera: UIViewControllerRepresentable {
       _ picker: UIImagePickerController,
       didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
     ) { callback((info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.9)) }
+  }
+}
+
+private struct CorrectionSheet: View {
+  let day: Day
+  @Environment(\.dismiss) private var dismiss
+  @State private var text = ""
+  @State private var result: DiaryCorrection?
+  @State private var busy = false
+  @State private var message = ""
+  @State private var stale = false
+  @State private var retry: String?
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section(day.Date + " の記録") {
+          Text("体重、食べた量、購入額を一つずつ訂正します。対象が一つならその場で保存します。")
+          TextField("体重を62.3kgに", text: $text).accessibilityIdentifier("correctionText")
+            .disabled(retry != nil || stale || result?.Applied == true)
+            .onChange(of: text) { _, _ in
+              result = nil
+              message = ""
+            }
+          if let retry {
+            Button("保存結果を確認") { Task { await send(retry) } }
+          } else if !stale && result?.Applied != true && result?.Options == nil {
+            Button("訂正を反映") { Task { await send("") } }.disabled(
+              text.trimmingCharacters(in: .whitespaces).isEmpty || text.count > 200)
+          }
+          if !message.isEmpty { Text(message).foregroundStyle(.red) }
+          if let result {
+            Text(result.Message)
+            if let options = result.Options, retry == nil && !stale {
+              ForEach(options, id: \.Key) { o in
+                Button(o.Label + " を訂正") { Task { await send(o.Key) } }
+              }
+            }
+          }
+        }
+        Section("入力例") {
+          Text("体重を62.3kgに")
+          Text("昼のパンを0.5個に")
+          Text("パンの支出を350円に")
+        }
+      }.disabled(busy).navigationTitle("言葉で訂正")
+        .toolbar { Button("閉じる") { dismiss() }.disabled(busy) }
+        .interactiveDismissDisabled(busy)
+    }
+  }
+  func send(_ key: String) async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    message = ""
+    do {
+      result = try await DiaryCorrection.submit(day, text, target: key)
+      retry = nil
+    } catch let issue as API.Issue {
+      stale = issue.conflict
+      message = stale ? "記録が更新されました。閉じて最新の値を確認してください。" : issue.localizedDescription
+      retry = nil
+    } catch {
+      retry = key
+      message = "保存結果を確認できません。再送して確認できます。"
+    }
   }
 }

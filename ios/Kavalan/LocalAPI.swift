@@ -2,7 +2,7 @@ import Foundation
 
 struct Day: Decodable {
   struct Photo: Decodable { let ID: String }
-  let Date: String
+  let Date, Version: String
   let Revision, Grams: Int
   let Photos: [Photo]
 }
@@ -111,5 +111,23 @@ extension API {
       throw Issue("食事区分の重複、残量、購入日や引落日を確認してください。")
     default: throw URLError(.badServerResponse)
     }
+  }
+}
+
+struct DiaryCorrection: Decodable {
+  struct Option: Decodable { let Key, Label: String }
+  let Applied: Bool
+  let Message: String
+  let Options: [Option]?
+  struct Input: Encodable {
+    let Date, Version, Text, Target: String
+    let Revision: Int
+  }
+  static func submit(_ day: Day, _ text: String, target: String = "") async throws
+    -> DiaryCorrection
+  {
+    let body = Input(
+      Date: day.Date, Version: day.Version, Text: text, Target: target, Revision: day.Revision)
+    return try await API.request("corrections", body: JSONEncoder().encode(body))
   }
 }

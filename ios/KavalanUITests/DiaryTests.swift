@@ -27,6 +27,30 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.buttons["写真を選ぶ"].exists)
   }
 
+  @MainActor func testCorrectWeightByText() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let add = app.buttons["体重を入力"]
+    waitForAction(add)
+    add.tap()
+    let kg = app.textFields["kg"]
+    kg.tap()
+    kg.typeText("60.1")
+    app.buttons["体重を保存"].tap()
+    let correct = app.buttons["言葉で訂正"]
+    waitForAction(correct)
+    if !correct.isHittable { app.swipeUp() }
+    correct.tap()
+    let field = app.textFields["correctionText"]
+    waitForAction(field)
+    field.tap()
+    field.typeText("体重を62.375kgに直して")
+    app.buttons["訂正を反映"].tap()
+    XCTAssertTrue(app.staticTexts["体重を60.1kgから62.375kgに訂正しました。"].waitForExistence(timeout: 10))
+    app.buttons["閉じる"].tap()
+    XCTAssertTrue(app.staticTexts["62.375 kg"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testMeal() throws {
     let app = XCUIApplication()
     app.launch()

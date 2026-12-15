@@ -352,6 +352,10 @@ func (b *Book) Discard(id string) {
 func (b *Book) Import(c ConfirmImport) (Imported, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.importLocked(c)
+}
+
+func (b *Book) importLocked(c ConfirmImport) (Imported, error) {
 	if c.ID == "" || c.OperationID == "" || len(c.OperationID) > 128 {
 		return Imported{}, ErrCandidate
 	}

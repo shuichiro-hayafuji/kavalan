@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { post } from "./api";
 import "./diary.css";
 type Day = {
+  Version: string;
   Date: string;
   Revision: number;
   Grams: number;
@@ -34,6 +35,7 @@ function encode(file: File): Promise<string> {
   });
 }
 export function Diary({ close }: { close: (changed: boolean) => void }) {
+  const [correcting, showCorrection] = useState(false);
   const [health, showHealth] = useState(false);
   const [meals, setMeals] = useState(false);
   const [changed, mark] = useState(false);
@@ -127,6 +129,17 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
       lock(false);
     }
   }
+  if (correcting && day)
+    return (
+      <Correction
+        day={day}
+        close={(changed) => {
+          if (changed) mark(true);
+          showCorrection(false);
+          reload((v) => v + 1);
+        }}
+      />
+    );
   if (health)
     return (
       <HealthView
@@ -144,7 +157,10 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
         date={date}
         photos={day.Photos.map((p) => p.ID)}
         close={(v) => {
-          if (v) mark(true);
+          if (v) {
+            mark(true);
+            reload((n) => n + 1);
+          }
           setMeals(false);
         }}
       />
@@ -176,12 +192,20 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
         <small>架空の記録専用です。写真はローカルデモに保存します。</small>
         {day && day.Date === date && (
           <>
-            <button
-              disabled={waiting || editing}
-              onClick={() => showHealth(true)}
-            >
-              週の振り返り
-            </button>
+            <div className="diary-actions">
+              <button
+                disabled={waiting || editing}
+                onClick={() => showCorrection(true)}
+              >
+                言葉で訂正
+              </button>
+              <button
+                disabled={waiting || editing}
+                onClick={() => showHealth(true)}
+              >
+                週の振り返り
+              </button>
+            </div>
             <article>
               <h2>体重</h2>
               <strong>{day.Grams ? day.Grams / 1000 + " kg" : "未測定"}</strong>
@@ -307,6 +331,131 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
           </button>
         )}
       </footer>
+    </main>
+  );
+}
+
+type CorrectionResult = {
+  Applied: boolean;
+  Message: string;
+  Options?: { Key: string; Label: string }[] | null;
+};
+
+function Correction({
+  day,
+  close,
+}: {
+  day: Day;
+  close: (changed: boolean) => void;
+}) {
+  const [text, setText] = useState("");
+  const [result, setResult] = useState<CorrectionResult>();
+  const [error, warn] = useState("");
+  const [busy, lock] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [retry, setRetry] = useState<string>();
+  async function send(target = "") {
+    if (busy) return;
+    lock(true);
+    warn("");
+    try {
+      const next = await post<CorrectionResult>("corrections", {
+        Date: day.Date,
+        Revision: day.Revision,
+        Version: day.Version,
+        Text: text,
+        Target: target,
+      });
+      setResult(next);
+      setRetry(undefined);
+    } catch (e) {
+      const code = e instanceof Error ? e.message : "";
+      if (["409", "422", "400", "401", "429"].includes(code)) {
+        setStale(code === "409");
+        setRetry(undefined);
+        warn(
+          code === "409"
+            ? "記録が更新されました。閉じて最新の値を確認してください。"
+            : "訂正できませんでした。記録と入力を確認してください。",
+        );
+      } else {
+        setRetry(target);
+        warn("保存結果を確認できません。再送して確認できます。");
+      }
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <main className="intake diary">
+      <header>
+        <div>
+          <small>{day.Date} の記録</small>
+          <h1>言葉で訂正</h1>
+        </div>
+        <button
+          disabled={busy}
+          onClick={() =>
+            close(!!result?.Applied || stale || retry !== undefined)
+          }
+        >
+          閉じる
+        </button>
+      </header>
+      <section>
+        <article className="correction">
+          <p>
+            体重、食べた量、購入額を一つずつ訂正します。対象が一つならその場で保存します。
+          </p>
+          <label>
+            訂正内容
+            <input
+              placeholder="体重を62.3kgに"
+              value={text}
+              maxLength={200}
+              disabled={busy || stale || retry !== undefined || result?.Applied}
+              onChange={(e) => {
+                setText(e.target.value);
+                setResult(undefined);
+                warn("");
+              }}
+            />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          {result && <p role="status">{result.Message}</p>}
+          {retry !== undefined ? (
+            <button disabled={busy} onClick={() => send(retry)}>
+              保存結果を確認
+            </button>
+          ) : (
+            !stale &&
+            !result?.Applied &&
+            (result?.Options?.length ? (
+              result.Options.map((o) => (
+                <button disabled={busy} key={o.Key} onClick={() => send(o.Key)}>
+                  {o.Label} を訂正
+                </button>
+              ))
+            ) : (
+              <button
+                className="primary"
+                disabled={busy || !text.trim()}
+                onClick={() => send()}
+              >
+                訂正を反映
+              </button>
+            ))
+          )}
+        </article>
+        <article>
+          <h2>入力例</h2>
+          <ul>
+            <li>体重を62.3kgに</li>
+            <li>昼のパンを0.5個に</li>
+            <li>パンの支出を350円に</li>
+          </ul>
+        </article>
+      </section>
     </main>
   );
 }
