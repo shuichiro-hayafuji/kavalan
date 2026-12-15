@@ -1,7 +1,7 @@
 import { FactCoverage } from "./fact-coverage";
 import { PolicyEditor, type PolicyWindow } from "./policy";
 import { useMatching, type Pair } from "./reconcile";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { date, final, post, yen, type Report } from "./api";
 
 type Budget = {
@@ -45,6 +45,7 @@ type Purchase = {
 };
 type Ledger = {
   ForecastStart: string;
+  Linked?: Record<string, string>;
   PolicyWindows?: PolicyWindow[];
   DefaultPolicies?: Record<string, string>;
   Policies: Record<string, string> | null;
@@ -62,6 +63,7 @@ type Review = {
   Version: string;
   Before: Report;
   After: Report;
+  BeforeLedger: Ledger;
   AfterLedger: Ledger;
   Rows: { Status: string }[] | null;
 };
@@ -100,6 +102,61 @@ function Remaining({ rows }: { rows: Budget[] }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+function PurchaseImpact({ review, id }: { review: Review; id: string }) {
+  const { BeforeLedger: before, AfterLedger: after } = review;
+  const old = before.Purchases?.find(p => p.ID === id);
+  const current = after.Purchases?.find(p => p.ID === id);
+  const affected = after.Budgets.filter(b => b.ID === old?.BudgetID || b.ID === current?.BudgetID);
+  const payment = (ledger: Ledger, item?: Purchase) => {
+    if (!item) return;
+    const key = ledger.Linked?.[item.PaymentID] ?? item.PaymentID;
+    return ledger.Automatic[key] ?? ledger.Payments?.find(f => f.ID === key);
+  };
+  const prev = payment(before, old);
+  const next = payment(after, current);
+  const dates = [old?.Use, current?.Use, old?.Method === "card" && prev?.Date, current?.Method === "card" && next?.Date];
+  function detail(title: string, ledger: Ledger, item?: Purchase, source?: Fact) {
+    if (!item) return null;
+    return (
+      <p>
+        {title}　{item.Use}　{item.Label}　{yen(item.Amount)}<br />
+        {ledger.Budgets.find(b => b.ID === item.BudgetID)?.Category} ・ {methods[item.Method]}
+        {source && <><br />{item.Method === "card" ? "引落" : "出金"}　{source.Date}（{source.Confidence === "confirmed" ? "確定" : "見込み"}）</>}
+      </p>
+    );
+  }
+  const same = prev && next && prev.ID === next.ID && prev.Date === next.Date &&
+    prev.Yen === next.Yen && prev.Category === next.Category && prev.Confidence === next.Confidence;
+  return (
+    <>
+      {detail("変更前", before, old, prev)}
+      {detail("変更後", after, current, next)}
+      <p>
+        {!current ? "購入専用の出金は取り消します。登録済みの明細・請求は残ります。"
+          : same ? "対応する出金に変更はありません。"
+          : !current.PaymentID.startsWith("purchase/") ? "登録済みの出金を使います。"
+          : before.Automatic[current.PaymentID] ? "購入専用の出金も更新します。"
+          : "新しい出金を同時に登録します。"}
+      </p>
+      <h3>利用期間の予算残</h3>
+      {affected.map(b => {
+        const prior = before.Budgets.find(x => x.ID === b.ID);
+        return prior && <p key={b.ID}>{b.Start}〜{b.End}　{b.Category}<br />
+          {yen(prior.Limit - prior.Spent)} → {yen(b.Limit - b.Spent)}</p>;
+      })}
+      <h3>購入実績とカード引落</h3>
+      {after.Periods.map(p => {
+        if (!dates.some(day => day && contains(p, day))) return null;
+        const prior = before.Periods.find(x => x.Start === p.Start);
+        return prior && <p key={p.Start}>{p.Start}〜{p.End}<br />
+          購入　{yen(prior.Purchases)} → {yen(p.Purchases)}<br />
+          引落　{yen(prior.Cards?.Due ?? 0)} → {yen(p.Cards?.Due ?? 0)}</p>;
+      })}
+      <small>引落は登録したカード購入分だけです。購入実績には利用日に一度だけ含めます。</small>
+    </>
   );
 }
 
@@ -153,6 +210,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
   const [policy, setPolicy] = useState<Budget>();
   const [ledger, setLedger] = useState<Ledger>();
   const [index, setIndex] = useState(0);
+  const category = useRef("");
   const [draft, setDraft] = useState<Purchase>();
   const [payDate, setPayDate] = useState("");
   const [separate, setSeparate] = useState(false);
@@ -191,6 +249,9 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
   const edit = (p?: Purchase) => {
     match.reset();
     setSeparate(false);
+    if (p?.ID !== draft?.ID || p?.BudgetID) {
+      category.current = ledger?.Budgets.find(b => b.ID === p?.BudgetID)?.Category ?? "";
+    }
     setDraft(p);
     setDistinct(false);
     setError("");
@@ -229,16 +290,27 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
         setError("品名、利用日、費目、正の整数の金額を入力してください。");
         return;
       }
+      if (!cancel && !ledger.Budgets.some(b => b.ID === draft.BudgetID && b.Start <= draft.Use && draft.Use <= b.End)) {
+        setError("購入日に合う費目を選んでください。");
+        return;
+      }
       const fresh =
         !draft.PaymentID || draft.PaymentID === "purchase/" + draft.ID;
       const card = draft.Method === "card";
+      if (!fresh && !cancel) {
+        const payment = ledger.Payments?.find(f => f.ID === (ledger.Linked?.[draft.PaymentID] ?? draft.PaymentID));
+        if (!payment || (card ? payment.Date < draft.Use : draft.Method === "debit" ? payment.Date !== draft.Use : payment.Date > draft.Use)) {
+          setError("購入日に合う出金を選んでください。");
+          return;
+        }
+      }
       if (fresh && draft.Method !== "debit" && !card) {
         setError(
           "先にチャージまたはATM出金を登録し、該当する明細を選んでください。",
         );
         return;
       }
-      if (fresh && card && (!payDate || payDate < draft.Use)) {
+      if (!cancel && fresh && card && (!payDate || payDate < draft.Use)) {
         setError("利用日以降の引落日を指定してください。");
         return;
       }
@@ -328,21 +400,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
           <>
             <article>
               <h2>{remove ? "購入の取消" : "反映前の確認"}</h2>
-              <p>
-                {draft.Use}　{draft.Label}　{yen(draft.Amount)}
-                <br />
-                {methods[draft.Method]}
-              </p>
-              <p>
-                {remove
-                  ? "購入専用の出金は取り消します。登録済みの明細・請求は残ります。"
-                  : draft.PaymentID.startsWith("purchase/")
-                    ? "購入専用の出金も更新します。"
-                    : draft.PaymentID
-                      ? "登録済みの出金を使います。"
-                      : "新しい出金を同時に登録します。"}
-              </p>
-              <Remaining rows={budgets(review.AfterLedger)} />
+              <PurchaseImpact review={review} id={draft.ID} />
             </article>
             <article>
               <h2>残高見込み</h2>
@@ -382,10 +440,16 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
                 利用日
                 <input
                   type="date"
-                  min={period.Start}
-                  max={period.End}
+                  min={ledger.Periods[0].Start}
+                  max={ledger.Periods[ledger.Periods.length - 1].End}
                   value={draft.Use}
-                  onChange={(e) => edit({ ...draft, Use: e.target.value })}
+                  onChange={e => {
+                    const Use = e.target.value;
+                    const candidates = ledger.Budgets.filter(b =>
+                      b.Category === category.current && b.Start <= Use && Use <= b.End);
+                    const BudgetID = candidates.length === 1 ? candidates[0].ID : "";
+                    edit({ ...draft, Use, BudgetID });
+                  }}
                 />
               </label>
               <label>
@@ -395,7 +459,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
                   onChange={(e) => edit({ ...draft, BudgetID: e.target.value })}
                 >
                   <option value="">選択してください</option>
-                  {budgets(ledger).map((b) => (
+                  {ledger.Budgets.filter(b => b.Start <= draft.Use && draft.Use <= b.End).map((b) => (
                     <option key={b.ID} value={b.ID}>
                       {b.Category}　残り{yen(b.Limit - b.Spent)}
                     </option>
@@ -446,6 +510,9 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
                       ? "既存の明細を選択"
                       : "購入額と同額の出金を連動"}
                   </option>
+                  {ledger.Linked?.[draft.PaymentID] && (
+                    <option value={draft.PaymentID}>照合済みの出金</option>
+                  )}
                   {ledger.Payments?.map((f) => (
                     <option key={f.ID} value={f.ID}>
                       {payment(f)}

@@ -327,7 +327,9 @@ private struct PurchaseForm: View {
     Section(draft.original == nil ? "購入を追加" : "購入を訂正") {
       TextField("品名", text: $draft.label)
       LabeledContent("購入日") {
-        TextField("YYYY-MM-DD", text: $draft.use).keyboardType(.numbersAndPunctuation)
+        TextField("YYYY-MM-DD", text: Binding(
+          get: { draft.use }, set: { draft.changeUse($0, in: book) }
+        )).keyboardType(.numbersAndPunctuation).accessibilityIdentifier("purchaseUse")
       }
       LabeledContent("金額") { TextField("円", text: $draft.amount).keyboardType(.numberPad) }
       Picker("費目", selection: $draft.budget) {
@@ -373,11 +375,6 @@ private struct PurchaseForm: View {
         if draft.hasBill(book) { Toggle("同月の請求には含まない", isOn: $draft.separate) }
       }
       if draft.same(book) { Toggle("同日同額の記録とは別の購入", isOn: $draft.distinct) }
-    }
-    .onChange(of: draft.use) { _, value in
-      if let b = book.budget(draft.budget), value < b.Start || value > b.End { draft.budget = "" }
-      draft.payment = ""
-      reset()
     }
     .onChange(of: draft.method) { _, _ in
       draft.payment = ""
@@ -426,6 +423,16 @@ private struct PurchaseImpact: View {
                 + yen(b.Limit - b.Spent))
           }
         }
+      }
+      Section("購入実績とカード引落") {
+        ForEach(review.affectedPeriods(item.ID), id: \.after.Start) { change in
+          VStack(alignment: .leading, spacing: 4) {
+            Text(change.after.label).font(.footnote)
+            Text(change.purchases)
+            Text(change.debits)
+          }
+        }
+        Text("引落は登録したカード購入分だけです。購入実績には利用日に一度だけ含めます。").font(.footnote)
       }
       let dates = [
         old.flatMap { before.source($0.PaymentID)?.Date }, after.source(item.PaymentID)?.Date,

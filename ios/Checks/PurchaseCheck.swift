@@ -20,10 +20,12 @@ import Foundation
     let p = initial.Periods[0]
     precondition(p.End == "2032-04-14")
     var item = PurchaseBook.Draft(initial, period: p)
-    item.use = p.End
+    item.budget = "home"
+    item.changeUse("", in: initial)
+    item.changeUse(p.End, in: initial)
+    precondition(item.budget == "home")
     item.label = "見本の購入"
     item.amount = "8700"
-    item.budget = "home"
     item.method = "card"
     item.date = "2032-05-08"
     let preview = try await item.request(initial).preview()
@@ -57,10 +59,17 @@ import Foundation
       preconditionFailure()
     } catch is API.Issue {}
     var correction = PurchaseBook.Draft(saved, period: p, record: record)
-    correction.use = "2032-04-15"
-    correction.budget = "home1"
+    correction.changeUse("2032-04-1", in: saved)
+    correction.changeUse("2032-04-15", in: saved)
+    precondition(correction.budget == "home1" && correction.date == item.date)
     correction.amount = "3300"
-    let moved = try await save(correction.request(saved).preview())
+    let moving = try await correction.request(saved).preview()
+    let impacts = moving.affectedPeriods(record.ID)
+    precondition(impacts.count == 2 && impacts[0].purchases == "購入　8,700円 → 0円")
+    precondition(impacts[1].purchases == "購入　0円 → 3,300円" && impacts[1].debits == "引落　8,700円 → 3,300円")
+    let stillSaved = try await ledger()
+    precondition(stillSaved.Version == saved.Version)
+    let moved = try await save(moving)
     precondition(moved.Periods[0].Purchases == 0 && moved.Periods[1].Purchases == 3300)
     precondition(moved.budget("home")?.Spent == 0 && moved.budget("home1")?.Spent == 3300)
     precondition(moved.Periods[0].Cards == nil && moved.Periods[1].Cards?.Earlier == 0)

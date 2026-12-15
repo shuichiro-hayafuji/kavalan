@@ -76,7 +76,24 @@ struct PurchaseBook: Decodable {
       try await API.request("facts/review", body: JSONEncoder().encode(self))
     }
   }
+  struct PeriodChange {
+    let before, after: Period
+    var purchases: String { "購入　" + yen(before.Purchases) + " → " + yen(after.Purchases) }
+    var debits: String { "引落　" + yen(before.Cards?.Due ?? 0) + " → " + yen(after.Cards?.Due ?? 0) }
+  }
   struct Review: Decodable {
+    func affectedPeriods(_ id: String) -> [PeriodChange] {
+      guard let before = BeforeLedger, let after = AfterLedger else { return [] }
+      let dates = [before, after].flatMap { ledger -> [String] in
+        guard let item = ledger.Purchases?.first(where: { $0.ID == id }) else { return [] }
+        if item.Method == "card", let day = ledger.source(item.PaymentID)?.Date { return [item.Use, day] }
+        return [item.Use]
+      }
+      return after.Periods.compactMap { p in
+        guard dates.contains(where: p.contains), let old = before.Periods.first(where: { $0.Start == p.Start }) else { return nil }
+        return PeriodChange(before: old, after: p)
+      }
+    }
     let ID, Version, BeforePolicy, AfterPolicy: String
     let Before, After: FactInput.Scenario
     let Pairs: [FactInput.Pair]?
@@ -99,6 +116,17 @@ struct PurchaseBook: Decodable {
       let key = record?.PaymentID ?? ""
       payment = key.hasPrefix("purchase/") ? "" : key
       date = book.source(key)?.Date ?? ""
+    }
+    private var previousCategory: String?
+    mutating func changeUse(_ day: String, in book: PurchaseBook) {
+      if let selected = book.budget(budget) { previousCategory = selected.Category }
+      use = day
+      let matches = (book.Budgets ?? []).filter {
+        day.count == 10 && $0.Category == previousCategory && $0.Start <= day && day <= $0.End
+      }
+      budget = matches.count == 1 ? matches[0].ID : ""
+      separate = false
+      distinct = false
     }
     func eligible(_ book: PurchaseBook) -> [FactInput.Event] {
       (book.Payments ?? []).filter { f in
@@ -145,9 +173,7 @@ struct PurchaseBook: Decodable {
         if method == "card" && (date.count != 10 || date < use) {
           throw API.Issue("購入日以降の引落日を入力してください。")
         }
-      } else if !eligible(book).contains(where: { $0.ID == payment })
-        && payment != original?.PaymentID
-      {
+      } else if !eligible(book).contains(where: { $0.ID == (book.Linked?[payment] ?? payment) }) {
         throw API.Issue("支払方法と日付に合う出金を選んでください。")
       }
       if hasBill(book) && !separate { throw API.Issue("同月の請求に含まれていないか確認してください。") }

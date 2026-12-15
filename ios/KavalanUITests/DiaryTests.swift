@@ -1141,7 +1141,15 @@ final class DiaryTests: XCTestCase {
     press("購入を記録する")
     press("一覧へ")
     press("購入を記録する")
+    func changeDay(_ day: String) {
+      let field = app.textFields["purchaseUse"]
+      waitForAction(field)
+      field.tap()
+      field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10) + day)
+      XCTAssertEqual(field.value as? String, day)
+    }
     press("架空のカード購入を入力")
+    changeDay("2032-04-14")
     press("変更内容を確認")
     XCTAssertTrue(
       app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "6,730円")).firstMatch
@@ -1152,12 +1160,22 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["反映しました。"].waitForExistence(timeout: 8))
     if !app.buttons["利用日と引落日を確認"].exists { app.swipeUp() }
     press("利用日と引落日を確認")
-    XCTAssertTrue(app.staticTexts["2032-03-15 利用 → 2032-04-21 引落（見込み）"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.staticTexts["2032-04-14 利用 → 2032-04-21 引落（見込み）"].waitForExistence(timeout: 6))
     press("引落期間を見る")
     XCTAssertFalse(app.buttons["purchaseEntry"].exists)
     if !app.buttons["利用日と引落日を確認"].exists { app.swipeUp() }
     press("利用日と引落日を確認")
     press("利用期間を見る")
+    if !app.buttons["purchaseEntry"].exists { app.swipeUp() }
+    press("purchaseEntry")
+    changeDay("2032-04-15")
+    press("変更内容を確認")
+    XCTAssertTrue(app.staticTexts["2032-03-15　日用品　6,730円 → 8,500円"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["2032-04-15　日用品　8,500円 → 6,730円"].exists)
+    if !app.staticTexts["引落　1,770円 → 1,770円"].exists { app.swipeUp() }
+    XCTAssertTrue(app.staticTexts["引落　1,770円 → 1,770円"].exists)
+    press("変更を反映")
+    XCTAssertTrue(app.staticTexts["反映しました。"].waitForExistence(timeout: 8))
     if !app.buttons["purchaseEntry"].exists { app.swipeUp() }
     press("purchaseEntry")
     press("購入の取消を確認")
