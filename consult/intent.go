@@ -7,6 +7,7 @@ import (
 
 // FactIntent は説明から抽出した一件の入力意図。本人が対象を選ぶまでIDは付けない。
 type FactIntent struct {
+	NetIncome                    bool
 	Category, OriginalDate, Date string
 	Yen                          *int64
 	Update, Confirm              bool
@@ -86,12 +87,34 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 		}
 	}
 	c := Candidate{Fact: f, Evidence: Evidence{Source: "本人の説明"}}
-	if intent.Confirm {
+	if intent.NetIncome {
+		if intent.Update != intent.Confirm || f.Yen == nil || *f.Yen <= 0 {
+			return Suggested{}, ErrCandidate
+		}
+		c.Evidence.Source = "本人の説明（手取り額）"
+		if intent.Confirm {
+			c.Evidence.Source = "本人の説明（手取り額を確定）"
+		}
+	} else if intent.Confirm {
 		c.Evidence.Source = "本人の説明（見込みを確定）"
 	}
 	rows := []Candidate{c}
 	// 同じ費目でも別の予定の可能性がある。入出金の向きが矛盾しない未確認分を本人が選ぶ。
 	if !intent.Update && f.Date != "" && f.Yen != nil && *f.Yen != 0 {
+		if intent.NetIncome {
+			for _, old := range s.Facts {
+				if old.Category != f.Category || old.Date != f.Date || old.Confidence != "estimated" || old.Yen == nil || *old.Yen <= 0 ||
+					managedID(old.ID) || strings.HasPrefix(old.ID, "csv/") || s.Evidence[old.ID].Included || s.linked[old.ID] != "" {
+					continue
+				}
+				if len(rows) >= 40 {
+					return Suggested{}, ErrCandidate
+				}
+				choice := c
+				choice.Fact.ID = old.ID
+				rows = append(rows, choice)
+			}
+		}
 		for _, pending := range s.pendingFacts().Rows {
 			old := pending.Candidate.Fact
 			if old.Category != f.Category {

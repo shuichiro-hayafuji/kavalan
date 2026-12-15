@@ -569,6 +569,7 @@ export function Intake({
                 "4月5日に副業で8000円入金",
                 "固定費を4月2日に変更",
                 "4月15日の給与は4月16日に82000円入金で確定",
+                "4月15日の給与は額面10万円、手取り82000円",
               ].map((q) => (
                 <button key={q} disabled={busy} onClick={() => suggest(q)}>
                   {q}
@@ -594,7 +595,7 @@ export function Intake({
               >
                 入力候補を作る
               </button>
-              <small>端末内で例と同じ書き方を読み取ります。</small>
+              <small>端末内で例と同じ書き方を読み取ります。給与や賞与は実際に入る手取り額を入力してください。額面からの換算は行いません。</small>
               {ai && (
                 <>
                   <p>
@@ -625,7 +626,7 @@ export function Intake({
                         <>
                           <h2>
                             {g.Choices.some((r) => !r.Before)
-                              ? "同じ費目に未確認の予定があります。どのように登録しますか？"
+                              ? "同じ費目の予定があります。更新しますか、別の予定として追加しますか？"
                               : "どの予定を変更しますか？"}
                           </h2>
                           {g.Choices.map((r, j) => (
@@ -642,7 +643,9 @@ export function Intake({
                                 <span>
                                   {r.Before.Date && r.Before.Yen === null
                                     ? "金額未定の予定に補う　" + r.Before.Date
-                                    : r.Before.Date || "日付未定の予定に補う"}
+                                    : r.Before.Date && r.Before.Confidence === "estimated" && g.Choices?.some(x => !x.Before)
+                                      ? "見込みを更新　" + r.Before.Date
+                                      : r.Before.Date || "日付未定の予定に補う"}
                                   {"　" +
                                     r.Before.Category +
                                     "　" +

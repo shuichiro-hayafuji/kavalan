@@ -40,6 +40,9 @@ func (s Snapshot) recurring(q recurringInput) (recurringDraft, error) {
 	if len(q.Text) > 1024 {
 		return recurringDraft{}, ErrLimit
 	}
+	if HasPayLabel(q.Text) {
+		return s.monthlyNet(q)
+	}
 	if x, ok := cycleFields(q.Text); ok {
 		return s.cycleDraft(x), nil
 	}

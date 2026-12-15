@@ -36,6 +36,9 @@ func signedAmount(raw, direction string) (*int64, error) {
 }
 
 func parse(text string, window consult.ForecastWindow) (consult.FactIntent, error) {
+	if consult.HasPayLabel(text) {
+		return parseNetIncome(text, window)
+	}
 	text = narrow(strings.Join(strings.Fields(text), ""))
 	var intent consult.FactIntent
 	if relativeYear.MatchString(text) {

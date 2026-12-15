@@ -175,7 +175,7 @@ struct FactScreen: View {
     Section("1行に1件、最大10件") {
       TextField("例　4月3日に交通費を2400円支払い", text: $text, axis: .vertical).lineLimit(3...10)
         .accessibilityIdentifier("explanation")
-      Text("年は予測期間内で一つに決まる場合だけ補います。「候補を作る」は外部AIに送信しません。").font(.footnote)
+      Text("年は予測期間内で一つに決まる場合だけ補います。「候補を作る」は外部AIに送信しません。給与や賞与は手取り額を入力してください。額面からの換算は行いません。").font(.footnote)
     }
     aiSupport(nil)
     Section("例を入力欄に入れる") {
@@ -183,6 +183,7 @@ struct FactScreen: View {
         [
           "3月27日の固定費を翌月10日に変更", "4月3日に交通費を2400円支払い", "副業で8000円入金", "固定費を4月2日に変更",
           "4月15日の給与は4月16日に82000円入金で確定", "4月5日に追加収入で7000円入金",
+          "4月15日の給与は額面10万円、手取り82000円",
         ], id: \.self
       ) { example in
         Button(example) { text += (text.isEmpty ? "" : "\n") + example }
@@ -201,7 +202,7 @@ struct FactScreen: View {
         if lines.indices.contains(g.Line - 1) { Text(lines[g.Line - 1]) }
         if let options = g.Choices, !options.isEmpty {
           if options.count > 1 && options.contains(where: { $0.Before == nil }) {
-            Text("同じ費目に未確認の予定があります。どのように登録しますか？")
+            Text("同じ費目の予定があります。更新しますか、別の予定として追加しますか？")
           }
           Picker(
             "登録方法",

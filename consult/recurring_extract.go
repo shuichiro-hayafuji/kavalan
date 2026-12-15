@@ -26,6 +26,9 @@ var unsupportedRecurring = regexp.MustCompile(`カード|隔月|翌月|来月|�
 // 金額・日付の部分一致や、通常額と特別額の入れ替えを防ぐ。
 // 通常額の後に指定月、指定月の後に特別額が並ぶ説明だけを扱う。
 func (s Snapshot) quotedRecurring(q recurringInput, raw string) (recurringDraft, error) {
+	if HasPayLabel(q.Text) {
+		return s.recurring(q)
+	}
 	ask := recurringDraft{Question: "毎月の日付、費目、支払いか入金か、通常額を明記してください。指定月とその金額は通常額の後に続け、差額なら「増額」と書いてください。"}
 	if strings.Contains(q.Text, "翌月") || strings.Contains(q.Text, "カード") {
 		if q.Version != s.Version {

@@ -57,6 +57,9 @@ var incoming = regexp.MustCompile(`入金|振り込まれ|受け取`)
 var outgoing = regexp.MustCompile(`出金|支払|引き落と|引落|払う`)
 
 func anchored(line string, f *fields, window consult.ForecastWindow) (consult.FactIntent, error) {
+	if consult.HasPayLabel(line) {
+		return parseNetIncome(line, window)
+	}
 	bad := consult.ErrCandidate
 	var v consult.FactIntent
 	if f == nil || strings.TrimSpace(f.Category) == "" || utf8.RuneCountInString(f.Category) > 48 || !strings.Contains(line, f.Category) || f.Action != "add" && f.Action != "update" {
@@ -214,7 +217,7 @@ func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
 			if e == nil {
 				g.Choices = choices(s, v)
 			}
-			if errors.Is(e, errSpecifyYear) || errors.Is(e, errInvalidDate) {
+			if errors.Is(e, errNetPay) || errors.Is(e, errSpecifyYear) || errors.Is(e, errInvalidDate) {
 				g.Problem = e.Error()
 			} else if len(g.Choices) == 0 {
 				g.Problem = "予定を特定できません。費目・日付・入出金の向きを確認してください。"

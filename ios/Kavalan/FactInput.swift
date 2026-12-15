@@ -27,7 +27,9 @@ enum FactInput {
     var BeforeEvidence: Evidence?
     var choiceLabel: String {
       guard let before = Before else { return "別の予定として追加　" + Candidate.Fact.label }
-      guard before.Date.isEmpty || before.Yen == nil else { return before.label }
+      guard before.Date.isEmpty || before.Yen == nil else {
+        return (before.Confidence == "estimated" ? "見込みを更新　" : "") + before.label
+      }
       let source = BeforeEvidence?.Source ?? ""
       let action = before.Date.isEmpty ? "日付未定の予定に補う　" : "金額未定の予定に補う　"
       return action + before.label + (source.isEmpty ? "" : " ・ " + source)

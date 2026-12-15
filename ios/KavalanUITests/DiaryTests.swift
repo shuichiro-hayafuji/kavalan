@@ -1083,6 +1083,29 @@ final class DiaryTests: XCTestCase {
     app.buttons["完了"].tap()
   }
 
+  @MainActor func testNetIncome() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["入出金を入力"], in: app)
+    reach(app.buttons["4月15日の給与は額面10万円、手取り82000円"], in: app)
+    reach(app.buttons["候補を作る"], in: app)
+    let option = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH %@", "見込みを更新　2032-04-15")).firstMatch
+    XCTAssertTrue(option.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["候補を編集"].isEnabled)
+    option.tap()
+    reach(app.buttons["候補を編集"], in: app)
+    let amount = app.textFields["factAmount"].firstMatch
+    XCTAssertTrue(amount.waitForExistence(timeout: 8))
+    XCTAssertEqual(amount.value as? String, "82000")
+    reach(app.buttons["includeFact"].firstMatch, in: app)
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["入出金額の差 +1,000円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["根拠　本人の説明（手取り額）"].exists)
+    reach(app.buttons["破棄"], in: app)
+  }
+
   @MainActor func testPendingChoice() throws {
     checkPendingChoice(missingAmount: false)
   }
