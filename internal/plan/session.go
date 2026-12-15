@@ -43,6 +43,7 @@ type attempt struct {
 	expires                         time.Time
 }
 type session struct {
+	sim                                  simulator
 	token, refresh, browser, model, name string
 	expires                              time.Time
 }
@@ -230,7 +231,8 @@ func (c *Connection) authorize(ctx context.Context, browser string) (session, er
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.active
-	if s == nil || s.browser != browser {
+	key, delegated := ctx.Value(simulatorKey{}).(string)
+	if s == nil || s.browser != browser || (delegated && !s.sim.valid(key)) {
 		return session{}, errSession
 	}
 	if time.Until(s.expires) < time.Minute {

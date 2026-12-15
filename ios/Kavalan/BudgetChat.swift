@@ -180,22 +180,40 @@ struct BudgetChat {
   private(set) var id = ""
   private(set) var revision = 0
   private(set) var last: Reply?
-  static func check() async throws {
-    let status: Connection = try await API.request("plan")
-    if status.Enabled { throw API.Issue("ChatGPT連携中の相談には、接続したMacのブラウザを使用してください。") }
+  struct Grant: Decodable { let Key: String }
+  static func connect(_ code: String) async throws -> Grant {
+    #if targetEnvironment(simulator) || KAVALAN_SWIFT_CHECK
+      guard code.utf8.count == 8, code.utf8.allSatisfy({ (48...57).contains($0) }) else {
+        throw API.Issue("8桁の接続コードを入力してください。")
+      }
+      let grant: Grant = try await API.request(
+        "plan/simulator/connect",
+        body: JSONEncoder().encode(["Code": code]))
+      guard grant.Key.utf8.count == 43 else { throw API.Issue("接続を確認できません。") }
+      return grant
+    #else
+      throw API.Issue("接続には同じMacのシミュレータを使用してください。")
+    #endif
   }
-  func ask(_ question: String) async throws -> BudgetChat {
+  static func usesPlan() async throws -> Bool {
+    let status: Connection = try await API.request("plan")
+    return status.Enabled
+  }
+  func ask(_ question: String, grant: Grant? = nil) async throws -> BudgetChat {
     guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       question.utf8.count <= 16384
     else { throw API.Issue("質問が空か長すぎます。") }
     var next = self
     if id.isEmpty {
-      try await Self.check()
+      guard try await Self.usesPlan() == (grant != nil) else {
+        throw API.Issue("接続方法が変わりました。相談を開き直してください。")
+      }
       let start: Start = try await API.request("threads", body: Data("{}".utf8))
       next.id = start.ThreadID
     }
     let input = Message(ThreadID: next.id, Question: question, Revision: revision)
-    let answer: Reply = try await API.request("consult/chat", body: JSONEncoder().encode(input))
+    let answer: Reply = try await API.request(
+      "consult/chat", body: JSONEncoder().encode(input), simulatorKey: grant?.Key)
     guard !next.id.isEmpty, answer.Revision == revision + 1, !answer.Version.isEmpty,
       last == nil || last?.Version == answer.Version
     else { throw API.Issue("最新の予算から相談し直してください。") }

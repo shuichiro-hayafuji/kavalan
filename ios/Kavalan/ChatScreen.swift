@@ -19,6 +19,9 @@ struct ChatScreen: View {
   @State private var flow = false
   @State private var distinct: [String: FundingPreview] = [:]
   @State private var ready = false
+  @State private var usesPlan = false
+  @State private var grant: BudgetChat.Grant?
+  @State private var code = ""
   @FocusState private var typing: Bool
   private var enabled: Bool { ready && !busy && pending == nil && error.isEmpty }
   var body: some View {
@@ -38,7 +41,15 @@ struct ChatScreen: View {
         ScrollViewReader { proxy in
           ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-              Text("ローカルの模擬応答 ・ 架空データ専用").font(.caption).foregroundStyle(.secondary)
+              if usesPlan {
+                if grant == nil {
+                  connection
+                } else {
+                  Text("ChatGPT契約枠 ・ 架空データ専用").font(.caption).foregroundStyle(.secondary)
+                }
+              } else if ready {
+                Text("ローカルの模擬応答 ・ 架空データ専用").font(.caption).foregroundStyle(.secondary)
+              }
               if lines.isEmpty && ready { examples }
               ForEach(lines) { line in
                 if line.user {
@@ -102,6 +113,30 @@ struct ChatScreen: View {
         .task { if !ready && lines.isEmpty { await start() } }
         .sheet(isPresented: $flow) { if let cash { CashScreen(initial: cash) } }
     }
+  }
+  @ViewBuilder private var connection: some View {
+    #if targetEnvironment(simulator)
+      Text("Macと接続して予算を相談").font(.headline)
+      Text("同じMacのブラウザで「iPhoneシミュレータで予算を相談」を開き、コードを発行してください。")
+      Text("15分間、ChatGPTの契約枠を使います。送信すると質問、会話履歴、照会した家計情報と試算結果がOpenAIに送られます。架空データだけでお試しください。").font(
+        .footnote)
+      SecureField("8桁の接続コード", text: $code).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+      Button("接続する") {
+        Task {
+          guard !busy else { return }
+          busy = true
+          error = ""
+          do {
+            grant = try await BudgetChat.connect(code)
+            ready = true
+          } catch { self.error = error.localizedDescription }
+          code = ""
+          busy = false
+        }
+      }.buttonStyle(.borderedProminent).disabled(busy || code.count != 8)
+    #else
+      Text("ChatGPT連携中の相談には、接続したMacのブラウザを使用してください。")
+    #endif
   }
   @ViewBuilder private var examples: some View {
     Text("何を優先しますか？").font(.title2.bold())
@@ -291,15 +326,19 @@ struct ChatScreen: View {
     busy = true
     defer { busy = false }
     ready = false
+    let errorBeforeRestart = error
+    usesPlan = false
+    code = ""
     error = ""
     lines = []
     distinct = [:]
     session = BudgetChat()
     cash = nil
     do {
-      try await BudgetChat.check()
+      usesPlan = try await BudgetChat.usesPlan()
+      if !usesPlan || !errorBeforeRestart.isEmpty { grant = nil }
       cash = try await Cash.load()
-      ready = true
+      ready = !usesPlan || grant != nil
     } catch { self.error = error.localizedDescription }
   }
   private func send(_ text: String) async {
@@ -310,7 +349,7 @@ struct ChatScreen: View {
     question = ""
     lines.append(Line(text: text, user: true))
     do {
-      let next = try await session.ask(text)
+      let next = try await session.ask(text, grant: grant)
       guard let answer = next.last, answer.Version == cash?.Version else {
         throw API.Issue("予算が更新されました。最新の記録でやり直してください。")
       }
@@ -678,10 +717,13 @@ private struct FundingDatePicker: View {
         DatePicker(
           "副業の最短入金日", selection: Binding(get: { chosen ?? fallback }, set: { chosen = $0 }),
           in: start...end, displayedComponents: .date)
-        Button("この日で比較") { apply("副業の最短入金日は" + day) }.buttonStyle(.bordered).disabled(day == result.AvailableFrom)
-        TextField("仮の副業手取り（円・1回分）", text: $net).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+        Button("この日で比較") { apply("副業の最短入金日は" + day) }.buttonStyle(.bordered).disabled(
+          day == result.AvailableFrom)
+        TextField("仮の副業手取り（円・1回分）", text: $net).keyboardType(.numberPad).textFieldStyle(
+          .roundedBorder)
         Button("この日に入金して比較") { apply(day + "に副業手取り" + net + "円") }
-          .buttonStyle(.bordered).disabled(net.range(of: "^[1-9][0-9]{0,8}$", options: .regularExpression) == nil)
+          .buttonStyle(.bordered).disabled(
+            net.range(of: "^[1-9][0-9]{0,8}$", options: .regularExpression) == nil)
         if result.HeldTrial != nil {
           Button("別の収入として再試算") { apply("別の収入として再試算") }.buttonStyle(.bordered)
         }

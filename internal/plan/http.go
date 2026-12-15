@@ -40,6 +40,11 @@ func (c *Connection) Wrap(next http.Handler) http.Handler {
 			}
 			w.WriteHeader(code)
 		}
+		key := r.Header.Get(simulatorHeader)
+		if key != "" && (c == nil || r.Method != "POST" || r.URL.Path != "/v1/consult/chat" || browser != "") {
+			fail(errSession)
+			return
+		}
 		if r.URL.Path == "/v1/plan" && r.Method == "GET" && c == nil {
 			reply(status{})
 			return
@@ -54,6 +59,27 @@ func (c *Connection) Wrap(next http.Handler) http.Handler {
 		}
 		ctx := r.Context()
 		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/plan/simulator/issue", "POST /v1/plan/simulator/revoke":
+			code, e := c.configureSimulator(browser, r.URL.Path == "/v1/plan/simulator/issue")
+			if e != nil {
+				fail(e)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			reply(map[string]string{"Code": code})
+		case "POST /v1/plan/simulator/connect":
+			var input struct{ Code string }
+			if browser != "" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 128)).Decode(&input) != nil {
+				fail(errSession)
+				return
+			}
+			token, e := c.redeem(input.Code)
+			if e != nil {
+				fail(e)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			reply(map[string]string{"Key": token})
 		case "POST /v1/plan/start":
 			target, b, e := c.begin()
 			if e != nil {
@@ -107,7 +133,12 @@ func (c *Connection) Wrap(next http.Handler) http.Handler {
 			reply(map[string]bool{"Revoked": e == nil})
 		case "POST /v1/consult/chat", "POST /v1/facts/extract", "POST /v1/facts/recurring-extract", "POST /v1/day/extract", "POST /v1/day/task-extract":
 			c.mu.Lock()
-			ok := c.active != nil && c.active.browser == browser && c.Welcomed
+			ok := c.active != nil && browser != "" && c.active.browser == browser && c.Welcomed
+			if key != "" && c.active != nil && c.Welcomed && c.active.sim.valid(key) {
+				browser = c.active.browser
+				ctx = context.WithValue(ctx, simulatorKey{}, key)
+				ok = true
+			}
 			c.mu.Unlock()
 			if !ok {
 				fail(errSession)

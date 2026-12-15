@@ -94,10 +94,10 @@ def local(swift):
     yield "Go race tests", lambda: run("go", "test", "-race", "-count=1", "./...")
     yield "Web", lambda: run("npm", "--prefix", "web", "run", "build")
     if swift:
-        yield "Swift integration vet", lambda: run("go", "vet", "-tags=swiftchecks", "./cmd/demo")
+        yield "Swift integration vet", lambda: run("go", "vet", "-tags=swiftchecks", "./cmd/demo", "./internal/plan")
         yield "Swift integration", lambda: run(
             "go", "test", "-tags=swiftchecks", "-timeout=15m", "-count=1",
-            "-run", "^TestSwiftChecks$", "-v", "./cmd/demo")
+            "-run", "^(TestSwiftChecks|TestSimulatorSwift)$", "-v", "./cmd/demo", "./internal/plan")
         yield "iOS build", lambda: run(
             "xcodebuild", "-quiet", "-project", "ios/Kavalan.xcodeproj",
             "-scheme", "Kavalan", "-destination", "generic/platform=iOS Simulator",

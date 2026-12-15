@@ -14,6 +14,16 @@ struct Change: Encodable {
   let Photo: Data?
 }
 
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
 enum API {
   #if KAVALAN_SWIFT_CHECK
     static let origin: String = {
@@ -70,7 +80,9 @@ extension API {
     let Reason: String
   }
 
-  static func request<T: Decodable>(_ path: String, body: Data? = nil) async throws -> T {
+  static func request<T: Decodable>(_ path: String, body: Data? = nil, simulatorKey: String? = nil)
+    async throws -> T
+  {
     guard let url = URL(string: origin + "/v1/" + path), url.host == "127.0.0.1" else {
       throw Issue("接続先を確認してください。")
     }
@@ -81,7 +93,29 @@ extension API {
       request.setValue(origin, forHTTPHeaderField: "Origin")
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     }
-    let (data, response) = try await URLSession.shared.data(for: request)
+    if let simulatorKey {
+      guard path == "consult/chat", body != nil, !simulatorKey.isEmpty else {
+        throw Issue("この操作には予算相談の接続を使えません。")
+      }
+      request.setValue("chatgpt", forHTTPHeaderField: "X-Kavalan-Plan")
+      request.setValue(simulatorKey, forHTTPHeaderField: "X-Kavalan-Simulator")
+    }
+    let pairing = path == "plan/simulator/connect"
+    let data: Data
+    let response: URLResponse
+    if pairing || simulatorKey != nil {
+      let config = URLSessionConfiguration.ephemeral
+      config.httpShouldSetCookies = false
+      config.httpCookieStorage = nil
+      let client = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+      defer { client.finishTasksAndInvalidate() }
+      (data, response) = try await client.data(for: request)
+      if (response as? HTTPURLResponse)?.statusCode == 401 {
+        throw Issue(pairing ? "コードを確認するか、Macで再発行してください。" : "接続が切れました。Macでコードを再発行してください。")
+      }
+    } else {
+      (data, response) = try await URLSession.shared.data(for: request)
+    }
     switch (response as? HTTPURLResponse)?.statusCode {
     case 200: return try JSONDecoder().decode(T.self, from: data)
     case 401: throw Issue("接続状態を確認してください。")
