@@ -52,6 +52,10 @@ func selectionSource(q Query, r Selection) Source {
 		return source("購入と資金移動", category+" ・ "+sourcePeriod(r.Start, r.End), "購入は利用日で集計。全費目の場合のみ、照会範囲の購入に使ったチャージとATM出金を移動日に一度だけ集計します。範囲外の移動は含めません。")
 	case "spending", "spending_period":
 		return source("購入実績とカード引落", category+" ・ "+sourcePeriod(r.Start, r.End), "登録した購入を利用日で集計。カード引落は購入分だけを別に集計し、見込み分を区別。品名と明細IDは含めません。")
+	case "invoice_revision":
+		return source("カード請求の前回比", scope, r.InvoiceDescription(false))
+	case "invoice_month_change":
+		return source("カード請求の前月比", scope, r.InvoiceDescription(true))
 	case "invoices":
 		detail := fmt.Sprintf("残高計算に反映する請求%d件。", len(r.Invoices))
 		for _, v := range r.Invoices {

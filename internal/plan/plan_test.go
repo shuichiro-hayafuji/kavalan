@@ -1136,3 +1136,73 @@ func TestModelAwaitingExpenses(t *testing.T) {
 		t.Fatal(w.Code, calls, r.Disclosure, len(r.Funding))
 	}
 }
+
+func TestModelInvoiceComparison(t *testing.T) {
+	book, e := consult.NewBook(consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-05-14", Anchor: 15, Opening: 200})
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := consult.Bill{Card: "A", Payment: "2032-04-11", Amount: 50}
+	for i, bills := range [][]consult.Bill{
+		{a, {Card: "A", Payment: "2032-03-23", Amount: 30}, {Card: "private-card", Payment: a.Payment, Amount: 9999}},
+		{{Card: "A", Payment: a.Payment, Amount: 40, Confirmed: true}},
+	} {
+		r, err := book.ReviewSchedule(consult.ScheduleInput{Version: book.Snapshot().Version, Bills: bills})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = book.Import(consult.ConfirmImport{ID: r.ID, Version: r.Version, OperationID: []string{"first", "second"}[i]})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	version := book.Snapshot().Version
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(req *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, "invoice_month_change") {
+			t.Fatal(err)
+		}
+		var turn consult.Turn
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-card") || strings.Contains(body.Input[0].Content, "9999") {
+			t.Fatal("scope", calls, err)
+		}
+		if calls == 1 {
+			return response(200, delta(`{"Query":{"Kind":"invoice_revision","Category":"A","Start":"2032-04-01","End":"2032-04-30"}}`)+done)
+		}
+		var result consult.Selection
+		if err := json.Unmarshal([]byte(turn.History[calls-2].Result), &result); err != nil || len(result.InvoiceComparisons) != 1 {
+			t.Fatal(err)
+		}
+		row := result.InvoiceComparisons[0]
+		wantDelta, wantReference := int64(-10), int64(50)
+		if calls == 3 {
+			wantDelta, wantReference = 10, 30
+		}
+		if row.Delta == nil || row.Reference == nil || *row.Delta != wantDelta || row.Reference.Amount != wantReference {
+			t.Fatal(calls, row)
+		}
+		if calls == 2 {
+			return response(200, delta(`{"Query":{"Kind":"invoice_month_change","Category":"A","Start":"2032-03-15","End":"2032-04-30"}}`)+done)
+		}
+		return response(200, delta(`{"Answer":"前回比 -10円、前月比 +10円です。"}`)+done)
+	})
+	h := c.Wrap(consult.App(func(_ *http.Request, write bool) (*consult.Book, error) {
+		if write {
+			t.Fatal("unexpected write")
+		}
+		return book, nil
+	}, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"4月のAの請求の前回比と前月比は？"}`)
+	var r consult.Reply
+	if w.Code != 200 || calls != 3 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Sources) != 2 || !strings.Contains(r.Sources[0].Detail, "前回比 -10円") || !strings.Contains(r.Sources[1].Detail, "前月比 +10円") || book.Snapshot().Version != version {
+		t.Fatal(w.Code, calls, r.Sources)
+	}
+}

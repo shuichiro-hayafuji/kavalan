@@ -24,17 +24,18 @@ type BudgetRef struct{ ID, Category string }
 // FactLink は今回の照会に含まれるIDだけを返す。範囲外の側は空にする。
 type FactLink struct{ Scheduled, CSV string }
 type Selection struct {
-	Increases           *IncreaseReport   `json:",omitempty"`
-	Stop                *StopResult       `json:",omitempty"`
-	Recurring           *RecurringChange  `json:",omitempty"`
-	BudgetGaps          []BudgetGap       `json:",omitempty"`
-	Slots               []BudgetSlot      `json:",omitempty"`
-	Spending            []SpendingSummary `json:",omitempty"`
-	BudgetPair          *BudgetPair       `json:",omitempty"`
-	PolicySpans         []PolicySpan      `json:",omitempty"`
-	Invoices            []InvoiceSummary  `json:",omitempty"`
-	Links               []FactLink        `json:",omitempty"`
-	Refs                []BudgetRef       `json:",omitempty"`
+	InvoiceComparisons  []InvoiceComparison `json:",omitempty"`
+	Increases           *IncreaseReport     `json:",omitempty"`
+	Stop                *StopResult         `json:",omitempty"`
+	Recurring           *RecurringChange    `json:",omitempty"`
+	BudgetGaps          []BudgetGap         `json:",omitempty"`
+	Slots               []BudgetSlot        `json:",omitempty"`
+	Spending            []SpendingSummary   `json:",omitempty"`
+	BudgetPair          *BudgetPair         `json:",omitempty"`
+	PolicySpans         []PolicySpan        `json:",omitempty"`
+	Invoices            []InvoiceSummary    `json:",omitempty"`
+	Links               []FactLink          `json:",omitempty"`
+	Refs                []BudgetRef         `json:",omitempty"`
 	Version, Start, End string
 	Excluded            map[string]string `json:",omitempty"`
 	Facts               []Fact
@@ -63,6 +64,8 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 		return s.recurringQuery(q)
 	case "spending", "spending_period", "payment_mix", "payment_mix_period", "payment_mix_pair":
 		return s.spending(q)
+	case "invoice_revision", "invoice_month_change":
+		return s.invoiceComparison(q)
 	case "invoices":
 		invoices, err := s.invoiceSummaries(q)
 		if err != nil {

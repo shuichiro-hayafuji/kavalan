@@ -106,6 +106,9 @@ func simulate(ctx context.Context, t consult.Turn) (string, error) {
 	if m := roomQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
 		return roomStep(t, m)
 	}
+	if strings.Contains(t.Question, "請求") && (strings.Contains(t.Question, "前回比") || strings.Contains(t.Question, "前月比")) {
+		return invoiceComparisonStep(t)
+	}
 	if strings.Contains(t.Question, "請求の内訳") {
 		return invoiceStep(t)
 	}

@@ -134,6 +134,10 @@ import Foundation
     let changedCash = try await Cash.load()
     let changedInvoice = changedCash.Entries.compactMap(\.Invoice).first { $0.Payment == "2032-04-22" }!
     precondition(changedInvoice.Previous?.summary(changedInvoice.Total) == history.summary(6400))
+    let updatedBill = try await BudgetChat().ask("4月のデモの請求の前回比は？")
+    precondition(updatedBill.last!.Text.contains("前回比 -800円"))
+    let monthComparison = try await BudgetChat().ask("5月のデモの請求の前月比は？")
+    precondition(monthComparison.last!.Text.contains("前月比 -2400円"))
     do {
       _ = try await Billing.input(next, [edit]).preview()
       preconditionFailure()

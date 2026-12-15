@@ -57,3 +57,43 @@ func TestInvoiceQuestions(t *testing.T) {
 		}
 	}
 }
+
+func TestInvoiceComparisonQuestions(t *testing.T) {
+	b, e := consult.NewBook(sample())
+	if e != nil {
+		t.Fatal(e)
+	}
+	save := func(id string, bills ...consult.Bill) {
+		t.Helper()
+		r, e := b.ReviewSchedule(consult.ScheduleInput{Version: b.Snapshot().Version, Bills: bills})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = b.Import(consult.ConfirmImport{ID: r.ID, Version: r.Version, OperationID: id}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	a := consult.Bill{Card: "デモ", Payment: "2032-04-18", Amount: 72}
+	save("first", a, consult.Bill{Card: "デモ", Payment: "2032-05-18", Amount: 40})
+	a.Amount = 64
+	a.Confirmed = true
+	save("second", a)
+	s := b.Snapshot()
+	for _, tc := range []struct {
+		question, detail string
+		calls            int
+	}{
+		{"4月から5月までのデモの請求の前回比は？", "前回比 -8円", 1},
+		{"2032年5月のデモの請求額の前月比は？", "前月比 -24円", 1},
+		{"5月のデモの請求の前回比は？", "初回登録", 1},
+		{"4月のデモの請求の前月比は？", "前月の請求なし", 1},
+		{"3月のデモの請求の前月比は？", "予測期間外", 0},
+		{"4月のデモの請求の前回比と前月比は？", "比較の基準", 0},
+		{"5月から4月までのデモの請求の前回比は？", "引落年月", 0},
+	} {
+		r, e := s.Discuss(t.Context(), tc.question, simulate)
+		if e != nil || len(r.Sources) != tc.calls || !strings.Contains(r.Text, tc.detail) || len(r.Proposals) != 0 || tc.calls == 1 && r.Sources[0].Detail != r.Text {
+			t.Fatal(tc, e, r.Text, r.Sources)
+		}
+	}
+}
