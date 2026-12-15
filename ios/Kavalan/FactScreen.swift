@@ -38,6 +38,14 @@ struct FactScreen: View {
       !["included", "pending"].contains(status[item.ID] ?? "")
     } ?? false
   }
+  private enum Stage: Hashable { case input, choices, edit, match, review, saved }
+  private var stage: Stage {
+    if saved != nil { return .saved }
+    if review != nil { return .review }
+    if !pairs.isEmpty { return .match }
+    if !drafts.isEmpty { return .edit }
+    return batch == nil ? .input : .choices
+  }
   var body: some View {
     NavigationStack {
       VStack(spacing: 0) {
@@ -90,7 +98,7 @@ struct FactScreen: View {
             }
           }
         }
-        .id(balanceMode ? (review != nil ? 2 : pairs.isEmpty ? 0 : 1) : 0)
+        .id(stage)
         .disabled(busy || pending != nil || stale).scrollDismissesKeyboard(.interactively)
         VStack(spacing: 8) {
           if busy { ProgressView() }

@@ -1057,6 +1057,8 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["候補を編集"].isEnabled)
     option.tap()
     press("候補を編集")
+    XCTAssertTrue(app.textFields["factAmount"].firstMatch.waitForExistence(timeout: 8))
+    XCTAssertEqual(app.textFields["factAmount"].firstMatch.value as? String, "7000")
     press("includeFact")
     press("反映前の残高を確認")
     waitForAction(app.buttons["家計に反映"])
