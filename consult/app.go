@@ -31,6 +31,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			intake = &MonthlyInput{}
 		case "/v1/facts/monthly/review":
 			intake = &MonthlyReview{}
+		case "/v1/facts/balance-input":
+			intake = &balanceInput{}
 		case "/v1/facts/basis":
 			intake = &Rebase{}
 		case "/v1/facts/adjustment-input":
@@ -56,7 +58,7 @@ func App(resolve ResolveBook, next Next) http.Handler {
 		}
 		writesIntake := intake != nil
 		switch intake.(type) {
-		case *EvidenceRequest, *recurringInput, *adjustmentInput:
+		case *EvidenceRequest, *balanceInput, *recurringInput, *adjustmentInput:
 			writesIntake = false
 		}
 		b, err := resolve(r, confirm || start || writesIntake || r.URL.Path == "/v1/day" && r.Method == "POST")

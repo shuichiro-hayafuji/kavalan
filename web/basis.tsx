@@ -36,6 +36,8 @@ const jst = (s: string) =>
 export function Basis({ close }: { close: (saved: boolean) => void }) {
   const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<View>();
+  const [note, setNote] = useState("");
+  const [candidate, setCandidate] = useState<Balance>();
   const [timestamp, setTimestamp] = useState("");
   const [value, setValue] = useState("");
   const [source, setSource] = useState("");
@@ -82,6 +84,22 @@ export function Basis({ close }: { close: (saved: boolean) => void }) {
     } finally {
       setBusy(false);
     }
+  };
+  const suggest = () =>
+    run(async () => {
+      if (!data) return;
+      setCandidate(undefined);
+      const result = await post<{
+        Candidate: Balance | null;
+        Question: string;
+      }>("facts/balance-input", { Version: data.Version, Text: note });
+      if (result.Candidate) setCandidate(result.Candidate);
+      else setError(result.Question);
+    });
+  const resetNote = () => {
+    setNote("");
+    setCandidate(undefined);
+    setError("");
   };
   const preview = () =>
     run(async () => {
@@ -243,6 +261,55 @@ export function Basis({ close }: { close: (saved: boolean) => void }) {
         ) : (
           <>
             <article>
+              <h2>説明から残高を読み取る</h2>
+              <fieldset disabled={busy}>
+                <label>
+                  残高を確認した日時と取得元（日本時間）
+                  <textarea
+                    value={note}
+                    maxLength={300}
+                    rows={3}
+                    placeholder="3月27日 10:20時点の残高は12,345円、取得元：銀行アプリ"
+                    onChange={(e) => {
+                      setNote(e.target.value);
+                      setCandidate(undefined);
+                      setError("");
+                    }}
+                  />
+                </label>
+                <p>外部AIには送りません。残高1件と取得元を入力してください。</p>
+                <button disabled={!note.trim()} onClick={suggest}>
+                  残高の候補を作る
+                </button>
+                {candidate && (
+                  <>
+                    <p role="status">
+                      {[
+                        "未反映",
+                        jst(candidate.AsOf).replace("T", " "),
+                        yen(candidate.Yen),
+                        candidate.Source,
+                      ].join(" ・ ")}
+                    </p>
+                    <button
+                      onClick={() => {
+                        setTimestamp(jst(candidate.AsOf));
+                        setValue(String(candidate.Yen));
+                        setSource(candidate.Source);
+                        setStatus({});
+                        resetNote();
+                      }}
+                    >
+                      候補を入力欄に移す
+                    </button>
+                  </>
+                )}
+                {note.trim() && (
+                  <button onClick={resetNote}>説明を破棄して手入力</button>
+                )}
+              </fieldset>
+            </article>
+            <article>
               <h2>新しい残高</h2>
               <p>
                 {data.Start}から{data.End}
@@ -330,7 +397,7 @@ export function Basis({ close }: { close: (saved: boolean) => void }) {
         ) : (
           <button
             className="primary"
-            disabled={busy || !data || missing}
+            disabled={busy || !data || missing || !!note.trim()}
             onClick={preview}
           >
             更新結果を確認

@@ -9,6 +9,9 @@ struct FactScreen: View {
   @State private var showCSV = false
   @State private var balanceMode = false
   @State private var date = Date()
+  @State private var balanceNote = ""
+  @State private var suggestion: FactInput.Balance?
+  private var hasNote: Bool { !balanceNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   @State private var balance = ""
   @State private var source = ""
   @State private var status = [String: String]()
@@ -90,7 +93,7 @@ struct FactScreen: View {
             } else if balanceMode || !drafts.isEmpty {
               Button("反映前の残高を確認") { Task { await preview() } }.buttonStyle(.borderedProminent)
                 .disabled(
-                  matches.count != pairs.count
+                  (balanceMode && hasNote) || matches.count != pairs.count
                     || (!balanceMode && !drafts.contains { $0.value.Select }))
             } else if let batch {
               Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent).disabled(
@@ -206,6 +209,36 @@ struct FactScreen: View {
       Text(b.Balance.AsOf + "　" + yen(b.Balance.Yen))
       Text(b.Balance.Source)
     }
+    Section("説明から残高を読み取る") {
+      TextField("例　3月27日 10:20時点の残高は12,345円、取得元：銀行アプリ", text: $balanceNote, axis: .vertical)
+        .lineLimit(2...5).onChange(of: balanceNote) { _, _ in
+          suggestion = nil
+          warning = ""
+        }
+      Text("日本時間で残高1件と取得元を入力してください。外部AIには送りません。").font(.footnote)
+      Button("残高の候補を作る") { Task { await suggestBalance(b) } }.disabled(!hasNote)
+      if let suggestion {
+        Text("未反映　" + suggestion.AsOf + "　" + yen(suggestion.Yen) + "　" + suggestion.Source)
+        Button("候補を入力欄に移す") {
+          guard let stamp = ISO8601DateFormatter().date(from: suggestion.AsOf) else {
+            warning = "日時を確認してください。"
+            return
+          }
+          date = stamp
+          balance = String(suggestion.Yen)
+          source = suggestion.Source
+          status = [:]
+          self.suggestion = nil
+          balanceNote = ""
+        }
+      }
+      if hasNote {
+        Button("説明を破棄して手入力") {
+          balanceNote = ""
+          suggestion = nil
+        }
+      }
+    }
     Section("新しい基準") {
       DatePicker("基準日時（日本時間）", selection: $date, displayedComponents: [.date, .hourAndMinute])
         .environment(\.timeZone, FactInput.jst)
@@ -228,12 +261,29 @@ struct FactScreen: View {
       }
     }
   }
+  private func suggestBalance(_ b: FactInput.Basis) async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    warning = ""
+    suggestion = nil
+    do {
+      suggestion = try await FactInput.balanceCandidate(balanceNote, version: b.Version)
+    } catch let e as API.Issue {
+      warning = e.localizedDescription
+      stale = e.conflict
+    } catch { warning = error.localizedDescription }
+  }
   private func load(clear: Bool) async {
     busy = true
     defer { busy = false }
     warning = ""
     stale = false
-    if clear { text = "" }
+    if clear {
+      text = ""
+      balanceNote = ""
+    }
+    suggestion = nil
     basis = nil
     batch = nil
     drafts = []

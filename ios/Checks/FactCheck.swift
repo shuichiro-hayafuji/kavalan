@@ -5,6 +5,15 @@ import Foundation
     guard CommandLine.arguments.contains("--demo") else { return }
     let first = try await Cash.load()
     precondition(first.Version == "demo")
+    let candidate = try await FactInput.balanceCandidate(
+      "3月27日 10:20時点の残高は12,345円、取得元：銀行アプリ", version: first.Version)
+    precondition(
+      candidate.Yen == 12345 && candidate.Source == "銀行アプリ"
+        && candidate.AsOf == "2032-03-27T10:20:00+09:00")
+    do {
+      _ = try await FactInput.balanceCandidate("3月27日の残高は12,345円、取得元：銀行アプリ", version: first.Version)
+      preconditionFailure("時刻不足")
+    } catch is API.Issue {}
     let batch = try await FactInput.extract(
       "3月27日の固定費を翌月10日に変更\n副業で8000円入金\n4月3日に交通費を2400円支払い\n固定費を5月1日に移動\n未解決")
     precondition(batch.Groups[3].Choices?.count == 6 && !batch.Groups[4].Problem.isEmpty)

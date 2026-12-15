@@ -180,6 +180,16 @@ enum FactInput {
     f.timeZone = jst
     return f.string(from: date)
   }
+  static func balanceCandidate(_ text: String, version: String) async throws -> Balance {
+    struct Draft: Decodable {
+      let Candidate: Balance?
+      let Question: String
+    }
+    let draft: Draft = try await API.request(
+      "facts/balance-input", body: JSONEncoder().encode(["Version": version, "Text": text]))
+    guard let value = draft.Candidate else { throw API.Issue(draft.Question) }
+    return value
+  }
   static func rebase(
     _ basis: Basis, _ date: Date, _ amount: String, _ source: String, _ selection: [String: String]
   ) async throws -> Review {
