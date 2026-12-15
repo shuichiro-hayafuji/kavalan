@@ -727,6 +727,27 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.staticTexts["残高計算に含む"].exists)
   }
 
+  @MainActor func testPeriodPreview() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    let field = app.descendants(matching: .any)["question"].firstMatch
+    for (question, expected) in [
+      ("食費は残り31002円、足りなければ交際費で調整", "交際費の未使用分から2102円減らす案です。"),
+      ("31003円", "残り31003円で試算しました。")
+    ] {
+      waitForAction(field)
+      field.tap()
+      field.typeText(question)
+      app.buttons["送信"].tap()
+      let result = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", expected)).firstMatch
+      XCTAssertTrue(result.waitForExistence(timeout: 12), expected)
+    }
+    XCTAssertEqual(app.buttons.matching(identifier: "予算に反映").count, 1)
+  }
+
   @MainActor func testDailyOffset() throws {
     let app = XCUIApplication()
     app.launch()

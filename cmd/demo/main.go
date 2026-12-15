@@ -97,6 +97,9 @@ func simulate(ctx context.Context, t consult.Turn) (string, error) {
 	if target, ok := dailyInput(t); ok {
 		return dailyBudgetStep(t, target)
 	}
+	if periodMarker.MatchString(strings.TrimSpace(t.Question)) {
+		return operation("Answer", "残額か期間総額と金額を確認してください。例「食費は残り30000円」")
+	}
 	if dailyMarker.MatchString(calendar.ReplaceAllString(t.Question, "")) {
 		return operation("Answer", "日割り予算の費目と1日分の金額を指定してください。例「食費を1日1200円にしたい」")
 	}

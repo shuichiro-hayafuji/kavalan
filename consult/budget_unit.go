@@ -24,6 +24,9 @@ type budgetUnit struct {
 var budgetUnitAmount = regexp.MustCompile(`^(?:では|じゃあ|それなら)?[、 　]*(?:(日額|毎日|1日(?:あたり)?|総額|期間総額|予算総額|残り|残額|残り予算)(?:を|は|で)?)? *(\d+|\d{1,3}(?:,\d{3})+)円?(?:なら|だと|にしたら|にして|に変更|で試算して)?$`)
 
 func (s Snapshot) unitOf(r Reply) *budgetUnit {
+	if r.periodUnit != nil {
+		return r.periodUnit
+	}
 	if len(r.Proposals) != 1 || len(r.Funding)+len(r.Rooms)+len(r.Advice) > 0 || r.pendingFunding != nil || r.allocation != nil || r.Rechecked {
 		return nil
 	}
@@ -75,6 +78,11 @@ func (s Snapshot) reviseUnit(last *budgetUnit, raw string) (Reply, *budgetUnit, 
 		r.Text = "金額は7桁以内で入力してください。"
 		return r, last, nil
 	}
+	return s.calculateUnit(u, n, "直前の予算案を再計算")
+}
+
+func (s Snapshot) calculateUnit(u budgetUnit, n int64, title string) (Reply, *budgetUnit, error) {
+	r := Reply{LocalPreview: true, Version: s.Version}
 	for _, b := range s.Budgets {
 		if b.ID != u.id || b.Mode != "daily" {
 			continue
@@ -135,7 +143,7 @@ func (s Snapshot) reviseUnit(last *budgetUnit, raw string) (Reply, *budgetUnit, 
 				r.Text += fmt.Sprintf("支払日前の不足%d円はこの減額では補えません。", o.BeforePayment)
 			}
 		}
-		r.Sources = []Source{source("直前の予算案を再計算", b.Category+" ・ "+period, r.Text)}
+		r.Sources = []Source{source(title, b.Category+" ・ "+period, r.Text)}
 		if len(p.Result.Differences) == 0 {
 			r.Text += "現在の予算と同額です。"
 		} else {

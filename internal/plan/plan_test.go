@@ -1018,3 +1018,61 @@ func TestModelIncreaseFunding(t *testing.T) {
 		t.Fatal(w.Code, calls, w.Body.String())
 	}
 }
+
+func TestModelPeriodPreview(t *testing.T) {
+	spent := int64(6)
+	s := consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 40, Budgets: []consult.Budget{
+		{ID: "f", Category: "食費", Start: "2032-03-15", End: "2032-04-14", Limit: 36, Spent: spent, Mode: "daily"},
+		{ID: "s", Category: "交際費", Start: "2032-03-15", End: "2032-04-14", Limit: 20, Mode: "dated", Payment: "2032-03-15"},
+	}}
+	book, e := consult.NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(req *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, `"PeriodPreview"`) {
+			t.Fatal("instructions", err)
+		}
+		var turn consult.Turn
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 {
+			t.Fatal(err)
+		}
+		if calls == 1 {
+			return response(200, delta(`{"Query":{"Kind":"policies","Category":"食費","Start":"2032-03-15","End":"2032-03-15"}}`)+done)
+		}
+		if !strings.Contains(turn.History[0].Result, `"Spent":6`) {
+			t.Fatal("missing spent")
+		}
+		if calls == 2 {
+			return response(200, delta(`{"Query":{"Kind":"policies","Category":"交際費","Start":"2032-03-15","End":"2032-03-15"}}`)+done)
+		}
+		if calls != 3 || !strings.Contains(turn.History[1].Result, `"ID":"s"`) {
+			t.Fatal(calls)
+		}
+		return response(200, delta(`{"PeriodPreview":{"Version":"v","BudgetID":"f","Unit":"remaining","Yen":32,"OffsetBudgetID":"s"}}`)+done)
+	})
+	h := c.Wrap(consult.App(func(_ *http.Request, write bool) (*consult.Book, error) {
+		if write {
+			t.Fatal("unexpected write")
+		}
+		return book, nil
+	}, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"食費の残り32円を守って交際費で調整して"}`)
+	var r consult.Reply
+	if w.Code != 200 || calls != 3 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Disclosure == nil || r.Disclosure.Route != "chatgpt" || r.Disclosure.Results != 2 || len(r.Sources) != 3 || len(r.Proposals) != 1 || !strings.Contains(r.Text, "期間総額は38円") || book.Snapshot().Version != "v" {
+		t.Fatal(w.Code, calls, r.Text, r.Disclosure)
+	}
+	d := r.Proposals[0].Result.Differences
+	if len(d) != 2 || d[0].After != 38 || d[1].After != 8 {
+		t.Fatal(d)
+	}
+}

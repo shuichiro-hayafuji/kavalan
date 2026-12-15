@@ -49,6 +49,7 @@ type step struct {
 	ReviseCard          *CardRevision
 	CardPreview         *CardPreview
 	DailyPreview        *DailyPreview
+	PeriodPreview       *PeriodPreview
 	Room                *RoomRequest
 	Funding             *FundingRequest
 	Shopping            *Shopping
@@ -64,6 +65,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	periodUnit    *budgetUnit
 	Disclosure    *ChatDisclosure `json:",omitempty"`
 	increaseDays  *increaseDates
 	holdWait      *holdSelection
@@ -146,6 +148,9 @@ func parseStep(raw string) (step, error) {
 		n++
 	}
 	if op.CardPreview != nil {
+		n++
+	}
+	if op.PeriodPreview != nil {
 		n++
 	}
 	if op.DailyPreview != nil {
@@ -417,6 +422,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			reply.Proposals = append(reply.Proposals, proposal)
 			reply.Sources = append(reply.Sources, newBudgetSource(proposal))
 			result = proposal.Result
+		} else if action.PeriodPreview != nil {
+			return s.periodPreview(*action.PeriodPreview, turn, reply)
 		} else if action.DailyPreview != nil {
 			proposal, err := s.dailyPreview(*action.DailyPreview)
 			if err != nil {

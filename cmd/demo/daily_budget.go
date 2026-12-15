@@ -18,7 +18,11 @@ var dailyMarker = regexp.MustCompile(`(?:^|[^0-9])1日(?:あたり)?|毎日|日�
 
 var offsetQuestion = regexp.MustCompile(`^(?:` + dateToken + `からの?)?(食費)(?:を|は)(?:1日(?:あたり)?|毎日|日額) *` + dailyAmount + `円(?:にして|で|のまま)、?交際費(?:で|を)調整(?:して|したら|すると)?(?:、?副業はいくら必要)?[？?。]?$`)
 
+var periodMarker = regexp.MustCompile(`^(?:` + dateToken + `からの?)?(?:食費|交際費|日用品)(?:の予算)?(?:を|は|の)(?:残り予算|残り|残額|期間総額|予算総額|総額)(?:を|は|で)? *[-+0-9,]`)
+var periodQuestion = regexp.MustCompile(`^(?:` + dateToken + `からの?)?(食費|交際費|日用品)(?:の予算)?(?:を|は|の)(残り予算|残り|残額|期間総額|予算総額|総額)(?:を|は|で)? *` + dailyAmount + `円(?:にして|にしたい|にしたら|なら|で試算して|で)?(?:、?(?:足りなければ|不足分は)?(交際費)(?:で|を)調整(?:して|したら)?)?(?:、?副業(?:は|で)いくら必要)?[？?。]?$`)
+
 type dailyTarget struct {
+	unit                        string
 	category, start, amount, id string
 	offset                      bool
 	offsetID                    string
@@ -26,6 +30,17 @@ type dailyTarget struct {
 
 func dailyInput(t consult.Turn) (dailyTarget, bool) {
 	q := strings.TrimSpace(t.Question)
+	if p := periodQuestion.FindStringSubmatch(q); p != nil {
+		start := t.Start
+		if p[1] != "" {
+			start = consultationDate(t, p[1])
+		}
+		unit := "total"
+		if strings.HasPrefix(p[3], "残") {
+			unit = "remaining"
+		}
+		return dailyTarget{category: p[2], start: start, amount: p[4], unit: unit, offset: p[5] != ""}, true
+	}
 	m := offsetQuestion.FindStringSubmatch(q)
 	offset := m != nil
 	if !offset {
@@ -57,6 +72,9 @@ func dailyBudgetStep(t consult.Turn, target dailyTarget) (string, error) {
 	answer := func(msg string) (string, error) { return operation("Answer", msg) }
 	n, e := strconv.ParseInt(strings.ReplaceAll(target.amount, ",", ""), 10, 64)
 	if e != nil || n > 9999999 || target.start == "" {
+		if target.unit != "" {
+			return answer("対象期間と金額を確認してください。")
+		}
 		return answer("対象期間と1日分の金額を確認してください。")
 	}
 	step := 1
@@ -98,6 +116,9 @@ func dailyBudgetStep(t consult.Turn, target dailyTarget) (string, error) {
 				return answer("食費と同じ期間で、予測期間内に支払う一括の交際費を指定してください。")
 			}
 			req.OffsetBudgetID = o.ID
+		}
+		if target.unit != "" {
+			return operation("PeriodPreview", consult.PeriodPreview{Version: t.Version, BudgetID: b.ID, OffsetBudgetID: req.OffsetBudgetID, Yen: &n, Unit: target.unit})
 		}
 		return operation("DailyPreview", req)
 	}
