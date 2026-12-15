@@ -1560,6 +1560,20 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-09-14　16,000円"].exists)
   }
 
+  @MainActor func testRemovedIncomeImpact() throws {
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["入出金を入力"], in: app)
+    reach(app.buttons["4月15日の給与は4月16日に82000円入金で確定"], in: app)
+    reach(app.buttons["候補を作る"], in: app)
+    reach(app.buttons["includeFact"].firstMatch, in: app)
+    reach(app.buttons["未確認"], in: app)
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["登録額の差 +1,000円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["この予定を外した場合の残高の増減 -81,000円"].exists)
+    XCTAssertTrue(app.staticTexts["計算対象外 ・ 確認待ち"].exists)
+  }
+
   @MainActor func testConfirmEstimate() throws {
     let app = XCUIApplication()
     app.launch()

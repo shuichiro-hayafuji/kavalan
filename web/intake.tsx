@@ -37,6 +37,8 @@ type Row = {
   BeforeEvidence?: Candidate["Evidence"];
   AmountDelta?: number;
   NewlyCounted?: number;
+  RemovalImpact?: number;
+  RemovalReason?: string;
   RecurringIncome?: { Yen: number; Delta: number; Linked: boolean; Included: boolean }[];
   Matches: string[] | null;
 };
@@ -845,7 +847,7 @@ export function Intake({
                 ...(review.MatchedDebits ?? []),
               ]}
             />
-            {review.Rows.map(({ Candidate: c, Before: b, AmountDelta, NewlyCounted, RecurringIncome }) => (
+            {review.Rows.map(({ Candidate: c, Before: b, AmountDelta, NewlyCounted, RemovalImpact, RemovalReason, RecurringIncome }) => (
               <p key={c.Fact.ID}>
                 <b>{c.Fact.Category}</b>
                 <br />
@@ -877,10 +879,18 @@ export function Intake({
                     <strong>残高に新たに含める額 {NewlyCounted > 0 ? "+" : ""}{yen(NewlyCounted)}</strong>
                   </>
                 )}
+                {RemovalImpact !== undefined && (
+                  <>
+                    <br />
+                    <strong>この予定を外した場合の残高の増減 {RemovalImpact > 0 ? "+" : ""}{yen(RemovalImpact)}</strong>
+                    <br />
+                    計算対象外 ・ {RemovalReason}
+                  </>
+                )}
                 {c.BasisChoice === "pending" && !c.Evidence.Included && (
                   <small>（これから反映）</small>
                 )}
-                {excluded(c, start, end) && (
+                {!RemovalReason && excluded(c, start, end) && (
                   <small>（{excluded(c, start, end)}）</small>
                 )}
               </p>
@@ -896,12 +906,11 @@ export function Intake({
               <tbody>
                 {Array.from(
                   new Set([
-                    ...(batch.Manual
-                      ? review.Rows.flatMap((r) => [
-                          r.Before?.Date,
-                          r.Candidate.Fact.Date,
-                        ])
-                      : []),
+                    ...review.Rows.flatMap((r) =>
+                      batch.Manual || r.RemovalImpact !== undefined || r.NewlyCounted !== undefined
+                        ? [r.Before?.Date, r.Candidate.Fact.Date]
+                        : [],
+                    ),
                     ...(review.MatchedDebits ?? []).map((p) => p.CSV.Date),
                     ...(review.MatchedIncome ?? []).flatMap((p) => [
                       p.Scheduled.Date,

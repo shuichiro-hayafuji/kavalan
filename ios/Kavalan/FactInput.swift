@@ -43,7 +43,8 @@ enum FactInput {
       let action = before.Date.isEmpty ? "日付未定の予定に補う　" : "金額未定の予定に補う　"
       return action + before.label + (source.isEmpty ? "" : " ・ " + source)
     }
-    let AmountDelta, NewlyCounted: Int?
+    let AmountDelta, NewlyCounted, RemovalImpact: Int?
+    let RemovalReason: String?
     let Candidate: Candidate
     let Matches: [String]?
   }

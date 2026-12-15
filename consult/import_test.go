@@ -170,3 +170,48 @@ func TestImportUnknownToConfirmed(t *testing.T) {
 		t.Fatal(n, u)
 	}
 }
+
+func TestCountingTransitions(t *testing.T) {
+	for _, tc := range []struct {
+		name, date, confidence, reason string
+		old                            int64
+		amount                         *int64
+	}{
+		{"income", "2032-02-14", "unknown", "確認待ち", 80, yen(82)},
+		{"expense", "", "unknown", "日付未確認", -60, yen(-60)},
+		{"missing", "2032-02-13", "unknown", "金額未確認", -60, nil},
+		{"later", "2032-02-17", "estimated", "期間外", -60, yen(-75)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := fixture()
+			s.Facts[0].Yen = yen(tc.old)
+			b, e := NewBook(s)
+			if e != nil {
+				t.Fatal(e)
+			}
+			c := Candidate{Fact: Fact{"a", "rent", tc.date, tc.amount, tc.confidence}, Evidence: Evidence{Source: "試験"}, Select: true}
+			in := Intake{Version: s.Version, Rows: []Candidate{c}}
+			r, e := b.ReviewFacts(in)
+			if e != nil || r.ID == "" || len(r.Rows) != 1 {
+				t.Fatal(e, r.Rows)
+			}
+			row := r.Rows[0]
+			if row.RemovalReason != tc.reason || row.RemovalImpact == nil || *row.RemovalImpact != -tc.old || row.NewlyCounted != nil || r.After.Forecast.Days[3].Closing-r.Before.Forecast.Days[3].Closing != -tc.old {
+				t.Fatal(row)
+			}
+			if _, e = b.Import(ConfirmImport{r.ID, s.Version, "remove"}); e != nil {
+				t.Fatal(e)
+			}
+			in.Version = b.Snapshot().Version
+			in.Rows[0].Fact = s.Facts[0]
+			rev, e := b.ReviewFacts(in)
+			if e != nil || rev.ID == "" || len(rev.Rows) != 1 || rev.Rows[0].RemovalImpact != nil || rev.Rows[0].NewlyCounted == nil || *rev.Rows[0].NewlyCounted != tc.old || rev.After.Forecast.Days[3].Closing != r.Before.Forecast.Days[3].Closing {
+				t.Fatal(e, rev.Rows)
+			}
+		})
+	}
+	r, e := testBook(t).ReviewFacts(batch())
+	if e != nil || r.Rows[0].RemovalImpact == nil || *r.Rows[0].RemovalImpact != 60 || r.Rows[0].RemovalReason != "基準残高に反映済み" || r.After.Forecast.Days[3].Closing-r.Before.Forecast.Days[3].Closing == 60 {
+		t.Fatal(e, r.Rows)
+	}
+}

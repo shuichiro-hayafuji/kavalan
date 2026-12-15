@@ -39,6 +39,8 @@ type Intake struct {
 	Rows         []Candidate
 }
 type RowReview struct {
+	RemovalImpact   *int64                 `json:",omitempty"`
+	RemovalReason   string                 `json:",omitempty"`
 	NewlyCounted    *int64                 `json:",omitempty"`
 	RecurringIncome []RecurringIncomeMatch `json:",omitempty"`
 	AmountDelta     *int64                 `json:",omitempty"`
@@ -323,12 +325,22 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		return Review{}, Snapshot{}, 0, ErrCandidate
 	}
 	rev.After = result.Current
-	// 登録額が同じでも、未確認から計算対象に変わると残高には全額が効く。
+	// 一件の計上有無による増減を示す。残高の更新や他の行の変更は含めない。
 	for i := range rev.Rows {
 		r := &rev.Rows[i]
+		if !r.Candidate.Select || r.Status != "updated" || r.Before == nil {
+			continue
+		}
 		f := r.Candidate.Fact
-		if r.Candidate.Select && r.Status == "updated" && r.Before != nil && r.Before.Confidence == "unknown" && f.Confidence != "unknown" && f.Yen != nil && rev.After.Forecast.Excluded["fact/"+f.ID] == "" {
+		id := "fact/" + f.ID
+		before, after := rev.Before.Forecast.Excluded[id], rev.After.Forecast.Excluded[id]
+		switch {
+		case before != "" && after == "" && f.Yen != nil:
 			r.NewlyCounted = f.Yen
+		case before == "" && after != "" && r.Before.Yen != nil:
+			impact := -*r.Before.Yen
+			r.RemovalImpact = &impact
+			r.RemovalReason = after
 		}
 	}
 	return rev, out, count, nil

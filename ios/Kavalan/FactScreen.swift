@@ -733,8 +733,13 @@ struct Impact: View {
           if let amount = row.NewlyCounted {
             Text("残高に新たに含める額 " + (amount > 0 ? "+" : "") + yen(amount)).bold()
           }
+          if let impact = row.RemovalImpact {
+            Text("この予定を外した場合の残高の増減 " + (impact > 0 ? "+" : "") + yen(impact)).bold()
+          }
           Text("根拠　" + row.Candidate.Evidence.Source).font(.footnote)
-          if row.Candidate.Evidence.Included {
+          if let reason = row.RemovalReason {
+            Text("計算対象外 ・ " + reason)
+          } else if row.Candidate.Evidence.Included {
             Text("基準残高に反映済み")
           } else if row.Candidate.Fact.Confidence == "unknown" {
             Text("未確認 ・ 残高に含めません")

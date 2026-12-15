@@ -56,6 +56,15 @@ import Foundation
     } catch is API.Issue {}
     let same = try await Cash.load()
     precondition(same.Version == first.Version)
+    var pendingDebit = rows[0]
+    pendingDebit.value.Fact.Confidence = "unknown"
+    let removal = try await FactInput.review(batch.Version, [pendingDebit])
+    let previous = removal.Rows!.first!.Before!
+    precondition(removal.Rows?.first?.RemovalImpact == -previous.Yen!)
+    precondition(removal.Rows?.first?.RemovalReason == "確認待ち")
+    precondition(removal.Rows?.first?.NewlyCounted == nil)
+    precondition(removal.dates == ["2032-03-27", "2032-04-10"])
+    try await FactInput.discard(removal)
     rows[2].value.Select = true
     rows[2].amount = "2100"
     rows[2].value.Fact.Confidence = "confirmed"
