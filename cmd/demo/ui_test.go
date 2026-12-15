@@ -43,6 +43,17 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 	}
 	t.Cleanup(func() { listener.Close() })
 	book := uiBook(t, name)
+	if name == "testServiceName" {
+		t.Cleanup(func() {
+			state := book.Snapshot()
+			for _, f := range state.Facts {
+				if f.Category == "Studio 365" && f.Date == "2032-04-03" && f.Yen != nil && *f.Yen == -900 && len(state.Facts) == len(sample().Facts)+1 {
+					return
+				}
+			}
+			t.Error("サービス名、日付、支払額または件数が一致しません")
+		})
+	}
 	if name == "testPendingAmountChoice" {
 		t.Cleanup(func() {
 			state := book.Snapshot()

@@ -66,13 +66,31 @@ func anchored(line string, f *fields, window consult.ForecastWindow) (consult.Fa
 	if f == nil || strings.TrimSpace(f.Category) == "" || utf8.RuneCountInString(f.Category) > 48 || !strings.Contains(line, f.Category) || f.Action != "add" && f.Action != "update" {
 		return v, bad
 	}
+	dateLine := line
+	if serviceLetter.MatchString(line) {
+		if m, ok := serviceParts(line); ok {
+			if splitPayDigit.MatchString(narrow(m[5])) {
+				return v, errServiceBoundary
+			}
+			if parsed, e := parseService(line, window); e == nil {
+				if f.Category != parsed.Category || parsed.Update != (f.Action == "update") {
+					return v, errServiceBoundary
+				}
+				dateLine = strings.Replace(line, m[2], "", 1)
+			} else if f.Category != m[2] && strings.HasPrefix(m[2], f.Category) && serviceTail.MatchString(strings.TrimPrefix(m[2], f.Category)) {
+				return v, errServiceBoundary
+			}
+		} else if serviceAmount.MatchString(line) || splitPayDigit.MatchString(narrow(line)) {
+			return v, errServiceBoundary
+		}
+	}
 	v.Category = f.Category
 	v.Update = f.Action == "update"
 	if relativeYear.MatchString(line) {
 		return v, errSpecifyYear
 	}
-	dates := calendar.FindAllString(line, -1)
-	if incompleteDate.MatchString(narrow(calendar.ReplaceAllString(line, ""))) {
+	dates := calendar.FindAllString(dateLine, -1)
+	if incompleteDate.MatchString(narrow(calendar.ReplaceAllString(dateLine, ""))) {
 		return v, errSpecifyYear
 	}
 	var quoted []string
@@ -222,7 +240,7 @@ func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
 				options, e = checkedSuggestions(s, v)
 				g.Choices, g.Recurring = options.Rows, options.Recurring
 			}
-			if errors.Is(e, consult.ErrFollowingMonth) || errors.Is(e, errNetPay) || errors.Is(e, errSpecifyYear) || errors.Is(e, errInvalidDate) {
+			if errors.Is(e, errServiceBoundary) || errors.Is(e, consult.ErrFollowingMonth) || errors.Is(e, errNetPay) || errors.Is(e, errSpecifyYear) || errors.Is(e, errInvalidDate) {
 				g.Problem = e.Error()
 			} else if len(g.Choices) == 0 {
 				g.Problem = "予定を特定できません。費目・日付・入出金の向きを確認してください。"

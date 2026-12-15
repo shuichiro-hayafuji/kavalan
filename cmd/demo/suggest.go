@@ -38,6 +38,13 @@ func parse(text string, window consult.ForecastWindow) (consult.FactIntent, erro
 	if consult.HasPayLabel(text) {
 		return parseNetIncome(text, window)
 	}
+	if serviceLetter.MatchString(text) {
+		return parseService(text, window)
+	}
+	return parseJapanese(text, window)
+}
+
+func parseJapanese(text string, window consult.ForecastWindow) (consult.FactIntent, error) {
 	text = narrow(strings.Join(strings.Fields(text), ""))
 	var intent consult.FactIntent
 	if relativeYear.MatchString(text) {

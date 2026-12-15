@@ -1405,6 +1405,22 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(open.waitForExistence(timeout: 8))
   }
 
+  @MainActor func testServiceName() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["入出金を入力", "4月3日にStudio 365を900円支払い", "候補を作る"] {
+      reach(app.buttons[label], in: app)
+    }
+    reach(app.buttons["includeFact"].firstMatch, in: app)
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Studio 365")).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    XCTAssertTrue(row.label.contains("900円"))
+    reach(app.buttons["家計に反映"], in: app)
+    XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testFactSave() throws {
     let app = XCUIApplication()
     app.launch()

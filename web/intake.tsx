@@ -591,6 +591,7 @@ export function Intake({
                 "固定費を翌月10日に変更",
                 "4月15日の給与は4月16日に82000円入金で確定",
                 "4月15日の給与は額面10万円、手取り82000円",
+                "4月3日にStudio 365を900円支払い",
               ].map((q) => (
                 <button key={q} disabled={busy} onClick={() => suggest(q)}>
                   {q}
