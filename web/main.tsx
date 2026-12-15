@@ -805,7 +805,7 @@ function App() {
               <FundingCard
                 key={j}
                 data={r}
-                changeAvailability={
+                sendTrial={
                   i === messages.length - 1 &&
                   r.BudgetPreview &&
                   !busy &&
@@ -813,7 +813,7 @@ function App() {
                   plan.ready &&
                   !error &&
                   !input
-                    ? (day) => send("副業の最短入金日は" + day)
+                    ? (message) => send(message)
                     : undefined
                 }
                 allowCheck={

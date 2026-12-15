@@ -3,6 +3,7 @@ package consult
 // CardPreview は同じ質問で計算済みの一案に限り、今期の一費目を振り替える。
 // 予算上限、計算結果、採用操作はモデルから受け取らない。
 type CardPreview struct {
+	TrialNet                                  *int64 `json:",omitempty"`
 	Version, BudgetID, Payment, AvailableFrom string
 	Amount, Fee                               int64
 	ExcludeEstimatedIncome                    bool
@@ -24,13 +25,16 @@ func (s Snapshot) previewCardStep(reply Reply, q CardPreview, month string, keep
 	if category == "" {
 		return Reply{}, ErrChange
 	}
-	opts := fundingSelection{keepFood: keepFood, exclude: q.ExcludeEstimatedIncome, available: q.AvailableFrom, shift: &cardShift{month: month, category: category, payment: q.Payment, amount: q.Amount, fee: q.Fee}}
+	if q.TrialNet != nil && (*q.TrialNet < 1 || *q.TrialNet > 999999999) {
+		return Reply{}, ErrChange
+	}
+	opts := fundingSelection{trial: q.TrialNet, keepFood: keepFood, exclude: q.ExcludeEstimatedIncome, available: q.AvailableFrom, shift: &cardShift{month: month, category: category, payment: q.Payment, amount: q.Amount, fee: q.Fee}}
 	reply.Sources = nil
 	if q.Payment != "" && s.availableDay(q.Payment) != q.Payment {
 		opts.shift.payment = ""
 	}
 
-	if q.AvailableFrom != "" && s.availableDay(q.AvailableFrom) != q.AvailableFrom {
+	if (q.TrialNet != nil && q.AvailableFrom == "") || q.AvailableFrom != "" && s.availableDay(q.AvailableFrom) != q.AvailableFrom {
 		opts.waitingDate = true
 		opts.available = ""
 		reply.pendingFunding = &opts

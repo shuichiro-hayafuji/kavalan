@@ -47,7 +47,7 @@ func (s Snapshot) shiftPreview(p Proposal, f *FundingResult, shift *cardShift) s
 		return msg
 	}
 	move := Deferral{BudgetID: target.ID, Payment: shift.payment, Amount: shift.amount, Fee: shift.fee}
-	result, err := trial.Funding(FundingRequest{Version: s.Version, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome, Moves: []Deferral{move}})
+	result, err := trial.funding(FundingRequest{TrialNet: f.TrialNet, Version: s.Version, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome, Moves: []Deferral{move}}, f.DistinctTrial)
 	if err != nil {
 		return "変更案の未使用額の範囲で金額を指定し、元の支払日（日割りは期間末）より後、見通しの最終日までの引落日を年月日で入力してください。"
 	}

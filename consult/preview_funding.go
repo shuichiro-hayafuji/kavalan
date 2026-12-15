@@ -11,7 +11,12 @@ import (
 // 相談ごとの直前の差分だけを再計算する。回答文の数字は参照しない。
 var previewFundingQuestion = regexp.MustCompile(`^(食費(?:を維持して|は維持して|はそのままで|を変えずに|を維持したまま)[、 ]*)?(この案|その案|変更案|この予算案|直前の案|([0-9]+)案目)?(?:だと|なら|では|で|の場合は?)?[、 ]*(見込み入金を(?:すべて)?除くと|確定入金だけなら)?(?:副業(?:の手取り)?(?:は|が)?(?:いつまでにいくら|いつまでに|いつから|いつ|いくら|どれくらい)必要(?:ですか)?|必要な手取りと入金期限(?:は|を教えて)?|副業の入金期限は)$`)
 
+var netOnDay = regexp.MustCompile(`^(この案|その案|変更案|[0-9]+案目)?(?:で|なら)?[、 ]*(?:副業の)?(?:入金日は?)?(` + availabilityDate + `)(?:に|、| )副業(?:の)?手取り(?:が|は|を)?(` + cardYen + `)円(?:が入ると|なら|で試算|の場合|を追加)?$`)
+var netOnly = regexp.MustCompile(`^副業(?:の)?手取り(?:が|は|を)?(` + cardYen + `)円` + cardSuffix)
+
 type fundingSelection struct {
+	trial                   *int64
+	held, distinct          bool
 	choiceKind, choiceValue string
 	keepFood, exclude       bool
 	available               string
@@ -25,6 +30,26 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 	raw := strings.TrimRight(strings.TrimSpace(narrowNumbers(question)), "？?。")
 	raw, kind, value := pending.revisionInput(raw)
 	var requested string
+	var net *int64
+	clearTrial, confirmTrial := false, false
+	if m := netOnDay.FindStringSubmatch(raw); m != nil {
+		n := cardAmount(m[3])
+		net = &n
+		requested = m[2]
+		raw = m[1] + "で副業はいくら必要"
+	} else if pending != nil {
+		if m := netOnly.FindStringSubmatch(raw); m != nil {
+			n := cardAmount(m[1])
+			net = &n
+			raw = "副業はいくら必要"
+		} else if pending.trial != nil && (raw == "仮の副業入金を解除" || raw == "副業入金なしで再計算") {
+			clearTrial = true
+			raw = "副業はいくら必要"
+		} else if pending.held && raw == "別の収入として再試算" {
+			confirmTrial = true
+			raw = "副業はいくら必要"
+		}
+	}
 	var shift *cardShift
 	clearShift := pending != nil && pending.shift != nil && (raw == "カード払いをやめると" || raw == "カード払いを解除")
 	if clearShift {
@@ -44,6 +69,7 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 	if pending != nil && (raw == "見込み入金を含めると" || raw == "見込み入金を含めて再計算" || raw == "見込み入金を除くと") {
 		updated := *pending
 		updated.exclude = strings.Contains(raw, "除く")
+		updated.distinct = false
 		pending = &updated
 		if updated.available != "" {
 			requested = updated.available
@@ -78,6 +104,8 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 	r := Reply{Version: s.Version, LocalPreview: true, Sources: []Source{}}
 	opts := fundingSelection{keepFood: m[1] != "", exclude: m[4] != ""}
 	if pending != nil {
+		opts.trial = pending.trial
+		opts.distinct = pending.distinct || confirmTrial
 		opts.keepFood = opts.keepFood || pending.keepFood
 		opts.exclude = opts.exclude || pending.exclude
 		opts.available = pending.available
@@ -92,6 +120,23 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 	if requested != "" {
 		opts.available = s.availableDay(requested)
 		opts.waitingDate = opts.available == ""
+	}
+	if len(item.Alternatives) == 0 && net != nil {
+		return Reply{}, false, nil
+	}
+	if clearTrial {
+		opts.trial = nil
+		opts.distinct = false
+	}
+	if net != nil {
+		opts.trial = net
+		opts.distinct = false
+		if opts.available == "" {
+			opts.waitingDate = true
+		}
+	}
+	if requested != "" || (pending != nil && opts.exclude != pending.exclude) {
+		opts.distinct = false
 	}
 	if len(item.Alternatives) == 0 {
 		if (opts.available != "" || opts.waitingDate) && m[2] == "" {
@@ -144,6 +189,11 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 		}
 		r.Proposals = append(r.Proposals, proposal)
 	}
+	if net != nil && *net <= 0 {
+		r.Text = "副業の手取りは1円以上で指定してください。"
+		r.pendingFunding = pending
+		return r, true, nil
+	}
 	if kind != "" {
 		opts.choiceKind, opts.choiceValue = kind, value
 		r.pendingFunding = &opts
@@ -189,19 +239,31 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 	f := FundingResult{AvailableFrom: opts.available, Version: s.Version, BudgetPreview: true, ExcludeEstimatedIncome: opts.exclude}
 	a, b := c.Current, c.Proposed
 	condition := fmt.Sprintf("見込み入金%d件を含む", c.Impact.EstimatedIncomes)
-	if f.ExcludeEstimatedIncome {
+	if f.ExcludeEstimatedIncome || opts.trial != nil {
 		base, e := s.base()
 		if e != nil {
 			return Reply{}, true, e
 		}
-		f.ExcludedCount = omitEstimatedIncome(base, s.estimatedIncome(s.since(), s.End, ""))
+		if f.ExcludeEstimatedIncome {
+			f.ExcludedCount = omitEstimatedIncome(base, s.estimatedIncome(s.since(), s.End, ""))
+			condition = fmt.Sprintf("両案から見込み入金%d件を除いた", f.ExcludedCount)
+		}
+		if opts.trial != nil {
+			if *opts.trial <= 0 || *opts.trial > 999999999 || s.availableDay(opts.available) != opts.available || opts.available == "" {
+				return Reply{}, true, ErrChange
+			}
+			base, e = s.applyTrial(base, FundingRequest{AvailableFrom: opts.available, TrialNet: opts.trial}, opts.distinct, &f)
+			if e != nil {
+				return Reply{}, true, e
+			}
+			opts.held = f.HeldTrial != nil
+		}
 		if a, e = s.scenario(base, nil, nil); e != nil {
 			return Reply{}, true, e
 		}
 		if b, e = s.scenario(base, p.Input.Changes, nil); e != nil {
 			return Reply{}, true, e
 		}
-		condition = fmt.Sprintf("両案から見込み入金%d件を除いた", f.ExcludedCount)
 	}
 	f.Current = summarizeFunding(a.Forecast, opts.available)
 	f.Proposed = summarizeFunding(b.Forecast, opts.available)
@@ -224,6 +286,12 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 		if opts.available != "" {
 			r.Text += fmt.Sprintf("最短入金日前の不足は%d円から%d円になります。", f.Current.BeforeAvailable, f.Proposed.BeforeAvailable)
 		}
+	}
+	if f.HeldTrial != nil {
+		r.Text = fmt.Sprintf("%sの副業手取り%d円は同日同額の入金と重なるため、両案とも加算を保留しました。", opts.available, *f.HeldTrial) + r.Text
+	} else if f.TrialNet != nil {
+		r.Text = fmt.Sprintf("%sに副業手取り%d円を一度受け取ると仮定した両案の比較です。", opts.available, *f.TrialNet) + r.Text
+		r.Sources = append(r.Sources, source("仮の副業入金", opts.available, fmt.Sprintf("両案の必要手取りの比較だけに%d円を加算。予算案の残高と登録内容には含めません。", *f.TrialNet)))
 	}
 	if opts.available != "" {
 		r.Text += "変更案の内訳です。" + availabilitySummary(f.Proposed, opts.available)

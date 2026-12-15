@@ -243,20 +243,9 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 		debit := -(m.Amount + m.Fee)
 		base = append(base, forecast.Event{ID: "hypothesis/" + b.ID, Date: m.Payment, Yen: &debit, Budget: true})
 	}
-	// 実際の入金を選ぶ処理が終わってから、仮の手取りを一度だけ加える。
-	if q.TrialNet != nil {
-		net := *q.TrialNet
-		overlap := s.overlapsTrial(base, q.AvailableFrom, net)
-		if distinct && !overlap {
-			return FundingResult{}, ErrChange
-		}
-		if overlap && !distinct {
-			result.HeldTrial = &net
-		} else {
-			result.DistinctTrial = distinct
-			result.TrialNet = &net
-			base = append(base, forecast.Event{ID: "trial/net", Date: q.AvailableFrom, Yen: &net})
-		}
+	base, e = s.applyTrial(base, q, distinct, &result)
+	if e != nil {
+		return FundingResult{}, e
 	}
 	after, e := s.scenario(base, changes, nil)
 	if e != nil {
@@ -267,4 +256,23 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	result.Current = summarizeFunding(before.Forecast, q.AvailableFrom)
 	result.Proposed = summarizeFunding(after.Forecast, q.AvailableFrom)
 	return result, nil
+}
+
+func (s Snapshot) applyTrial(base []forecast.Event, q FundingRequest, distinct bool, result *FundingResult) ([]forecast.Event, error) {
+	// 実際の入金を選ぶ処理が終わってから、仮の手取りを一度だけ加える。
+	if q.TrialNet != nil {
+		net := *q.TrialNet
+		overlap := s.overlapsTrial(base, q.AvailableFrom, net)
+		if distinct && !overlap {
+			return nil, ErrChange
+		}
+		if overlap && !distinct {
+			result.HeldTrial = &net
+		} else {
+			result.DistinctTrial = distinct
+			result.TrialNet = &net
+			base = append(base, forecast.Event{ID: "trial/net", Date: q.AvailableFrom, Yen: &net})
+		}
+	}
+	return base, nil
 }

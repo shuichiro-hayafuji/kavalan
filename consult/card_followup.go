@@ -4,6 +4,7 @@ import "encoding/json"
 
 // CardRevision は明示された条件だけを変更する。0円の手数料と見込み入金の再算入も区別する。
 type CardRevision struct {
+	TrialNet               *int64 `json:",omitempty"`
 	Version                string
 	Amount, Fee            *int64  `json:",omitempty"`
 	Payment, AvailableFrom *string `json:",omitempty"`
@@ -28,7 +29,7 @@ func (r Reply) cardHistory() *cardHistory {
 	}
 	m := f.Moves[0]
 	return &cardHistory{
-		CardPreview: CardPreview{Version: r.Version, BudgetID: m.BudgetID, Amount: m.Amount, Fee: m.Fee, Payment: m.Payment, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome},
+		CardPreview: CardPreview{TrialNet: p.trial, Version: r.Version, BudgetID: m.BudgetID, Amount: m.Amount, Fee: m.Fee, Payment: m.Payment, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome},
 		Category:    p.shift.category, Month: p.shift.month, KeepFood: p.keepFood,
 	}
 }
@@ -70,6 +71,12 @@ func (s Snapshot) reviseCardStep(reply Reply, previous []string, current *Reply,
 		return Reply{}, err
 	}
 	reply.Proposals = []Proposal{p}
+	if q.TrialNet != nil {
+		c.TrialNet = q.TrialNet
+		if *q.TrialNet == 0 {
+			c.TrialNet = nil
+		}
+	}
 	if q.Amount != nil {
 		c.Amount = *q.Amount
 	}

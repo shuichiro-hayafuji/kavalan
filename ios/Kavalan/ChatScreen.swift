@@ -191,12 +191,12 @@ struct ChatScreen: View {
         let result = distinct[key] ?? plans[i]
         let shifted = result.BudgetPreview == true && !(result.Moves ?? []).isEmpty
         let after = shifted ? "変更案・カード振替後" : "変更案"
-        if current && cash?.Version == result.Version {
+        if result.BudgetPreview != true && current && cash?.Version == result.Version {
           TrialCheck(plan: result) { distinct[key] = $0 }.disabled(!enabled)
         }
         if result.BudgetPreview == true && current {
-          FundingDatePicker(result: result) { day in
-            Task { await send("副業の最短入金日は" + day) }
+          FundingDatePicker(result: result) { message in
+            Task { await send(message) }
           }.disabled(!enabled || !question.isEmpty)
         }
         if !result.AvailableFrom.isEmpty && result.TrialNet == nil && result.HeldTrial == nil {
@@ -658,6 +658,7 @@ private struct FundingDatePicker: View {
   let result: FundingPreview
   let apply: (String) -> Void
   @State private var chosen: Date?
+  @State private var net = ""
   var body: some View {
     if let start = TransferDraft.date(result.Current.Periods.first?.Start ?? ""),
       let end = TransferDraft.date(result.Current.Periods.last?.End ?? ""), start <= end
@@ -668,7 +669,16 @@ private struct FundingDatePicker: View {
         DatePicker(
           "副業の最短入金日", selection: Binding(get: { chosen ?? fallback }, set: { chosen = $0 }),
           in: start...end, displayedComponents: .date)
-        Button("この日で比較") { apply(day) }.buttonStyle(.bordered).disabled(day == result.AvailableFrom)
+        Button("この日で比較") { apply("副業の最短入金日は" + day) }.buttonStyle(.bordered).disabled(day == result.AvailableFrom)
+        TextField("仮の副業手取り（円・1回分）", text: $net).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+        Button("この日に入金して比較") { apply(day + "に副業手取り" + net + "円") }
+          .buttonStyle(.bordered).disabled(net.range(of: "^[1-9][0-9]{0,8}$", options: .regularExpression) == nil)
+        if result.HeldTrial != nil {
+          Button("別の収入として再試算") { apply("別の収入として再試算") }.buttonStyle(.bordered)
+        }
+        if result.TrialNet != nil || result.HeldTrial != nil {
+          Button("仮の副業入金を解除") { apply("仮の副業入金を解除") }.buttonStyle(.bordered)
+        }
         Text("当日の支払いに間に合うと仮定します。入金は登録しません。").font(.caption)
       }
     }
