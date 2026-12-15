@@ -82,6 +82,7 @@ func firstFundingIncrease(current, proposed FundingPlan) *FundingIncrease {
 }
 
 type FundingResult struct {
+	Through                         string            `json:",omitempty"`
 	MoveCategories                  map[string]string `json:",omitempty"`
 	CardRelief                      []ReliefWindow    `json:",omitempty"`
 	FirstIncrease                   *FundingIncrease  `json:",omitempty"`

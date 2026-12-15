@@ -161,5 +161,6 @@ func (s Snapshot) increaseQuestion(raw string, c recurringContext) (Reply, bool,
 	} else {
 		r.DraftChoices = []string{"次に増額する支出は？"}
 	}
+	r.offerIncreaseFunding(result.Increases)
 	return r, true, nil
 }

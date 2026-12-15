@@ -326,6 +326,7 @@ struct ChatScreen: View {
         if let change = result.FirstIncrease {
           Text(change.summary(shifted ? "カード振替前" : "現行")).bold()
         }
+        if let through = result.Through { Text(through + " の引落までの資金繰り").bold() }
         FundingExclusions(result: result)
         funding(result.Current, shifted ? "変更案・カード振替前" : "現在の予算")
         if result.BudgetPreview == true || result.TrialNet != nil || result.cardSummary != nil

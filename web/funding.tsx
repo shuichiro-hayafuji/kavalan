@@ -45,6 +45,7 @@ const scopeKey = (charge: Risk["Charges"][number]) =>
   JSON.stringify([charge.Card, charge.Payment.slice(0, 7)]);
 
 export type Funding = UnknownBreakdown & {
+  Through?: string;
   DelayIncome?: TrialIncome;
   TrialIncome?: TrialIncome;
   CardRelief?: { Start: string; Ends: string; Initial: number; Peak: number; PeakDate: string }[];
@@ -357,7 +358,7 @@ export function FundingCard({
               </tr>
             )}
             <tr>
-              <th>全期間の累計</th>
+              <th>{data.Through ? calendarDate(data.Through) + "までの累計" : "全期間の累計"}</th>
               <td>{yen(a.Total)}</td>
               {compare && <td>{yen(b.Total)}</td>}
             </tr>

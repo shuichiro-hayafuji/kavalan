@@ -67,6 +67,18 @@ func (s Snapshot) checkChatBudgets(r *Reply) {
 		return
 	}
 	current := s.budgetGaps()
+	if len(r.Funding) == 1 && r.Funding[0].Through != "" {
+		// 引落日の後から予算が始まる費目も、引落日までの未設定期間を示す。
+		end := r.Funding[0].Through
+		gaps := current[:0]
+		for _, gap := range current {
+			if gap.Start <= end {
+				gap.End = min(gap.End, end)
+				gaps = append(gaps, gap)
+			}
+		}
+		current = gaps
+	}
 	if len(current) > 0 {
 		r.BudgetChecks = append(r.BudgetChecks, BudgetCheck{"現行予算", current})
 	}

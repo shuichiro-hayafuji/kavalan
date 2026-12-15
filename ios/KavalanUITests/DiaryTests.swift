@@ -1052,6 +1052,8 @@ final class DiaryTests: XCTestCase {
     }
     reach(app.buttons["Videoの次の増額はいつ？"], in: app)
     XCTAssertTrue(app.buttons["次に増額する支出は？"].firstMatch.waitForExistence(timeout: 10))
+    reach(app.buttons["増額の支払日までに副業はいくら必要？"].firstMatch, in: app)
+    XCTAssertTrue(app.staticTexts["2032-05-12 の引落までの資金繰り"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 

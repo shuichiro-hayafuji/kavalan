@@ -63,6 +63,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	increaseDays  *increaseDates
 	holdWait      *holdSelection
 	increaseLocal bool
 	holdLocal     bool
@@ -214,6 +215,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	history := modelHistory(previous)
 	var card, revised *Reply
 	var ranges []Query
+	var increases *IncreaseReport
 	var recurring recurringContext
 	recurringCalls := 0
 	queried := map[string]bool{}
@@ -266,6 +268,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			}
 			if len(turn.History) != 1 {
 				reply.stopView = nil
+			}
+			if len(turn.History) == 1 {
+				reply.offerIncreaseFunding(increases)
 			}
 			reply.Text = action.Answer
 			return reply, nil
@@ -470,6 +475,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				reply.stopCompared = true
 				reply.stopView = &stopView{names: []string{action.Query.Category}, result: selected.Stop}
 			}
+			increases = selected.Increases
 			if selected.Recurring != nil {
 				recurringCalls++
 				recurring.record(*action.Query, selected.Recurring)

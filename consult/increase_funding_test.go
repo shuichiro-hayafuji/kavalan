@@ -1,0 +1,77 @@
+package consult
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestIncreaseFunding(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 30, Facts: []Fact{{"pay", "入金", "2032-03-20", yen(50), "estimated"}, {"later", "後日", "2032-03-21", yen(-900), "confirmed"}, {"later-in", "入金", "2032-03-23", yen(200), "estimated"}}, Budgets: []Budget{{"food", "食費", "2032-03-15", "2032-04-14", 31, 0, "daily", ""}}}
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	rule := Series{ID: "fee", Category: "会費", First: "2032-03-20", Every: 1, Yen: -10, ByMonth: map[time.Month]int64{3: -100}}
+	rev, e := b.ReviewSchedule(ScheduleInput{Version: s.Version, Rules: []Series{rule}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.Import(ConfirmImport{rev.ID, rev.Version, "seed"}); e != nil {
+		t.Fatal(e)
+	}
+	s = b.Snapshot()
+	old := clone(s)
+	var th Thread
+	r, e := th.Discuss(t.Context(), s, 0, "次に増額する支出は？", nil)
+	if e != nil || !slices.Contains(r.DraftChoices, increaseNeed) {
+		t.Fatal(r.Text, e)
+	}
+	r, e = th.Discuss(t.Context(), s, 1, increaseNeed, nil)
+	if e != nil || len(r.Funding) != 1 || len(r.Proposals) > 0 || !r.LocalPreview {
+		t.Fatal(r.Text, e)
+	}
+	f := r.Funding[0]
+	if f.Through != rule.First || f.ExcludedCount != 1 || f.Current.Total != 26 || f.Proposed.Total != 76 || len(f.Current.Deadlines) != 1 || f.Current.Deadlines[0].Date != rule.First || len(f.Current.DebitRisks) != 1 || f.Current.DebitRisks[0].Additional != 76 {
+		t.Fatalf("%+v", f)
+	}
+	if !reflect.DeepEqual(old, s) {
+		t.Fatal("試算で家計が変化")
+	}
+	s.Version = "new"
+	if _, e = th.Discuss(t.Context(), s, 2, increaseNeed, nil); e != ErrStale {
+		t.Fatal(e)
+	}
+}
+
+func TestIncreaseFundingDates(t *testing.T) {
+	s := increaseSample()
+	var th Thread
+	r, e := th.Discuss(t.Context(), s, 0, "変動を確認", cardSteps(t, `{"Query":{"Kind":"recurring_increase","Start":"2032-03-15","End":"2032-08-14"}}`, `{"Answer":"確認しました"}`))
+	if e != nil || !slices.Contains(r.DraftChoices, increaseNeed) {
+		t.Fatal(r.Text, e)
+	}
+	r, e = th.Discuss(t.Context(), s, 1, increaseNeed, nil)
+	want := []string{}
+	for _, d := range []string{"2032-04-12", "2032-04-15", "2032-05-12", "2032-08-03"} {
+		want = append(want, increaseDateOption(d))
+	}
+	if e != nil || !slices.Equal(r.DraftChoices, want) || len(r.Funding) > 0 {
+		t.Fatal(r.DraftChoices, e)
+	}
+	r, e = th.Discuss(t.Context(), s, 2, increaseDateOption("2032-05-15"), nil)
+	if e != nil || !slices.Equal(r.DraftChoices, want) || len(r.Funding) > 0 {
+		t.Fatal(r.DraftChoices, e)
+	}
+}
+
+func TestIncreaseFundingGaps(t *testing.T) {
+	s := increaseSample()
+	s.Budgets = []Budget{{"food", "食費", s.Start, s.End, 500, 0, "daily", ""}, {"future", "日用品", "2032-04-15", s.End, 50, 0, "daily", ""}}
+	r := Reply{Funding: []FundingResult{{Through: "2032-04-12"}}}
+	s.checkChatBudgets(&r)
+	if len(r.BudgetChecks) != 1 || !slices.Equal(r.BudgetChecks[0].Gaps, []BudgetGap{{"日用品", s.Start, "2032-04-12"}}) {
+		t.Fatal(r.BudgetChecks)
+	}
+}

@@ -32,6 +32,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	increaseDays   *increaseDates
 	holdWait       *holdSelection
 	holdDate       *HoldPreview
 	allocation     *AllocationRequest
@@ -66,6 +67,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
+	increaseDays := t.increaseDays
 	holdWait := t.holdWait
 	holdDate := t.holdDate
 	allocation := t.allocation
@@ -95,7 +97,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if inc, ok, e := s.increaseQuestion(raw, recurring); ok {
+		if due, ok, e := s.increaseFunding(increaseDays, raw); ok {
+			reply, err = due, e
+		} else if inc, ok, e := s.increaseQuestion(raw, recurring); ok {
 			reply, err = inc, e
 		} else if h, ok, e := s.holdQuestion(raw, holdDate); ok {
 			reply, err = h, e
@@ -221,6 +225,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	for _, p := range reply.Proposals {
 		t.coverages = append(t.coverages, p.Result.Impact.Proposed)
 	}
+	t.increaseDays = reply.increaseDays
 	t.holdWait = reply.holdWait
 	t.holdDate = reply.holdDate
 	t.offset = nextOffset
