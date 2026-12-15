@@ -38,6 +38,9 @@ type Plan = {
   BeforeAvailable: number;
 };
 export type Funding = {
+  SeparatePendingCards: boolean;
+  PendingCount: number;
+  PendingAmount: number;
   ExcludeEstimatedIncome: boolean;
   ExcludedCount: number;
   Delays: (Delay & { Original: string; Category: string })[] | null;
@@ -92,6 +95,7 @@ export function FundingCard({ data }: { data: Funding }) {
   const a = data.Current,
     b = data.Proposed;
   const compare =
+    data.SeparatePendingCards ||
     data.ExcludeEstimatedIncome ||
     !!data.Moves?.length ||
     !!data.Delays?.length;
@@ -99,6 +103,17 @@ export function FundingCard({ data }: { data: Funding }) {
     <>
       <article>
         <h2>追加で必要な手取り</h2>
+        {data.SeparatePendingCards && (
+          <p>
+            {data.PendingCount > 0
+              ? "未確認分 " +
+                data.PendingCount +
+                "件 ・ " +
+                yen(data.PendingAmount) +
+                "を各引落予定日に別払いと仮定"
+              : "別払いの試算対象はありません。"}
+          </p>
+        )}
         {data.ExcludeEstimatedIncome && (
           <p>
             {data.ExcludedCount > 0

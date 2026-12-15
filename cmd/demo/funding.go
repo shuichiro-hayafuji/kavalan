@@ -15,6 +15,11 @@ var moveQuestion = regexp.MustCompile(`^(食費|日用品|交際費)(の|を)([0
 func fundingStep(t consult.Turn) (string, error) {
 	q := strings.ReplaceAll(strings.TrimSpace(t.Question), ",", "")
 	switch strings.TrimRight(q, "？?。") {
+	case "未確認分を別払いにして見込み入金も除くと副業はいくら必要", "未確認分を別払いにすると副業はいくら必要":
+		if len(t.History) == 0 {
+			return operation("Funding", consult.FundingRequest{Version: t.Version, SeparatePendingCards: true, ExcludeEstimatedIncome: strings.Contains(q, "見込み入金も除く")})
+		}
+		return fundingComparison(t.History[0].Result)
 	case "見込み入金をすべて除くと副業はいくら必要", "見込み入金がすべて入らなかったら副業はいくら必要", "確定入金だけなら副業はいくら必要":
 		if len(t.History) == 0 {
 			return operation("Funding", consult.FundingRequest{Version: t.Version, ExcludeEstimatedIncome: true})
@@ -106,15 +111,22 @@ func fundingComparison(raw string) (string, error) {
 	}
 	msg := fmt.Sprintf("予算込みで必要な手取りは、現行の%d円から試算では%d円になります。", r.Current.Total, r.Proposed.Total)
 	if r.ExcludeEstimatedIncome {
-		if r.ExcludedCount == 0 {
+		if r.ExcludedCount == 0 && !r.SeparatePendingCards {
 			return operation("Answer", "対象期間に除外する見込み入金はありません。予算込みの必要額と期限は現行と同じです。")
 		}
 		msg = fmt.Sprintf("見込み入金%d件をすべて除き、確定入金と生活費の予算を残しました。", r.ExcludedCount) + msg
+	}
+	if r.SeparatePendingCards {
+		if r.PendingCount == 0 {
+			msg = "今回の試算で別払いにする未確認分はありません。" + msg
+		} else {
+			msg = fmt.Sprintf("未確認のカード利用%d件、計%d円を各引落予定日に別途支払うと仮定しました。", r.PendingCount, r.PendingAmount) + msg
+		}
 	}
 	if len(r.Proposed.Deadlines) > 0 {
 		msg += "試算後の最初の不足日は" + r.Proposed.Deadlines[0].Date + "です。"
 	} else {
 		msg += "試算後の日末残高に不足はありません。"
 	}
-	return operation("Answer", msg+"元の入金予定は変更していません。")
+	return operation("Answer", msg+"登録済みの入出金と予算は変更していません。")
 }

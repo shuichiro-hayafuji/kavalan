@@ -198,6 +198,15 @@ struct FundingPreview: Decodable {
     }
   }
   let ExcludeEstimatedIncome: Bool
+  let SeparatePendingCards: Bool?
+  let PendingCount, PendingAmount: Int?
+  var cardSummary: String? {
+    guard SeparatePendingCards == true, let count = PendingCount, let amount = PendingAmount else {
+      return nil
+    }
+    return count == 0
+      ? "別払いの試算対象はありません。" : "未確認分 " + String(count) + "件 ・ " + yen(amount) + "を各引落予定日に別払いと仮定"
+  }
   let ExcludedCount: Int
   var exclusionSummary: String {
     ExcludedCount == 0

@@ -102,6 +102,10 @@ struct ChatScreen: View {
   }
   @ViewBuilder private var examples: some View {
     Text("何を優先しますか？").font(.title2.bold())
+    if cash?.CardRisk != nil {
+      let question = "未確認分を別払いにして見込み入金も除くと副業はいくら必要？"
+      Button(question) { Task { await send(question) } }.buttonStyle(.bordered).disabled(!enabled)
+    }
     Text("変更したい費目と金額を入力してください。試算しただけでは予算は変わりません。").font(.subheadline)
     ForEach(
       [
@@ -163,11 +167,13 @@ struct ChatScreen: View {
       ForEach(plans.indices, id: \.self) { i in
         let result = plans[i]
         funding(result.Current, "現在の予算")
-        if result.ExcludeEstimatedIncome || !(result.Delays ?? []).isEmpty
+        if result.cardSummary != nil || result.ExcludeEstimatedIncome
+          || !(result.Delays ?? []).isEmpty
           || !(result.Moves ?? []).isEmpty
         {
-          if result.ExcludeEstimatedIncome {
-            Text(result.exclusionSummary)
+          if let summary = result.cardSummary { Text(summary) }
+          if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }
+          if result.ExcludeEstimatedIncome || result.cardSummary != nil {
             Text(result.comparisonSummary).bold()
           }
           ForEach((result.Delays ?? []).indices, id: \.self) { j in

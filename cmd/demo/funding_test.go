@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
+
+	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
 func TestDemoFunding(t *testing.T) {
@@ -61,5 +64,50 @@ func TestFundingWithoutEstimatedIncome(t *testing.T) {
 	ordinary, e := s.Discuss(t.Context(), "副業はいくら必要？", simulate)
 	if e != nil || len(ordinary.Funding) != 1 || ordinary.Funding[0].ExcludeEstimatedIncome || ordinary.Funding[0].Proposed.Total != 5200 {
 		t.Fatal(e, ordinary.Text)
+	}
+}
+
+func TestPendingCardConsultation(t *testing.T) {
+	s := sample()
+	combined := "未確認分を別払いにして見込み入金も除くと副業はいくら必要？"
+	single := "未確認分を別払いにすると副業はいくら必要？"
+	noCards, err := s.Discuss(t.Context(), combined, simulate)
+	if err != nil || !strings.Contains(noCards.Text, "未確認分はありません") || noCards.Funding[0].Proposed.Total != 395700 {
+		t.Fatal(err, noCards.Text)
+	}
+	s.Schedule.Rules = []consult.Series{{ID: "pass", Category: "test-only", First: "2032-03-21", Last: "2032-03-21", Every: 3, MonthsLater: 1, PaymentDay: 17, Card: "private-label", Yen: -6100}}
+	s.Schedule.Bills = []consult.Bill{{Card: "private-label", Payment: "2032-04-18", Amount: 7200}}
+	plan, err := consult.BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range plan.Rows {
+		s.Facts = append(s.Facts, r.Fact)
+	}
+	for _, tc := range []struct {
+		q        string
+		want     int64
+		excluded int
+	}{{single, 15600, 0}, {combined, 409000, 5}} {
+		r, err := s.Discuss(t.Context(), tc.q, func(ctx context.Context, turn consult.Turn) (string, error) {
+			for _, x := range turn.History {
+				if strings.Contains(x.Result, "private-label") || strings.Contains(x.Result, "test-only") {
+					t.Fatal("試算結果にカード名か利用の内訳が含まれています")
+				}
+			}
+			return simulate(ctx, turn)
+		})
+		if err != nil || len(r.Funding) != 1 || len(r.Sources) != 1 || len(r.Proposals) != 0 {
+			t.Fatal(err, r.Text)
+		}
+		f := r.Funding[0]
+		if f.Current.Total != 9500 || f.Proposed.Total != tc.want || !f.SeparatePendingCards || f.PendingCount != 1 || f.PendingAmount != 6100 || f.ExcludedCount != tc.excluded || !strings.Contains(r.Sources[0].Detail, "6100円") {
+			t.Fatal(f, r.Sources)
+		}
+	}
+	s.Facts = s.Facts[len(s.Facts)-2:]
+	r, err := s.Discuss(t.Context(), combined, simulate)
+	if err != nil || len(r.Funding) != 1 || r.Funding[0].ExcludedCount != 0 || r.Funding[0].Proposed.Total-r.Funding[0].Current.Total != 6100 || strings.Contains(r.Text, "現行と同じ") {
+		t.Fatal(err, r.Text)
 	}
 }

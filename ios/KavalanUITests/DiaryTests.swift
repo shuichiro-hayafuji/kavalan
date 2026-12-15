@@ -169,6 +169,20 @@ final class DiaryTests: XCTestCase {
       app.descendants(matching: .any)["この日までの追加手取り　1,100円"].firstMatch.waitForExistence(timeout: 5))
   }
 
+  @MainActor func testCardRiskConsultation() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    let question = app.buttons["未確認分を別払いにして見込み入金も除くと副業はいくら必要？"]
+    waitForAction(question)
+    question.tap()
+    XCTAssertTrue(app.staticTexts["未確認分 1件 ・ 6,100円を各引落予定日に別払いと仮定"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["必要な手取り　9,500円 → 409,000円"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testCardRiskComparison() throws {
     let app = XCUIApplication()
     app.launch()

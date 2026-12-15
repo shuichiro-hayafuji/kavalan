@@ -230,6 +230,7 @@ function App() {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [pendingCards, setPendingCards] = useState(false);
   const [warnings, setWarnings] = useState<Notice[]>([]);
   const [flow, setFlow] = useState<{
     comparison?: boolean;
@@ -275,6 +276,7 @@ function App() {
         };
       } = await res.json();
       if (id !== request.current) return;
+      setPendingCards(!!info.CardRisk);
       setWarnings([
         ...notices(info.PlannedAlerts, true),
         ...notices(info.RequiredAlerts, false),
@@ -293,6 +295,7 @@ function App() {
     } catch (e) {
       if (id !== request.current) return;
       setWarnings([]);
+      setPendingCards(false);
       setRefreshFailed(true);
       throw e;
     }
@@ -670,6 +673,17 @@ function App() {
             onClick={() => send("見込み入金をすべて除くと副業はいくら必要？")}
           >
             見込み入金をすべて除くと副業はいくら必要？ ↗
+          </button>
+        )}
+        {!messages.length && pendingCards && version && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() =>
+              send("未確認分を別払いにして見込み入金も除くと副業はいくら必要？")
+            }
+          >
+            未確認分を別払いにして見込み入金も除くと副業はいくら必要？ ↗
           </button>
         )}
         {messages.map(({ user, text, reply, connected, saved }, i) => (

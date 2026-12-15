@@ -24,6 +24,7 @@ type DelayedIncome struct {
 }
 
 type FundingRequest struct {
+	SeparatePendingCards   bool
 	ExcludeEstimatedIncome bool
 	Delays                 []IncomeDelay
 	Version, AvailableFrom string
@@ -56,6 +57,9 @@ type FundingPlan struct {
 	Total, BeforeAvailable int64
 }
 type FundingResult struct {
+	SeparatePendingCards   bool
+	PendingCount           int
+	PendingAmount          int64
 	ExcludeEstimatedIncome bool
 	ExcludedCount          int
 	Delays                 []DelayedIncome
@@ -113,6 +117,21 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 	before, e := s.scenario(base, nil, nil)
 	if e != nil {
 		return FundingResult{}, e
+	}
+	result := FundingResult{SeparatePendingCards: q.SeparatePendingCards, ExcludeEstimatedIncome: q.ExcludeEstimatedIncome, Version: q.Version, AvailableFrom: q.AvailableFrom, Moves: q.Moves}
+	if q.SeparatePendingCards {
+		plan, err := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+		if err != nil {
+			return FundingResult{}, err
+		}
+		risk, err := s.applyPendingCards(base, plan)
+		if err != nil {
+			return FundingResult{}, err
+		}
+		if risk != nil {
+			result.PendingCount = len(risk.Charges)
+			result.PendingAmount = risk.Amount
+		}
 	}
 	var delays []DelayedIncome
 	excluded := 0
@@ -180,5 +199,9 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 	if e != nil {
 		return FundingResult{}, ErrChange
 	}
-	return FundingResult{ExcludeEstimatedIncome: q.ExcludeEstimatedIncome, ExcludedCount: excluded, Delays: delays, Version: q.Version, AvailableFrom: q.AvailableFrom, Moves: q.Moves, Current: summarizeFunding(before.Forecast, q.AvailableFrom), Proposed: summarizeFunding(after.Forecast, q.AvailableFrom)}, nil
+	result.ExcludedCount = excluded
+	result.Delays = delays
+	result.Current = summarizeFunding(before.Forecast, q.AvailableFrom)
+	result.Proposed = summarizeFunding(after.Forecast, q.AvailableFrom)
+	return result, nil
 }

@@ -92,17 +92,15 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	s.explain(required)
 	editable := map[string]Allocation{}
 	var invoices map[string]*CashInvoice
-	pending := map[string]Allocation{}
+	var schedule Schedule
 	if len(s.Schedule.Rules)+len(s.Schedule.Bills) > 0 {
 		plan, err := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
 		if err != nil {
 			return Overview{}, err
 		}
+		schedule = plan
 		invoices = s.invoices(plan, required.Excluded)
 		for _, line := range plan.Lines {
-			if line.Review && line.Remaining < 0 && line.Payment >= s.since() && line.Payment <= s.End {
-				pending["fact/series/"+line.Key] = line
-			}
 			if !line.Review && line.Covered == 0 && line.Payment >= s.since() && line.Payment <= s.End {
 				editable["series/"+line.Key] = line
 			}
@@ -112,9 +110,6 @@ func (s Snapshot) Cashflow() (Overview, error) {
 		entry := CashEntry{Category: f.Category, Date: f.Date, Confidence: f.Confidence, Source: s.Evidence[f.ID].Source, Yen: f.Yen, Reason: required.Excluded["fact/"+f.ID]}
 		if inv := invoices[f.ID]; inv != nil && inv.Payment == f.Date && f.Yen != nil && *f.Yen == -inv.Total && entry.Reason == "" {
 			entry.Invoice = inv
-		}
-		if line, ok := pending["fact/"+f.ID]; ok && (f.Confidence != "unknown" || f.Yen == nil || *f.Yen != line.Remaining || f.Category != line.Category) {
-			delete(pending, "fact/"+f.ID)
 		}
 		if line, ok := editable[f.ID]; ok && entry.Reason == "" && f.Confidence == "estimated" &&
 			f.Date == line.Payment && f.Category == line.Category && f.Yen != nil && *f.Yen == line.Yen &&
@@ -147,7 +142,7 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	o.PlannedFunding = summarizeFunding(o.Planned, "")
 	s.addBalanceDates(&o)
 	o.buildImpact(s.Opening)
-	o.CardRisk, err = s.cardRisk(base, o, pending)
+	o.CardRisk, err = s.cardRisk(base, o, schedule)
 	if err != nil {
 		return Overview{}, err
 	}
