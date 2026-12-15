@@ -97,7 +97,11 @@ import Foundation
     precondition(
       second.Proposed.BeforeAvailable >= fundingSplit.Proposed.BeforeAvailable
         && later.choose(0) != nil)
-    let shift = try await later.ask("この案で日用品のうち500円を4月17日のカード引落に回すと、手数料10円")
+    let partial = try await later.ask("この案で日用品の一部を翌月のカード引落に回すと？")
+    precondition(partial.last!.Funding?.isEmpty != false)
+    let cardAmountReply = try await partial.ask("500円、手数料10円")
+    precondition(cardAmountReply.last!.Funding?.isEmpty != false)
+    let shift = try await cardAmountReply.ask("4月17日")
     let shifted = shift.last!.Funding!.first!
     precondition(shifted.Current.Total == second.Proposed.Total && shifted.ExcludeEstimatedIncome)
     precondition(shifted.Moves?.first?.Payment == "2032-04-17" && shifted.Moves?.first?.Fee == 10)

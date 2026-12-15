@@ -2,7 +2,7 @@ package consult
 
 import (
 	"fmt"
-	"regexp"
+
 	"strconv"
 	"strings"
 )
@@ -10,11 +10,10 @@ import (
 type cardShift struct {
 	category, payment string
 	amount, fee       int64
+	month             string
 }
 
 const cardYen = `(?:[0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2})`
-
-var cardQuestion = regexp.MustCompile(`^(この案|変更案|[0-9]+案目)で[、 ]*([^、 0-9]+?)(?:のうち|を|から)?(` + cardYen + `)円を(?:カード払いにして[、 ]*)?(` + availabilityDate + `)の?カード引(?:落|き落とし)(?:に回すと|にしたら|に変更|なら)?(?:[、 ]*手数料(` + cardYen + `)円)?$`)
 
 func cardAmount(raw string) int64 {
 	n, _ := strconv.ParseInt(strings.ReplaceAll(raw, ",", ""), 10, 64)
@@ -22,7 +21,7 @@ func cardAmount(raw string) int64 {
 }
 
 // 予算案の上限だけを複製に適用する。実績と採用候補の差分は変えない。
-func (s Snapshot) shiftPreview(p Proposal, f *FundingResult, shift cardShift) string {
+func (s Snapshot) shiftPreview(p Proposal, f *FundingResult, shift *cardShift) string {
 	trial := s
 	trial.Budgets = append([]Budget(nil), s.Budgets...)
 	for _, d := range p.Result.Differences {
@@ -32,19 +31,22 @@ func (s Snapshot) shiftPreview(p Proposal, f *FundingResult, shift cardShift) st
 			}
 		}
 	}
-	var id string
+	var target Budget
 	for _, b := range trial.Budgets {
 		if b.Category == shift.category && b.Start <= s.since() && b.End >= s.since() {
-			if id != "" {
+			if target.ID != "" {
 				return "今期の同じ費目が複数あるため、カード払いの対象を特定できません。"
 			}
-			id = b.ID
+			target = b
 		}
 	}
-	if id == "" {
+	if target.ID == "" {
 		return "今期の予算にある費目を指定してください。"
 	}
-	move := Deferral{BudgetID: id, Payment: shift.payment, Amount: shift.amount, Fee: shift.fee}
+	if msg := shift.clarify(target, s.since(), s.End); msg != "" {
+		return msg
+	}
+	move := Deferral{BudgetID: target.ID, Payment: shift.payment, Amount: shift.amount, Fee: shift.fee}
 	result, err := trial.Funding(FundingRequest{Version: s.Version, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome, Moves: []Deferral{move}})
 	if err != nil {
 		return "変更案の未使用額の範囲で金額を指定し、元の支払日（日割りは期間末）より後、見通しの最終日までの引落日を年月日で入力してください。"

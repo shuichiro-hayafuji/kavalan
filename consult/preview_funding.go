@@ -21,16 +21,23 @@ type fundingSelection struct {
 var fundingNumber = regexp.MustCompile(`^[0-9]+案目(?:で|を確認)?$`)
 
 func (s Snapshot) previewFunding(question string, previous []string, pending *fundingSelection) (Reply, bool, error) {
-	raw := strings.TrimRight(narrowNumbers(question), "？?。")
+	raw := strings.TrimRight(strings.TrimSpace(narrowNumbers(question)), "？?。")
 	var requested string
 	var shift *cardShift
 	clearShift := pending != nil && pending.shift != nil && (raw == "カード払いをやめると" || raw == "カード払いを解除")
 	if clearShift {
 		raw = "この案で副業はいくら必要"
 	}
-	if card := cardQuestion.FindStringSubmatch(raw); card != nil {
-		shift = &cardShift{card[2], s.availableDay(card[4]), cardAmount(card[3]), cardAmount(card[5])}
-		raw = card[1] + "で副業はいくら必要"
+	if card, plan := s.cardInput(raw, pending); card != nil {
+		if plan == "" {
+			var last historyItem
+			if len(previous) == 0 || json.Unmarshal([]byte(previous[len(previous)-1]), &last) != nil || len(last.Alternatives) == 0 {
+				return Reply{}, false, nil
+			}
+			plan = "この案"
+		}
+		shift = card
+		raw = plan + "で副業はいくら必要"
 	}
 	if pending != nil && (raw == "見込み入金を含めると" || raw == "見込み入金を含めて再計算" || raw == "見込み入金を除くと") {
 		updated := *pending
@@ -187,8 +194,9 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 	f.Current = summarizeFunding(a.Forecast, opts.available)
 	f.Proposed = summarizeFunding(b.Forecast, opts.available)
 	if opts.shift != nil {
-		if message := s.shiftPreview(p, &f, *opts.shift); message != "" {
-			opts.shift = nil
+		candidate := *opts.shift
+		opts.shift = &candidate
+		if message := s.shiftPreview(p, &f, opts.shift); message != "" {
 			r.Text = message + "カード払いの試算は行っていません。"
 			return r, true, nil
 		}
