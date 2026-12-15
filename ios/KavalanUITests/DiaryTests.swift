@@ -1545,6 +1545,19 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(field.value as? String, "2500")
   }
 
+  @MainActor func testFinalPay() throws {
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["入出金を入力", "継続予定を管理", "架空の最終入金日を入力", "説明から候補を作る"] {
+      reach(app.buttons[label], in: app)
+    }
+    XCTAssertTrue(app.staticTexts["最終入金日の変更候補 ・ 見込み"].waitForExistence(timeout: 10))
+    reach(app.buttons["予定と残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["2032-04-15 〜 2032-06-15"].waitForExistence(timeout: 10))
+    reach(app.buttons["予定を反映"], in: app)
+    reach(app.buttons["完了"], in: app)
+  }
+
   @MainActor func testCardCycleInput() throws {
     let app = XCUIApplication()
     app.launch()

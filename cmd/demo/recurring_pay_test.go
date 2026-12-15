@@ -106,3 +106,46 @@ func TestRecurringPayInput(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestPayTransition(t *testing.T) {
+	b := payrollBook(t)
+	before := b.Snapshot()
+	old := before.Schedule.Rules[0]
+	old.Last = "2032-06-15"
+	next := consult.Series{ID: "new", Category: "給与", First: "2032-07-15", Yen: 92000, Every: 1}
+	input := consult.ScheduleInput{Version: before.Version, Rules: []consult.Series{old, next}}
+	review, e := b.ReviewSchedule(input)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b.Discard(review.ID)
+	if !reflect.DeepEqual(before, b.Snapshot()) {
+		t.Fatal("discard changed income")
+	}
+	review, e = b.ReviewSchedule(input)
+	if e != nil {
+		t.Fatal(e)
+	}
+	confirmation := consult.ConfirmImport{ID: review.ID, Version: review.Version, OperationID: "pay-transition"}
+	for range 2 {
+		if _, e = b.Import(confirmation); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e = b.ReviewSchedule(input); !errors.Is(e, consult.ErrStale) {
+		t.Fatal(e)
+	}
+	wanted := map[string]int64{"2032-04-15": 81000, "2032-05-15": 81000, "2032-06-15": 81000, "2032-07-15": 92000, "2032-08-15": 92000}
+	for _, f := range b.Snapshot().Facts {
+		if f.Category != "給与" {
+			continue
+		}
+		if f.Yen == nil || *f.Yen != wanted[f.Date] || f.Confidence != "estimated" {
+			t.Fatal(f)
+		}
+		delete(wanted, f.Date)
+	}
+	if len(wanted) > 0 {
+		t.Fatal(wanted)
+	}
+}

@@ -353,7 +353,18 @@ struct BillingScreen: View {
     run {
       let candidate = try await FactInput.recurring(text, version: basis.Version, grant: grant)
       guard candidate.Question.isEmpty else { throw API.Issue(candidate.Question) }
+      if !candidate.ExistingID.isEmpty {
+        guard let rule = desk?.Rules?.first(where: { $0.ID == candidate.ExistingID }) else {
+          throw API.Issue("継続予定を再読み込みしてください。", conflict: true)
+        }
+        var draft = Billing.Recurrence(rule, start: basis.Start)
+        draft.last = candidate.Last
+        sourceText = text
+        series = draft
+        return
+      }
       var draft = Billing.Recurrence(nil, start: candidate.First)
+      draft.last = candidate.Last
       draft.category = candidate.Category
       draft.every = candidate.Every
       if !candidate.Card.isEmpty {

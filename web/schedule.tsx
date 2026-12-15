@@ -646,6 +646,8 @@ export function ScheduleEditor({
       const c = await post<
         Pick<Rule, "Category" | "First" | "Yen" | "ByMonth" | "Every" | "Card" | "MonthsLater" | "PaymentDay"> & {
           Question: string;
+          Last: string;
+          ExistingID: string;
         }
       >(
         external ? "facts/recurring-extract" : "facts/recurring-input",
@@ -671,10 +673,22 @@ export function ScheduleEditor({
         setError(c.Question);
         return;
       }
+      if (c.ExistingID) {
+        const previous = data.Rules?.find((r) => r.ID === c.ExistingID);
+        if (!previous) {
+          setError("継続予定を再読み込みしてください。");
+          return;
+        }
+        setUsedAI(external);
+        setSource(explanation);
+        edit({ ...previous, Last: c.Last });
+        return;
+      }
       setUsedAI(external);
       setSource(explanation);
       edit({
         ...blankRule(c.First),
+        Last: c.Last,
         Category: c.Category,
         Every: c.Every,
         Card: c.Card,
@@ -1081,7 +1095,9 @@ export function ScheduleEditor({
             {source && (
               <>
                 <strong>
-                  {usedAI
+                  {"ID" in draft && data?.Rules?.some((r) => r.ID === draft.ID)
+                    ? "最終入金日の変更候補"
+                    : usedAI
                     ? "ChatGPTで整理した新規候補"
                     : "説明から作った新規候補"}{" "}
                   ・ 見込み
@@ -1090,7 +1106,7 @@ export function ScheduleEditor({
                 <p>
                   {"ID" in draft && draft.Card
                     ? "初回は購入日です。カード名が登録済みの表記と一致するか確認してください。残高には引落日に反映します。"
-                    : "初回は予測開始日以降の最初の該当日です。終了日は未指定です。"}
+                    : "初回と終了日を確認してください。終了日当日の予定も含みます。"}
                 </p>
               </>
             )}
@@ -1315,6 +1331,7 @@ export function ScheduleEditor({
                 >
                   架空の定期券を入力
                 </button>
+                <p>給与は勤務日ではなく入金日で指定します。「給与は2032年4月15日から毎月手取り12000円入金」「給与は2032年6月15日が最終入金日」</p>
                 <p>カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。</p>
                 <p>
                   指定月の金額は毎年の総額です。差額なら「増額」と付けてください。

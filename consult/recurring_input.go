@@ -9,6 +9,7 @@ import (
 
 type recurringInput struct{ Version, Text string }
 type recurringDraft struct {
+	ExistingID, Last               string
 	Category, First, Card          string
 	Every, MonthsLater, PaymentDay int
 	Yen                            int64
@@ -39,6 +40,9 @@ func (s Snapshot) recurring(q recurringInput) (recurringDraft, error) {
 	ask := func(message string) (recurringDraft, error) { return recurringDraft{Question: message}, nil }
 	if len(q.Text) > 1024 {
 		return recurringDraft{}, ErrLimit
+	}
+	if strings.Contains(q.Text, "最終入金日") || HasPayLabel(q.Text) && (strings.Contains(q.Text, "から") || employment.MatchString(q.Text)) {
+		return s.datedPay(narrowNumbers(q.Text)), nil
 	}
 	if HasPayLabel(q.Text) {
 		return s.monthlyNet(q)
