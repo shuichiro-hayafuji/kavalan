@@ -41,6 +41,20 @@ import Foundation
     } catch is API.Issue {}
     let unknown = try await Billing.input(desk, [april]).preview()
     precondition(unknown.Schedule.Lines![0].Review)
+    if CommandLine.arguments.contains("--risk") {
+      let saved = try await save(unknown)
+      let current = try await Cash.load()
+      guard let risk = current.CardRisk else { preconditionFailure() }
+      precondition(risk.Amount == 6100 && risk.Charges.count == 1)
+      precondition(risk.Charges[0].Payment == "2032-04-17")
+      precondition(risk.Planned.Total == current.PlannedFunding.Total + 6100)
+      precondition(risk.Planned.First == risk.Planned.Deadlines?.first?.Date)
+      let fresh = try await Cash.load()
+      precondition(
+        fresh.Version == saved.Version && current.PlannedFunding.Total == fresh.PlannedFunding.Total
+      )
+      return
+    }
     try await FactInput.discard(id: unknown.ID)
     april.included[key] = "7300"
     do {

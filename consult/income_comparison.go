@@ -24,6 +24,7 @@ type IncomeComparison struct {
 }
 
 type IncomeImpact struct {
+	CurrentFirst, First string
 	// FirstExtra は、同じ日までに必要な手取りの累計が初めて基準を上回る時点。
 	FirstExtra          *IncomeDifference
 	FirstDebit          *IncomeDifference
@@ -40,6 +41,12 @@ type IncomeDifference struct {
 func incomeImpact(current, without forecast.Report, plan FundingPlan) IncomeImpact {
 	alt := summarizeFunding(without, "")
 	out := IncomeImpact{CurrentTotal: plan.Total, Total: alt.Total, Periods: alt.Periods, Deadlines: alt.Deadlines}
+	if len(plan.Deadlines) > 0 {
+		out.CurrentFirst = plan.Deadlines[0].Date
+	}
+	if len(alt.Deadlines) > 0 {
+		out.First = alt.Deadlines[0].Date
+	}
 	var before, after int64
 	for i, day := range without.Days {
 		original := current.Days[i]
@@ -57,6 +64,10 @@ func incomeImpact(current, without forecast.Report, plan FundingPlan) IncomeImpa
 
 func (s Snapshot) withoutIncome(base []forecast.Event, o Overview) (*IncomeComparison, error) {
 	count := omitEstimatedIncome(base, o.EstimatedIncome)
+	return s.compareFundingEvents(base, o, count)
+}
+
+func (s Snapshot) compareFundingEvents(base []forecast.Event, o Overview, count int) (*IncomeComparison, error) {
 	required, err := forecast.Project(s.since(), s.End, s.Anchor, s.Opening, base, false)
 	if err != nil {
 		return nil, err

@@ -1,4 +1,8 @@
-import { IncomeComparison, type Comparison } from "./income-comparison";
+import {
+  FundingComparison,
+  type Comparison,
+  type Risk,
+} from "./income-comparison";
 import { FundingEditor, type Budget, type Income } from "./funding";
 import { useEffect, useState } from "react";
 import { date, yen, calendarRange, calendarDate } from "./api";
@@ -67,6 +71,7 @@ type Impact = {
 };
 type Overview = {
   WithoutIncome?: Comparison;
+  CardRisk?: Risk;
   Impact: Record<string, Impact>;
   Anchor: number;
   EstimatedIncome: Income[] | null;
@@ -229,9 +234,11 @@ export function Cashflow({
   initial,
   initialPlanned,
   compare = false,
+  card = false,
 }: {
   initialPlanned: boolean;
   compare?: boolean;
+  card?: boolean;
   close: () => void;
   initial: string;
 }) {
@@ -388,8 +395,18 @@ export function Cashflow({
                 ）は現在の予測期間外です。最初の期間を表示しています。
               </p>
             )}
+            {data.CardRisk ? (
+              <FundingComparison
+                data={data.CardRisk}
+                risk={data.CardRisk}
+                planned={planned}
+                expanded={card}
+              />
+            ) : (
+              card && <p>現在の見通しに別払いの試算対象はありません。</p>
+            )}
             {data.WithoutIncome ? (
-              <IncomeComparison
+              <FundingComparison
                 data={data.WithoutIncome}
                 planned={planned}
                 expanded={compare}

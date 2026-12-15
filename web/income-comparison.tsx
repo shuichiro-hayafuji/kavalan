@@ -2,6 +2,8 @@ import { calendarDate, calendarRange, yen } from "./api";
 
 type Difference = { Date: string; Current: number; Without: number };
 type Impact = {
+  CurrentFirst: string;
+  First: string;
   Periods: { Start: string; End: string; Additional: number }[];
   FirstExtra: Difference | null;
   FirstDebit: Difference | null;
@@ -11,7 +13,17 @@ type Impact = {
 };
 export type Comparison = { Count: number; Planned: Impact; Required: Impact };
 
-export function incomeNotices(data?: Comparison) {
+export type Risk = Comparison & {
+  Amount: number;
+  Charges: {
+    Card: string;
+    Category: string;
+    Use: string;
+    Payment: string;
+    Amount: number;
+  }[];
+};
+export function incomeNotices(data?: Comparison, card = false) {
   if (!data) return [];
   return [true, false].flatMap((planned) => {
     const impact = planned ? data.Planned : data.Required;
@@ -21,10 +33,11 @@ export function incomeNotices(data?: Comparison) {
       {
         planned,
         date: d.Date,
-        comparison: true,
+        comparison: !card,
+        card,
         text:
           (planned ? "予算込み" : "必須支出のみ") +
-          " ・ 見込み入金を除くと" +
+          (card ? " ・ 未確認分を別払いにすると" : " ・ 見込み入金を除くと") +
           calendarDate(d.Date) +
           (impact.FirstExtra ? "までにさらに" : "の出金先行時にさらに") +
           yen(d.Without - d.Current) +
@@ -34,7 +47,8 @@ export function incomeNotices(data?: Comparison) {
   });
 }
 
-export function IncomeComparison({
+export function FundingComparison({
+  risk,
   data,
   planned,
   expanded,
@@ -42,21 +56,43 @@ export function IncomeComparison({
   data: Comparison;
   planned: boolean;
   expanded: boolean;
+  risk?: Risk;
 }) {
   const impact = planned ? data.Planned : data.Required;
   const { FirstExtra: extra, FirstDebit: debit } = impact;
   return (
     <details open={expanded}>
-      <summary>見込み入金を除いた場合（{data.Count}件）</summary>
-      <p>
-        見込み入金がすべて期間内に入らない場合の試算です。登録済みの入出金は変わりません。
-      </p>
+      <summary>
+        {risk ? "未確認分を別払いにした場合" : "見込み入金を除いた場合"}（
+        {data.Count}件）
+      </summary>
+      {risk ? (
+        <>
+          <p>
+            請求に含まれるか未確認の残額を、それぞれの引落予定日に別途支払う試算です。見込み入金を含みます。登録内容は変わりません。
+          </p>
+          <div className="entry">
+            別払いの合計<b>{yen(risk.Amount)}</b>
+          </div>
+          <div className="entry">
+            最初の不足日
+            <b>
+              {impact.CurrentFirst ? calendarDate(impact.CurrentFirst) : "なし"}{" "}
+              → {impact.First ? calendarDate(impact.First) : "なし"}
+            </b>
+          </div>
+        </>
+      ) : (
+        <p>
+          見込み入金がすべて期間内に入らない場合の試算です。登録済みの入出金は変わりません。
+        </p>
+      )}
       <h2>{planned ? "予算込み" : "必須支出のみ"} ・ 全期間</h2>
       <div className="entry">
         通常の必要手取り<b>{yen(impact.CurrentTotal)}</b>
       </div>
       <div className="entry">
-        除外後の必要手取り<b>{yen(impact.Total)}</b>
+        {risk ? "別払い時" : "除外後"}の必要手取り<b>{yen(impact.Total)}</b>
       </div>
       <div className="entry">
         全期間の差額<b>{yen(impact.Total - impact.CurrentTotal)}</b>
@@ -79,7 +115,24 @@ export function IncomeComparison({
           ）。補填前の不足額は手取りに足しません。
         </p>
       )}
-      <h2>除外後の補填期限</h2>
+      {risk && (
+        <>
+          <h2>別払いと仮定した利用分</h2>
+          {risk.Charges.map((c, i) => (
+            <div key={i} className="entry">
+              <span>
+                {c.Card} ・ {c.Category}
+                <small>
+                  {calendarDate(c.Use)} 利用 → {calendarDate(c.Payment)}{" "}
+                  引落予定
+                </small>
+              </span>
+              <b>{yen(c.Amount)}</b>
+            </div>
+          ))}
+        </>
+      )}
+      <h2>{risk ? "別払い時" : "除外後"}の補填期限</h2>
       {impact.Total === 0 ? (
         <p>追加の入金は不要です。</p>
       ) : (

@@ -187,6 +187,7 @@ function Card({
 type AlertDay = { Date: string; Closing: number; DebitFirstGap: number };
 type Alerts = { FirstClosing: AlertDay | null; FirstDebit: AlertDay | null };
 type Notice = {
+  card?: boolean;
   comparison?: boolean;
   date: string;
   planned: boolean;
@@ -232,6 +233,7 @@ function App() {
   const [warnings, setWarnings] = useState<Notice[]>([]);
   const [flow, setFlow] = useState<{
     comparison?: boolean;
+    card?: boolean;
     date: string;
     planned: boolean;
   } | null>(null);
@@ -265,6 +267,7 @@ function App() {
         Version: string;
         Budgets: (Budget & { Start: string; End: string })[] | null;
         WithoutIncome?: IncomeComparison;
+        CardRisk?: IncomeComparison;
         RequiredAlerts: Alerts;
         PlannedAlerts: Alerts;
         Planned: {
@@ -276,6 +279,7 @@ function App() {
         ...notices(info.PlannedAlerts, true),
         ...notices(info.RequiredAlerts, false),
         ...incomeNotices(info.WithoutIncome),
+        ...incomeNotices(info.CardRisk, true),
       ]);
       setRefreshFailed(false);
       setVersion(info.Version);
@@ -452,6 +456,7 @@ function App() {
         initial={flow.date}
         initialPlanned={flow.planned}
         compare={flow.comparison}
+        card={flow.card}
         close={() => {
           setFlow(null);
           void refresh().catch(() => {});

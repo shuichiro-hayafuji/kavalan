@@ -32,6 +32,7 @@ struct CashNotice: View {
       }
       .padding(12).background(
         cash?.PlannedAlerts.firstDate == nil && cash?.WithoutIncome?.Planned.notice == nil
+          && cash?.CardRisk?.notice == nil
           ? Color.teal.opacity(0.09) : Color.orange.opacity(0.14),
         in: RoundedRectangle(cornerRadius: 14))
     }.buttonStyle(.plain).accessibilityIdentifier("cashNotice")
@@ -105,9 +106,15 @@ struct CashScreen: View {
                 + (p.WorstDate.isEmpty ? "" : " ・ " + p.WorstDate))
             LabeledContent("追加で必要な手取り", value: yen(p.Additional))
           }
+          if let risk = cash.CardRisk {
+            NavigationLink("未確認分を別払いにした場合（" + String(risk.Charges.count) + "件）") {
+              FundingComparisonScreen(
+                risk: risk, impact: planned ? risk.Planned : risk.Required, planned: planned)
+            }.accessibilityIdentifier("cardComparison")
+          }
           if let comparison = cash.WithoutIncome {
             NavigationLink("見込み入金を除いた場合（" + String(comparison.Count) + "件）") {
-              IncomeComparisonScreen(
+              FundingComparisonScreen(
                 impact: planned ? comparison.Planned : comparison.Required, planned: planned)
             }.accessibilityIdentifier("incomeComparison")
           }
@@ -558,15 +565,26 @@ private struct IncomeConditions: View {
   }
 }
 
-private struct IncomeComparisonScreen: View {
+private struct FundingComparisonScreen: View {
+  var risk: Cash.CardRiskInfo? = nil
   let impact: Cash.IncomeImpact
   let planned: Bool
   var body: some View {
     List {
       Section(planned ? "予算込み ・ 全期間" : "必須支出のみ ・ 全期間") {
-        Text("見込み入金がすべて期間内に入らない場合の試算です。登録済みの入出金は変わりません。")
+        if let risk {
+          Text("請求に含まれるか未確認の残額を、それぞれの引落予定日に別途支払う試算です。見込み入金を含みます。登録内容は変わりません。")
+          LabeledContent("別払いの合計", value: yen(risk.Amount))
+          LabeledContent(
+            "最初の不足日",
+            value: (impact.CurrentFirst.isEmpty ? "なし" : impact.CurrentFirst) + " → "
+              + (impact.First.isEmpty ? "なし" : impact.First))
+        } else {
+          Text("見込み入金がすべて期間内に入らない場合の試算です。登録済みの入出金は変わりません。")
+        }
         LabeledContent("通常の必要手取り", value: yen(impact.CurrentTotal))
-        LabeledContent("除外後の必要手取り", value: yen(impact.Total)).accessibilityIdentifier("incomeTotal")
+        LabeledContent(risk == nil ? "除外後の必要手取り" : "別払い時の必要手取り", value: yen(impact.Total))
+          .accessibilityIdentifier(risk == nil ? "incomeTotal" : "cardTotal")
         LabeledContent("全期間の差額", value: yen(impact.Total - impact.CurrentTotal))
       }
       Section("必要手取りが初めて増える日") {
@@ -583,7 +601,24 @@ private struct IncomeComparisonScreen: View {
           Text("補填前の不足額です。手取りに足しません。")
         }
       }
-      Section("除外後の補填期限") {
+      if let risk {
+        Section("別払いと仮定した利用分") {
+          ForEach(risk.Charges.indices, id: \.self) { i in
+            let c = risk.Charges[i]
+            VStack(alignment: .leading) {
+              LabeledContent(c.Card + " ・ " + c.Category, value: yen(c.Amount))
+              Text(c.Use + " 利用 → " + c.Payment + " 引落予定").font(.caption)
+            }.accessibilityElement(children: .ignore)
+              .accessibilityLabel(
+                Text(
+                  verbatim: c.Card + " " + c.Category + " " + yen(c.Amount) + " " + c.Use + " 利用 "
+                    + c.Payment + " 引落予定")
+              )
+              .accessibilityIdentifier("pendingCharge-" + String(i))
+          }
+        }
+      }
+      Section(risk == nil ? "除外後の補填期限" : "別払い時の補填期限") {
         if impact.Total == 0 { Text("追加の入金は不要です。") }
         ForEach(impact.Periods.filter { $0.Additional > 0 }, id: \.Start) { p in
           DisclosureGroup {
@@ -601,6 +636,7 @@ private struct IncomeComparisonScreen: View {
           }
         }
       }
-    }.navigationTitle("見込み入金を除いた場合").navigationBarTitleDisplayMode(.inline)
+    }.navigationTitle(risk == nil ? "見込み入金を除いた場合" : "未確認分を別払いにした場合").navigationBarTitleDisplayMode(
+      .inline)
   }
 }

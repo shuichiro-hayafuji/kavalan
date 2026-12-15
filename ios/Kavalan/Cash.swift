@@ -97,6 +97,7 @@ struct Cash: Decodable {
   }
   struct IncomeImpact: Decodable {
     let FirstExtra, FirstDebit: IncomeDifference?
+    let CurrentFirst, First: String
     let CurrentTotal, Total: Int
     let Periods: [Period]
     let Deadlines: [Due]?
@@ -110,6 +111,25 @@ struct Cash: Decodable {
     let Count: Int
     let Required, Planned: IncomeImpact
   }
+  struct CardRiskInfo: Decodable {
+    struct Charge: Decodable {
+      let Card, Category, Use, Payment: String
+      let Amount: Int
+    }
+    let Required, Planned: IncomeImpact
+    let Amount: Int
+    let Charges: [Charge]
+    var notice: String? {
+      if let d = Planned.FirstExtra {
+        return "未確認分を別払いにすると " + d.Date + " までにさらに" + d.difference + "必要"
+      }
+      if let d = Planned.FirstDebit {
+        return "未確認分を別払いにすると " + d.Date + " の出金先行時にさらに" + d.difference + "不足"
+      }
+      return nil
+    }
+  }
+  let CardRisk: CardRiskInfo?
   let WithoutIncome: IncomeComparison?
   let RequiredAlerts, PlannedAlerts: Alerts
   let Required, Planned: Report
@@ -137,8 +157,8 @@ struct Cash: Decodable {
     Entries.filter { $0.Date == date && $0.Reason.isEmpty && (planned || !$0.Budget) }
   }
   var alert: String {
-    if let note = WithoutIncome?.Planned.notice { return PlannedAlerts.text + "\n" + note }
-    return PlannedAlerts.text
+    [PlannedAlerts.text, WithoutIncome?.Planned.notice, CardRisk?.notice].compactMap { $0 }.joined(
+      separator: "\n")
   }
   static func load() async throws -> Cash {
     let v: Cash = try await API.request("cashflow")

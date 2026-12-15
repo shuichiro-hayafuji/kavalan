@@ -169,6 +169,31 @@ final class DiaryTests: XCTestCase {
       app.descendants(matching: .any)["この日までの追加手取り　1,100円"].firstMatch.waitForExistence(timeout: 5))
   }
 
+  @MainActor func testCardRiskComparison() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let notice = app.buttons["cashNotice"]
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label CONTAINS %@", "未確認分を別払いにすると"), object: notice)
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [ready], timeout: 15), .completed,
+      "先に BillingCheck --demo --risk で未確認の請求を登録してください。")
+    notice.tap()
+    let button = app.buttons["cardComparison"]
+    waitForAction(button)
+    if !button.isHittable { app.swipeUp() }
+    button.tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["cardTotal"].firstMatch.waitForExistence(timeout: 8))
+    let total = app.descendants(matching: .any)["cardTotal"].firstMatch
+    XCTAssertTrue(
+      total.label.contains("15,600円") || String(describing: total.value).contains("15,600円"))
+    let item = app.descendants(matching: .any)["pendingCharge-0"].firstMatch
+    if !item.exists { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(item.waitForExistence(timeout: 5))
+    XCTAssertEqual(item.label, "デモ 見本定期 6,100円 2032-03-21 利用 2032-04-17 引落予定")
+  }
+
   @MainActor func testIncomeComparison() throws {
     let app = XCUIApplication()
     app.launch()
