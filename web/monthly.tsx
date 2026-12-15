@@ -29,7 +29,9 @@ type Result = {
   Candidates: Candidate[] | null;
   NeedsReview?: Candidate[] | null;
 };
+type Part = { Category: string; Amount: number };
 type Choice = {
+  Parts?: Part[];
   Key: string;
   Choice: string;
   Category: string;
@@ -47,7 +49,7 @@ type Review = {
   Pairs: Pair[] | null;
   Schedule: {
     Lines:
-      | { Key: string; Use: string; Payment: string; Review: boolean }[]
+      | { Key: string; Category: string; Use: string; Payment: string; Review: boolean }[]
       | null;
   };
 };
@@ -116,13 +118,13 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
     const d = choices[c.Key];
     return (
       d.Choice === "continue" &&
-      (!d.Category.trim() ||
+      (!d.Category.trim() || !!partError(d) ||
         !Number.isSafeInteger(d.Amount) ||
         d.Amount < 1 ||
         !d.First ||
         d.First < data!.Start ||
         d.First > data!.End ||
-        (!!c.Matches?.length && !d.Distinct) ||
+        ((!!c.Matches?.length || !!d.Parts?.length) && !d.Distinct) ||
         (c.Kind === "card" &&
           (!Number.isInteger(d.PaymentDay) ||
             d.PaymentDay < 1 ||
@@ -373,7 +375,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
             {selected.map((c) => {
               const d = choices[c.Key],
                 lines = review.Schedule.Lines?.filter((l) =>
-                  l.Key.startsWith("monthly-" + c.Key + "/"),
+                  l.Key.startsWith("monthly-" + c.Key + (d.Parts?.length ? "-part-" : "/")),
                 );
               return (
                 <article key={c.Key}>
@@ -386,9 +388,10 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                       <p>
                         {d.Category}　毎月 {yen(d.Amount)}
                       </p>
+                      {d.Parts?.map(p => <p key={p.Category}>{p.Category}　{yen(p.Amount)}</p>)}
                       {lines?.map((l) => (
                         <div key={l.Key}>
-                          {l.Use} 利用 → {l.Payment} 引落
+                          {d.Parts?.length ? l.Category + "　" : ""}{l.Use} 利用 → {l.Payment} 引落
                           {l.Review && (
                             <p role="alert">
                               請求内訳の確認まで残高に含めません。
@@ -551,6 +554,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                               }
                             />
                           </label>
+                          <PartsEditor choice={d} change={Parts => update({ Parts, Distinct: false })} />
                           <label>
                             初回利用日
                             <input
@@ -597,7 +601,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                           ) : (
                             <small>利用日に引き落とす予定です。</small>
                           )}
-                          {!!c.Matches?.length && (
+                          {(!!c.Matches?.length || !!d.Parts?.length) && (
                             <label>
                               <input
                                 type="checkbox"
@@ -606,7 +610,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                                   update({ Distinct: e.target.checked })
                                 }
                               />
-                              別の支払いとして追加する
+                              {d.Parts?.length ? "各サービスが既存の予定と重複しないことを確認した" : "別の支払いとして追加する"}
                             </label>
                           )}
                         </>
@@ -673,4 +677,36 @@ function MonthlyHistory({ rows, files }: { rows: Candidate["History"]; files: { 
       ))}
     </div>
   ));
+}
+
+function partError(d: Choice) {
+  const parts = d.Parts ?? [];
+  if (!parts.length) return "";
+  const names = parts.map(p => p.Category.trim().replace(/\s+/g, " ").toLowerCase());
+  if (names.includes("") || new Set(names).size !== names.length)
+    return "サービスごとに異なる名前を入力してください。";
+  if (parts.some(p => !Number.isSafeInteger(p.Amount) || p.Amount < 1))
+    return "内訳を1円以上の整数で入力してください。";
+  if (parts.reduce((n, p) => n + p.Amount, 0) !== d.Amount)
+    return "内訳の合計を月額に合わせてください。";
+  return "";
+}
+
+function PartsEditor({ choice, change }: { choice: Choice; change: (parts: Part[]) => void }) {
+  const parts = choice.Parts ?? [];
+  const empty = { Category: "", Amount: 0 };
+  if (!parts.length) return <button type="button" onClick={() => change([empty, empty])}>合算請求を分ける</button>;
+  const edit = (i: number, patch: Partial<Part>) =>
+    change(parts.map((p, j) => i === j ? { ...p, ...patch } : p));
+  return <>
+    <p>利用日と決済日は共通です。各サービスを個別に登録し、合算額は加算しません。</p>
+    {parts.map((p, i) => <div key={i}>
+      <label>サービス名 {i + 1}<input value={p.Category} onChange={e => edit(i, { Category: e.target.value })} /></label>
+      <label>内訳 {i + 1}（円）<input type="number" min="1" value={p.Amount || ""} onChange={e => edit(i, { Amount: Number(e.target.value) })} /></label>
+      {parts.length > 2 && <button type="button" onClick={() => change(parts.filter((_, j) => j !== i))}>内訳 {i + 1} を削除</button>}
+    </div>)}
+    <p aria-live="polite">内訳合計 {yen(parts.reduce((n, p) => n + p.Amount, 0))}　{partError(choice)}</p>
+    {parts.length < 20 && <button type="button" onClick={() => change([...parts, empty])}>内訳を追加</button>}
+    <button type="button" onClick={() => change([])}>内訳を消して一括で登録する形式に戻す</button>
+  </>;
 }

@@ -55,7 +55,20 @@ enum Monthly {
     let NeedsReview: [Candidate]?
     let Inspected, Ignored: Int
   }
+  struct Part: Encodable {
+    let Category: String
+    let Amount: Int
+  }
+  struct PartDraft: Identifiable, Equatable {
+    let id = UUID()
+    var name = "", amount = ""
+    var value: Int {
+      guard let n = Int(amount), (1...999_999_999).contains(n) else { return 0 }
+      return n
+    }
+  }
   struct Choice: Encodable {
+    var Parts: [Part] = []
     let Key, Choice: String
     var First = "", Category = ""
     var Amount = 0, MonthsLater = 0, PaymentDay = 0
@@ -69,6 +82,8 @@ enum Monthly {
     var day = ""
     var later = 1
     var distinct = false
+    var parts: [PartDraft] = []
+    var total: Int { parts.reduce(0) { $0 + $1.value } }
     init(_ c: Candidate) {
       candidate = c
       category = c.Merchant
@@ -86,7 +101,14 @@ enum Monthly {
       else {
         throw API.Issue(candidate.Merchant + "の初回日、費目、金額を確認してください。")
       }
-      if !(candidate.Matches ?? []).isEmpty && !distinct {
+      if !parts.isEmpty {
+        let names = parts.map { $0.name.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") }
+        guard (2...20).contains(parts.count), total == n, parts.allSatisfy({ $0.value > 0 }),
+          !names.contains(""), Set(names).count == parts.count
+        else { throw API.Issue("サービス名の重複と金額を確認し、内訳の合計を月額に合わせてください。") }
+        choice.Parts = parts.map { Part(Category: $0.name, Amount: $0.value) }
+      }
+      if (!parts.isEmpty || !(candidate.Matches ?? []).isEmpty) && !distinct {
         throw API.Issue(candidate.Merchant + "と登録済みの予定の重複を確認してください。")
       }
       choice.Category = category

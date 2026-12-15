@@ -39,7 +39,12 @@ type MonthlyResult struct {
 	NeedsReview         []MonthlyCandidate
 	Inspected, Ignored  int
 }
+type MonthlyPart struct {
+	Category string
+	Amount   int64
+}
 type MonthlyChoice struct {
+	Parts                        []MonthlyPart `json:",omitempty"`
 	Key, Choice, First, Category string
 	Amount                       int64
 	MonthsLater, PaymentDay      int
@@ -296,7 +301,8 @@ func (s Snapshot) monthlyEvidence(m merchant, value int64, history []Observation
 		if r.Yen >= 0 || r.Last != "" && r.Last < s.since() {
 			continue
 		}
-		if linked[r.ID] || r.ID == "monthly-"+id || norm(r.Category) == norm(m.Name) || (-r.Yen == latest && r.Card == m.Source) {
+		base, _, _ := strings.Cut(r.ID, "-part-")
+		if linked[base] || base == "monthly-"+id || norm(r.Category) == norm(m.Name) || (-r.Yen == latest && r.Card == m.Source) {
 			c.Matches = append(c.Matches, "繰り返し　"+r.Category+"　"+r.Card+"　"+strconv.FormatInt(-r.Yen, 10)+"円")
 		}
 	}
@@ -332,26 +338,61 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 		req.monthly[d.Key] = d.Choice
 		switch d.Choice {
 		case "once", "cancelled":
-			if d != (MonthlyChoice{Key: d.Key, Choice: d.Choice}) {
+			if len(d.Parts) > 0 || d.Category != "" || d.Amount != 0 || d.First != "" || d.MonthsLater != 0 || d.PaymentDay != 0 || d.Distinct {
 				return ScheduleReview{}, ErrSchedule
 			}
 		case "continue":
-			if len(c.Matches) > 0 && !d.Distinct || d.Amount <= 0 || d.Amount > 999999999 || strings.TrimSpace(d.Category) == "" || d.First < analysis.Start || d.First > analysis.End {
+			if (len(c.Matches) > 0 || len(d.Parts) > 0) && !d.Distinct || d.Amount <= 0 || d.Amount > 999999999 || strings.TrimSpace(d.Category) == "" || d.First < analysis.Start || d.First > analysis.End {
 				return ScheduleReview{}, ErrSchedule
 			}
 			rule := Series{ID: "monthly-" + c.Key, First: d.First, Yen: -d.Amount, Category: d.Category, Every: 1, MonthsLater: d.MonthsLater, PaymentDay: d.PaymentDay}
 			if c.Kind == "card" {
 				rule.Card = c.Source
 			}
+			rules, err := monthlyRules(rule, d.Parts)
+			if err != nil {
+				return ScheduleReview{}, err
+			}
 			for _, old := range s.Schedule.Rules {
-				if old.ID == rule.ID {
+				base, _, _ := strings.Cut(old.ID, "-part-")
+				if base == rule.ID {
 					return ScheduleReview{}, ErrSchedule
 				}
 			}
-			req.Rules = append(req.Rules, rule)
+			req.Rules = append(req.Rules, rules...)
 		default:
 			return ScheduleReview{}, ErrSchedule
 		}
 	}
 	return b.ReviewSchedule(req)
+}
+
+// 合算額は照合にだけ使い、各サービスの利用から引落を計算する。
+func monthlyRules(parent Series, parts []MonthlyPart) ([]Series, error) {
+	if len(parts) == 0 {
+		return []Series{parent}, nil
+	}
+	if len(parts) < 2 || len(parts) > 20 {
+		return nil, ErrSchedule
+	}
+	remaining := -parent.Yen
+	seen := map[string]bool{}
+	rules := make([]Series, 0, len(parts))
+	for i, p := range parts {
+		name := norm(p.Category)
+		if name == "" || seen[name] || p.Amount <= 0 || p.Amount > remaining {
+			return nil, ErrSchedule
+		}
+		remaining -= p.Amount
+		seen[name] = true
+		r := parent
+		r.ID += "-part-" + strconv.Itoa(i+1)
+		r.Category = strings.TrimSpace(p.Category)
+		r.Yen = -p.Amount
+		rules = append(rules, r)
+	}
+	if remaining != 0 {
+		return nil, ErrSchedule
+	}
+	return rules, nil
 }

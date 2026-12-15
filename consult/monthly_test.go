@@ -195,3 +195,79 @@ func TestMonthlyAmbiguousCannotSave(t *testing.T) {
 		t.Fatal("changed snapshot")
 	}
 }
+
+func TestMonthlyBundle(t *testing.T) {
+	p, q := privateDir(t), privateDir(t)
+	b := openTest(t, p, q)
+	in := MonthlyInput{b.Snapshot().Version, mediaSeries}
+	result, err := b.Snapshot().Monthly(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := result.Candidates[0]
+	d := MonthlyChoice{Key: c.Key, Choice: "continue", Category: c.Merchant, Amount: 7, First: c.First, PaymentDay: 15, Distinct: true}
+	review := func() (ScheduleReview, error) {
+		return b.ReviewMonthly(MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{d}})
+	}
+	for _, parts := range [][]MonthlyPart{
+		{{"A", 7}}, {{"A", 5}, {"B", 1}}, {{"A", 5}, {"B", 3}}, {{"A", 5}, {" a ", 2}}, {{"A", 7}, {"B", 0}}, {{"", 5}, {"B", 2}},
+	} {
+		d.Parts = parts
+		if _, err := review(); !errors.Is(err, ErrSchedule) {
+			t.Fatal(parts, err)
+		}
+	}
+	d.Parts = []MonthlyPart{{"A", 5}, {"B", 2}}
+	d.Distinct = false
+	if _, err := review(); !errors.Is(err, ErrSchedule) {
+		t.Fatal("unchecked duplicate")
+	}
+	d.Distinct = true
+	rev, err := review()
+	if err != nil || len(rev.Schedule.Lines) != 2 || rev.After.Forecast.Days[2].Closing != rev.Before.Forecast.Days[2].Closing-7 {
+		t.Fatal("bundle", err)
+	}
+	if _, err = b.Import(ConfirmImport{rev.ID, rev.Version, "bundle"}); err != nil {
+		t.Fatal(err)
+	}
+	b = openTest(t, p, q)
+	s := b.Snapshot()
+	in.Version = s.Version
+	if _, err = review(); !errors.Is(err, ErrSchedule) {
+		t.Fatal("replay")
+	}
+	again, err := s.Monthly(in)
+	if err != nil || len(again.Candidates[0].Matches) != 2 || len(s.Schedule.Rules) != 2 {
+		t.Fatal("links", err)
+	}
+	// 初回利用後に片方を終了。翌月の引落は両方、翌々月は継続分だけ。
+	rules := s.Schedule.Rules
+	rules[0].Last = rules[0].First
+	for i := range rules {
+		rules[i].MonthsLater = 1
+	}
+	bill := Bill{Card: "A", Payment: "2032-03-15", Amount: 7, Included: map[string]int64{}}
+	build := func() Schedule {
+		out, e := BuildSchedule("2032-02-13", "2032-03-31", rules, []Bill{bill})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return out
+	}
+	due := build()
+	if len(due.Lines) != 3 {
+		t.Fatal(due.Lines)
+	}
+	for _, l := range due.Lines {
+		if l.Payment == "2032-03-15" {
+			if !l.Review {
+				t.Fatal("unknown inclusion")
+			}
+			bill.Included[l.Key] = -l.Yen
+		}
+	}
+	paid := build()
+	if len(paid.Rows) != 2 || *paid.Rows[0].Fact.Yen != -7 || *paid.Rows[1].Fact.Yen != -2 || paid.Rows[1].Fact.Date != "2032-04-15" {
+		t.Fatal(paid)
+	}
+}

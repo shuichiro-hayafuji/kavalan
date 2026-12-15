@@ -201,7 +201,8 @@ private struct MonthlyRow: View {
               in: 0...12)
             LabeledContent("引落日") { TextField("1〜31", text: $draft.day).keyboardType(.numberPad) }
           }
-          if !(c.Matches ?? []).isEmpty { Toggle("既存の予定とは別に計上する", isOn: $draft.distinct) }
+          MonthlyParts(draft: $draft)
+          if draft.parts.isEmpty && !(c.Matches ?? []).isEmpty { Toggle("既存の予定とは別に計上する", isOn: $draft.distinct) }
         }
       }
     }
@@ -219,9 +220,12 @@ struct MonthlyImpact: View {
             + (Monthly.labels[d.selection] ?? ""))
         if d.selection == "continue" {
           Text(d.category + "　月額 " + d.amount + "円（見込み）").font(.footnote)
-          let key = "monthly-" + d.id + "/"
+          ForEach(d.parts) { p in Text(p.name + "　" + yen(p.value)) }
+          let key = "monthly-" + d.id + (d.parts.isEmpty ? "/" : "-part-")
           ForEach((review.Schedule.Lines ?? []).filter { $0.Key.hasPrefix(key) }, id: \.Key) {
             line in
+            if !d.parts.isEmpty { Text(line.Category) }
+            if line.Review { Text("請求内訳の確認まで残高に含めません。").foregroundStyle(.orange) }
             Text("利用 " + line.Use + " → 決済 " + line.Payment).font(.caption)
           }
         }
@@ -230,5 +234,33 @@ struct MonthlyImpact: View {
     if !selected.contains(where: { $0.selection == "continue" }) {
       Text("判断だけを記録します。入出金の変更はありません。")
     }
+  }
+}
+
+private struct MonthlyParts: View {
+  @Binding var draft: Monthly.Draft
+  var body: some View {
+    Group {
+      if draft.parts.isEmpty {
+        Button("合算請求を分ける") { draft.parts = [.init(), .init()] }
+      } else {
+        Text("利用日と決済日は共通です。各サービスを個別に登録し、合算額は加算しません。").font(.caption)
+        ForEach($draft.parts) { $part in
+          TextField("サービス名", text: $part.name)
+          TextField("内訳（円）", text: $part.amount).keyboardType(.numberPad)
+          if draft.parts.count > 2 {
+            Button("この内訳を削除") {
+              let id = part.id
+              draft.parts.removeAll { $0.id == id }
+            }
+          }
+        }
+        LabeledContent("内訳合計", value: yen(draft.total))
+        if draft.total != Int(draft.amount) { Text("内訳の合計を月額に合わせてください。").foregroundStyle(.orange) }
+        if draft.parts.count < 20 { Button("内訳を追加") { draft.parts.append(.init()) } }
+        Button("内訳を消して一括で登録する形式に戻す") { draft.parts = [] }
+        Toggle("各サービスが既存の予定と重複しないことを確認した", isOn: $draft.distinct)
+      }
+    }.onChange(of: draft.parts) { draft.distinct = false }
   }
 }
