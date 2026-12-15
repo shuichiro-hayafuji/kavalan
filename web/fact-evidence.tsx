@@ -2,7 +2,7 @@ import { useState } from "react";
 import { post, yen } from "./api";
 
 export type FactQuery = {
-  Kind: "facts";
+  Kind: "facts" | "room_unknown";
   Start: string;
   End: string;
   Category: string;
@@ -56,7 +56,13 @@ export function FactEvidence({
   return (
     <div>
       <button onClick={toggle} disabled={busy} aria-expanded={!!rows}>
-        {busy ? "読み込み中…" : rows ? "内訳を閉じる" : "計算の内訳を見る"}
+        {busy
+          ? "読み込み中…"
+          : rows
+            ? "内訳を閉じる"
+            : query.Kind === "room_unknown"
+              ? "未確認の内訳を見る"
+              : "計算の内訳を見る"}
       </button>
       {warning && <p role="alert">{warning}</p>}
       {rows?.length === 0 && <p>該当する入出金はありません。</p>}

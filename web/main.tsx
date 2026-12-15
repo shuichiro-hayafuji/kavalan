@@ -920,7 +920,7 @@ function App() {
                 </button>
               ))}
             {reply?.Rooms?.map((r, j) => (
-              <RoomCard key={j} room={r} />
+              <RoomCard key={reply.Version + "/" + j} room={r} version={reply.Version} />
             ))}
             {reply?.Rooms?.length === 1 &&
               !reply.Proposals?.length &&

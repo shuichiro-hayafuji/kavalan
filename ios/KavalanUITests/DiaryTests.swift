@@ -706,6 +706,32 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 
+  @MainActor func testRoomExclusions() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["予算を相談", "食費を維持して、交際費は副業なしでいくら使える？"] {
+      waitForAction(app.buttons[label])
+      app.buttons[label].tap()
+    }
+    let open = app.buttons["未確認の内訳を見る"]
+    waitForAction(open)
+    XCTAssertTrue(app.staticTexts["入金 1件 ・ 出金 1件 ・ 金額不明 1件"].exists)
+    XCTAssertTrue(app.staticTexts["うち日付未定 2件"].exists)
+    let detail = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "見本利用料")).firstMatch
+    XCTAssertFalse(detail.exists)
+    if !open.isHittable { app.swipeDown() }
+    open.tap()
+    XCTAssertTrue(detail.waitForExistence(timeout: 10))
+    XCTAssertTrue(detail.label.contains("金額未確認"))
+    let close = app.buttons["内訳を閉じる"]
+    if !close.isHittable { app.swipeDown() }
+    close.tap()
+    XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["予算内であと使える額　16,500円"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testSpendingRoom() throws {
     let app = XCUIApplication()
     app.launch()

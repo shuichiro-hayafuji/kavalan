@@ -13,11 +13,28 @@ type EvidenceRow struct {
 }
 
 func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
-	if in.Version == "" || in.Query.Kind != "facts" {
+	room := in.Query == (Query{Kind: "room_unknown"})
+	if in.Version == "" || (!room && in.Query.Kind != "facts") {
 		return nil, ErrCandidate
 	}
 	if in.Version != s.Version {
 		return nil, ErrStale
+	}
+	if room {
+		rows := []EvidenceRow{}
+		for _, f := range s.Facts {
+			if !s.roomUnknown(f) {
+				continue
+			}
+			role := "入出金"
+			if f.Yen != nil && *f.Yen > 0 {
+				role = "入金"
+			} else if f.Yen != nil && *f.Yen < 0 {
+				role = "出金"
+			}
+			rows = append(rows, EvidenceRow{Role: role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: "確認待ち", Yen: f.Yen})
+		}
+		return rows, nil
 	}
 	r, e := s.Select(in.Query)
 	if e != nil {

@@ -9,7 +9,7 @@ import (
 )
 
 func TestDraftRoomBoundary(t *testing.T) {
-	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 390, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}}}
+	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 390, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}, {"missing", "未確認", "", nil, "unknown"}}}
 	book, e := NewBook(s)
 	if e != nil {
 		t.Fatal(e)
@@ -31,7 +31,7 @@ func TestDraftRoomBoundary(t *testing.T) {
 		t.Fatal(first.DraftChoices)
 	}
 	r := ask("食費を維持して、この案で交際費の上限は？", nil)
-	if len(r.Rooms) != 1 || len(r.Proposals) > 0 || len(r.DraftChoices) != 2 {
+	if len(r.Rooms) != 1 || r.Rooms[0].Unknown.MissingAmount != 1 || len(r.Proposals) > 0 || len(r.DraftChoices) != 2 {
 		t.Fatal(r.Text, r.DraftChoices)
 	}
 	a := r.Rooms[0]

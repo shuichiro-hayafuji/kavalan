@@ -209,7 +209,7 @@ struct ChatScreen: View {
       }
     }
     if let rooms = r.Rooms {
-      ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i]) }
+      ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i], version: r.Version) }
       if current && rooms.count == 1 && (r.Proposals ?? []).isEmpty {
         ForEach(rooms[0].previewChoices, id: \.self) { choice in
           Button(choice) { Task { await send(choice) } }.buttonStyle(.bordered).disabled(
@@ -497,7 +497,7 @@ private struct FactEvidence: View {
   @State private var busy = false
   @State private var warning = ""
   var body: some View {
-    Button(rows == nil ? "計算の内訳を見る" : "内訳を閉じる") {
+    Button(rows == nil ? (query.Kind == "room_unknown" ? "未確認の内訳を見る" : "計算の内訳を見る") : "内訳を閉じる") {
       if rows != nil {
         rows = nil
       } else {
@@ -547,9 +547,17 @@ private struct DailyRates: View {
 
 private struct SpendingRoomCard: View {
   let room: BudgetChat.Room
+  let version: String
   var body: some View {
     GroupBox(room.Category + " ・ " + room.Start + " 〜 " + room.End) {
       VStack(alignment: .leading, spacing: 9) {
+        if room.UnknownFacts > 0 {
+          Text("試算に含めていない入出金　" + String(room.UnknownFacts) + "件").bold()
+          Text(room.Unknown.summary)
+          if room.Unknown.Undated > 0 { Text("うち日付未定 " + String(room.Unknown.Undated) + "件") }
+          FactEvidence(version: version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: "")).id(version)
+          Divider()
+        }
         if let rates = room.BudgetDaily {
           DailyRates(title: "予算を維持 ・ 残り" + yen(room.Remaining), rates: rates)
           if room.CurrentTotal > 0 {
@@ -603,8 +611,8 @@ private struct SpendingRoomCard: View {
           (room.Mode == "daily" ? "日割り" : room.Payment + " に一括") + "で計算。他の予算を維持して " + room.Through
             + " まで確認しました。")
         Text(
-          "見込み入金 " + String(room.EstimatedIncomes) + "件。未確認の入出金 " + String(room.UnknownFacts)
-            + "件、支払日未定の予算 " + String(room.UndatedBudgets) + "件は対象外です。"
+          "見込み入金 " + String(room.EstimatedIncomes) + "件。支払日未定の予算 " + String(room.UndatedBudgets) + "件は対象外です。"
+            + (room.WithoutIncome != nil && room.UnknownFacts > 0 ? "未確認の入出金はどちらの試算にも含みません。" : "")
         ).font(.footnote).foregroundStyle(.secondary)
       }.frame(maxWidth: .infinity, alignment: .leading).font(.subheadline)
     }

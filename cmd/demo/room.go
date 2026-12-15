@@ -61,5 +61,8 @@ func roomStep(t consult.Turn, m []string) (string, error) {
 	} else {
 		text += describe(r.RoomLimit)
 	}
+	if r.Unknown.Debit+r.Unknown.MissingAmount > 0 {
+		text += "未確認の出金や金額不明の取引を反映すると、使える額が減る可能性があります。"
+	}
 	return operation("Answer", text)
 }

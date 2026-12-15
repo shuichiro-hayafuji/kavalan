@@ -56,6 +56,12 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		s.Facts = append(s.Facts, consult.Fact{ID: "past", Date: "2032-03-20", Category: "見本会費", Confidence: "confirmed", Yen: &past})
 		s.Evidence = map[string]consult.Evidence{"past": {Source: "見本の請求書"}}
 	}
+	if name == "testRoomExclusions" {
+		outflow := int64(-478)
+		s.Facts = append(s.Facts,
+			consult.Fact{ID: "pending-debit", Category: "見本会費", Date: "2032-03-22", Yen: &outflow, Confidence: "unknown"},
+			consult.Fact{ID: "missing", Category: "見本利用料", Confidence: "unknown"})
+	}
 	if name == "testBalanceCandidate" {
 		estimated, unknown := int64(700), int64(-400)
 		s.Facts = append(s.Facts,

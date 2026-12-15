@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -125,5 +126,79 @@ func TestFactQueryEvidenceAfterFollowup(t *testing.T) {
 	data, _ := json.Marshal(r)
 	if strings.Contains(string(data), "321") || strings.Contains(string(data), "privateID") {
 		t.Fatal("copied statement into reply")
+	}
+}
+
+func TestRoomExclusionEvidence(t *testing.T) {
+	s := fundingFixture()
+	q := RoomRequest{s.Version, "home"}
+	base, err := s.SpendingLimit(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Facts = append(s.Facts,
+		Fact{"private-a", "見本入金", "", yen(912345), "unknown"},
+		Fact{"private-b", "見本出金", s.Start, yen(-912346), "unknown"},
+		Fact{"private-c", "見本不明", s.End, nil, "unknown"},
+		Fact{"private-d", "見本ゼロ", "", yen(0), "unknown"},
+		Fact{"old", "対象外", "2032-02-12", yen(-3), "unknown"},
+		Fact{"future", "対象外", "2032-03-18", yen(-3), "unknown"},
+	)
+	s.Evidence = map[string]Evidence{"private-a": {Source: "secret-source"}}
+	r, err := s.SpendingLimit(q)
+	if err != nil || r.UnknownFacts != 4 || r.Unknown != (RoomUnknown{Income: 1, Debit: 1, MissingAmount: 1, Zero: 1, Undated: 2}) {
+		t.Fatal(err, r)
+	}
+	r.UnknownFacts = 0
+	r.Unknown = RoomUnknown{}
+	if !reflect.DeepEqual(base, r) {
+		t.Fatal("未確認の明細で上限または見込み入金の除外結果が変わりました")
+	}
+	_, err = s.Discuss(t.Context(), "上限", func(_ context.Context, turn Turn) (string, error) {
+		if len(turn.History) == 0 {
+			return `{"Room":{"Version":"v","BudgetID":"home"}}`, nil
+		}
+		result := turn.History[0].Result
+		if !strings.Contains(result, `"MissingAmount":1`) || strings.Contains(result, "見本") || strings.Contains(result, "private") || strings.Contains(result, "91234") {
+			t.Fatal(result)
+		}
+		return `{"Answer":"確認しました。"}`, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := App(func(_ *http.Request, write bool) (*Book, error) {
+		if write {
+			t.Fatal("書込権限を要求")
+		}
+		return b, nil
+	}, nil)
+	query := Query{Kind: "room_unknown"}
+	fetch := func(version string, q Query, want int) []EvidenceRow {
+		body, _ := json.Marshal(EvidenceRequest{version, q})
+		w := request(h, "consult/evidence", string(body))
+		var rows []EvidenceRow
+		if w.Code != want || want == 200 && json.Unmarshal(w.Body.Bytes(), &rows) != nil || strings.Contains(w.Body.String(), "private") || strings.Contains(w.Body.String(), "secret-source") {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return rows
+	}
+	rows := fetch(s.Version, query, 200)
+	if len(rows) != 4 || rows[0].Role != "入金" || rows[1].Role != "出金" || *rows[1].Yen != -912346 || rows[2].Yen != nil || *rows[3].Yen != 0 {
+		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		if row.Reason != "確認待ち" || row.Confidence != "unknown" {
+			t.Fatal(row)
+		}
+	}
+	fetch("old", query, 409)
+	fetch(s.Version, Query{Kind: "room_unknown", Category: "給与"}, 422)
+	if _, e := s.Select(Query{Kind: "room_unknown", Start: s.Start, End: s.End}); e == nil {
+		t.Fatal("モデルの照会に本人用内訳を許可")
 	}
 }

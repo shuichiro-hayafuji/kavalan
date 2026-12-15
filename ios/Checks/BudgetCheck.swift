@@ -5,6 +5,12 @@ import Foundation
     guard CommandLine.arguments.contains("--demo") else { return }
     let initial = try await Cash.load()
     precondition(initial.Version == "demo")
+    let room = try await BudgetChat().ask("食費を維持して、交際費は副業なしでいくら使える？")
+    let social = room.last!.Rooms!.first!
+    precondition(social.UnknownFacts == 1 && social.Unknown.Income == 1)
+    precondition(social.Unknown.Undated == 1 && social.Unknown.Debit == 0)
+    precondition(social.Unknown.MissingAmount == 0 && social.Unknown.Zero == 0)
+    precondition(social.EstimatedIncomes == 5 && social.WithoutIncome != nil)
     let q = try await BudgetChat().ask("食費はそのまま、4月15日からの交際費を14800円に")
     let stale = q.choose(0)!
     let next = try await q.ask("15000円なら？")

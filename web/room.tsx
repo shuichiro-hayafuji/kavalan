@@ -1,3 +1,4 @@
+import { FactEvidence } from "./fact-evidence";
 import { calendarRange, calendarDate, yen } from "./api";
 type Gap = { Date: string; Additional: number };
 type DailyRate = { Start: string; End: string; Days: number; Yen: number };
@@ -28,6 +29,13 @@ export type SpendingRoom = RoomLimit & {
   WithoutIncome?: RoomLimit;
   EstimatedIncomes: number;
   UnknownFacts: number;
+  Unknown: {
+    Income: number;
+    Debit: number;
+    MissingAmount: number;
+    Zero: number;
+    Undated: number;
+  };
   UndatedBudgets: number;
 };
 function DailyRates({ rates, title }: { rates: DailyRate[]; title: string }) {
@@ -47,12 +55,38 @@ function DailyRates({ rates, title }: { rates: DailyRate[]; title: string }) {
     </div>
   );
 }
-export function RoomCard({ room: r }: { room: SpendingRoom }) {
+export function RoomCard({
+  room: r,
+  version,
+}: {
+  room: SpendingRoom;
+  version: string;
+}) {
+  const u = r.Unknown;
   return (
     <article>
       <h3>
         {r.Category} ・ {r.Start} 〜 {r.End}
       </h3>
+      {r.UnknownFacts > 0 && (
+        <div>
+          <strong>試算に含めていない入出金　{r.UnknownFacts}件</strong>
+          <p>
+            入金 {u.Income}件 ・ 出金 {u.Debit}件 ・ 金額不明 {u.MissingAmount}
+            件{u.Zero > 0 && " ・ 0円 " + u.Zero + "件"}
+            {u.Undated > 0 && (
+              <>
+                <br />
+                うち日付未定 {u.Undated}件
+              </>
+            )}
+          </p>
+          <FactEvidence
+            query={{ Kind: "room_unknown", Category: "", Start: "", End: "" }}
+            version={version}
+          />
+        </div>
+      )}
       {r.BudgetDaily && (
         <>
           <DailyRates
@@ -86,8 +120,11 @@ export function RoomCard({ room: r }: { room: SpendingRoom }) {
         で計算。他の予算を維持して {r.Through} まで確認しました。
       </p>
       <small>
-        見込み入金 {r.EstimatedIncomes}件。未確認の入出金 {r.UnknownFacts}
-        件、支払日未定の予算 {r.UndatedBudgets}件は対象外です。
+        見込み入金 {r.EstimatedIncomes}件。支払日未定の予算 {r.UndatedBudgets}
+        件は対象外です。
+        {r.WithoutIncome &&
+          r.UnknownFacts > 0 &&
+          "未確認の入出金はどちらの試算にも含みません。"}
       </small>
     </article>
   );

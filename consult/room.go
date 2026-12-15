@@ -29,7 +29,18 @@ func dailyRates(from, to time.Time, total int64) []DailyRate {
 	return rates
 }
 
+// RoomUnknown は未確認の内訳。日付未定は他の区分と重なる。
+type RoomUnknown struct {
+	Income, Debit, MissingAmount, Zero, Undated int
+}
+
+func (s Snapshot) roomUnknown(f Fact) bool {
+	return f.Confidence == "unknown" && !s.Evidence[f.ID].Included && s.linked[f.ID] == "" &&
+		(f.Date == "" || f.Date >= s.since() && f.Date <= s.End)
+}
+
 type SpendingRoom struct {
+	Unknown                                      RoomUnknown
 	Draft                                        bool        `json:",omitempty"`
 	BudgetDaily                                  []DailyRate `json:",omitempty"`
 	Category, Start, End, Through, Mode, Payment string
@@ -98,8 +109,22 @@ func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
 		r.BudgetDaily = dailyRates(from, to, r.Remaining)
 	}
 	for _, f := range s.Facts {
-		if f.Confidence == "unknown" && (f.Date == "" || f.Date >= s.since() && f.Date <= s.End) && s.linked[f.ID] == "" {
-			r.UnknownFacts++
+		if !s.roomUnknown(f) {
+			continue
+		}
+		r.UnknownFacts++
+		if f.Date == "" {
+			r.Unknown.Undated++
+		}
+		switch {
+		case f.Yen == nil:
+			r.Unknown.MissingAmount++
+		case *f.Yen > 0:
+			r.Unknown.Income++
+		case *f.Yen < 0:
+			r.Unknown.Debit++
+		default:
+			r.Unknown.Zero++
 		}
 	}
 	calc := func() (RoomLimit, error) {
