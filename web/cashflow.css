@@ -145,3 +145,26 @@
   margin-top: 6px;
   line-height: 1.6;
 }
+
+.flow .period-card {
+  background: #f2f7f4;
+  padding: 8px 12px;
+  border-radius: 12px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.flow .period-card summary > div {
+  flex: 1;
+  min-width: 0;
+}
+.flow .period-card summary small {
+  display: block;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.flow .period-card .alert-day {
+  background: white;
+  border-radius: 10px;
+  margin-top: 6px;
+  padding: 6px 10px;
+}

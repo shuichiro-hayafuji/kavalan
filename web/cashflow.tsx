@@ -235,6 +235,128 @@ function DayBreakdown({
     </div>
   );
 }
+function WarningDay({
+  day,
+  names,
+  breakdown,
+}: {
+  day: Day;
+  names?: string[];
+  breakdown: (day: Day) => React.ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details
+      className="alert-day"
+      onToggle={(e) => setExpanded(e.currentTarget.open)}
+    >
+      <summary>
+        <div>
+          <div className="entry">
+            {calendarDate(day.Date)}
+            <b className={day.Closing < 0 ? "loss" : ""}>
+              日末 {yen(day.Closing)}
+            </b>
+          </div>
+          {day.DebitFirstGap > 0 && (
+            <small className="loss">
+              出金が先なら{yen(day.DebitFirstGap)}不足
+            </small>
+          )}
+          {names && <small>金額未確認 ・ {names.join("、")}</small>}
+        </div>
+      </summary>
+      {expanded && breakdown(day)}
+    </details>
+  );
+}
+
+function PeriodWarnings({
+  report,
+  excluded,
+  breakdown,
+}: {
+  report: Report;
+  excluded: Entry[];
+  breakdown: (day: Day) => React.ReactNode;
+}) {
+  const undated = excluded.filter((e) => !e.Date);
+  const missing = new Map<string, string[]>();
+  for (const e of excluded) {
+    if (e.Date && e.Yen === null) {
+      const names = missing.get(e.Date) ?? [];
+      names.push(e.Category);
+      missing.set(e.Date, names);
+    }
+  }
+  return (
+    <details className="period-warnings">
+      <summary>期間別の不足と未確認</summary>
+      <p>
+        見込み入金を含む補填前の残高です。追加手取りは前の期間までに補った分を除きます。
+      </p>
+      {undated.length > 0 && (
+        <details>
+          <summary>日付未定 ・ 全期間の計算対象外　{undated.length}件</summary>
+          <Entries rows={undated} />
+        </details>
+      )}
+      {report.Periods.map((period) => {
+        const days = report.Days.filter(
+          (d) => period.Start <= d.Date && d.Date <= period.End,
+        );
+        const last = days.at(-1);
+        if (!last) return null;
+        const alerts = days.filter(
+          (d) => d.Closing < 0 || d.DebitFirstGap > 0 || missing.has(d.Date),
+        );
+        const count = days.reduce(
+          (sum, d) => sum + (missing.get(d.Date)?.length ?? 0),
+          0,
+        );
+        const debit = days.filter((d) => d.DebitFirstGap > 0).length;
+        const flags = [
+          period.FirstGap && "最初の不足 " + calendarDate(period.FirstGap),
+          debit > 0 && "出金順に注意 " + debit + "日",
+          count > 0 && "金額未確認 " + count + "件",
+        ].filter(Boolean);
+        return (
+          <details key={period.Start} className="period-card">
+            <summary>
+              <div>
+                <div className="entry">
+                  {calendarRange(period.Start, period.End)}
+                  <b className={last.Closing < 0 ? "loss" : ""}>
+                    期末 {yen(last.Closing)}
+                  </b>
+                </div>
+                <small>{flags.join(" ・ ") || "反映分では不足なし"}</small>
+              </div>
+            </summary>
+            <div className="entry">
+              追加で必要な手取り<b>{yen(period.Additional)}</b>
+            </div>
+            {period.MaxGap > 0 && (
+              <div className="entry">
+                最大不足額
+                <b>{yen(period.MaxGap)}（{calendarDate(period.WorstDate)}）</b>
+              </div>
+            )}
+            {alerts.map((day) => (
+              <WarningDay
+                key={day.Date}
+                day={day}
+                names={missing.get(day.Date)}
+                breakdown={breakdown}
+              />
+            ))}
+          </details>
+        );
+      })}
+    </details>
+  );
+}
+
 export function Cashflow({
   onIncomeSaved,
   close,
@@ -467,6 +589,11 @@ export function Cashflow({
                 <small>補填前の残高で計算しています。</small>
               </div>
             )}
+            <PeriodWarnings
+              report={report}
+              excluded={excluded}
+              breakdown={breakdown}
+            />
             <BalanceDates data={data} />
             <details className="due" open={due.length > 0}>
               <summary>追加で必要な手取り　{yen(p.Additional)}</summary>
