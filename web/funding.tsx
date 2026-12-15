@@ -1,7 +1,7 @@
 import { Intake, type TrialIncome } from "./intake";
 import { UnknownDetails, type UnknownBreakdown } from "./room";
 import { useState } from "react";
-import type { Risk } from "./income-comparison";
+import type { Risk, ExpenseComparison } from "./income-comparison";
 import { calendarDate, calendarRange, yen, post, increaseSummary, type FundingIncrease } from "./api";
 
 export type Budget = {
@@ -155,6 +155,7 @@ export function FundingCard({
       });
       if (
         !updated.DistinctTrial ||
+        !!updated.IncludeAwaitingExpenses !== !!data.IncludeAwaitingExpenses ||
         updated.Version !== data.Version ||
         updated.PendingScope?.Card !== data.PendingScope?.Card ||
         updated.PendingScope?.Month !== data.PendingScope?.Month ||
@@ -459,6 +460,8 @@ export function FundingEditor({
   budgets,
   incomes,
   risk,
+  expenses,
+  unavailable,
   start,
   end,
   close,
@@ -467,10 +470,13 @@ export function FundingEditor({
   budgets: Budget[];
   incomes: Income[];
   risk?: Risk;
+  expenses?: ExpenseComparison;
+  unavailable?: boolean;
   start: string;
   end: string;
   close: (changed?: boolean) => void;
 }) {
+  const [includeExpenses, setIncludeExpenses] = useState(false);
   const [separateCards, setSeparateCards] = useState(false);
   const [scope, setScope] = useState("");
   const cardOptions = new Map<string, CardMonth>();
@@ -566,9 +572,13 @@ export function FundingEditor({
         Moves: moves,
         Delays: excludeAll ? [] : delays,
         ExcludeEstimatedIncome: excludeAll,
+        IncludeAwaitingExpenses: includeExpenses,
         SeparatePendingCards: separateCards,
         PendingScope: separateCards ? cardOptions.get(scope) : undefined,
       });
+      if (r.Version !== version || !!r.IncludeAwaitingExpenses !== includeExpenses) {
+        throw Error("409");
+      }
       setResult(r);
     } catch (e) {
       setError(
@@ -646,7 +656,39 @@ export function FundingEditor({
                 )}
               </fieldset>
             </article>
-            {risk && (
+            {expenses && !separateCards && (
+              <article>
+                <h2>確認待ちの支出</h2>
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={includeExpenses}
+                    onChange={(e) => {
+                      setIncludeExpenses(e.target.checked);
+                      setError("");
+                    }}
+                  />
+                  確認待ちの支出を含める
+                </label>
+                <details>
+                  <summary>{expenses.Items.length}件 ・ 計{yen(expenses.Amount)}</summary>
+                  {expenses.Items.map((item, i) => (
+                    <div className="entry" key={i}>
+                      <span>
+                        {item.Category}
+                        <small>{calendarDate(item.Date)}{item.Card && " ・ " + item.Card + " 別払い"}</small>
+                      </span>
+                      <b>{yen(item.Amount)}</b>
+                    </div>
+                  ))}
+                </details>
+                <p>日付と金額がそろった支出を試算に加えます。未確認の入金は含めません。</p>
+                {risk && <p>カードの別払い分も含みます。カードだけを指定する場合はこの設定をオフにしてください。</p>}
+              </article>
+            )}
+            {unavailable && <p role="alert">確認待ちの支出を加えられません。登録額を確認してください。</p>}
+            {risk && !includeExpenses && (
               <article>
                 <h2>カード請求への反映が未確認の利用分</h2>
                 <label>
@@ -700,6 +742,9 @@ export function FundingEditor({
                   ))}
                 </details>
                 <p>オンにすると各引落予定日に残額を一度ずつ加算します。</p>
+                {separateCards && expenses && (
+                  <p>単発の確認待ち支出も含める場合は、カードだけの別払いをオフにしてください。</p>
+                )}
               </article>
             )}
             {!!incomes.length && (
@@ -925,6 +970,7 @@ export function FundingEditor({
         ) : (
           <button className="primary" disabled={busy} onClick={calculate}>
             {trial ||
+            includeExpenses ||
             separateCards ||
             excludeAll ||
             moves.length ||

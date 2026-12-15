@@ -402,17 +402,21 @@ struct FundingPreview: Decodable {
     let updated: FundingPreview = try await API.request(
       "consult/funding", body: JSONEncoder().encode(input))
     guard updated.Version == Version, updated.DistinctTrial == true, updated.TrialNet == net,
-      updated.AvailableFrom == AvailableFrom, updated.PendingScope == PendingScope
+      updated.AvailableFrom == AvailableFrom, updated.PendingScope == PendingScope,
+      (updated.IncludeAwaitingExpenses == true) == (IncludeAwaitingExpenses == true)
     else { throw API.Issue("資金繰りを再読み込みしてください。") }
     return updated
   }
   static func preview(
     _ cash: Cash, _ available: Date?, _ drafts: [TransferDraft], _ income: [IncomeDraft],
     excludeAll: Bool = false, separateCards: Bool = false, scope: CardMonth? = nil,
-    trial: String = ""
+    includeExpenses: Bool = false, trial: String = ""
   ) async throws
     -> FundingPreview
   {
+    if includeExpenses && (cash.AwaitingExpenses == nil || separateCards || scope != nil) {
+      throw API.Issue("確認待ちの支出とカード別払いのどちらかを選んでください。")
+    }
     var used = Set<String>()
     var moves = [Move]()
     for draft in drafts {
@@ -441,11 +445,13 @@ struct FundingPreview: Decodable {
     let req = Input(
       Version: cash.Version, AvailableFrom: available.map(stamp) ?? "",
       ExcludeEstimatedIncome: excludeAll, Delays: delays, Moves: moves,
+      IncludeAwaitingExpenses: includeExpenses,
       SeparatePendingCards: separateCards, PendingScope: separateCards ? scope : nil, TrialNet: net
     )
     let result: FundingPreview = try await API.request(
       "consult/funding", body: JSONEncoder().encode(req))
-    guard result.Version == cash.Version, result.PendingScope == req.PendingScope else {
+    guard result.Version == cash.Version, result.PendingScope == req.PendingScope,
+      (result.IncludeAwaitingExpenses == true) == includeExpenses else {
       throw API.Issue("資金繰りを再読み込みしてください。")
     }
     return result

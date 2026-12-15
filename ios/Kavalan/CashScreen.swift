@@ -517,6 +517,7 @@ private struct FundingScreen: View {
   @State private var drafts = [TransferDraft]()
   @State private var income = [IncomeDraft]()
   @State private var excludeAll = false
+  @State private var includeExpenses = false
   @State private var separateCards = false
   @State private var scope: CardMonth?
   @State private var available: Date?
@@ -540,7 +541,7 @@ private struct FundingScreen: View {
           if let draft = result.TrialIncome, draft.Version == cash.Version {
             Button("副業の入金候補を確認") { trialIncome = draft }
           }
-          if let summary = result.cardSummary { Text(summary) }
+          if let summary = result.pendingSummary { Text(summary) }
           if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }
           Text(result.comparisonSummary).bold()
           FundingExclusions(result: result)
@@ -586,8 +587,29 @@ private struct FundingScreen: View {
               Button("入金できる初日を指定") { available = TransferDraft.date(cash.start) }
             }
           }
-          if let risk = cash.CardRisk {
+          if let expenses = cash.AwaitingExpenses, !separateCards {
+            Section("確認待ちの支出") {
+              Toggle("確認待ちの支出を含める", isOn: $includeExpenses)
+              DisclosureGroup(String(expenses.Items.count) + "件 ・ 計" + yen(expenses.Amount)) {
+                ForEach(expenses.Items.indices, id: \.self) { i in
+                  let item = expenses.Items[i]
+                  LabeledContent(item.Date + " " + item.Category, value: yen(item.Amount))
+                  if let card = item.Card { Text(card + " 別払い").font(.caption) }
+                }
+              }
+              Text("日付と金額がそろった支出を試算に加えます。未確認の入金は含めません。").font(.footnote)
+              if cash.CardRisk != nil {
+                Text("カードの別払い分も含みます。カードだけを指定する場合はこの設定をオフにしてください。").font(.footnote)
+              }
+            }
+          } else if cash.AwaitingUnavailable == true {
+            Text("確認待ちの支出を加えられません。登録額を確認してください。")
+          }
+          if let risk = cash.CardRisk, !includeExpenses {
             PendingCardOptions(risk: risk, separateCards: $separateCards, scope: $scope)
+            if separateCards && cash.AwaitingExpenses != nil {
+              Text("単発の確認待ち支出も含める場合は、カードだけの別払いをオフにしてください。").font(.footnote)
+            }
           }
           IncomeConditions(cash: cash, income: $income, excludeAll: $excludeAll)
           ForEach($drafts) { $draft in
@@ -672,7 +694,7 @@ private struct FundingScreen: View {
     do {
       result = try await FundingPreview.preview(
         cash, available, drafts, income, excludeAll: excludeAll, separateCards: separateCards,
-        scope: scope,
+        scope: separateCards ? scope : nil, includeExpenses: includeExpenses,
         trial: trial)
     } catch {
       message = error.localizedDescription

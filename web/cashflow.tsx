@@ -509,6 +509,8 @@ export function Cashflow({
         budgets={data.Budgets ?? []}
         incomes={data.EstimatedIncome ?? []}
         risk={data.CardRisk}
+        expenses={data.AwaitingExpenses}
+        unavailable={data.AwaitingUnavailable}
         start={data.Planned.Days[0].Date}
         end={data.Planned.Days.at(-1)!.Date}
         close={changed => {

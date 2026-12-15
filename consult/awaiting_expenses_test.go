@@ -76,3 +76,37 @@ func TestExpenseEvidence(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestExpenseFundingTiming(t *testing.T) {
+	s := fundingFixture()
+	s.Facts = append(s.Facts, Fact{"early", "前日", "2032-02-14", yen(-4), "unknown"}, Fact{"due", "当日", "2032-02-15", yen(-8), "unknown"})
+	before := clone(s)
+	for _, tc := range []struct {
+		date          string
+		before, after int64
+	}{
+		{"2032-02-14", 10, 8},
+		{"2032-02-15", 14, 4},
+		{"2032-03-16", 21, 0},
+	} {
+		r, e := s.Funding(FundingRequest{Version: s.Version, IncludeAwaitingExpenses: true, AvailableFrom: tc.date, TrialNet: yen(3)})
+		if e != nil || !r.IncludeAwaitingExpenses || r.PendingCount != 2 || r.PendingAmount != 12 || r.Proposed.BeforeAvailable != tc.before || r.Proposed.Total-tc.before != tc.after || r.Current.Total != 10 || r.TrialNet == nil {
+			t.Fatal(tc, e, r)
+		}
+	}
+	q := FundingRequest{Version: s.Version, IncludeAwaitingExpenses: true, AvailableFrom: "2032-02-15", TrialNet: yen(6)}
+	held, e := s.Funding(q)
+	if e != nil || held.HeldTrial == nil || held.TrialNet != nil || held.Proposed.Total != 21 || held.Proposed.BeforeAvailable != 14 {
+		t.Fatal(e, held)
+	}
+	distinct, e := s.funding(q, true)
+	if e != nil || !distinct.DistinctTrial || !distinct.IncludeAwaitingExpenses || distinct.Proposed.BeforeAvailable != 14 || distinct.Proposed.Total != 15 {
+		t.Fatal(e, distinct)
+	}
+	q.TrialNet = nil
+	q.ExcludeEstimatedIncome = true
+	r, e := s.Funding(q)
+	if e != nil || r.Proposed.BeforeAvailable != 14 || r.Proposed.Total != 27 || r.ExcludedCount != 1 || !reflect.DeepEqual(before, s) {
+		t.Fatal(e, r)
+	}
+}
