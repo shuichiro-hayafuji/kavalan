@@ -16,6 +16,16 @@ struct Cash: Decodable {
     let Category, Date, Confidence, Source, Reason: String
     let Budget: Bool
     let Mode: String?
+    struct InvoiceDetail: Decodable {
+      struct Item: Decodable {
+        let Label, Use, Payment, Reason: String
+        let Included, OtherBills, Remaining: Int
+      }
+      let Card: String
+      let Total, Unassigned: Int
+      let Items: [Item]
+    }
+    let Invoice: InvoiceDetail?
     let CorrectionKey: String?
     let Yen: Int?
     var status: String {

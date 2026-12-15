@@ -6,6 +6,20 @@ import "./cashflow.css";
 import { ScheduleEditor } from "./schedule";
 
 type Entry = {
+  Invoice?: {
+    Card: string;
+    Total: number;
+    Unassigned: number;
+    Items: {
+      Label: string;
+      Use: string;
+      Payment: string;
+      Reason: string;
+      Included: number;
+      OtherBills: number;
+      Remaining: number;
+    }[];
+  };
   CorrectionKey?: string;
   Category: string;
   Confidence: string;
@@ -95,6 +109,28 @@ function Entries({
                     : "見込み"}
               {e.Source && " ・ " + e.Source}
             </small>
+            {e.Invoice && (
+              <details className="invoice">
+                <summary>{e.Invoice.Card}の請求内訳</summary>
+                <small>請求総額 {yen(e.Invoice.Total)}</small>
+                {e.Invoice.Items.map((item, j) => (
+                  <p key={j}>
+                    {calendarDate(item.Use)} {item.Label}
+                    <small>今回の請求分 {yen(item.Included)}</small>
+                    {item.OtherBills > 0 && (
+                      <small>他の請求分 {yen(item.OtherBills)}</small>
+                    )}
+                    {item.Remaining > 0 && (
+                      <small>
+                        {calendarDate(item.Payment)} 残り {yen(item.Remaining)}{" "}
+                        ・ {item.Reason || "別途計上"}
+                      </small>
+                    )}
+                  </p>
+                ))}
+                <small>うち内訳未登録 {yen(e.Invoice.Unassigned)}</small>
+              </details>
+            )}
             {e.CorrectionKey && correct && (
               <button
                 aria-label={e.Category + "のこの回を訂正"}

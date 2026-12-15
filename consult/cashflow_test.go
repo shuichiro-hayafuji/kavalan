@@ -362,3 +362,43 @@ func TestCashflowCorrectionAfterReschedule(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCashInvoiceSplit(t *testing.T) {
+	s := fixture()
+	s.Start = "2032-02-01"
+	s.End = "2032-03-31"
+	s.Facts = nil
+	s.Budgets = s.Budgets[:1]
+	s.Schedule.Rules = []Series{cardSeries("split"), cardSeries("review"), cardSeries("extra")}
+	s.Schedule.Bills = []Bill{
+		{Card: "A", Payment: "2032-02-15", Amount: 40, Included: map[string]int64{"split/2032-02": 5, "extra/2032-02": 0}},
+		{Card: "A", Payment: "2032-03-15", Amount: 10, Included: map[string]int64{"split/2032-02": 10}},
+	}
+	plan, err := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range plan.Rows {
+		s.Facts = append(s.Facts, r.Fact)
+	}
+	s.Purchases = []Purchase{{ID: "p", BudgetID: "f", Use: "2032-02-12", Method: "card", PaymentID: s.Facts[0].ID, Label: "lunch", Amount: 4}}
+	s.linked = map[string]string{s.Facts[0].ID: "bank"}
+	s.Facts = append(s.Facts, Fact{"bank", "debit", "2032-02-15", yen(-40), "confirmed"})
+	o, err := s.Cashflow()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := o.Entries[len(s.Facts)-1].Invoice, o.Entries[1].Invoice
+	if o.Entries[0].Invoice != nil || a == nil || b == nil || a.Unassigned != 31 || b.Unassigned != 0 || len(a.Items) != 4 || len(b.Items) != 1 {
+		t.Fatal(a, b)
+	}
+	if x := a.Items[0]; x.Included != 5 || x.OtherBills != 10 || x.Remaining != 5 || x.Reason != "" || b.Items[0].OtherBills != 5 {
+		t.Fatal(x)
+	}
+	if a.Items[1].Reason == "" || a.Items[2].Reason != "" || a.Items[2].Remaining != 20 || a.Items[3].Included != 4 {
+		t.Fatal(a)
+	}
+	if got := o.Required.Days[len(o.Required.Days)-1].Closing; got != 25 {
+		t.Fatal(got)
+	}
+}

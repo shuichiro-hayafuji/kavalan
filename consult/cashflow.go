@@ -8,8 +8,9 @@ import (
 
 // CashEntry は計算に使った1行、または除外理由を示す。
 type CashEntry struct {
-	CorrectionKey                              string `json:",omitempty"`
-	Mode                                       string `json:",omitempty"`
+	Invoice                                    *CashInvoice `json:",omitempty"`
+	CorrectionKey                              string       `json:",omitempty"`
+	Mode                                       string       `json:",omitempty"`
 	Category, Date, Confidence, Source, Reason string
 	Yen                                        *int64
 	Budget                                     bool
@@ -89,11 +90,13 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	o := Overview{EstimatedIncome: s.estimatedIncome(s.since(), s.End, ""), Anchor: s.Anchor, Budgets: append([]Budget{}, s.Budgets...), Version: s.Version, Balance: basis(s), Required: required, Entries: []CashEntry{}}
 	s.explain(required)
 	editable := map[string]Allocation{}
-	if len(s.Schedule.Rules) > 0 {
+	var invoices map[string]*CashInvoice
+	if len(s.Schedule.Rules)+len(s.Schedule.Bills) > 0 {
 		plan, err := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
 		if err != nil {
 			return Overview{}, err
 		}
+		invoices = s.invoices(plan, required.Excluded)
 		for _, line := range plan.Lines {
 			if !line.Review && line.Covered == 0 && line.Payment >= s.since() && line.Payment <= s.End {
 				editable["series/"+line.Key] = line
@@ -102,6 +105,9 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	}
 	for _, f := range s.Facts {
 		entry := CashEntry{Category: f.Category, Date: f.Date, Confidence: f.Confidence, Source: s.Evidence[f.ID].Source, Yen: f.Yen, Reason: required.Excluded["fact/"+f.ID]}
+		if inv := invoices[f.ID]; inv != nil && inv.Payment == f.Date && f.Yen != nil && *f.Yen == -inv.Total && entry.Reason == "" {
+			entry.Invoice = inv
+		}
 		if line, ok := editable[f.ID]; ok && entry.Reason == "" && f.Confidence == "estimated" &&
 			f.Date == line.Payment && f.Category == line.Category && f.Yen != nil && *f.Yen == line.Yen &&
 			s.linked[f.ID] == "" && !s.Evidence[f.ID].Included {

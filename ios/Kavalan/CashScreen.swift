@@ -95,7 +95,7 @@ struct CashScreen: View {
             ForEach(plan.Periods, id: \.Start) { p in
               Text(p.label).tag(p.Start)
             }
-          }
+          }.accessibilityIdentifier("cashPeriod")
           if let p = plan.Periods.first(where: { $0.Start == selected }) {
             LabeledContent("期末残高", value: yen(p.Closing)).font(.headline)
             LabeledContent("最初の不足日", value: p.FirstGap.isEmpty ? "なし" : p.FirstGap)
@@ -293,6 +293,26 @@ private struct CashLines: View {
           (dates ? (e.Date.isEmpty ? "日付未定" : e.Date) + "　" : "") + e.status
             + (e.Source.isEmpty ? "" : " ・ " + e.Source)
         ).font(.caption)
+        if let bill = e.Invoice {
+          DisclosureGroup(bill.Card + "の請求内訳") {
+            VStack(alignment: .leading, spacing: 10) {
+              Text("請求総額 " + yen(bill.Total))
+              ForEach(bill.Items.indices, id: \.self) { index in
+                let item = bill.Items[index]
+                VStack(alignment: .leading) {
+                  Text(item.Use + " " + item.Label).bold()
+                  Text("今回の請求分 " + yen(item.Included))
+                  if item.OtherBills > 0 { Text("他の請求分 " + yen(item.OtherBills)) }
+                  if item.Remaining > 0 {
+                    Text(item.Payment + " 残り " + yen(item.Remaining))
+                    Text(item.Reason.isEmpty ? "別途計上" : item.Reason)
+                  }
+                }
+              }
+              Text("うち内訳未登録 " + yen(bill.Unassigned))
+            }.font(.footnote)
+          }
+        }
         if let correct, let key = e.CorrectionKey {
           Button("この回を訂正") { correct(key) }.buttonStyle(.bordered)
             .accessibilityLabel(e.Category + "のこの回を訂正")

@@ -677,7 +677,7 @@ final class DiaryTests: XCTestCase {
     let app = XCUIApplication()
     app.launch()
     func press(_ label: String) {
-      let button = app.buttons[label]
+      let button = app.buttons[label].firstMatch
       waitForAction(button)
       button.tap()
     }
@@ -692,6 +692,19 @@ final class DiaryTests: XCTestCase {
     press("カード請求を更新")
     XCTAssertTrue(app.buttons["デモカード ・ 2032-06-18　6,100円（確定）"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["デモカード ・ 2032-07-18　4,321円（見込み）"].exists)
+    press("閉じる")
+    press("閉じる")
+    press("cashNotice")
+    press("cashPeriod")
+    press("2032-06-15 〜 07-14")
+    let day = app.buttons["cash-2032-06-18"].firstMatch
+    for _ in 0..<4 {
+      if day.exists && day.isHittable { break }
+      app.swipeUp(velocity: .slow)
+    }
+    press("cash-2032-06-18")
+    press("デモカードの請求内訳")
+    XCTAssertTrue(app.staticTexts["うち内訳未登録 6,100円"].waitForExistence(timeout: 5))
   }
 
   @MainActor func testCashCorrection() throws {
