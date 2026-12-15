@@ -10,12 +10,49 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
+var scopedQuestion = regexp.MustCompile(`^(?:([0-9]{4})年)?([0-9]{1,2})月引落の(.+?)の未確認分を別払いに(すると|して見込み入金も除くと)副業はいくら必要[？?。]?$`)
+
+// 対象月の一部だけが予測期間に入る場合も、月の単位で年を特定する。
+func paymentMonth(t consult.Turn, year, month string) string {
+	if len(t.Start) < 7 || len(t.End) < 7 {
+		return ""
+	}
+	first, _ := strconv.Atoi(t.Start[:4])
+	last, _ := strconv.Atoi(t.End[:4])
+	m, _ := strconv.Atoi(month)
+	if m < 1 || m > 12 {
+		return ""
+	}
+	var found string
+	for y := first; y <= last; y++ {
+		key := fmt.Sprintf("%04d-%02d", y, m)
+		if key >= t.Start[:7] && key <= t.End[:7] && (year == "" || year == key[:4]) {
+			if found != "" {
+				return ""
+			}
+			found = key
+		}
+	}
+	return found
+}
+
 var trialQuestion = regexp.MustCompile(`^` + dateToken + `に副業の手取り([0-9]+)円が入ったら(?:あといくら必要|足りる)[？?。]?$`)
 
 var moveQuestion = regexp.MustCompile(`^(食費|日用品|交際費)(の|を)([0-9]+)円を` + dateToken + `(払い|引落)にしたら副業は[？?]?$`)
 
 func fundingStep(t consult.Turn) (string, error) {
 	q := strings.ReplaceAll(strings.TrimSpace(t.Question), ",", "")
+	if m := scopedQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
+		month := paymentMonth(t, m[1], m[2])
+		card := strings.TrimSpace(m[3])
+		if month == "" || card == "" {
+			return operation("Answer", "予測期間内の引落年月と登録カード名を指定してください。")
+		}
+		if len(t.History) == 0 {
+			return operation("Funding", consult.FundingRequest{Version: t.Version, SeparatePendingCards: true, PendingScope: &consult.CardMonth{Card: card, Month: month}, ExcludeEstimatedIncome: m[4] == "して見込み入金も除くと"})
+		}
+		return fundingComparison(t.History[0].Result)
+	}
 	if m := trialQuestion.FindStringSubmatch(q); m != nil {
 		day := consultationDate(t, m[1])
 		n, err := strconv.ParseInt(m[2], 10, 64)
@@ -38,6 +75,9 @@ func fundingStep(t consult.Turn) (string, error) {
 			return operation("Funding", consult.FundingRequest{Version: t.Version, ExcludeEstimatedIncome: true})
 		}
 		return fundingComparison(t.History[0].Result)
+	}
+	if strings.Contains(q, "未確認分") {
+		return operation("Answer", "引落月と登録カード名を指定してください。例「4月引落のデモの未確認分を別払いにすると副業はいくら必要？」")
 	}
 	if strings.Contains(q, "副業の手取り") {
 		return operation("Answer", "登録済みの収入と重ならない追加の手取り額と入金日を教えてください。例「4月12日に副業の手取り3000円が入ったら足りる？」")
@@ -138,6 +178,9 @@ func fundingComparison(raw string) (string, error) {
 		} else {
 			msg = fmt.Sprintf("未確認のカード利用%d件、計%d円を各引落予定日に別途支払うと仮定しました。", r.PendingCount, r.PendingAmount) + msg
 		}
+	}
+	if scope := r.PendingScope; scope != nil {
+		msg = fmt.Sprintf("%sの%s引落分だけを対象にしました。", scope.Card, scope.Month) + msg
 	}
 	if r.TrialNet != nil {
 		early, later := r.Proposed.BeforeAvailable, r.Proposed.Total-r.Proposed.BeforeAvailable

@@ -230,6 +230,28 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 
+  @MainActor func testScopedCardFunding() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ name: String) {
+      let button = app.buttons[name].firstMatch
+      waitForAction(button)
+      if !button.isHittable { app.swipeUp(velocity: .slow) }
+      button.tap()
+    }
+    press("cashNotice")
+    press("副業と支払いを試算")
+    let toggle = app.switches["未確認分を別払いにする"].firstMatch
+    waitForAction(toggle)
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    press("pendingScope")
+    press("デモ ・ 2032-04引落")
+    press("追加手取りを試算")
+    XCTAssertTrue(
+      app.staticTexts["デモ ・ 2032-04引落のみ ・ 未確認分 1件 ・ 6,100円を各引落予定日に別払いと仮定"].waitForExistence(
+        timeout: 10))
+  }
+
   @MainActor func testCardRiskFunding() throws {
     let app = XCUIApplication()
     app.launch()

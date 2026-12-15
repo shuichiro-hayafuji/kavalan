@@ -3,6 +3,7 @@ package consult
 import (
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
@@ -24,7 +25,8 @@ type DelayedIncome struct {
 }
 
 type FundingRequest struct {
-	TrialNet               *int64 `json:",omitempty"`
+	TrialNet               *int64     `json:",omitempty"`
+	PendingScope           *CardMonth `json:",omitempty"`
 	SeparatePendingCards   bool
 	ExcludeEstimatedIncome bool
 	Delays                 []IncomeDelay
@@ -58,9 +60,10 @@ type FundingPlan struct {
 	Total, BeforeAvailable int64
 }
 type FundingResult struct {
-	HeldTrial              *int64 `json:",omitempty"`
-	DistinctTrial          bool   `json:",omitempty"`
-	TrialNet               *int64 `json:",omitempty"`
+	HeldTrial              *int64     `json:",omitempty"`
+	DistinctTrial          bool       `json:",omitempty"`
+	TrialNet               *int64     `json:",omitempty"`
+	PendingScope           *CardMonth `json:",omitempty"`
 	SeparatePendingCards   bool
 	PendingCount           int
 	PendingAmount          int64
@@ -128,6 +131,11 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	if s.Version != q.Version {
 		return FundingResult{}, ErrStale
 	}
+	if scope := q.PendingScope; scope != nil {
+		if _, err := time.Parse("2006-01", scope.Month); err != nil || !q.SeparatePendingCards || strings.TrimSpace(scope.Card) == "" || len(s.since()) < 7 || len(s.End) < 7 || scope.Month < s.since()[:7] || scope.Month > s.End[:7] {
+			return FundingResult{}, ErrChange
+		}
+	}
 	if q.AvailableFrom != "" {
 		if _, e := time.Parse(time.DateOnly, q.AvailableFrom); e != nil {
 			return FundingResult{}, ErrChange
@@ -155,11 +163,15 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	}
 	result := FundingResult{SeparatePendingCards: q.SeparatePendingCards, ExcludeEstimatedIncome: q.ExcludeEstimatedIncome, Version: q.Version, AvailableFrom: q.AvailableFrom, Moves: q.Moves}
 	if q.SeparatePendingCards {
+		if q.PendingScope != nil {
+			scope := *q.PendingScope
+			result.PendingScope = &scope
+		}
 		plan, err := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
 		if err != nil {
 			return FundingResult{}, err
 		}
-		risk, err := s.applyPendingCards(base, plan)
+		risk, err := s.applyPendingCards(base, plan, q.PendingScope)
 		if err != nil {
 			return FundingResult{}, err
 		}

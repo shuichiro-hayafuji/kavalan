@@ -105,6 +105,27 @@ func TestPendingCardConsultation(t *testing.T) {
 			t.Fatal(f, r.Sources)
 		}
 	}
+	for _, tc := range []struct {
+		question string
+		amount   int64
+		excluded int
+	}{
+		{"4月引落のprivate-labelの未確認分を別払いにすると副業はいくら必要？", 6100, 0},
+		{"2032年4月引落のprivate-labelの未確認分を別払いにして見込み入金も除くと副業はいくら必要？", 6100, 5},
+		{"5月引落のprivate-labelの未確認分を別払いにすると副業はいくら必要？", 0, 0},
+		{"4月引落の別カードの未確認分を別払いにすると副業はいくら必要？", 0, 0},
+	} {
+		r, e := s.Discuss(t.Context(), tc.question, simulate)
+		if e != nil || len(r.Funding) != 1 || len(r.Sources) != 1 || r.Funding[0].PendingScope == nil || r.Funding[0].PendingAmount != tc.amount || r.Funding[0].ExcludedCount != tc.excluded || !strings.Contains(r.Sources[0].Detail, r.Funding[0].PendingScope.Month) || !strings.Contains(r.Text, "引落分だけ") {
+			t.Fatal(tc, r, e)
+		}
+	}
+	for _, question := range []string{"10月引落のデモの未確認分を別払いにすると副業はいくら必要？", "デモの未確認分を別払いにすると副業はいくら必要？"} {
+		r, e := s.Discuss(t.Context(), question, simulate)
+		if e != nil || len(r.Funding) != 0 || !strings.Contains(r.Text, "登録カード名") {
+			t.Fatal(question, r, e)
+		}
+	}
 	s.Facts = s.Facts[len(s.Facts)-2:]
 	r, err := s.Discuss(t.Context(), combined, simulate)
 	if err != nil || len(r.Funding) != 1 || r.Funding[0].ExcludedCount != 0 || r.Funding[0].Proposed.Total-r.Funding[0].Current.Total != 6100 || strings.Contains(r.Text, "現行と同じ") {

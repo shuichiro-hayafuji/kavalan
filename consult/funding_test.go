@@ -371,3 +371,51 @@ func TestTrialCheckOnlyInUserEndpoint(t *testing.T) {
 		t.Fatal(err, reply)
 	}
 }
+
+func TestCardMonthFunding(t *testing.T) {
+	s := fundingFixture()
+	a, b := cardSeries("one"), cardSeries("two")
+	a.Last = "2032-03-01"
+	b.Card = "B"
+	b.Yen = -7
+	s.Schedule.Rules = []Series{a, b}
+	s.Schedule.Bills = []Bill{{Card: "A", Payment: "2032-02-16", Amount: 4}, {Card: "A", Payment: "2032-03-16", Amount: 5}, {Card: "B", Payment: "2032-02-16", Amount: 8}}
+	plan, e := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, r := range plan.Rows {
+		s.Facts = append(s.Facts, r.Fact)
+	}
+	before := clone(s)
+	for _, tc := range []struct {
+		scope         *CardMonth
+		count         int
+		amount, early int64
+	}{
+		// 2月15日の入金6円は、16日より前の追加不足を最大6円減らす。
+		{nil, 3, 47, 21}, {&CardMonth{"A", "2032-02"}, 1, 20, 14}, {&CardMonth{"B", "2032-02"}, 1, 7, 1}, {&CardMonth{"A", "2032-03"}, 1, 20, 0}, {&CardMonth{"B", "2032-03"}, 0, 0, 0},
+	} {
+		q := FundingRequest{Version: s.Version, SeparatePendingCards: true, PendingScope: tc.scope, AvailableFrom: "2032-02-16"}
+		r, err := s.Funding(q)
+		if err != nil || !reflect.DeepEqual(r.PendingScope, tc.scope) || r.PendingCount != tc.count || r.PendingAmount != tc.amount || r.Proposed.Total-r.Current.Total != tc.amount || r.Proposed.BeforeAvailable-r.Current.BeforeAvailable != tc.early {
+			t.Fatal(tc, r, err)
+		}
+		q.ExcludeEstimatedIncome = true
+		combined, err := s.Funding(q)
+		if err != nil || combined.Proposed.Total != r.Proposed.Total+6 || combined.PendingAmount != tc.amount {
+			t.Fatal(tc, combined, err)
+		}
+	}
+	for _, scope := range []CardMonth{{"", "2032-02"}, {"A", "2032-2"}, {"A", "2032-01"}, {"A", "2032-04"}, {"A", "2032-13"}, {"A", ""}} {
+		if _, e := s.Funding(FundingRequest{Version: s.Version, SeparatePendingCards: true, PendingScope: &scope}); !errors.Is(e, ErrChange) {
+			t.Fatal(scope, e)
+		}
+	}
+	if _, e := s.Funding(FundingRequest{Version: s.Version, PendingScope: &CardMonth{"A", "2032-02"}}); !errors.Is(e, ErrChange) {
+		t.Fatal(e)
+	}
+	if !reflect.DeepEqual(s, before) {
+		t.Fatal("試算で家計が変更されました")
+	}
+}

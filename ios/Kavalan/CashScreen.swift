@@ -376,6 +376,36 @@ struct TrialCheck: View {
   }
 }
 
+private struct PendingCardOptions: View {
+  let risk: Cash.CardRiskInfo
+  @Binding var separateCards: Bool
+  @Binding var scope: CardMonth?
+  var body: some View {
+    let rows = risk.Charges.filter { !separateCards || scope == nil || $0.scope == scope }
+    Section("カード請求への反映が未確認の利用分") {
+      Toggle("未確認分を別払いにする", isOn: $separateCards)
+      if separateCards {
+        Picker("別払いの対象", selection: $scope) {
+          Text("すべてのカード・引落月").tag(nil as CardMonth?)
+          ForEach(risk.scopes, id: \.self) { value in
+            Text(value.label).tag(Optional(value))
+          }
+        }.pickerStyle(.menu).accessibilityIdentifier("pendingScope")
+      }
+      DisclosureGroup(String(rows.count) + "件 ・ 計" + yen(rows.reduce(0) { $0 + $1.Amount })) {
+        ForEach(rows.indices, id: \.self) { i in
+          let c = rows[i]
+          VStack(alignment: .leading) {
+            LabeledContent(c.Card + " ・ " + c.Category, value: yen(c.Amount))
+            Text(c.Use + " 利用 → " + c.Payment + " 引落予定").font(.caption)
+          }
+        }
+      }
+      Text("オンにすると各引落予定日に残額を一度ずつ加算します。").font(.footnote)
+    }
+  }
+}
+
 private struct FundingScreen: View {
   let cash: Cash
   @Environment(\.dismiss) private var dismiss
@@ -383,6 +413,7 @@ private struct FundingScreen: View {
   @State private var income = [IncomeDraft]()
   @State private var excludeAll = false
   @State private var separateCards = false
+  @State private var scope: CardMonth?
   @State private var available: Date?
   @State private var trial = ""
   @State private var busy = false
@@ -440,19 +471,7 @@ private struct FundingScreen: View {
             }
           }
           if let risk = cash.CardRisk {
-            Section("カード請求への反映が未確認の利用分") {
-              Toggle("未確認分を別払いにする", isOn: $separateCards)
-              DisclosureGroup(String(risk.Charges.count) + "件 ・ 計" + yen(risk.Amount)) {
-                ForEach(risk.Charges.indices, id: \.self) { i in
-                  let c = risk.Charges[i]
-                  VStack(alignment: .leading) {
-                    LabeledContent(c.Card + " ・ " + c.Category, value: yen(c.Amount))
-                    Text(c.Use + " 利用 → " + c.Payment + " 引落予定").font(.caption)
-                  }
-                }
-              }
-              Text("オンにすると各引落予定日に残額を一度ずつ加算します。").font(.footnote)
-            }
+            PendingCardOptions(risk: risk, separateCards: $separateCards, scope: $scope)
           }
           IncomeConditions(cash: cash, income: $income, excludeAll: $excludeAll)
           ForEach($drafts) { $draft in
@@ -532,6 +551,7 @@ private struct FundingScreen: View {
     do {
       result = try await FundingPreview.preview(
         cash, available, drafts, income, excludeAll: excludeAll, separateCards: separateCards,
+        scope: scope,
         trial: trial)
     } catch {
       message = error.localizedDescription

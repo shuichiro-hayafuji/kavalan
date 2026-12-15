@@ -176,6 +176,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if plan.ExcludeEstimatedIncome {
 				detail = fmt.Sprintf("見込み入金を全件除外（%d件）。支払いの繰り延べ%d件。確定入金と生活費の予算を含めて比較。", plan.ExcludedCount, len(plan.Moves))
 			}
+			if scope := plan.PendingScope; scope != nil {
+				detail += fmt.Sprintf("対象は%sの%s引落分のみ。", scope.Card, scope.Month)
+			}
 			if plan.SeparatePendingCards {
 				detail += fmt.Sprintf("カード請求に含まれるか未確認の残額%d件、計%d円を各引落予定日に別払いと仮定。", plan.PendingCount, plan.PendingAmount)
 			}

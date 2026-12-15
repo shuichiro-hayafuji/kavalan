@@ -38,7 +38,12 @@ type Plan = {
   Total: number;
   BeforeAvailable: number;
 };
+type CardMonth = { Card: string; Month: string };
+const scopeKey = (charge: Risk["Charges"][number]) =>
+  JSON.stringify([charge.Card, charge.Payment.slice(0, 7)]);
+
 export type Funding = {
+  PendingScope?: CardMonth;
   TrialNet?: number;
   HeldTrial?: number;
   DistinctTrial?: boolean;
@@ -126,11 +131,14 @@ export function FundingCard({
           Exclude,
         })),
         SeparatePendingCards: data.SeparatePendingCards,
+        PendingScope: data.PendingScope,
         ExcludeEstimatedIncome: data.ExcludeEstimatedIncome,
       });
       if (
         !updated.DistinctTrial ||
         updated.Version !== data.Version ||
+        updated.PendingScope?.Card !== data.PendingScope?.Card ||
+        updated.PendingScope?.Month !== data.PendingScope?.Month ||
         updated.AvailableFrom !== data.AvailableFrom ||
         updated.TrialNet !== data.HeldTrial
       )
@@ -183,6 +191,11 @@ export function FundingCard({
         )}
         {data.SeparatePendingCards && (
           <p>
+            {data.PendingScope &&
+              data.PendingScope.Card +
+                " ・ " +
+                data.PendingScope.Month +
+                "引落のみ ・ "}
             {data.PendingCount > 0
               ? "未確認分 " +
                 data.PendingCount +
@@ -328,6 +341,16 @@ export function FundingEditor({
   close: () => void;
 }) {
   const [separateCards, setSeparateCards] = useState(false);
+  const [scope, setScope] = useState("");
+  const cardOptions = new Map<string, CardMonth>();
+  for (const c of risk?.Charges ?? [])
+    cardOptions.set(scopeKey(c), {
+      Card: c.Card,
+      Month: c.Payment.slice(0, 7),
+    });
+  const charges = (risk?.Charges ?? []).filter(
+    (c) => !separateCards || !scope || scopeKey(c) === scope,
+  );
   const [excludeAll, setExcludeAll] = useState(false);
   const [delays, setDelays] = useState<Delay[]>([]);
   const remaining = incomes.filter(
@@ -398,6 +421,10 @@ export function FundingEditor({
         return;
       }
     }
+    if (separateCards && scope && !cardOptions.has(scope)) {
+      setError("対象のカードと引落月を選び直してください。");
+      return;
+    }
     setBusy(true);
     try {
       const r = await post<Funding>("consult/funding", {
@@ -408,6 +435,7 @@ export function FundingEditor({
         Delays: excludeAll ? [] : delays,
         ExcludeEstimatedIncome: excludeAll,
         SeparatePendingCards: separateCards,
+        PendingScope: separateCards ? cardOptions.get(scope) : undefined,
       });
       setResult(r);
     } catch (e) {
@@ -487,11 +515,32 @@ export function FundingEditor({
                   />
                   未確認分を別払いにする
                 </label>
+                {separateCards && (
+                  <label>
+                    別払いの対象
+                    <select
+                      disabled={busy}
+                      value={scope}
+                      onChange={(e) => {
+                        setScope(e.target.value);
+                        setError("");
+                      }}
+                    >
+                      <option value="">すべてのカード・引落月</option>
+                      {[...cardOptions].map(([key, item]) => (
+                        <option key={key} value={key}>
+                          {item.Card} ・ {item.Month}引落
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <details>
                   <summary>
-                    {risk.Count}件 ・ 計{yen(risk.Amount)}
+                    {charges.length}件 ・ 計
+                    {yen(charges.reduce((sum, c) => sum + c.Amount, 0))}
                   </summary>
-                  {risk.Charges.map((c, i) => (
+                  {charges.map((c, i) => (
                     <div className="entry" key={i}>
                       <span>
                         {c.Card} ・ {c.Category}

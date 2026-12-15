@@ -7,6 +7,9 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
 )
 
+// CardMonth は利用月ではなく、未確認額の引落予定月を指定する。
+type CardMonth struct{ Card, Month string }
+
 type PendingCharge struct {
 	Card, Category, Use, Payment string
 	Amount                       int64
@@ -23,7 +26,7 @@ func (s Snapshot) cardRisk(base []forecast.Event, o Overview, plan Schedule) (*C
 		return nil, nil
 	}
 	events := append([]forecast.Event(nil), base...)
-	risk, err := s.applyPendingCards(events, plan)
+	risk, err := s.applyPendingCards(events, plan, nil)
 	if err != nil || risk == nil {
 		return nil, err
 	}
@@ -36,10 +39,13 @@ func (s Snapshot) cardRisk(base []forecast.Event, o Overview, plan Schedule) (*C
 }
 
 // 呼び出し元の試算専用イベントに、照合できた確認待ちの残額だけを設定する。
-func (s Snapshot) applyPendingCards(events []forecast.Event, plan Schedule) (*CardRisk, error) {
+func (s Snapshot) applyPendingCards(events []forecast.Event, plan Schedule, scope *CardMonth) (*CardRisk, error) {
 	pending := map[string]Allocation{}
 	for _, line := range plan.Lines {
 		if line.Review && line.Remaining < 0 && line.Payment >= s.since() && line.Payment <= s.End {
+			if scope != nil && (line.Card != scope.Card || line.Payment[:7] != scope.Month) {
+				continue
+			}
 			pending["fact/series/"+line.Key] = line
 		}
 	}

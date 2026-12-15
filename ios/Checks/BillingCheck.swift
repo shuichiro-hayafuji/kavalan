@@ -56,6 +56,18 @@ import Foundation
       precondition(source.Title == "カード請求の内訳" && source.Scope == "デモ ・ 2032-04-18")
       precondition(source.Detail.contains("7200円（確定）") && source.Detail.contains("6100円"))
       precondition(reply.Text.contains("見本定期は6100円が未確認") && reply.Proposals?.isEmpty != false)
+      let focus = CardMonth(Card: "デモ", Month: "2032-04")
+      precondition(risk.scopes == [focus])
+      let held = try await FundingPreview.preview(
+        current, TransferDraft.date("2032-04-15"), [], [], separateCards: true, scope: focus,
+        trial: "81000")
+      precondition(held.HeldTrial == 81000 && held.PendingAmount == 6100)
+      let distinct = try await held.confirmDistinct()
+      precondition(
+        distinct.PendingScope == focus && distinct.PendingAmount == 6100
+          && distinct.DistinctTrial == true)
+      let scoped = try await BudgetChat().ask("4月引落のデモの未確認分を別払いにすると副業はいくら必要？")
+      precondition(scoped.last?.Funding?.first?.PendingScope == focus)
       let move = TransferDraft(
         budgetID: "home", amount: "8500", fee: "120", payment: TransferDraft.date("2032-04-20")!)
       let result = try await FundingPreview.preview(

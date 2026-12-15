@@ -114,11 +114,16 @@ struct Cash: Decodable {
   struct CardRiskInfo: Decodable {
     struct Charge: Decodable {
       let Card, Category, Use, Payment: String
+      var scope: CardMonth { CardMonth(Card: Card, Month: String(Payment.prefix(7))) }
       let Amount: Int
     }
     let Required, Planned: IncomeImpact
     let Amount: Int
     let Charges: [Charge]
+    var scopes: [CardMonth] {
+      var seen = Set<CardMonth>()
+      return Charges.map { $0.scope }.filter { seen.insert($0).inserted }
+    }
     var notice: String? {
       if let d = Planned.FirstExtra {
         return "未確認分を別払いにすると " + d.Date + " までにさらに" + d.difference + "必要"
@@ -185,6 +190,11 @@ struct IncomeDraft: Identifiable {
   var exclude = false
   var date: Date
 }
+struct CardMonth: Codable, Hashable {
+  let Card, Month: String
+  var label: String { Card + " ・ " + Month + "引落" }
+}
+
 struct FundingPreview: Decodable {
   struct Delay: Codable {
     let FactID, Date: String
@@ -211,14 +221,17 @@ struct FundingPreview: Decodable {
     "入金日前 " + yen(Proposed.BeforeAvailable) + " ・ 当日以降に追加 "
       + yen(Proposed.Total - Proposed.BeforeAvailable)
   }
+  let PendingScope: CardMonth?
   let SeparatePendingCards: Bool?
   let PendingCount, PendingAmount: Int?
   var cardSummary: String? {
     guard SeparatePendingCards == true, let count = PendingCount, let amount = PendingAmount else {
       return nil
     }
-    return count == 0
-      ? "別払いの試算対象はありません。" : "未確認分 " + String(count) + "件 ・ " + yen(amount) + "を各引落予定日に別払いと仮定"
+    let prefix = PendingScope.map { $0.label + "のみ ・ " } ?? ""
+    return prefix
+      + (count == 0
+        ? "別払いの試算対象はありません。" : "未確認分 " + String(count) + "件 ・ " + yen(amount) + "を各引落予定日に別払いと仮定")
   }
   let ExcludedCount: Int
   var exclusionSummary: String {
@@ -239,6 +252,7 @@ struct FundingPreview: Decodable {
     let Delays: [Delay]
     let Moves: [Move]
     var SeparatePendingCards = false
+    var PendingScope: CardMonth? = nil
     var TrialNet: Int? = nil
     var DistinctTrial = false
   }
@@ -251,18 +265,20 @@ struct FundingPreview: Decodable {
       Version: Version, AvailableFrom: AvailableFrom,
       ExcludeEstimatedIncome: ExcludeEstimatedIncome,
       Delays: (Delays ?? []).map { Delay(FactID: $0.FactID, Date: $0.Date, Exclude: $0.Exclude) },
-      Moves: Moves ?? [], SeparatePendingCards: SeparatePendingCards ?? false, TrialNet: net,
+      Moves: Moves ?? [], SeparatePendingCards: SeparatePendingCards ?? false,
+      PendingScope: PendingScope, TrialNet: net,
       DistinctTrial: true)
     let updated: FundingPreview = try await API.request(
       "consult/funding", body: JSONEncoder().encode(input))
     guard updated.Version == Version, updated.DistinctTrial == true, updated.TrialNet == net,
-      updated.AvailableFrom == AvailableFrom
+      updated.AvailableFrom == AvailableFrom, updated.PendingScope == PendingScope
     else { throw API.Issue("資金繰りを再読み込みしてください。") }
     return updated
   }
   static func preview(
     _ cash: Cash, _ available: Date?, _ drafts: [TransferDraft], _ income: [IncomeDraft],
-    excludeAll: Bool = false, separateCards: Bool = false, trial: String = ""
+    excludeAll: Bool = false, separateCards: Bool = false, scope: CardMonth? = nil,
+    trial: String = ""
   ) async throws
     -> FundingPreview
   {
@@ -294,11 +310,13 @@ struct FundingPreview: Decodable {
     let req = Input(
       Version: cash.Version, AvailableFrom: available.map(stamp) ?? "",
       ExcludeEstimatedIncome: excludeAll, Delays: delays, Moves: moves,
-      SeparatePendingCards: separateCards, TrialNet: net
+      SeparatePendingCards: separateCards, PendingScope: separateCards ? scope : nil, TrialNet: net
     )
     let result: FundingPreview = try await API.request(
       "consult/funding", body: JSONEncoder().encode(req))
-    guard result.Version == cash.Version else { throw API.Issue("資金繰りを再読み込みしてください。") }
+    guard result.Version == cash.Version, result.PendingScope == req.PendingScope else {
+      throw API.Issue("資金繰りを再読み込みしてください。")
+    }
     return result
   }
 }
