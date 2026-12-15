@@ -154,3 +154,32 @@ func TestFundingDeadlineMovesAcrossAnchor(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPendingChoiceScope(t *testing.T) {
+	s := fixture()
+	s.Facts = append(s.Facts,
+		Fact{"unpriced", "salary", "", nil, "unknown"},
+		Fact{"reverse", "salary", "", yen(-1), "unknown"},
+		Fact{"dated", "salary", s.Start, yen(47), "unknown"},
+		Fact{"csv/pending", "salary", "", yen(50), "unknown"},
+		Fact{"linked", "salary", "", yen(50), "unknown"})
+	s.linked = map[string]string{"linked": "csv/pending"}
+	s.Evidence = map[string]Evidence{"b": {Source: "申告"}}
+	v := FactIntent{Category: "salary", Yen: yen(47), Date: s.Start}
+	out, err := s.Suggest(v, "")
+	if err != nil || len(out.Rows) != 3 {
+		t.Fatal(out, err)
+	}
+	if out.Rows[0].Before != nil || out.Rows[1].Before.ID != "b" || out.Rows[1].BeforeEvidence.Source != "申告" || out.Rows[2].Before.ID != "unpriced" {
+		t.Fatal(out)
+	}
+	for _, r := range out.Rows {
+		if r.Candidate.Select || r.Candidate.Distinct || len(r.Matches) != 1 || r.Matches[0] != "dated" || r.Status != "review" {
+			t.Fatal(r)
+		}
+	}
+	v.Date = ""
+	if out, err = s.Suggest(v, ""); err != nil || len(out.Rows) != 1 || out.Rows[0].Before != nil {
+		t.Fatal(out, err)
+	}
+}

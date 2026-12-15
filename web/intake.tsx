@@ -32,6 +32,7 @@ type Row = {
   Status: "new" | "updated" | "registered" | "review";
   Candidate: Candidate;
   Before: Fact | null;
+  BeforeEvidence?: Candidate["Evidence"];
   AmountDelta?: number;
   Matches: string[] | null;
 };
@@ -622,7 +623,11 @@ export function Intake({
                         <small>候補を作成しました</small>
                       ) : (
                         <>
-                          <h2>どの予定を変更しますか？</h2>
+                          <h2>
+                            {g.Choices.some((r) => !r.Before)
+                              ? "同じ費目で日付未定の予定があります。どのように登録しますか？"
+                              : "どの予定を変更しますか？"}
+                          </h2>
                           {g.Choices.map((r, j) => (
                             <label key={r.Candidate.Fact.ID}>
                               <input
@@ -633,9 +638,21 @@ export function Intake({
                                   setTargets({ ...targets, [g.Line]: j })
                                 }
                               />
-                              {r.Before?.Date || "日付未確認"}　
-                              {r.Before?.Category}　
-                              {format(r.Before?.Yen ?? null)}
+                              {r.Before ? (
+                                <span>
+                                  {r.Before.Date || "日付未定の予定に補う"}　
+                                  {r.Before.Category}　{format(r.Before.Yen)}
+                                  {!r.Before.Date &&
+                                    r.BeforeEvidence?.Source &&
+                                    " ・ " + r.BeforeEvidence.Source}
+                                </span>
+                              ) : (
+                                <span>
+                                  別の予定として追加　
+                                  {r.Candidate.Fact.Category}　
+                                  {format(r.Candidate.Fact.Yen)}
+                                </span>
+                              )}
                             </label>
                           ))}
                           <label>

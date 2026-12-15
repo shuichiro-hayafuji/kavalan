@@ -1034,6 +1034,38 @@ final class DiaryTests: XCTestCase {
     app.buttons["破棄"].tap()
   }
 
+  @MainActor func testPendingChoice() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ name: String) {
+      let b = app.buttons[name].firstMatch
+      waitForAction(b)
+      if !b.isHittable { app.swipeUp(velocity: .slow) }
+      b.tap()
+    }
+    press("入出金を入力")
+    let example = "4月5日に追加収入で7000円入金"
+    waitForAction(app.buttons["明細CSVを取り込む"])
+    if !app.buttons[example].isHittable { app.swipeUp() }
+    press(example)
+    press("副業で8000円入金")
+    press("候補を作る")
+    let option = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH %@", "日付未定の予定に補う")).firstMatch
+    XCTAssertTrue(option.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["候補を編集"].isEnabled)
+    option.tap()
+    press("候補を編集")
+    press("includeFact")
+    press("反映前の残高を確認")
+    waitForAction(app.buttons["家計に反映"])
+    XCTAssertTrue(app.staticTexts["入出金額の差 +1,000円"].exists)
+    press("家計に反映")
+    XCTAssertTrue(app.staticTexts["残高に含めていない入出金　0件"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["必要な追加手取り　0円"].exists)
+  }
+
   @MainActor func testPendingFact() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

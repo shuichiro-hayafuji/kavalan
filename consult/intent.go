@@ -89,7 +89,23 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 	if intent.Confirm {
 		c.Evidence.Source = "本人の説明（見込みを確定）"
 	}
-	review, _, _, err := s.inspect(Intake{Version: s.Version, Rows: []Candidate{c}})
+	rows := []Candidate{c}
+	// 同じ費目でも別の予定の可能性がある。入出金の向きが矛盾しない未確認分を本人が選ぶ。
+	if !intent.Update && f.Date != "" && f.Yen != nil && *f.Yen != 0 {
+		for _, pending := range s.pendingFacts().Rows {
+			old := pending.Candidate.Fact
+			if old.Category != f.Category || old.Date != "" || old.Yen != nil && *old.Yen != 0 && (*old.Yen < 0) != (*f.Yen < 0) {
+				continue
+			}
+			if len(rows) >= 40 {
+				return Suggested{}, ErrCandidate
+			}
+			choice := c
+			choice.Fact.ID = old.ID
+			rows = append(rows, choice)
+		}
+	}
+	review, _, _, err := s.inspect(Intake{Version: s.Version, Rows: rows})
 	if err != nil {
 		return Suggested{}, err
 	}

@@ -111,7 +111,9 @@ struct FactScreen: View {
                     || (!balanceMode && !drafts.contains { $0.value.Select }))
             } else if let batch {
               Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent).disabled(
-                !choices.values.contains { $0 >= 0 })
+                !choices.values.contains { $0 >= 0 } || batch.Groups.contains {
+                  ($0.Choices?.count ?? 0) > 1 && (choices[$0.Line] ?? -2) == -2
+                })
             } else {
               Button("候補を作る") { Task { await extract() } }.buttonStyle(.borderedProminent)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -172,7 +174,7 @@ struct FactScreen: View {
       ForEach(
         [
           "3月27日の固定費を翌月10日に変更", "4月3日に交通費を2400円支払い", "副業で8000円入金", "固定費を4月2日に変更",
-          "4月15日の給与は4月16日に82000円入金で確定",
+          "4月15日の給与は4月16日に82000円入金で確定", "4月5日に追加収入で7000円入金",
         ], id: \.self
       ) { example in
         Button(example) { text += (text.isEmpty ? "" : "\n") + example }
@@ -190,13 +192,17 @@ struct FactScreen: View {
           separatedBy: "\n")
         if lines.indices.contains(g.Line - 1) { Text(lines[g.Line - 1]) }
         if let options = g.Choices, !options.isEmpty {
+          if options.count > 1 && options.contains(where: { $0.Before == nil }) {
+            Text("同じ費目で日付未定の予定があります。どのように登録しますか？")
+          }
           Picker(
-            "変更する予定",
-            selection: Binding(get: { choices[g.Line] ?? -1 }, set: { choices[g.Line] = $0 })
+            "登録方法",
+            selection: Binding(get: { choices[g.Line] ?? -2 }, set: { choices[g.Line] = $0 })
           ) {
-            Text("対象外").tag(-1)
+            if options.count > 1 { Text("選択してください").tag(-2) }
+            Text("今回は除外").tag(-1)
             ForEach(options.indices, id: \.self) { i in
-              Text(options[i].Before?.label ?? options[i].Candidate.Fact.label).tag(i)
+              Text(options.count == 1 ? options[i].Candidate.Fact.label : options[i].choiceLabel).tag(i)
             }
           }.pickerStyle(.inline)
         } else {

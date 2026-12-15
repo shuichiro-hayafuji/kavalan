@@ -135,3 +135,64 @@ func TestExplicitConfirmationOverridesModelAdd(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestPendingChoicesLocalAndModel(t *testing.T) {
+	const text = "4月5日に追加収入で7000円入金"
+	for _, model := range []bool{false, true} {
+		for _, index := range []int{0, 1} {
+			b, err := consult.NewBook(sample())
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := b.Snapshot()
+			var extract extractFunc
+			called := false
+			if model {
+				extract = func(_ context.Context, lines []string) (string, error) {
+					called = true
+					if !reflect.DeepEqual(lines, []string{text}) {
+						t.Fatal("入力行以外のデータ")
+					}
+					return `[{"Action":"add","Category":"追加収入","Date":"4月5日","Amount":"7000円","Direction":"in"}]`, nil
+				}
+			}
+			w := httptest.NewRecorder()
+			raw, _ := json.Marshal(map[string]string{"Text": text})
+			req := httptest.NewRequest("POST", "/v1/facts/lines", strings.NewReader(string(raw)))
+			req.Header.Set("Content-Type", "application/json")
+			extractHandler(b, extract)(w, req)
+			var response groups
+			if called != model || w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Groups) != 1 || len(response.Groups[0].Choices) != 2 {
+				t.Fatal(model, w.Code, w.Body.String())
+			}
+			rows := response.Groups[0].Choices
+			if rows[0].Before != nil || rows[1].Before == nil || rows[1].Before.ID != "pending" || rows[1].AmountDelta == nil || *rows[1].AmountDelta != 1000 {
+				t.Fatal(rows)
+			}
+			for _, r := range rows {
+				if r.Candidate.Select || r.Candidate.Fact.Confidence != "estimated" || r.Candidate.Fact.Date != "2032-04-05" {
+					t.Fatal(r)
+				}
+			}
+			chosen := rows[index].Candidate
+			chosen.Select = true
+			in := consult.Intake{Version: response.Version, Rows: []consult.Candidate{chosen}}
+			rev, e := b.ReviewFacts(in)
+			if e != nil || rev.ID == "" || rev.After.Unknown.Income != 1-index || rev.After.Funding.Total != 0 || !reflect.DeepEqual(b.Snapshot(), before) {
+				t.Fatal(index, e)
+			}
+			key := consult.ConfirmImport{ID: rev.ID, Version: rev.Version, OperationID: "choice"}
+			saved, e := b.Import(key)
+			if e != nil || saved.Count != 1 {
+				t.Fatal(e)
+			}
+			again, e := b.Import(key)
+			if e != nil || !reflect.DeepEqual(saved, again) || len(b.Snapshot().Facts) != len(before.Facts)+1-index {
+				t.Fatal("再送", e)
+			}
+			if _, e = b.ReviewFacts(in); e != consult.ErrStale {
+				t.Fatal(e)
+			}
+		}
+	}
+}
