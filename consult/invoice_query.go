@@ -8,6 +8,7 @@ import (
 
 // InvoiceSummary は残高に反映される請求だけを返す。購入の自由記述や銀行情報は含めない。
 type InvoiceSummary struct {
+	PostponementFee                                 int64 `json:",omitempty"`
 	Payment, Confidence                             string
 	Total, Assigned, Unassigned, Purchases, Pending int64
 	Lines                                           []InvoiceLine
@@ -32,6 +33,7 @@ func (s Snapshot) invoiceSummaries(q Query) ([]InvoiceSummary, error) {
 			continue
 		}
 		v := InvoiceSummary{Payment: bill.Payment, Confidence: entry.Confidence, Total: bill.Total, Assigned: bill.Total - bill.Unassigned, Unassigned: bill.Unassigned}
+		v.PostponementFee = bill.PostponementFee
 		for _, part := range bill.Items {
 			if part.Included == 0 {
 				continue
@@ -64,6 +66,9 @@ func (v InvoiceSummary) Description() string {
 		status = "確定"
 	}
 	msg := fmt.Sprintf("%sの請求は%d円（%s）です。内訳を登録済みの分は%d円、内訳が未登録の分は%d円です。", v.Payment, v.Total, status, v.Assigned, v.Unassigned)
+	if v.PostponementFee > 0 {
+		msg += fmt.Sprintf("登録済みの内訳に延期手数料の見込み%d円を含みます。", v.PostponementFee)
+	}
 	if v.Pending > 0 {
 		msg += fmt.Sprintf("同じ引落月の利用で請求に含まれるか未確認の分が%d円あります。別の支出としては加えていません。", v.Pending)
 	}

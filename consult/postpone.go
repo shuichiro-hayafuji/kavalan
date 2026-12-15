@@ -60,6 +60,12 @@ func (s *Snapshot) postpone(q Postpone) ([]Bill, *Postponed, error) {
 		if p.Method != "card" || p.PaymentID != q.From || p.Amount <= 0 || p.Amount > a.Amount || p.Amount > 999999999-*q.Fee-z.Amount {
 			return nil, nil, ErrSchedule
 		}
+		if *q.Fee > 0 {
+			if s.Schedule.PostponementFees == nil {
+				s.Schedule.PostponementFees = map[string]int64{}
+			}
+			s.Schedule.PostponementFees[q.To] += *q.Fee
+		}
 		s.Purchases[i].PaymentID = q.To
 		a.Amount -= p.Amount
 		z.Amount += p.Amount + *q.Fee

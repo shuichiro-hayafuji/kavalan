@@ -328,6 +328,9 @@ private struct CashLines: View {
                   }
                 }
               }
+              if let fee = bill.PostponementFee {
+                Text("うち延期手数料の見込み " + yen(fee))
+              }
               Text("うち内訳未登録 " + yen(bill.Unassigned))
             }.font(.footnote)
           }

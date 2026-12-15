@@ -161,7 +161,7 @@ type Review = {
   Schedule: { Lines: Line[] | null };
   Before: Report;
   After: Report;
-  BillDifferences: { Card: string; Month: string; Delta: number; Before?: Bill; After: Bill }[] | null;
+  BillDifferences: { Card: string; Month: string; Delta: number; ReleasedFee?: number; Before?: Bill; After: Bill }[] | null;
 };
 const blankRule = (start: string): Rule => ({
   ID: crypto.randomUUID(),
@@ -1164,6 +1164,7 @@ export function ScheduleEditor({
               {review.BillDifferences?.map((d) => (
                 <p key={d.Card + d.Month}>
                   {d.Card}　{d.Month}の請求額の増減　{yen(d.Delta)}
+                  {d.ReleasedFee != null && <><br />以前の延期手数料の見込み（{yen(d.ReleasedFee)}）を内訳から外します。変更後の総額はそのまま使います。</>}
                   {d.Before && <><br />{yen(d.Before.Amount)} → {yen(d.After.Amount)}</>}
                 </p>
               ))}

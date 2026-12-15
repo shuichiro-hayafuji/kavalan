@@ -592,6 +592,9 @@ struct BillingImpact: View {
       Section(delta.After.Card + "　請求額の差額 " + (delta.Delta > 0 ? "+" : "") + yen(delta.Delta)) {
         Text("前　" + (delta.Before?.label ?? "未登録"))
         Text("後　" + delta.After.label)
+        if let fee = delta.ReleasedFee {
+          Text("以前の延期手数料の見込み（" + yen(fee) + "）を内訳から外します。変更後の総額はそのまま使います。")
+        }
       }
     }
     ForEach(review.Assigned ?? [], id: \.ID) { p in Text("請求に含める　" + p.Label + "　" + yen(p.Amount))

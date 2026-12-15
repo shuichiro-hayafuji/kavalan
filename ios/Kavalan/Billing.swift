@@ -76,6 +76,7 @@ enum Billing {
     let Before, After: FactInput.Event?
   }
   struct Difference: Decodable {
+    let ReleasedFee: Int?
     let Before: Bill?
     let After: Bill
     let Delta: Int

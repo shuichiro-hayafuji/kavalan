@@ -16,6 +16,7 @@ type Entry = {
     Payment: string;
     Total: number;
     Unassigned: number;
+    PostponementFee?: number;
     Items: {
       Label: string;
       Use: string;
@@ -144,6 +145,9 @@ function Entries({
                     )}
                   </p>
                 ))}
+                {e.Invoice.PostponementFee != null && (
+                  <small>うち延期手数料の見込み {yen(e.Invoice.PostponementFee)}</small>
+                )}
                 <small>うち内訳未登録 {yen(e.Invoice.Unassigned)}</small>
               </details>
             )}

@@ -58,7 +58,7 @@ func (s Snapshot) paymentID(id string) string {
 }
 
 func (s Snapshot) validatePurchases() error {
-	if len(s.Purchases) == 0 {
+	if len(s.Purchases) == 0 && len(s.Schedule.PostponementFees) == 0 {
 		return nil
 	}
 	payments := map[string]Fact{}
@@ -78,6 +78,11 @@ func (s Snapshot) validatePurchases() error {
 		}
 		id := s.paymentID("bill/" + bill.Card + "/" + bill.Payment[:7])
 		methods[id] = "card"
+		fee := s.Schedule.PostponementFees[billKey(bill)]
+		if fee < 0 || fee > bill.Amount {
+			return ErrSchedule
+		}
+		used[id] += fee
 		for _, n := range bill.Included {
 			if n < 0 || n > bill.Amount-used[id] {
 				return ErrSchedule

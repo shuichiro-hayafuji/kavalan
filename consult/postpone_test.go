@@ -187,3 +187,43 @@ func TestPostponeBankMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestPostponeFeeRecovery(t *testing.T) {
+	initial := mixedCardBook(t).Snapshot()
+	primary, backup := privateDir(t), privateDir(t)
+	b, e := OpenLocalBook(primary, backup, initial)
+	if e != nil {
+		t.Fatal(e)
+	}
+	q := ScheduleInput{Version: initial.Version, Postpone: &Postpone{"soap", "bill/A/2032-02", "bill/A/2032-03", yen(2)}}
+	r, e := b.ReviewSchedule(q)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.Import(ConfirmImport{r.ID, r.Version, "postpone"}); e != nil {
+		t.Fatal(e)
+	}
+	restored, e := OpenLocalBook(primary, backup, initial)
+	if e != nil {
+		t.Fatal(e)
+	}
+	s := restored.Snapshot()
+	query := Query{Category: "A", Start: "2032-03-01", End: "2032-03-31"}
+	v, e := s.invoiceSummaries(query)
+	if e != nil || len(v) != 1 || v[0].PostponementFee != 2 || v[0].Assigned != 30 || v[0].Unassigned != 0 || v[0].Purchases != 8 {
+		t.Fatal(e, v)
+	}
+	bill := s.Schedule.Bills[1]
+	bill.Confirmed = true
+	change, e := restored.ReviewSchedule(ScheduleInput{Version: s.Version, Bills: []Bill{bill}})
+	if e != nil || len(change.BillDifferences) != 1 || change.BillDifferences[0].ReleasedFee != 2 {
+		t.Fatal(e, change.BillDifferences)
+	}
+	if _, e = restored.Import(ConfirmImport{change.ID, change.Version, "final"}); e != nil {
+		t.Fatal(e)
+	}
+	v, e = restored.Snapshot().invoiceSummaries(query)
+	if e != nil || len(v) != 1 || v[0].Total != 30 || v[0].PostponementFee != 0 || v[0].Unassigned != 2 {
+		t.Fatal(e, v)
+	}
+}

@@ -27,6 +27,7 @@ struct Cash: Decodable {
       }
       let Card, Payment: String
       let Total, Unassigned: Int
+      let PostponementFee: Int?
       let Items: [Item]
     }
     let Invoice: InvoiceDetail?

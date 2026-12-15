@@ -249,17 +249,19 @@ func buildSchedule(from, to time.Time, rules []Series, bills []Bill) (Schedule, 
 }
 
 type ScheduleData struct {
-	Origins        []BundleOrigin    `json:",omitempty"`
-	MonthlySources map[string]string `json:",omitempty"`
-	BundleLinks    []BundleLink      `json:",omitempty"`
-	InvoiceCards   map[string]string `json:",omitempty"`
-	CardAliases    map[string]string `json:",omitempty"`
-	Monthly        map[string]string `json:",omitempty"`
-	Rules          []Series
-	Bills          []Bill
+	PostponementFees map[string]int64  `json:",omitempty"`
+	Origins          []BundleOrigin    `json:",omitempty"`
+	MonthlySources   map[string]string `json:",omitempty"`
+	BundleLinks      []BundleLink      `json:",omitempty"`
+	InvoiceCards     map[string]string `json:",omitempty"`
+	CardAliases      map[string]string `json:",omitempty"`
+	Monthly          map[string]string `json:",omitempty"`
+	Rules            []Series
+	Bills            []Bill
 }
 
 func (v ScheduleData) clone() ScheduleData {
+	v.PostponementFees = maps.Clone(v.PostponementFees)
 	v.InvoiceCards = maps.Clone(v.InvoiceCards)
 	v.CardAliases = maps.Clone(v.CardAliases)
 	v.Monthly = maps.Clone(v.Monthly)
@@ -320,6 +322,7 @@ type ScheduleChange struct {
 	Before, After *Fact
 }
 type BillDifference struct {
+	ReleasedFee   int64 `json:",omitempty"`
 	Card, Month   string
 	Before, After *Bill
 	Delta         int64
@@ -523,6 +526,15 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		if prior, ok := priorBills[bill.Card+"/"+delta.Month]; ok {
 			if reflect.DeepEqual(prior, bill) {
 				continue
+			}
+			if postponed == nil && (prior.Amount != bill.Amount || prior.Confirmed != bill.Confirmed || !maps.Equal(prior.Included, bill.Included)) {
+				// 総額や内訳を訂正したときは試算時の手数料を新しい請求の根拠にしない。
+				k := billKey(bill)
+				delta.ReleasedFee = merged.PostponementFees[k]
+				delete(merged.PostponementFees, k)
+				if len(merged.PostponementFees) == 0 {
+					merged.PostponementFees = nil
+				}
 			}
 			delta.Before = &prior
 			delta.Delta -= prior.Amount
