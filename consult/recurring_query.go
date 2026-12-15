@@ -14,6 +14,7 @@ type RecurringPeriod struct {
 	Uses, Payments, Unresolved             int
 }
 type RecurringChange struct {
+	categories                                      []string
 	Current                                         RecurringPeriod
 	Previous                                        *RecurringPeriod `json:",omitempty"`
 	UsedDelta, DueDelta, EarlierDelta, PendingDelta int64            `json:",omitempty"`
@@ -146,6 +147,9 @@ func (s Snapshot) recurringQuery(q Query) (Selection, error) {
 				}
 			}
 			used[i], due[i], pending[i] = p.Used-u, p.Due-d, p.Pending-unknown
+		}
+		if used[0] != 0 || used[1] != 0 || due[0] != 0 || due[1] != 0 || pending[0] != 0 || pending[1] != 0 {
+			change.categories = append(change.categories, r.Category)
 		}
 		if previous == nil || used[0] == used[1] && due[0] == due[1] && pending[0] == pending[1] {
 			continue

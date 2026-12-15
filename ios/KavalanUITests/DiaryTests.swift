@@ -511,6 +511,33 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-08-15 〜 2032-09-14"].exists)
   }
 
+  @MainActor func testRecurringFollowup() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let button = app.buttons[label].firstMatch
+      waitForAction(button)
+      if !button.isHittable { app.swipeUp(velocity: .slow) }
+      button.tap()
+    }
+    func shows(_ text: String) {
+      let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+      XCTAssertTrue(row.waitForExistence(timeout: 8), text)
+    }
+    press("予算を相談")
+    press("今月と翌月の継続支出を比べて")
+    press("Videoだけなら？")
+    shows("Videoの継続支出を確認しました。2032-04-15〜2032-05-14")
+    press("その次の月は？")
+    shows("Videoの継続支出を確認しました。2032-05-15〜2032-06-14")
+    press("全費目で比較")
+    shows("全費目の継続支出を確認しました。2032-05-15〜2032-06-14")
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    press("新しい相談")
+    XCTAssertFalse(app.buttons["その次の月は？"].exists)
+  }
+
   @MainActor func testSpendingFollowup() throws {
     let app = XCUIApplication()
     app.launch()

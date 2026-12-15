@@ -47,7 +47,7 @@ func uiBook(t *testing.T, name string) *consult.Book {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name == "testReuseBundle" {
+	if name == "testReuseBundle" || name == "testRecurringFollowup" {
 		rule := consult.Series{ID: "existing-video", Category: "Video", Card: "見本カード", First: "2032-03-31", Every: 1, MonthsLater: 1, PaymentDay: 12, Yen: -445}
 		review, err := book.ReviewSchedule(consult.ScheduleInput{Version: s.Version, Rules: []consult.Series{rule}})
 		if err != nil {

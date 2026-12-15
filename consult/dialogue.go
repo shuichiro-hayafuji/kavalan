@@ -62,6 +62,7 @@ type Reply struct {
 	BudgetChecks    []BudgetCheck `json:",omitempty"`
 	DraftChoices    []string      `json:",omitempty"`
 	newWait         *newClarification
+	recurring       recurringContext
 	spending        spendingContext
 	SpendingChoices []string          `json:",omitempty"`
 	Spending        []SpendingSummary `json:",omitempty"`
@@ -162,6 +163,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	}
 	var card, revised *Reply
 	var ranges []Query
+	var recurring recurringContext
+	recurringCalls := 0
 	queried := map[string]bool{}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -199,6 +202,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				card.Spending = reply.Spending
 				card.Text += "\n" + action.Answer
 				return *card, nil
+			}
+			if recurringCalls == len(turn.History) {
+				reply.recurring = recurring
 			}
 			if len(ranges) == len(turn.History) {
 				for _, q := range ranges {
@@ -345,6 +351,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			}
 			if action.Query.Kind == "budget_slots" && selected.Start == s.since() && selected.End == s.End {
 				queried[action.Query.Category] = true
+			}
+			if selected.Recurring != nil {
+				recurringCalls++
+				recurring.record(*action.Query, selected.Recurring)
 			}
 			if len(selected.Spending) > 0 {
 				ranges = append(ranges, Query{Kind: "spending", Start: selected.Start, End: selected.End})

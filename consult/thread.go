@@ -34,6 +34,7 @@ type Thread struct {
 	coverages      []Coverage
 	periods        *periodChoice
 	newWait        *newClarification
+	recurring      recurringContext
 	spending       spendingContext
 	pendingFunding *fundingSelection
 	mu             sync.Mutex
@@ -57,6 +58,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
+	recurring := t.recurring
 	spending := t.spending
 	lastRoom := t.lastRoom
 	pair := t.pair
@@ -81,6 +83,8 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 			reply, err = chosen, e
 		} else if room, ok, e := s.askDraftRoom(question, previous, clarify, pending); ok {
 			reply, err = room, e
+		} else if filtered, ok, e := recurring.follow(s, question); ok {
+			reply, err = filtered, e
 		} else if filtered, ok, e := spending.follow(s, question); ok {
 			reply, err = filtered, e
 		} else if funding, ok, e := s.previewFunding(question, previous, pending); ok {
@@ -110,8 +114,21 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	s.checkChatBudgets(&reply)
 	reply.spendingChoices(s)
+	reply.recurringChoices(s)
 	reply.draftChoices()
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
+	// 端末内の候補から選んだサービス名は、次のモデル呼び出しの履歴に含めない。
+	if reply.LocalPreview && len(reply.recurring.spans) > 0 {
+		item.Question = "継続支出の追加照会"
+		item.Answer = "対象の確認待ち"
+		if len(reply.Sources) > 0 {
+			span := reply.recurring.spans[0]
+			item.Answer = sourcePeriod(span.Start, span.End) + "の継続支出をアプリ内で確認"
+			if span.Category != "" {
+				item.Answer += "（指定費目のみ）"
+			}
+		}
+	}
 	if len(reply.Proposals) == 1 {
 		item.Daily = reply.Proposals[0].Result.Daily
 	}
@@ -140,6 +157,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.coverages = append(t.coverages, p.Result.Impact.Proposed)
 	}
 	t.lastRoom = ""
+	t.recurring = reply.recurring
 	t.spending = reply.spending
 	t.pair = follow
 	t.newWait = reply.newWait
