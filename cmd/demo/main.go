@@ -65,6 +65,9 @@ func simulate(ctx context.Context, t consult.Turn) (string, error) {
 	if relativeYear.MatchString(t.Question) {
 		return operation("Answer", errSpecifyYear.Error())
 	}
+	if m := balanceQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
+		return balanceStep(t, m)
+	}
 	for _, raw := range calendar.FindAllString(t.Question, -1) {
 		if !exactDate.MatchString(raw) || consultationDate(t, raw) == "" {
 			return operation("Answer", "日付と費目を確認してください。予測期間内で日付が一つに決まるよう、西暦を含む年月日で指定してください。")

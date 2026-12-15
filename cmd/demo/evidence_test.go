@@ -97,3 +97,22 @@ func TestInvoiceComparisonQuestions(t *testing.T) {
 		}
 	}
 }
+
+func TestBalanceDateQuestions(t *testing.T) {
+	s := sample()
+	for _, tc := range []struct {
+		q, yes, no string
+		n          int
+	}{
+		{"月末と家計期間末と給料日前日の残高を比較して", "給料日 2032-04-15（見込み）", "2032-09-30", 3},
+		{"4月1日から4月30日までの月末の残高は？", "2032-04-30", "2032-03-31", 1},
+		{"家計期間末の残高は？", "2032-04-14", "2032-03-31", 1},
+		{"4月14日から4月14日までの給料日前日の残高は？", "両方", "2032-04-15", 1},
+		{"4月15日から4月14日までの月末の残高は？", "開始日", "予算込み", 0},
+	} {
+		r, e := s.Discuss(t.Context(), tc.q, simulate)
+		if e != nil || len(r.Sources) != tc.n || !strings.Contains(r.Text, tc.yes) || strings.Contains(r.Text, tc.no) || len(r.Proposals) != 0 {
+			t.Fatal(tc, e, r.Text)
+		}
+	}
+}

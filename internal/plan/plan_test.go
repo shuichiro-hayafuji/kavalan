@@ -1206,3 +1206,58 @@ func TestModelInvoiceComparison(t *testing.T) {
 		t.Fatal(w.Code, calls, r.Sources)
 	}
 }
+
+func TestModelBalanceDates(t *testing.T) {
+	pay := int64(12345)
+	book, e := consult.NewBook(consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-30", Anchor: 15, Opening: 30, Facts: []consult.Fact{{ID: "private-income", Category: "給与", Date: "2032-04-15", Yen: &pay, Confidence: "estimated"}}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(req *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, "before_paydays") {
+			t.Fatal(err)
+		}
+		var turn consult.Turn
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-income") || strings.Contains(body.Input[0].Content, "12345") {
+			t.Fatal("scope", calls, err)
+		}
+		if calls == 1 {
+			return response(200, delta(`{"Query":{"Kind":"period_ends","Start":"2032-03-15","End":"2032-04-30"}}`)+done)
+		}
+		var r consult.Selection
+		if err := json.Unmarshal([]byte(turn.History[calls-2].Result), &r); err != nil || r.BalanceDates == nil || len(r.Facts) > 0 {
+			t.Fatal(err)
+		}
+		v := r.BalanceDates
+		if calls == 2 {
+			if len(v.Ends) != 1 || v.Ends[0].Date != "2032-04-14" || v.EstimatedIncome != 0 || v.BudgetGaps != 1 {
+				t.Fatal(v)
+			}
+			return response(200, delta(`{"Query":{"Kind":"before_paydays","Start":"2032-04-14","End":"2032-04-15"}}`)+done)
+		}
+		if calls != 3 || len(v.Before) != 1 || v.Before[0].Planned != 30 || v.Before[0].Confidence != "estimated" {
+			t.Fatal(v)
+		}
+		return response(200, delta(`{"Answer":"家計期間末と見込みの給料日前日は同じ日です。予算は未設定です。"}`)+done)
+	})
+	h := c.Wrap(consult.App(func(_ *http.Request, write bool) (*consult.Book, error) {
+		if write {
+			t.Fatal("unexpected write")
+		}
+		return book, nil
+	}, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"家計期間末と給料日前日の残高を比較して"}`)
+	var r consult.Reply
+	if w.Code != 200 || calls != 3 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Sources) != 2 || r.Sources[1].Scope != "2032-04-14〜2032-04-15" || len(r.Proposals) != 0 {
+		t.Fatal(w.Code, calls, r.Sources)
+	}
+}

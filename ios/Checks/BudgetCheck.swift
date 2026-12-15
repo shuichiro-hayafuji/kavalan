@@ -11,6 +11,16 @@ import Foundation
     precondition(legacy.disclosureText.contains("確認できません"))
     let initial = try await Cash.load()
     precondition(initial.Version == "demo")
+    let dates = try await BudgetChat().ask("月末と家計期間末と給料日前日の残高を比較して")
+    guard let datesReply = dates.last, let sources = datesReply.Sources else { preconditionFailure() }
+    precondition(sources.count == 3)
+    for (index, rows) in [initial.MonthEnds, initial.PeriodEnds, initial.BeforePaydays].enumerated() {
+      guard let rows, !rows.isEmpty else { preconditionFailure() }
+      for row in rows {
+        let value = "\(row.Date)　必須支出のみ \(row.Required)円、予算込み \(row.Planned)円"
+        precondition(sources[index].Detail.contains(value) && datesReply.Text.contains(value))
+      }
+    }
     let room = try await BudgetChat().ask("食費を維持して、交際費は副業なしでいくら使える？")
     let social = room.last!.Rooms!.first!
     precondition(social.UnknownFacts == 1 && social.Unknown.Income == 1)
