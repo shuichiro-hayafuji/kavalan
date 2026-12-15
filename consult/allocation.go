@@ -2,6 +2,7 @@ package consult
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,10 +12,16 @@ import (
 
 type AllocationRequest struct {
 	Version, Start, Priority string
+	Reserve                  *int64
 	ExcludeEstimatedIncome   bool
 }
 
 var allocationQuestion = regexp.MustCompile(`^(解約後の)?(?:食費を維持して、?)?(?:(\d{4}-\d\d-\d\d)の)?日用品と交際費(の配分は|にいくら使える|はいくら使える)$`)
+
+var reserveQuestion = regexp.MustCompile(`^(解約後の)?(?:食費を維持して、?)?(?:(\d{4}-\d\d-\d\d)の)?(日用品|交際費)[にはを](?:あと)?(` + cardYen + `)円(?:を)?確保(?:して|したら|すると|するなら)?、?(?:(日用品|交際費)(?:に|は)(?:いくら使える|いくら|あといくら使える))?$`)
+var reserveRevision = regexp.MustCompile(`^(?:では|じゃあ)?(` + cardYen + `)円?(?:なら|にして|では)?$`)
+
+const releaseReserve = "指定額を外して配分"
 
 func (s Snapshot) followAllocation(previous *AllocationRequest, stop *stopView, raw string) (Reply, bool, error) {
 	q := AllocationRequest{Version: s.Version}
@@ -24,18 +31,40 @@ func (s Snapshot) followAllocation(previous *AllocationRequest, stop *stopView, 
 		q.Start = stop.room.Start
 		q.ExcludeEstimatedIncome = stop.exclude
 	}
-	if m := allocationQuestion.FindStringSubmatch(narrowNumbers(raw)); m != nil {
-		if m[1] != "" && stop == nil {
-			return Reply{Version: s.Version, LocalPreview: true, Text: "先に終了するサービスと解約日を指定して試算してください。"}, true, nil
+	input := narrowNumbers(raw)
+	reserve := reserveQuestion.FindStringSubmatch(input)
+	allocation := allocationQuestion.FindStringSubmatch(input)
+	if stop == nil && (reserve != nil || allocation != nil) && strings.HasPrefix(input, "解約後の") {
+		return Reply{Version: s.Version, LocalPreview: true, Text: "先に終了するサービスと解約日を指定して試算してください。"}, true, nil
+	}
+	if m := reserve; m != nil {
+		if m[3] == m[5] {
+			return Reply{Version: s.Version, LocalPreview: true, allocation: &q, stopView: stop, Text: "確保したい費目と、残りを確認したい費目を分けて指定してください。"}, true, nil
 		}
+		if m[2] != "" {
+			q.Start = m[2]
+		}
+		n := cardAmount(m[4])
+		q.Priority, q.Reserve = m[3], &n
+	} else if m := reserveRevision.FindStringSubmatch(input); m != nil && previous != nil {
+		if previous.Reserve == nil {
+			return Reply{Version: s.Version, LocalPreview: true, allocation: &q, stopView: stop, Text: "日用品と交際費のどちらに確保しますか？ 費目と金額を一緒に入力してください。"}, true, nil
+		}
+		n := cardAmount(m[1])
+		q.Reserve = &n
+	} else if m := allocation; m != nil {
 		if m[2] != "" {
 			q.Start = m[2]
 		}
 	} else if previous != nil {
 		switch raw {
+		case releaseReserve:
+			q.Reserve = nil
 		case "交際費を優先して配分":
+			q.Reserve = nil
 			q.Priority = "交際費"
 		case "日用品を優先して配分":
+			q.Reserve = nil
 			q.Priority = "日用品"
 		case "見込み入金を除くと":
 			q.ExcludeEstimatedIncome = true
@@ -61,6 +90,9 @@ func keepPayments(events []forecast.Event, omit map[string]bool) []forecast.Even
 func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 	if q.Version != s.Version {
 		return Reply{}, ErrStale
+	}
+	if q.Reserve != nil && (q.Priority == "" || *q.Reserve < 0 || *q.Reserve > 999999999) {
+		return Reply{}, ErrStep
 	}
 	if q.Priority == "" {
 		q.Priority = "日用品"
@@ -122,10 +154,6 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		omitEstimatedIncome(base, income)
 		scope = "見込み入金を除外"
 	}
-	full, e := s.scenario(base, nil, nil)
-	if e != nil {
-		return Reply{}, e
-	}
 	r.Text += fmt.Sprintf("%s（%s）\n食費の残り%d円とほかの予算を維持し、%sを優先します。", sourcePeriod(food.Start, food.End), scope, max(0, food.Limit-food.Spent), q.Priority)
 	// 後順位の残額をいったんゼロにし、先に確保した額を次の計算に含める。
 	trial := s
@@ -138,14 +166,33 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		if e != nil {
 			return Reply{}, e
 		}
-		trial.Budgets[i].Limit = b.Spent + room.WithinBudget
+		amount := room.WithinBudget
+		if i == indexes[1] && q.Reserve != nil {
+			amount = *q.Reserve
+			if amount > math.MaxInt64-b.Spent {
+				return Reply{}, ErrChange
+			}
+		}
+		trial.Budgets[i].Limit = b.Spent + amount
 		payment := b.Payment
 		if b.Mode == "daily" {
 			payment = "日割り"
 		} else {
 			payment = max(payment, s.since())
 		}
-		r.Text += fmt.Sprintf("\n%sはあと%d円（%s）。使用済み%d円、予算残%d円。", b.Category, room.WithinBudget, payment, b.Spent, room.Remaining)
+		if i == indexes[1] && q.Reserve != nil {
+			r.Text += fmt.Sprintf("\n%sにこれから%d円を確保する想定です（%s）。使用済み%d円、予算残%d円。", b.Category, amount, payment, b.Spent, room.Remaining)
+			if amount > room.Remaining {
+				r.Text += fmt.Sprintf("予算残を%d円超えます。", amount-room.Remaining)
+			}
+			if !room.Feasible {
+				r.Text += "両方を使わなくても日末に不足が生じます。"
+			} else if amount > room.Maximum {
+				r.Text += fmt.Sprintf("%sを使わず追加収入もない場合、確保できる上限は%d円です。", second, room.Maximum)
+			}
+			continue
+		}
+		r.Text += fmt.Sprintf("\n%sはあと%d円（%s）。使用済み%d円、予算残%d円。", b.Category, amount, payment, b.Spent, room.Remaining)
 		if cut := room.Remaining - room.WithinBudget; cut > 0 {
 			r.Text += fmt.Sprintf("残りの支出を%d円抑えます。", cut)
 		}
@@ -160,7 +207,12 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		if d.Date < q.Start {
 			r.Text += "\nほかの期間は元の予算で計算しています。対象期間より前に不足が発生します。"
 		}
-		r.Text += fmt.Sprintf("\n両方を使わなくても追加の手取りが必要です。%sまでに%d円、%sまでに累計%d円です。", d.Date, d.Additional, s.End, plan.Total)
+		if q.Reserve == nil {
+			r.Text += "\n両方を使わなくても追加の手取りが必要です。"
+		} else {
+			r.Text += "\n指定額を確保すると、" + second + "を使わなくても追加の手取りが必要です。"
+		}
+		r.Text += fmt.Sprintf("%sまでに%d円、%sまでに累計%d円です。", d.Date, d.Additional, s.End, plan.Total)
 	} else {
 		r.Text += "\nこの配分なら" + s.End + "まで日末の不足はありません。"
 	}
@@ -168,8 +220,20 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		d := plan.DebitRisks[0]
 		r.Text += fmt.Sprintf("%sに出金が先だと%d円不足します。", d.Date, d.Additional)
 	}
-	if f := summarizeFunding(full.Forecast, ""); f.Total > 0 {
-		r.Text += fmt.Sprintf("両方の予算残を使い切ると、最初の不足日は%sで、%sまでに累計%d円の追加手取りが必要です。", f.Deadlines[0].Date, s.End, f.Total)
+	// 比較側でも指定額を維持する。元の予算残に戻すのはもう一方だけ。
+	comparison := "両方の予算残を使い切ると"
+	trial.Budgets[indexes[2]] = s.Budgets[indexes[2]]
+	if q.Reserve == nil {
+		trial.Budgets[indexes[1]] = s.Budgets[indexes[1]]
+	} else {
+		comparison = "指定額を確保して" + second + "の予算残を使い切ると"
+	}
+	full, e := trial.scenario(base, nil, nil)
+	if e != nil {
+		return Reply{}, e
+	}
+	if f := summarizeFunding(full.Forecast, ""); f.Total > 0 && (q.Reserve == nil || f.Total > plan.Total) {
+		r.Text += fmt.Sprintf("\n%s、最初の不足日は%sで、%sまでに累計%d円の追加手取りが必要です。", comparison, f.Deadlines[0].Date, s.End, f.Total)
 	}
 	if n, _ := s.unknownCounts(); n > 0 {
 		r.Text += fmt.Sprintf("未確認の入出金%d件は計算外です。", n)
@@ -180,6 +244,9 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 	r.Text += "予算や予定は変更していません。"
 	r.Sources = []Source{source("生活費の配分", sourcePeriod(s.since(), s.End), r.Text)}
 	r.SpendingChoices = []string{second + "を優先して配分"}
+	if q.Reserve != nil {
+		r.SpendingChoices = []string{releaseReserve}
+	}
 	if len(income) > 0 {
 		choice := stopExclude
 		if opts.exclude {
