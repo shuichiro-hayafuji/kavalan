@@ -27,6 +27,7 @@ export type UnknownBreakdown = {
 export type SpendingRoom = RoomLimit &
   UnknownBreakdown & {
     Draft?: boolean;
+    Delays?: { Original: string; Category: string; Date: string; Exclude: boolean }[];
     BudgetDaily?: DailyRate[];
     Category: string;
     Start: string;
@@ -70,6 +71,15 @@ export function RoomCard({
       <h3>
         {r.Category} ・ {r.Start} 〜 {r.End}
       </h3>
+      {!!r.Delays?.length && (
+        <>
+          <strong>この上限に使った入金条件</strong>
+          {r.Delays.map((d, i) => (
+            <p key={i}>{d.Category} {d.Original} → {d.Exclude ? "期間内の入金なし" : d.Date}</p>
+          ))}
+          <small>ほかの入金は予定どおりです。登録内容は変わりません。</small>
+        </>
+      )}
       {r.UnknownFacts > 0 && (
         <div>
           <strong>試算に含めていない入出金　{r.UnknownFacts}件</strong>
@@ -85,7 +95,7 @@ export function RoomCard({
           {r.CurrentTotal > 0 && (
             <p>
               予算を維持するには全期間で手取り{yen(r.CurrentTotal)}
-              が必要です（見込み入金を含む）。
+              が必要です{r.Delays?.length ? "（上記の入金条件）" : "（見込み入金を含む）"}。
             </p>
           )}
           <hr />

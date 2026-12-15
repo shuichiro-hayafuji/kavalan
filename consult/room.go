@@ -63,6 +63,7 @@ func (s Snapshot) unknownCounts() (count int, unknown RoomUnknown) {
 }
 
 type SpendingRoom struct {
+	Delays                                       []DelayedIncome `json:",omitempty"`
 	Unknown                                      RoomUnknown
 	Draft                                        bool        `json:",omitempty"`
 	BudgetDaily                                  []DailyRate `json:",omitempty"`
@@ -87,6 +88,9 @@ type RoomLimit struct {
 
 // SpendingLimit は当日から予測末日までの全日で日末残高が負にならない上限を求める。
 func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
+	return s.spendingLimit(q, nil)
+}
+func (s Snapshot) spendingLimit(q RoomRequest, delays []IncomeDelay) (SpendingRoom, error) {
 	if q.Version != s.Version {
 		return SpendingRoom{}, ErrStale
 	}
@@ -198,11 +202,22 @@ func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
 		return result, nil
 	}
 
+	if len(delays) > 0 {
+		r.Delays, _, e = s.applyIncomeTiming(base, FundingRequest{Delays: delays})
+		if e != nil {
+			return SpendingRoom{}, e
+		}
+		for _, d := range r.Delays {
+			if d.Exclude {
+				r.EstimatedIncomes--
+			}
+		}
+	}
 	r.RoomLimit, e = calc()
 	if e != nil {
 		return SpendingRoom{}, e
 	}
-	if len(estimates) > 0 {
+	if len(estimates) > 0 && len(delays) == 0 {
 		omitEstimatedIncome(base, estimates)
 		alternative, err := calc()
 		if err != nil {

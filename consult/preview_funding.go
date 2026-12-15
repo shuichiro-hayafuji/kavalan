@@ -15,6 +15,7 @@ var netOnDay = regexp.MustCompile(`^(この案|その案|変更案|[0-9]+案目)
 var netOnly = regexp.MustCompile(`^副業(?:の)?手取り(?:が|は|を)?(` + cardYen + `)円` + cardSuffix)
 
 type fundingSelection struct {
+	roomBasis               string
 	delays                  []IncomeDelay
 	trial                   *int64
 	held, distinct          bool
@@ -28,6 +29,7 @@ type fundingSelection struct {
 var fundingNumber = regexp.MustCompile(`^[0-9]+案目(?:で|を確認)?$`)
 
 func (s Snapshot) previewFunding(question string, previous []string, pending *fundingSelection) (Reply, bool, error) {
+	previous = pending.roomHistory(previous)
 	raw := strings.TrimRight(strings.TrimSpace(narrowNumbers(question)), "？?。")
 	timing, timingPrompt, timingPlan, timingAsked := s.incomeFollow(raw, previous, pending)
 	if timingAsked {
@@ -255,6 +257,7 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 }
 
 func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, count int) (Reply, bool, error) {
+	opts.roomBasis = ""
 	p := r.Proposals[0]
 	c := p.Result
 	var prepareErr error

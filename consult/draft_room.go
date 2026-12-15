@@ -14,7 +14,11 @@ func draftAvailable(p *fundingSelection) bool {
 }
 
 func (r *Reply) draftChoices() {
-	if len(r.Proposals) != 1 || !draftAvailable(r.pendingFunding) {
+	if len(r.Proposals) == 1 && r.pendingFunding.timedRoom() && len(r.Funding) == 1 && len(r.Proposals[0].Result.Differences) > 0 && r.Proposals[0].Result.Differences[0].New == nil {
+		r.DraftChoices = append(r.DraftChoices, "この案で交際費の上限は？", "この案で日用品の上限は？")
+		return
+	}
+	if len(r.Proposals) != 1 || (!draftAvailable(r.pendingFunding) && !r.pendingFunding.timedRoom()) {
 		return
 	}
 	rows := r.Proposals[0].Result.Differences
@@ -42,6 +46,11 @@ var draftQuestion = regexp.MustCompile(`^(?:この案で|この案なら|この�
 
 func (s Snapshot) askDraftRoom(question string, previous []string, wait *newClarification, p *fundingSelection) (Reply, bool, error) {
 	raw := strings.TrimRight(strings.TrimSpace(narrowNumbers(question)), "？?。")
+	if q, ok := timedQuestion(raw, previous, p); ok {
+		q.Version = s.Version
+		r, e := s.timedDraftRoom(q, previous, p, keepFoodPrefix.MatchString(raw) || wait != nil && wait.keepFood)
+		return r, true, e
+	}
 	rows := lastNew(previous)
 	if wait != nil {
 		rows = wait.rows
@@ -145,6 +154,9 @@ func (s Snapshot) draftRoom(rows []Difference, q DraftRoomRequest, p *fundingSel
 }
 
 func (s Snapshot) previewSelectedRoom(id, mode string, wait *newClarification, p *fundingSelection) (Reply, error) {
+	if p.timedRoom() && p.roomBasis != "" {
+		return s.timedLimitProposal(id, mode, p)
+	}
 	if wait == nil || id == "" {
 		return s.previewRoom(id, mode)
 	}

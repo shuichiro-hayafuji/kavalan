@@ -259,7 +259,13 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if len(reply.Proposals)+len(reply.Rooms)+len(reply.Funding)+len(reply.Advice) != 0 {
 				return Reply{}, ErrStep
 			}
-			calculated, e := s.draftRoom(draftRows, *action.DraftRoom, pending, keepDraftFood)
+			var calculated Reply
+			var e error
+			if pending.timedRoom() {
+				calculated, e = s.timedDraftRoom(*action.DraftRoom, previous, pending, keepDraftFood)
+			} else {
+				calculated, e = s.draftRoom(draftRows, *action.DraftRoom, pending, keepDraftFood)
+			}
 			if e != nil {
 				return Reply{}, e
 			}

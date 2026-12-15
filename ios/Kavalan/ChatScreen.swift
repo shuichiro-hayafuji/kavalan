@@ -600,6 +600,11 @@ private struct SpendingRoomCard: View {
   var body: some View {
     GroupBox(room.Category + " ・ " + room.Start + " 〜 " + room.End) {
       VStack(alignment: .leading, spacing: 9) {
+        if let delays = room.Delays, !delays.isEmpty {
+          Text("この上限に使った入金条件").bold()
+          ForEach(delays.indices, id: \.self) { i in Text(delays[i].description) }
+          Text("ほかの入金は予定どおりです。登録内容は変わりません。").font(.footnote)
+        }
         if room.UnknownFacts > 0 {
           Text("試算に含めていない入出金　" + String(room.UnknownFacts) + "件").bold()
           Text(room.Unknown.summary)
@@ -610,7 +615,7 @@ private struct SpendingRoomCard: View {
         if let rates = room.BudgetDaily {
           DailyRates(title: "予算を維持 ・ 残り" + yen(room.Remaining), rates: rates)
           if room.CurrentTotal > 0 {
-            Text("予算を維持するには全期間で手取り" + yen(room.CurrentTotal) + "が必要です（見込み入金を含む）。").font(.caption)
+            Text("予算を維持するには全期間で手取り" + yen(room.CurrentTotal) + (room.Delays == nil ? "が必要です（見込み入金を含む）。" : "が必要です（上記の入金条件）。")).font(.caption)
           }
           Divider()
         }

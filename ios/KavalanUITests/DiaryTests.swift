@@ -678,6 +678,27 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["必要な手取りは5,200円減ります"].exists)
   }
 
+  @MainActor func testRoomIncomeTiming() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["食費を1日1,200円にしたい"], in: app)
+    XCTAssertTrue(app.staticTexts["必要な手取りは3,100円増えます"].waitForExistence(timeout: 12))
+    let field = app.descendants(matching: .any)["question"]
+    field.tap()
+    field.typeText("4月15日の給与を除外")
+    app.buttons["送信"].tap()
+    reach(app.buttons["この案で交際費の上限は？"], in: app)
+    XCTAssertTrue(app.staticTexts["この上限に使った入金条件"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.staticTexts["残りを使わなくても必要な手取り　64,700円"].exists)
+    XCTAssertFalse(app.buttons["この上限で試算して"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    reach(app.buttons["入金の仮定を解除"], in: app)
+    XCTAssertTrue(app.buttons["予算に反映"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.staticTexts["利用済み0円 ＋ 1,200円 × 31日 ＝ 37,200円"].exists)
+  }
+
   @MainActor func testBudgetIncomeTiming() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

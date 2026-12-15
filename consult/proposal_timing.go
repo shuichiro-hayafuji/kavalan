@@ -66,6 +66,7 @@ func (s Snapshot) fundingStep(r Reply, q ProposalFunding, previous []string, pen
 		return Reply{}, ErrStep
 	}
 	if len(r.Proposals) == 0 {
+		previous = pending.roomHistory(previous)
 		var item historyItem
 		if len(previous) == 0 || json.Unmarshal([]byte(previous[len(previous)-1]), &item) != nil || len(item.Alternatives) != 1 || len(item.Alternatives[0]) == 0 {
 			return Reply{}, ErrStep
