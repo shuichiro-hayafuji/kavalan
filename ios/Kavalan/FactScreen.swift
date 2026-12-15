@@ -187,7 +187,7 @@ struct FactScreen: View {
       }
     }
   }
-  @ViewBuilder private func aiSupport(_ balanceBasis: FactInput.Basis?) {
+  @ViewBuilder private func aiSupport(_ balanceBasis: FactInput.Basis?) -> some View {
     if supportsAI {
       Section("ChatGPTで入力を支援") {
         Text("送信を選ぶと、この欄の説明文だけをOpenAIに渡します。ChatGPTの契約枠を使います。口座番号や氏名を含めず、架空データでお試しください。").font(
@@ -228,7 +228,8 @@ struct FactScreen: View {
       Text("日本時間で残高1件と取得元を入力してください。「残高の候補を作る」は外部AIに送信しません。").font(.footnote)
       Button("残高の候補を作る") { Task { await suggestBalance(b) } }.disabled(!hasNote)
       if let suggestion {
-        Text("未反映　" + suggestion.AsOf + "　" + yen(suggestion.Yen) + "　" + suggestion.Source)
+        Text(
+          ["未反映", suggestion.AsOf, yen(suggestion.Yen), suggestion.Source].joined(separator: " ・ "))
         Button("候補を入力欄に移す") {
           guard let stamp = ISO8601DateFormatter().date(from: suggestion.AsOf) else {
             warning = "日時を確認してください。"
