@@ -201,7 +201,7 @@ struct FactScreen: View {
         if lines.indices.contains(g.Line - 1) { Text(lines[g.Line - 1]) }
         if let options = g.Choices, !options.isEmpty {
           if options.count > 1 && options.contains(where: { $0.Before == nil }) {
-            Text("同じ費目で日付未定の予定があります。どのように登録しますか？")
+            Text("同じ費目に未確認の予定があります。どのように登録しますか？")
           }
           Picker(
             "登録方法",

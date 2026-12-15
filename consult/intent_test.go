@@ -183,3 +183,35 @@ func TestPendingChoiceScope(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+func TestSuggestMissingDebitOnlyOnSameDate(t *testing.T) {
+	s := fixture()
+	s.Facts = append(s.Facts, Fact{"earlier", "bill", s.Start, nil, "unknown"}, Fact{"zero", "bill", s.End, yen(0), "unknown"}, Fact{"priced", "bill", s.End, yen(-2), "unknown"}, Fact{"other", "fare", s.End, nil, "unknown"})
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	v := FactIntent{Category: "bill", Date: s.End, Yen: yen(-17)}
+	out, e := s.Suggest(v, "")
+	if e != nil || len(out.Rows) != 2 || out.Rows[1].Candidate.Fact.ID != "c" || out.Rows[1].AmountDelta != nil {
+		t.Fatal(out, e)
+	}
+	row := out.Rows[1].Candidate
+	row.Select = true
+	r, e := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{row}})
+	if e != nil || r.ID == "" || r.After.Funding.Total != r.Before.Funding.Total+17 || r.Before.Unknown.MissingAmount != 3 || r.After.Unknown.MissingAmount != 2 || r.After.Unknown.Zero != 1 {
+		t.Fatal(e, r.After.Funding, r.After.Unknown)
+	}
+	saved, e := b.Import(ConfirmImport{r.ID, s.Version, "fill-bill"})
+	if e != nil || saved.Count != 1 {
+		t.Fatal(e)
+	}
+	current := b.Snapshot()
+	if len(current.Facts) != len(s.Facts) || !reflect.DeepEqual(current.Facts[3:], s.Facts[3:]) || *current.Facts[2].Yen != -17 {
+		t.Fatal(current.Facts)
+	}
+	out, e = current.Suggest(v, "")
+	if e != nil || len(out.Rows) != 1 || out.Rows[0].Status != "review" || !reflect.DeepEqual(out.Rows[0].Matches, []string{"c"}) {
+		t.Fatal(out, e)
+	}
+}

@@ -35,7 +35,9 @@ export function SavedForecast({ current }: { current: Report }) {
           保存時の集計がありません。期限別の内訳は日別予測から確認できます。
         </p>
       )}
-      <FactExclusions after={current} />
+      <div>
+        <FactExclusions after={current} />
+      </div>
       {!!Object.keys(current.Undated ?? {}).length && (
         <p>支払日未定の予算は対象外です。</p>
       )}

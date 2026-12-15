@@ -105,7 +105,7 @@ const labels = {
   registered: "登録済み",
   review: "要確認",
 };
-const format = (v: number | null) => (v === null ? "未確認" : yen(v));
+const format = (v: number | null) => (v === null ? "金額未定" : yen(v));
 const problem = (e: unknown) => {
   if (e instanceof Error) {
     if (e.message === "409")
@@ -625,7 +625,7 @@ export function Intake({
                         <>
                           <h2>
                             {g.Choices.some((r) => !r.Before)
-                              ? "同じ費目で日付未定の予定があります。どのように登録しますか？"
+                              ? "同じ費目に未確認の予定があります。どのように登録しますか？"
                               : "どの予定を変更しますか？"}
                           </h2>
                           {g.Choices.map((r, j) => (
@@ -640,17 +640,23 @@ export function Intake({
                               />
                               {r.Before ? (
                                 <span>
-                                  {r.Before.Date || "日付未定の予定に補う"}　
-                                  {r.Before.Category}　{format(r.Before.Yen)}
-                                  {!r.Before.Date &&
+                                  {r.Before.Date && r.Before.Yen === null
+                                    ? "金額未定の予定に補う　" + r.Before.Date
+                                    : r.Before.Date || "日付未定の予定に補う"}
+                                  {"　" +
+                                    r.Before.Category +
+                                    "　" +
+                                    format(r.Before.Yen)}
+                                  {(!r.Before.Date || r.Before.Yen === null) &&
                                     r.BeforeEvidence?.Source &&
                                     " ・ " + r.BeforeEvidence.Source}
                                 </span>
                               ) : (
                                 <span>
-                                  別の予定として追加　
-                                  {r.Candidate.Fact.Category}　
-                                  {format(r.Candidate.Fact.Yen)}
+                                  {"別の予定として追加　" +
+                                    r.Candidate.Fact.Category +
+                                    "　" +
+                                    format(r.Candidate.Fact.Yen)}
                                 </span>
                               )}
                             </label>
@@ -758,7 +764,7 @@ export function Intake({
                 <br />
                 {b && b.Yen !== c.Fact.Yen ? format(b.Yen) + " → " : ""}
                 {format(c.Fact.Yen)}
-                {" ・ " +
+                {" ・ 確度 " +
                   (b && b.Confidence !== c.Fact.Confidence
                     ? confidence(b) + " → "
                     : "") +

@@ -139,8 +139,14 @@ func TestExplicitConfirmationOverridesModelAdd(t *testing.T) {
 func TestPendingChoicesLocalAndModel(t *testing.T) {
 	const text = "4月5日に追加収入で7000円入金"
 	for _, model := range []bool{false, true} {
-		for _, index := range []int{0, 1} {
-			b, err := consult.NewBook(sample())
+		for index, want := range []struct{ income, missing, added int }{
+			{1, 1, 1}, // 別の予定
+			{0, 1, 0}, // 日付を補う
+			{1, 0, 0}, // 金額を補う
+		} {
+			s := sample()
+			s.Facts = append(s.Facts, consult.Fact{ID: "missing", Category: "追加収入", Date: "2032-04-05", Confidence: "unknown"})
+			b, err := consult.NewBook(s)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,7 +168,7 @@ func TestPendingChoicesLocalAndModel(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 			extractHandler(b, extract)(w, req)
 			var response groups
-			if called != model || w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Groups) != 1 || len(response.Groups[0].Choices) != 2 {
+			if called != model || w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Groups) != 1 || len(response.Groups[0].Choices) != 3 {
 				t.Fatal(model, w.Code, w.Body.String())
 			}
 			rows := response.Groups[0].Choices
@@ -174,11 +180,14 @@ func TestPendingChoicesLocalAndModel(t *testing.T) {
 					t.Fatal(r)
 				}
 			}
+			if rows[2].Before == nil || rows[2].Before.ID != "missing" || rows[2].Before.Yen != nil || rows[2].AmountDelta != nil {
+				t.Fatal(rows[2])
+			}
 			chosen := rows[index].Candidate
 			chosen.Select = true
 			in := consult.Intake{Version: response.Version, Rows: []consult.Candidate{chosen}}
 			rev, e := b.ReviewFacts(in)
-			if e != nil || rev.ID == "" || rev.After.Unknown.Income != 1-index || rev.After.Funding.Total != 0 || !reflect.DeepEqual(b.Snapshot(), before) {
+			if e != nil || rev.ID == "" || rev.After.Unknown.Income != want.income || rev.After.Unknown.MissingAmount != want.missing || rev.After.Funding.Total != 0 || !reflect.DeepEqual(b.Snapshot(), before) {
 				t.Fatal(index, e)
 			}
 			key := consult.ConfirmImport{ID: rev.ID, Version: rev.Version, OperationID: "choice"}
@@ -187,7 +196,7 @@ func TestPendingChoicesLocalAndModel(t *testing.T) {
 				t.Fatal(e)
 			}
 			again, e := b.Import(key)
-			if e != nil || !reflect.DeepEqual(saved, again) || len(b.Snapshot().Facts) != len(before.Facts)+1-index {
+			if e != nil || !reflect.DeepEqual(saved, again) || len(b.Snapshot().Facts) != len(before.Facts)+want.added {
 				t.Fatal("再送", e)
 			}
 			if _, e = b.ReviewFacts(in); e != consult.ErrStale {

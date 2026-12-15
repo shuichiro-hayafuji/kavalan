@@ -94,7 +94,13 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 	if !intent.Update && f.Date != "" && f.Yen != nil && *f.Yen != 0 {
 		for _, pending := range s.pendingFacts().Rows {
 			old := pending.Candidate.Fact
-			if old.Category != f.Category || old.Date != "" || old.Yen != nil && *old.Yen != 0 && (*old.Yen < 0) != (*f.Yen < 0) {
+			if old.Category != f.Category {
+				continue
+			}
+			if old.Date != "" && (old.Date != f.Date || old.Yen != nil) {
+				continue
+			}
+			if old.Yen != nil && *old.Yen != 0 && (*old.Yen < 0) != (*f.Yen < 0) {
 				continue
 			}
 			if len(rows) >= 40 {

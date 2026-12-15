@@ -43,6 +43,23 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 	}
 	t.Cleanup(func() { listener.Close() })
 	book := uiBook(t, name)
+	if name == "testPendingAmountChoice" {
+		t.Cleanup(func() {
+			state := book.Snapshot()
+			if len(state.Facts) != len(sample().Facts)+1 {
+				t.Error("新規追加になっています")
+				return
+			}
+			for _, f := range state.Facts {
+				if f.ID == "pending" && (f.Date != "" || f.Confidence != "unknown") {
+					t.Error("日付未定の別件を更新しています")
+				}
+				if f.ID == "missing-amount" && (f.Date != "2032-04-05" || f.Confidence != "estimated" || f.Yen == nil || *f.Yen != 7000) {
+					t.Error("選んだ予定に金額が反映されていません")
+				}
+			}
+		})
+	}
 	if name == "testReceiptReference" || name == "testReceiptPairs" {
 		t.Cleanup(func() {
 			state := book.Snapshot()

@@ -1035,6 +1035,14 @@ final class DiaryTests: XCTestCase {
   }
 
   @MainActor func testPendingChoice() throws {
+    checkPendingChoice(missingAmount: false)
+  }
+
+  @MainActor func testPendingAmountChoice() throws {
+    checkPendingChoice(missingAmount: true)
+  }
+
+  @MainActor private func checkPendingChoice(missingAmount: Bool) {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launch()
@@ -1052,7 +1060,7 @@ final class DiaryTests: XCTestCase {
     press("副業で8000円入金")
     press("候補を作る")
     let option = app.descendants(matching: .any).matching(
-      NSPredicate(format: "label BEGINSWITH %@", "日付未定の予定に補う")).firstMatch
+      NSPredicate(format: "label BEGINSWITH %@", missingAmount ? "金額未定の予定に補う" : "日付未定の予定に補う")).firstMatch
     XCTAssertTrue(option.waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["候補を編集"].isEnabled)
     option.tap()
@@ -1062,9 +1070,15 @@ final class DiaryTests: XCTestCase {
     press("includeFact")
     press("反映前の残高を確認")
     waitForAction(app.buttons["家計に反映"])
-    XCTAssertTrue(app.staticTexts["入出金額の差 +1,000円"].exists)
+    if missingAmount {
+      XCTAssertTrue(app.staticTexts["変更前　2032-04-05　追加収入　金額未確認 ・ 未確認"].exists)
+      XCTAssertTrue(app.staticTexts["2032-04-05　追加収入　+7,000円 ・ 見込み"].exists)
+    } else {
+      XCTAssertTrue(app.staticTexts["入出金額の差 +1,000円"].exists)
+    }
     press("家計に反映")
-    XCTAssertTrue(app.staticTexts["残高に含めていない入出金　0件"].waitForExistence(timeout: 10))
+    let count = missingAmount ? "1件" : "0件"
+    XCTAssertTrue(app.staticTexts["残高に含めていない入出金　" + count].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["必要な追加手取り　0円"].exists)
   }
 

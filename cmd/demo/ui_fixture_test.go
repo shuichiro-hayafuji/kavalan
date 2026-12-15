@@ -11,6 +11,9 @@ import (
 func uiBook(t *testing.T, name string) *consult.Book {
 	t.Helper()
 	s := sample()
+	if name == "testPendingAmountChoice" {
+		s.Facts = append(s.Facts, consult.Fact{ID: "missing-amount", Category: "追加収入", Date: "2032-04-05", Confidence: "unknown"})
+	}
 	if name == "testReceiptReference" || name == "testReceiptPairs" {
 		today := time.Now()
 		start, end := today.AddDate(0, 0, -10).Format(time.DateOnly), today.AddDate(0, 0, 12).Format(time.DateOnly)
