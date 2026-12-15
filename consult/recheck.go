@@ -9,13 +9,14 @@ import (
 )
 
 // 直前の版の最終候補だけを短時間参照する。質問文やAIの回答は引き継がない。
-// 日額の指定だけを残し、古い補填額や期限は再利用しない。
+// 日額や配分の指定を残し、古い補填額や期限は比較にだけ使う。
 type dailyBasis struct {
 	budgetID, offsetID string
 	yen                int64
 }
 
 type expiredProposal struct {
+	allocation      *AllocationRequest
 	localAllocation bool
 	daily           *dailyBasis
 	revision        uint64
@@ -113,7 +114,7 @@ func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 		if t.version == b.state.Version && len(t.previous) > 0 && len(t.coverages) > 0 {
 			var item historyItem
 			if json.Unmarshal([]byte(t.previous[len(t.previous)-1]), &item) == nil && len(item.Alternatives) == len(t.coverages) {
-				old := expiredProposal{localAllocation: item.LocalAllocation, revision: t.revision, alternatives: item.Alternatives, coverage: t.coverages}
+				old := expiredProposal{allocation: t.allocation, localAllocation: item.LocalAllocation, revision: t.revision, alternatives: item.Alternatives, coverage: t.coverages}
 				if d := item.Daily; d != nil && len(item.Alternatives) == 1 {
 					old.daily = &dailyBasis{budgetID: d.BudgetID, yen: d.Yen}
 					if d.Offset != nil {
@@ -229,6 +230,11 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	r.Revision = 1
 	r.Proposals = []Proposal{p}
 	r.Sources = []Source{source("最新の家計で再試算", sourcePeriod(s.since(), s.End), "本人が選んだ予算額を維持。変更された入出金は外部AIに送信していません。")}
+	if old.localAllocation && old.allocation != nil {
+		if err := s.reallocate(&r, *old.allocation); err != nil {
+			return refreshedProposal{}, err
+		}
+	}
 	s.checkChatBudgets(&r)
 	r.draftChoices(s)
 	if review != nil {
@@ -238,10 +244,16 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	if e != nil {
 		return refreshedProposal{}, e
 	}
-	data, e := json.Marshal(historyItem{LocalAllocation: old.localAllocation, Daily: daily, Question: "選択した案を最新の家計で再試算", Answer: "未反映の予算案です。", Alternatives: [][]Difference{rows}})
+	var options [][]Difference
+	var coverages []Coverage
+	for _, option := range r.Proposals {
+		options = append(options, option.Result.Differences)
+		coverages = append(coverages, option.Result.Impact.Proposed)
+	}
+	data, e := json.Marshal(historyItem{LocalAllocation: old.localAllocation, Daily: daily, Question: "選択した案を最新の家計で再試算", Answer: "未反映の予算案です。", Alternatives: options})
 	if e != nil {
 		return refreshedProposal{}, e
 	}
-	b.threads[id] = &Thread{offset: review, version: s.Version, revision: 1, previous: []string{string(data)}, coverages: []Coverage{after}}
+	b.threads[id] = &Thread{allocation: r.allocation, offset: review, version: s.Version, revision: 1, previous: []string{string(data)}, coverages: coverages}
 	return refreshedProposal{id, r}, nil
 }

@@ -163,7 +163,7 @@ func TestAllocationAfterFactChange(t *testing.T) {
 		t.Fatal(e)
 	}
 	updated, e := book.recheck(c)
-	if e != nil || len(updated.Reply.Proposals) != 1 || updated.Reply.Proposals[0].Result.Impact.Proposed.Total != 3 || !reflect.DeepEqual(book.Snapshot(), before) {
+	if e != nil || len(updated.Reply.Proposals) != 2 || !updated.Reply.Reallocated || updated.Reply.Proposals[0].Result.Impact.Proposed.Total != 3 || updated.Reply.Proposals[1].Result.Impact.Proposed.Total != 0 || !reflect.DeepEqual(book.Snapshot(), before) {
 		t.Fatal(e, updated.Reply.Text)
 	}
 	fresh, e := book.thread(updated.ThreadID)

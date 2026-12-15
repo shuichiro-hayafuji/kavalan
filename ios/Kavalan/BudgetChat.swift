@@ -182,6 +182,7 @@ struct BudgetChat {
   }
   struct Reply: Decodable {
     let Rechecked: Bool?
+    let Reallocated: Bool?
     let BudgetChecks: [BudgetCheck]?
     let Spending: [Spending]?
     let DraftChoices: [String]?

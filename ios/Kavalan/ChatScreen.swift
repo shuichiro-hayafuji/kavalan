@@ -222,6 +222,8 @@ struct ChatScreen: View {
       ForEach(options.indices, id: \.self) { i in
         let diff = options[i].Result
         if !diff.Differences.isEmpty {
+          let label = r.Reallocated == true ? (i == 0 ? "元の配分" : "最新の配分") : nil
+          if let label { Text(label).font(.headline) }
           BudgetCard(diff: diff, version: cash?.Version) {
             if current && session.last?.Version == r.Version && session.revision == r.Revision {
               if (r.Funding ?? []).isEmpty {
@@ -239,7 +241,7 @@ struct ChatScreen: View {
                 Text("反映するのは予算だけです。仮の副業入金とカードの引落は登録されません。")
                   .font(.footnote).foregroundStyle(.secondary)
               }
-              Button(r.Rechecked == true ? "再試算した案を反映" : "予算に反映") {
+              Button(label.map { $0 + "を反映" } ?? (r.Rechecked == true ? "再試算した案を反映" : "予算に反映")) {
                 if let selection = session.choose(i) { Task { await apply(selection) } }
               }.buttonStyle(.borderedProminent).disabled(!enabled)
             }

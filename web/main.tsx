@@ -74,6 +74,7 @@ type Spending = {
 };
 type Reply = {
   Rechecked?: boolean;
+  Reallocated?: boolean;
   BudgetChecks?: BudgetCheck[];
   Spending?: Spending[];
   DraftChoices?: string[];
@@ -140,6 +141,7 @@ function Card({
   version,
   latest,
   rechecked,
+  allocationLabel,
   proposal,
   simulation,
   funding,
@@ -149,6 +151,7 @@ function Card({
   version: string;
   latest: string;
   rechecked?: boolean;
+  allocationLabel?: string;
   proposal: Proposal;
   simulation?: boolean;
   funding?: { label: string; ask: () => void; disabled: boolean };
@@ -177,7 +180,7 @@ function Card({
   }
   return (
     <article>
-      <h2>予算案の比較</h2>
+      <h2>{allocationLabel ?? "予算案の比較"}</h2>
       {simulation && <p>ここからは入出金を登録どおりに戻し、予算だけを変更した場合です。</p>}
       {grouped && periods.map(start => {
         const additions = diffs.filter(d => d.Start === start);
@@ -276,7 +279,7 @@ function Card({
         <p>反映するのは予算だけです。仮の副業入金とカードの引落は登録されません。入金予定も変わりません。</p>
       )}
       <button className="primary" disabled={disabled} onClick={apply}>
-        {rechecked ? "再試算した案を反映" : "予算に反映"}
+        {allocationLabel ? allocationLabel + "を反映" : rechecked ? "再試算した案を反映" : "予算に反映"}
       </button>
     </article>
   );
@@ -983,6 +986,7 @@ function App() {
                 version={reply.Version}
                 latest={version}
                 rechecked={reply.Rechecked}
+                allocationLabel={reply.Reallocated ? (j === 0 ? "元の配分" : "最新の配分") : undefined}
                 proposal={p}
                 simulation={reply.Funding?.some(r =>
                   r.BudgetPreview && !!(r.TrialNet || r.HeldTrial || r.Moves?.length || r.Delays?.length)

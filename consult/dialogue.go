@@ -63,6 +63,7 @@ type Proposal struct {
 
 type Reply struct {
 	allocationChanges []Change
+	Reallocated       bool `json:",omitempty"`
 
 	allocation      *AllocationRequest
 	stopView        *stopView
