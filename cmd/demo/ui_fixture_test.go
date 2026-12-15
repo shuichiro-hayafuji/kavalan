@@ -136,7 +136,7 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			}
 		}
 	}
-	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" {
+	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" || name == "testServiceEnd" {
 		rule := consult.Series{ID: "existing-video", Category: "Video", Card: "見本カード", First: "2032-03-31", Every: 1, MonthsLater: 1, PaymentDay: 12, Yen: -445}
 		rules := []consult.Series{rule}
 		if name == "testCombinedStop" {
@@ -148,6 +148,26 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		}
 		if _, err = book.Import(consult.ConfirmImport{ID: review.ID, Version: review.Version, OperationID: "seed-video"}); err != nil {
 			t.Fatal(err)
+		}
+		if name == "testServiceEnd" {
+			t.Cleanup(func() {
+				s := book.Snapshot()
+				if len(s.Schedule.Rules) != 1 || s.Schedule.Rules[0].ID != rule.ID || s.Schedule.Rules[0].Last != "2032-03-31" {
+					t.Error("既存予定の終了日が違います")
+				}
+				n := 0
+				for _, f := range s.Facts {
+					if f.Category == "Video" {
+						n++
+						if f.Date != "2032-04-12" || f.Yen == nil || *f.Yen != -445 {
+							t.Error("利用済みの引落が違います")
+						}
+					}
+				}
+				if n != 1 {
+					t.Error("残った引落の件数が違います")
+				}
+			})
 		}
 		return book
 	}

@@ -16,8 +16,14 @@ struct RecurrenceEditor: View {
   var body: some View {
     if let draft = series {
       if !sourceText.isEmpty {
-        Section(draft.singleKey.isEmpty ? (draft.existing ? "最終入金日の変更候補 ・ 見込み" : "説明から作った新規候補 ・ 見込み") : "1回だけの変更候補 ・ 見込み") {
+        let ending = draft.existing && draft.singleKey.isEmpty && draft.amount.hasPrefix("-")
+        let title = ending ? "最終利用日の変更候補" : (draft.existing ? "最終入金日の変更候補" : "説明から作った新規候補")
+        Section((draft.singleKey.isEmpty ? title : "1回だけの変更候補") + " ・ 見込み") {
           Text(sourceText)
+          if ending {
+            Text("終了日なし → " + (draft.last.isEmpty ? "終了日なし" : draft.last))
+            Text("終了日までの利用分は、その後の引き落としも残ります。サービスの解約手続きは行いません。").font(.footnote)
+          }
           if !draft.singleKey.isEmpty {
             Text("この回の入出金日と総額だけを訂正できます。").font(.footnote)
           } else if !draft.card.isEmpty {
@@ -129,6 +135,7 @@ struct RecurrenceEditor: View {
           Button("架空の最終入金日を入力") { explanation = "給与は2032年6月15日が最終入金日" }
         }
         Text("勤務日と入金日は分けて、給与は初回入金日から毎月の手取りを指定します。登録済みなら「給与は2032年6月15日が最終入金日」と入力できます。").font(.caption)
+        Text("登録済みの支出を終了するときは「動画は2032年3月31日が最終利用日」のように入力します。").font(.caption)
         Text("カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。").font(.caption)
         Text("指定月の金額は毎年の総額です。差額なら「増額」と付けてください。").font(.caption)
         if let suggestAI {

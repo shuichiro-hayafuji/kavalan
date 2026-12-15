@@ -1790,6 +1790,25 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["完了"], in: app)
   }
 
+  @MainActor func testServiceEnd() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["入出金を入力"], in: app)
+    reach(app.buttons["継続予定を管理"], in: app)
+    let field = app.descendants(matching: .any)["monthlyExplanation"]
+    reach(field, in: app)
+    field.typeText("Videoは2032年3月31日が最終利用日")
+    reach(app.buttons["説明から候補を作る"], in: app)
+    XCTAssertTrue(app.staticTexts["最終利用日の変更候補 ・ 見込み"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["終了日なし → 2032-03-31"].exists)
+    reach(app.buttons["予定と残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["2032-03-31 → 2032-04-12　-445円"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["2032-04-30 → 2032-05-12　-445円"].exists)
+    reach(app.buttons["予定を反映"], in: app)
+    reach(app.buttons["完了"], in: app)
+  }
+
   @MainActor func testFinalPay() throws {
     let app = XCUIApplication()
     app.launch()

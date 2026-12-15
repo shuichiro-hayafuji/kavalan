@@ -1151,13 +1151,16 @@ export function ScheduleEditor({
               <>
                 <strong>
                   {"ID" in draft && data?.Rules?.some((r) => r.ID === draft.ID)
-                    ? "最終入金日の変更候補"
+                    ? draft.Yen < 0 ? "最終利用日の変更候補" : "最終入金日の変更候補"
                     : usedAI
                     ? "ChatGPTで整理した新規候補"
                     : "説明から作った新規候補"}{" "}
                   ・ 見込み
                 </strong>
                 <p>{source}</p>
+                {"ID" in draft && draft.Yen < 0 && data?.Rules?.some((r) => r.ID === draft.ID) && (
+                  <p>終了日なし → {draft.Last || "終了日なし"}。終了日までの利用分は、その後の引き落としも残ります。サービスの解約手続きは行いません。</p>
+                )}
                 <p>
                   {"ID" in draft && draft.Card
                     ? "初回は購入日です。カード名が登録済みの表記と一致するか確認してください。残高には引落日に反映します。"
@@ -1301,6 +1304,8 @@ export function ScheduleEditor({
                   <button disabled={busy} onClick={() => edit(r)}>
                     {r.Category}　{yen(r.Yen)}　{r.Every}か月ごと
                   </button>
+                  <br />
+                  <small>{r.First} 〜 {r.Last || "終了日なし"}{r.Card && " ・ " + r.Card}</small>
                 </p>
               ))}
               <button
@@ -1389,7 +1394,7 @@ export function ScheduleEditor({
                   架空の定期券を入力
                 </button>
                 <p>給与は勤務日ではなく入金日で指定します。「給与は2032年4月15日から毎月手取り12000円入金」「給与は2032年6月15日が最終入金日」</p>
-                <p>カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。</p>
+                <p>登録済みの支出を終了するときは「動画は2032年3月31日が最終利用日」のように入力します。カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。</p>
                 <p>
                   指定月の金額は毎年の総額です。差額なら「増額」と付けてください。
                 </p>
