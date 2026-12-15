@@ -98,6 +98,21 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		})
 		return book
 	}
+	if name == "testAwaitingPeriod" {
+		n := int64(-12000)
+		s.Facts = append(s.Facts, consult.Fact{ID: "await", Category: "更新料", Date: "2032-09-14", Yen: &n, Confidence: "unknown"})
+		b, e := consult.NewBook(s)
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() {
+			o, e := b.Snapshot().Cashflow()
+			if e != nil || o.Planned.Days[len(o.Planned.Days)-1].Closing != -2700 || o.Pending == nil || o.Pending.Awaiting != 0 {
+				t.Error("反映後の残高と確認待ち件数が一致しません")
+			}
+		})
+		return b
+	}
 	if name == "testCashPeriods" {
 		s.Facts = append(s.Facts, consult.Fact{ID: "missing-final", Category: "更新料", Date: "2032-09-14", Confidence: "unknown"})
 	}

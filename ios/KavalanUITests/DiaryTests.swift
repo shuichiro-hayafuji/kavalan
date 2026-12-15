@@ -691,6 +691,34 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["追加収入の予定を補う"].exists)
   }
 
+  @MainActor func testAwaitingPeriod() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["cashNotice"], in: app)
+    reach(app.buttons["cashPeriods"], in: app)
+    let predicate = NSPredicate(format: "label CONTAINS %@", "2032-08-15 〜 09-14")
+    let period = app.buttons.matching(predicate).firstMatch
+    reach(period, in: app)
+    XCTAssertTrue(period.label.contains("確認待ち 1件"))
+    let day = app.buttons["periodDay-2032-09-14"]
+    reach(day, in: app)
+    XCTAssertTrue(app.descendants(matching: .any)["日末残高　9,300円"].firstMatch.waitForExistence(timeout: 8))
+    reach(app.buttons["更新料の予定を補う"], in: app)
+    reach(app.buttons["includeFact"], in: app)
+    reach(app.buttons["見込み"], in: app)
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["登録額の差 0円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["残高に新たに含める額 -12,000円"].exists)
+    reach(app.buttons["家計に反映"], in: app)
+    reach(app.buttons["完了"], in: app)
+    reach(app.buttons["cashPeriods"], in: app)
+    reach(period, in: app)
+    XCTAssertFalse(period.label.contains("確認待ち"))
+    reach(day, in: app)
+    XCTAssertTrue(app.descendants(matching: .any)["日末残高　-2,700円"].firstMatch.waitForExistence(timeout: 8))
+  }
+
   @MainActor func testCashPeriods() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -1548,7 +1576,7 @@ final class DiaryTests: XCTestCase {
     waitForAction(toggle)
     toggle.tap()
     app.buttons["反映前の残高を確認"].tap()
-    XCTAssertTrue(app.staticTexts["入出金額の差 +1,000円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["登録額の差 +1,000円"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["2032-04-16　給与　+82,000円 ・ 確定"].exists)
     let deadlines = app.buttons["期限ごとの追加手取り"]
     if !deadlines.isHittable || deadlines.frame.maxY >= app.buttons["訂正する"].frame.minY {
@@ -1645,7 +1673,7 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(amount.value as? String, "82000")
     reach(app.buttons["includeFact"].firstMatch, in: app)
     reach(app.buttons["反映前の残高を確認"], in: app)
-    XCTAssertTrue(app.staticTexts["入出金額の差 +1,000円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["登録額の差 +1,000円"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["根拠　本人の説明（手取り額）"].exists)
     reach(app.buttons["破棄"], in: app)
   }
@@ -1690,7 +1718,7 @@ final class DiaryTests: XCTestCase {
       XCTAssertTrue(app.staticTexts["変更前　2032-04-05　追加収入　金額未確認 ・ 未確認"].exists)
       XCTAssertTrue(app.staticTexts["2032-04-05　追加収入　+7,000円 ・ 見込み"].exists)
     } else {
-      XCTAssertTrue(app.staticTexts["入出金額の差 +1,000円"].exists)
+      XCTAssertTrue(app.staticTexts["登録額の差 +1,000円"].exists)
     }
     press("家計に反映")
     let count = missingAmount ? "1件" : "0件"

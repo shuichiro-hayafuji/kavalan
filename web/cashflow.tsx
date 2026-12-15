@@ -14,6 +14,7 @@ import { ScheduleEditor, type Correction } from "./schedule";
 const PendingAction = createContext<((id: string) => void) | null>(null);
 type Entry = {
   PendingID?: string;
+  PendingKind?: 'date' | 'amount' | 'both' | 'awaiting';
   Invoice?: {
     Card: string;
     Payment: string;
@@ -250,10 +251,12 @@ function DayBreakdown({
 function WarningDay({
   day,
   names,
+  waiting,
   breakdown,
 }: {
   day: Day;
   names?: string[];
+  waiting?: string[];
   breakdown: (day: Day) => React.ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -276,6 +279,7 @@ function WarningDay({
             </small>
           )}
           {names && <small>金額未確認 ・ {names.join("、")}</small>}
+          {waiting && <small>確認待ち ・ {waiting.join("、")}</small>}
         </div>
       </summary>
       {expanded && breakdown(day)}
@@ -294,18 +298,22 @@ function PeriodWarnings({
 }) {
   const undated = excluded.filter((e) => !e.Date);
   const missing = new Map<string, string[]>();
+  const awaiting = new Map<string, string[]>();
   for (const e of excluded) {
-    if (e.Date && e.Yen === null) {
-      const names = missing.get(e.Date) ?? [];
-      names.push(e.Category);
-      missing.set(e.Date, names);
-    }
+    if (!e.Date) continue;
+    const kind = e.PendingKind ??
+      (e.Reason === "確認待ち" ? "awaiting" : e.Reason === "金額未確認" ? "amount" : "");
+    if (kind !== "awaiting" && kind !== "amount") continue;
+    const group = kind === "awaiting" ? awaiting : missing;
+    const names = group.get(e.Date) ?? [];
+    names.push(e.Category);
+    group.set(e.Date, names);
   }
   return (
     <details className="period-warnings">
       <summary>期間別の不足と未確認</summary>
       <p>
-        見込み入金を含む補填前の残高です。追加手取りは前の期間までに補った分を除きます。
+        見込み入金を含む補填前の残高です。金額未確認と確認待ちの予定は含みません。追加手取りは前の期間までに補った分を除きます。
       </p>
       {undated.length > 0 && (
         <details>
@@ -320,10 +328,14 @@ function PeriodWarnings({
         const last = days.at(-1);
         if (!last) return null;
         const alerts = days.filter(
-          (d) => d.Closing < 0 || d.DebitFirstGap > 0 || missing.has(d.Date),
+          (d) => d.Closing < 0 || d.DebitFirstGap > 0 || missing.has(d.Date) || awaiting.has(d.Date),
         );
         const count = days.reduce(
           (sum, d) => sum + (missing.get(d.Date)?.length ?? 0),
+          0,
+        );
+        const waitingCount = days.reduce(
+          (sum, d) => sum + (awaiting.get(d.Date)?.length ?? 0),
           0,
         );
         const debit = days.filter((d) => d.DebitFirstGap > 0).length;
@@ -331,6 +343,7 @@ function PeriodWarnings({
           period.FirstGap && "最初の不足 " + calendarDate(period.FirstGap),
           debit > 0 && "出金順に注意 " + debit + "日",
           count > 0 && "金額未確認 " + count + "件",
+          waitingCount > 0 && "確認待ち " + waitingCount + "件",
         ].filter(Boolean);
         return (
           <details key={period.Start} className="period-card">
@@ -359,6 +372,7 @@ function PeriodWarnings({
                 key={day.Date}
                 day={day}
                 names={missing.get(day.Date)}
+                waiting={awaiting.get(day.Date)}
                 breakdown={breakdown}
               />
             ))}

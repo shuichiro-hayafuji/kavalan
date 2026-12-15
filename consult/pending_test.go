@@ -147,3 +147,59 @@ func TestCashPendingIdentity(t *testing.T) {
 		t.Fatal(after.Facts)
 	}
 }
+
+func TestAwaitingCash(t *testing.T) {
+	s := fixture()
+	s.AsOf = s.Start + "T10:00:00+09:00"
+	s.BalanceSource = "試験"
+	s.Facts = append(s.Facts,
+		Fact{"known", "更新料", s.End, yen(-50), "unknown"},
+		Fact{"managed", "反映済", s.Start, yen(30), "confirmed"},
+		Fact{"csv/charge", "取込", s.End, yen(-30), "unknown"},
+		Fact{"later", "期間外", "2032-02-17", yen(15), "unknown"},
+		Fact{"both", "未定", "", nil, "unknown"})
+	s.Evidence = map[string]Evidence{"managed": {Included: true, Source: "試験"}}
+	o, e := s.Cashflow()
+	if e != nil {
+		t.Fatal(e)
+	}
+	kinds := map[string]string{}
+	for _, entry := range o.Entries {
+		if entry.PendingKind != "" {
+			if entry.Reason == "" || entry.Category == "取込" && entry.PendingID != "" {
+				t.Fatal(entry)
+			}
+			kinds[entry.Category] = entry.PendingKind
+		}
+	}
+	if !reflect.DeepEqual(kinds, map[string]string{"更新料": "awaiting", "取込": "awaiting", "salary": "date", "bill": "amount", "未定": "both"}) || o.Pending.Awaiting != 1 || o.Required.Days[3].Closing != 40 {
+		t.Fatal(kinds, o.Pending)
+	}
+	// 基準残高への反映を維持する。
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := s.pendingFacts().Rows[2].Candidate
+	c.Select = true
+	c.Fact.Confidence = "estimated"
+	included := c
+	included.Fact.Date = s.Start
+	included.Fact.Confidence = "confirmed"
+	included.Evidence.Included = true
+	check, e := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{included}})
+	if e != nil || check.ID == "" || len(check.Rows) != 1 || check.Rows[0].NewlyCounted != nil || check.After.Forecast.Days[3].Closing != check.Before.Forecast.Days[3].Closing {
+		t.Fatal(e, check.Rows)
+	}
+	rev, e := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{c}})
+	if e != nil || rev.ID == "" || len(rev.Rows) != 1 || rev.Rows[0].AmountDelta == nil || *rev.Rows[0].AmountDelta != 0 || rev.Rows[0].NewlyCounted == nil || *rev.Rows[0].NewlyCounted != -50 || rev.After.Forecast.Days[3].Closing != rev.Before.Forecast.Days[3].Closing-50 || b.Snapshot().Version != s.Version {
+		t.Fatal(e, rev.ID)
+	}
+	if _, e = b.Import(ConfirmImport{rev.ID, s.Version, "save"}); e != nil {
+		t.Fatal(e)
+	}
+	after, e := b.Snapshot().Cashflow()
+	if e != nil || after.Required.Days[3].Closing != -10 || after.Entries[3].PendingKind != "" || after.Entries[3].Reason != "" || after.Entries[2].PendingKind != "amount" {
+		t.Fatal(e, after.Entries)
+	}
+}

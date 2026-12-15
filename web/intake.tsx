@@ -36,6 +36,7 @@ type Row = {
   Before: Fact | null;
   BeforeEvidence?: Candidate["Evidence"];
   AmountDelta?: number;
+  NewlyCounted?: number;
   RecurringIncome?: { Yen: number; Delta: number; Linked: boolean; Included: boolean }[];
   Matches: string[] | null;
 };
@@ -844,7 +845,7 @@ export function Intake({
                 ...(review.MatchedDebits ?? []),
               ]}
             />
-            {review.Rows.map(({ Candidate: c, Before: b, AmountDelta, RecurringIncome }) => (
+            {review.Rows.map(({ Candidate: c, Before: b, AmountDelta, NewlyCounted, RecurringIncome }) => (
               <p key={c.Fact.ID}>
                 <b>{c.Fact.Category}</b>
                 <br />
@@ -866,8 +867,14 @@ export function Intake({
                 {AmountDelta !== undefined && (
                   <>
                     <br />
-                    入出金額の差 {AmountDelta > 0 ? "+" : ""}
+                    登録額の差 {AmountDelta > 0 ? "+" : ""}
                     {yen(AmountDelta)}
+                  </>
+                )}
+                {NewlyCounted !== undefined && (
+                  <>
+                    <br />
+                    <strong>残高に新たに含める額 {NewlyCounted > 0 ? "+" : ""}{yen(NewlyCounted)}</strong>
                   </>
                 )}
                 {c.BasisChoice === "pending" && !c.Evidence.Included && (

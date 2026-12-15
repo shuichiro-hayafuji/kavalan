@@ -35,14 +35,14 @@ func (s Snapshot) pendingSummary() *PendingSummary {
 		if !s.editablePending(f) {
 			continue
 		}
-		switch {
-		case f.Date == "" && f.Yen == nil:
+		switch pendingKind(f) {
+		case "both":
 			summary.MissingBoth++
-		case f.Date == "":
+		case "date":
 			summary.MissingDate++
-		case f.Yen == nil:
+		case "amount":
 			summary.MissingAmount++
-		default:
+		case "awaiting":
 			summary.Awaiting++
 		}
 	}
@@ -54,4 +54,18 @@ func (s Snapshot) pendingSummary() *PendingSummary {
 
 func (s Snapshot) editablePending(f Fact) bool {
 	return s.roomUnknown(f) && !managedID(f.ID) && !strings.HasPrefix(f.ID, "csv/")
+}
+
+// 未確認の入出金を、直接編集できるかどうかとは独立に分類する。
+func pendingKind(f Fact) string {
+	switch {
+	case f.Date == "" && f.Yen == nil:
+		return "both"
+	case f.Date == "":
+		return "date"
+	case f.Yen == nil:
+		return "amount"
+	default:
+		return "awaiting"
+	}
 }

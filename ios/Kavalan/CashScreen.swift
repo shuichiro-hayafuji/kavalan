@@ -255,7 +255,7 @@ private struct CashPeriods: View {
     let undated = cash.excluded(planned).filter { $0.Date.isEmpty }
     List {
       Section {
-        Text("見込みの入金を含む補填前の残高です。追加手取りは前の期間までに補った分を除きます。")
+        Text("見込みの入金を含む補填前の残高です。金額未確認と確認待ちの予定は含みません。追加手取りは前の期間までに補った分を除きます。")
           .font(.footnote)
         if !undated.isEmpty {
           DisclosureGroup("日付未定 ・ 全期間の計算対象外　" + String(undated.count) + "件") {
@@ -286,6 +286,10 @@ private struct CashPeriods: View {
                   let names = review.unknown(day)
                   if !names.isEmpty {
                     Text("金額未確認 ・ " + names.joined(separator: "、")).font(.caption)
+                  }
+                  let waiting = review.awaitingNames(day)
+                  if !waiting.isEmpty {
+                    Text("確認待ち ・ " + waiting.joined(separator: "、")).font(.caption)
                   }
                 }
               }.accessibilityIdentifier("periodDay-" + day.Date)

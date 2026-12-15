@@ -43,7 +43,12 @@ struct Cash: Decodable {
       let Items: [Item]
     }
     let Invoice: InvoiceDetail?
-    let PendingID: String?
+    let PendingID, PendingKind: String?
+    var pendingReason: String {
+      if let PendingKind { return PendingKind }
+      if Reason == "確認待ち" { return "awaiting" }
+      return Reason == "金額未確認" ? "amount" : ""
+    }
     let CorrectionKey: String?
     let Yen: Int?
     var status: String {
@@ -184,14 +189,18 @@ struct Cash: Decodable {
   struct PeriodReview {
     let period: Period
     let days: [Row]
-    let missing: [Entry]
+    let missing, awaiting: [Entry]
     var debitCount: Int { days.filter { $0.DebitFirstGap > 0 }.count }
     var summary: String {
       var lines = [String]()
       if !period.FirstGap.isEmpty { lines.append("最初の不足 " + period.FirstGap) }
       if debitCount > 0 { lines.append("出金順に注意 " + String(debitCount) + "日") }
       if !missing.isEmpty { lines.append("金額未確認 " + String(missing.count) + "件") }
+      if !awaiting.isEmpty { lines.append("確認待ち " + String(awaiting.count) + "件") }
       return lines.isEmpty ? "反映分では不足なし" : lines.joined(separator: " ・ ")
+    }
+    func awaitingNames(_ day: Row) -> [String] {
+      awaiting.filter { $0.Date == day.Date }.map(\.Category)
     }
     func unknown(_ day: Row) -> [String] {
       missing.filter { $0.Date == day.Date }.map(\.Category)
@@ -201,15 +210,19 @@ struct Cash: Decodable {
   func periodReviews(_ planned: Bool) -> [PeriodReview] {
     let days = planned ? Planned.Days : Required.Days
     let periods = planned ? PlannedFunding.Periods : RequiredFunding.Periods
-    let missing = excluded(planned).filter { $0.Yen == nil && !$0.Date.isEmpty }
+    let pending = excluded(planned).filter {
+      !$0.Date.isEmpty && ($0.pendingReason == "amount" || $0.pendingReason == "awaiting")
+    }
+    let dates = Set(pending.map(\.Date))
     return periods.map { period in
       PeriodReview(
         period: period,
         days: days.filter { day in
           period.contains(day.Date)
-            && (day.Closing < 0 || day.DebitFirstGap > 0 || missing.contains { $0.Date == day.Date })
+            && (day.Closing < 0 || day.DebitFirstGap > 0 || dates.contains(day.Date))
         },
-        missing: missing.filter { period.contains($0.Date) })
+        missing: pending.filter { period.contains($0.Date) && $0.pendingReason == "amount" },
+        awaiting: pending.filter { period.contains($0.Date) && $0.pendingReason == "awaiting" })
     }
   }
   var alert: String {

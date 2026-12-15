@@ -39,6 +39,7 @@ type Intake struct {
 	Rows         []Candidate
 }
 type RowReview struct {
+	NewlyCounted    *int64                 `json:",omitempty"`
 	RecurringIncome []RecurringIncomeMatch `json:",omitempty"`
 	AmountDelta     *int64                 `json:",omitempty"`
 	Status          string
@@ -322,6 +323,14 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		return Review{}, Snapshot{}, 0, ErrCandidate
 	}
 	rev.After = result.Current
+	// 登録額が同じでも、未確認から計算対象に変わると残高には全額が効く。
+	for i := range rev.Rows {
+		r := &rev.Rows[i]
+		f := r.Candidate.Fact
+		if r.Candidate.Select && r.Status == "updated" && r.Before != nil && r.Before.Confidence == "unknown" && f.Confidence != "unknown" && f.Yen != nil && rev.After.Forecast.Excluded["fact/"+f.ID] == "" {
+			r.NewlyCounted = f.Yen
+		}
+	}
 	return rev, out, count, nil
 }
 

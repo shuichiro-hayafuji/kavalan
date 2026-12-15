@@ -18,7 +18,7 @@ import Foundation
       let funding = planned ? cash.PlannedFunding : cash.RequiredFunding
       let periods = cash.periodReviews(planned)
       precondition(periods.count == 6 && periods.last?.period.End == "2032-09-14")
-      precondition(periods.allSatisfy { $0.missing.isEmpty })
+      precondition(periods.allSatisfy { $0.missing.isEmpty && $0.awaiting.isEmpty })
       precondition(periods.flatMap { $0.days }.map(\.Date) == report.Days.filter {
         $0.Closing < 0 || $0.DebitFirstGap > 0
       }.map(\.Date))

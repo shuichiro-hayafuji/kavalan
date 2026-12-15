@@ -728,7 +728,10 @@ struct Impact: View {
           Text(row.Candidate.Fact.label)
           if !(row.RecurringIncome ?? []).isEmpty { Text("同日の継続入金とは別に計上します。") }
           if let delta = row.AmountDelta {
-            Text("入出金額の差 " + (delta > 0 ? "+" : "") + yen(delta))
+            Text("登録額の差 " + (delta > 0 ? "+" : "") + yen(delta))
+          }
+          if let amount = row.NewlyCounted {
+            Text("残高に新たに含める額 " + (amount > 0 ? "+" : "") + yen(amount)).bold()
           }
           Text("根拠　" + row.Candidate.Evidence.Source).font(.footnote)
           if row.Candidate.Evidence.Included {
