@@ -112,6 +112,32 @@ struct MealRequest: Encodable {
     let Lot: FoodLot?
     let Meals: [Serving]
   }
+  static func correctEnergy(_ week: MealWeek, itemID: String, text: String) throws -> MealRequest {
+    guard let lot = week.lot(for: itemID),
+      let index = lot.Items.firstIndex(where: { $0.ID == itemID })
+    else {
+      throw API.Issue("対象の食品を確認できません。")
+    }
+    var items = lot.Items
+    let old = items[index]
+    let kcal: Int?
+    if text.isEmpty {
+      kcal = nil
+    } else {
+      guard let value = Int(text), (0...100000).contains(value) else {
+        throw API.Issue("概算kcalは0〜100000の整数で入力してください。")
+      }
+      kcal = value
+    }
+    guard old.Kcal != kcal else { throw API.Issue("変更がありません。") }
+    items[index] = FoodItem(
+      ID: old.ID, Name: old.Name, Unit: old.Unit, Units: old.Units, Kcal: kcal)
+    let changed = FoodLot(
+      ID: lot.ID, PhotoID: lot.PhotoID, PurchaseID: lot.PurchaseID,
+      Bought: lot.Bought, Clock: lot.Clock, Items: items, Prices: lot.Prices)
+    return MealRequest(Version: week.Version, Food: Change(Lot: changed, Meals: []), Purchase: nil)
+  }
+
   static func link(_ lot: FoodLot, _ choice: Basket.Choice, version: String) -> MealRequest {
     let ref = Link(LotID: lot.ID, PreviousID: lot.PurchaseID, PurchaseID: choice.id, Unlink: false)
     return MealRequest(

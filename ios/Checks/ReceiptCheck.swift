@@ -319,6 +319,40 @@ struct ReceiptCheck {
     precondition(attached.Remaining == corrected.Remaining && attached.Kcal == corrected.Kcal)
     precondition(unchanged.Purchases?.map(\.ID) == result.Purchases?.map(\.ID))
     precondition(unchanged.Budgets.map(\.Spent) == result.Budgets.map(\.Spent))
+    // 1個を半分ずつ2日に分けた記録で、未確認、0、補完を区別する。
+    for bad in ["202", "-1", "2.5", "100001"] {
+      do {
+        _ = try MealRequest.correctEnergy(corrected, itemID: id, text: bad)
+        preconditionFailure("energy")
+      } catch is API.Issue {}
+    }
+    var current = corrected
+    for value in ["", "0", "300"] {
+      let update = try MealRequest.correctEnergy(current, itemID: id, text: value)
+      precondition(update.Food.Meals.isEmpty && update.Purchase == nil && update.Food.Link == nil)
+      try await commit(update)
+      current = try await API.request(path)
+      let lot = current.lot(for: id)!
+      precondition(lot.Items.first(where: { $0.ID == id })?.Kcal == Int(value))
+      precondition(lot.PhotoID == photo && lot.PurchaseID == separate.id && lot.Prices?[id] == 180)
+      precondition(current.Remaining == corrected.Remaining)
+      let perDay = (Int(value) ?? 0) / 2
+      for day in ["2032-04-03", "2032-04-04"] {
+        let now = current.Days.first(where: { $0.Date == day })!
+        let old = corrected.Days.first(where: { $0.Date == day })!
+        precondition(now.Kcal == old.Kcal - 101 + perDay)
+        precondition(now.Meals.map(\.ID) == old.Meals.map(\.ID))
+        if day == "2032-04-03" { precondition(now.Known == !value.isEmpty) }
+      }
+      precondition(current.Kcal == corrected.Kcal - 202 + perDay * 2)
+      let purchases: Basket = try await API.request("purchases")
+      precondition(purchases.Purchases?.map(\.ID) == unchanged.Purchases?.map(\.ID))
+      precondition(purchases.Purchases?.map(\.Amount) == unchanged.Purchases?.map(\.Amount))
+      precondition(purchases.Budgets.map(\.Spent) == unchanged.Budgets.map(\.Spent))
+    }
+    let (stored, response) = try await URLSession.shared.data(
+      from: URL(string: API.endpoint + "?photo=" + photo)!)
+    precondition((response as? HTTPURLResponse)?.statusCode == 200 && stored == image)
     print("demo OK")
   }
 }

@@ -100,6 +100,27 @@ final class DiaryTests: XCTestCase {
     app.buttons["完了"].tap()
     open.tap()
     XCTAssertTrue(app.staticTexts["昼 ・ demo"].waitForExistence(timeout: 5))
+    let edit = app.buttons["概算kcalを入力"]
+    waitForAction(edit)
+    edit.tap()
+    let kcal = app.textFields["revisedEnergy"]
+    kcal.tap()
+    kcal.typeText("241")
+    app.buttons["入力完了"].tap()
+    app.buttons["反映結果を確認"].tap()
+    XCTAssertTrue(app.staticTexts["変更前　未確認"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["変更後　241 kcal"].exists)
+    app.buttons["訂正する"].tap()
+    XCTAssertTrue(kcal.waitForExistence(timeout: 5))
+    XCTAssertEqual(kcal.value as? String, "241")
+    app.buttons["反映結果を確認"].tap()
+    waitForAction(save)
+    save.tap()
+    XCTAssertTrue(app.staticTexts["概算kcalを更新しました。"].waitForExistence(timeout: 8))
+    app.buttons["閉じる"].tap()
+    open.tap()
+    XCTAssertTrue(app.buttons["概算kcalを訂正"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["1.0個　241 kcal（概算）"].exists)
   }
 
   @MainActor func testWeeklyGoal() throws {
