@@ -83,7 +83,21 @@ func TestPendingScope(t *testing.T) {
 	s.linked = map[string]string{"linked": "other"}
 	s.Evidence = map[string]Evidence{"included": {Included: true}}
 	s.Facts = append(s.Facts, Fact{"later", "見本", "2032-02-17", nil, "unknown"})
-	if p := s.pendingFacts(); len(p.Rows) != 2 {
+	if p := s.pendingFacts(); len(p.Rows) != 2 || *s.pendingSummary() != (PendingSummary{MissingDate: 1, MissingAmount: 1}) {
 		t.Fatal(p)
+	}
+}
+
+func TestHomePending(t *testing.T) {
+	s := fixture()
+	s.Facts = append(s.Facts, Fact{"both", "未定", "", nil, "unknown"}, Fact{"review", "確認", s.End, yen(50), "unknown"}, Fact{"out", "期間外", "2032-02-17", nil, "unknown"}, Fact{"csv/x", "取込", s.Start, nil, "unknown"})
+	overview, e := s.Cashflow()
+	if e != nil || overview.Pending == nil || *overview.Pending != (PendingSummary{MissingDate: 1, MissingAmount: 1, MissingBoth: 1, Awaiting: 1}) || len(s.pendingFacts().Rows) != 4 || overview.Required.Days[3].Closing != 40 {
+		t.Fatal(e, overview.Pending)
+	}
+	s.Facts = []Fact{s.Facts[0]}
+	o, e := s.Cashflow()
+	if e != nil || o.Pending != nil {
+		t.Fatal(e, o.Pending)
 	}
 }

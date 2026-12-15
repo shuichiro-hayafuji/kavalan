@@ -12,7 +12,7 @@ type pendingFacts struct {
 func (s Snapshot) pendingFacts() pendingFacts {
 	p := pendingFacts{ForecastWindow: s.Window(), AsOf: s.AsOf, Rows: []RowReview{}}
 	for _, f := range s.Facts {
-		if !s.roomUnknown(f) || managedID(f.ID) || strings.HasPrefix(f.ID, "csv/") {
+		if !s.editablePending(f) {
 			continue
 		}
 		evidence := s.Evidence[f.ID]
@@ -22,4 +22,36 @@ func (s Snapshot) pendingFacts() pendingFacts {
 		p.Rows = append(p.Rows, RowReview{Before: &f, Status: "updated", Candidate: Candidate{Fact: f, Evidence: evidence}})
 	}
 	return p
+}
+
+// PendingSummary は未確認の予定を更新する画面と同じ対象を重複なく数える。
+type PendingSummary struct {
+	MissingDate, MissingAmount, MissingBoth, Awaiting int
+}
+
+func (s Snapshot) pendingSummary() *PendingSummary {
+	var summary PendingSummary
+	for _, f := range s.Facts {
+		if !s.editablePending(f) {
+			continue
+		}
+		switch {
+		case f.Date == "" && f.Yen == nil:
+			summary.MissingBoth++
+		case f.Date == "":
+			summary.MissingDate++
+		case f.Yen == nil:
+			summary.MissingAmount++
+		default:
+			summary.Awaiting++
+		}
+	}
+	if summary == (PendingSummary{}) {
+		return nil
+	}
+	return &summary
+}
+
+func (s Snapshot) editablePending(f Fact) bool {
+	return s.roomUnknown(f) && !managedID(f.ID) && !strings.HasPrefix(f.ID, "csv/")
 }

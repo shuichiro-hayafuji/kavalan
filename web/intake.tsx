@@ -11,7 +11,7 @@ import {
   type PayCorrection,
 } from "./schedule";
 import { MatchedPayments, useMatching, type Pair } from "./reconcile";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { calendarRange, post, final, date, type Report, yen } from "./api";
 import "./intake.css";
 
@@ -124,6 +124,7 @@ const problem = (e: unknown) => {
 };
 
 export function Intake({
+  startPending = false,
   fromFunding = false,
   trialIncome,
   ai,
@@ -132,6 +133,7 @@ export function Intake({
   start: initialStart,
   end: initialEnd,
 }: {
+  startPending?: boolean;
   fromFunding?: boolean;
   trialIncome?: TrialIncome;
   ai?: boolean;
@@ -217,9 +219,12 @@ export function Intake({
       setBusy(false);
     }
   }
+  useEffect(() => {
+    if (startPending) void openPending();
+  }, []);
   function openPending() {
     return run(async () => {
-      const res = await fetch("/v1/facts/pending");
+      const res = await fetch("/v1/facts/pending", { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const data: {
         Version: string;

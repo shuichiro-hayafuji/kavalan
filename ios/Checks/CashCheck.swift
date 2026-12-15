@@ -7,6 +7,7 @@ import Foundation
       MaxGap: 0, Additional: 0, Closing: 0, Cumulative: 0)
     precondition(crossing.label == "2034-12-15 〜 2035-01-14")
     let cash = try await Cash.load()
+    precondition(cash.Pending?.text == "日付未定 1件")
     precondition(cash.PlannedFunding.Periods.first?.label == "2032-03-15 〜 04-14")
     precondition(cash.PlannedFunding.Periods.count == 6 && cash.MonthEnds?.count == 6)
     precondition(

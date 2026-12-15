@@ -21,6 +21,7 @@ struct Diary: View {
   @State private var correcting = false
   @State private var purchases = false
   @State private var facts = false
+  @State private var openPending = false
   @State private var chat = false
   @State private var health = false
   @State private var selectedDay: Date?
@@ -43,7 +44,8 @@ struct Diary: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           CashNotice(
-            mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases || correcting
+            mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases || correcting,
+            updatePending: { openPending = true; facts = true }
           ).disabled(
             editing || photo != nil || retry != nil)
           Button {
@@ -169,7 +171,10 @@ struct Diary: View {
           if let day { CorrectionSheet(day: day) }
         }
         .sheet(isPresented: $purchases, onDismiss: { Task { await reload() } }) { PurchaseScreen() }
-        .sheet(isPresented: $facts, onDismiss: { Task { await reload() } }) { FactScreen() }
+        .sheet(isPresented: $facts, onDismiss: {
+          openPending = false
+          Task { await reload() }
+        }) { FactScreen(startPending: openPending) }
         .sheet(isPresented: $chat, onDismiss: { Task { await reload() } }) { ChatScreen() }
         .disabled(saving || loading)
         .task(id: key) { await reload() }

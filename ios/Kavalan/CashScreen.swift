@@ -4,6 +4,7 @@ struct CashNotice: View {
   @Environment(\.scenePhase) private var phase
   let mealsOpen: Bool
   let chatOpen: Bool
+  let updatePending: () -> Void
   @State private var show = false
   @State private var cash: Cash?
   @State private var failed = false
@@ -52,6 +53,15 @@ struct CashNotice: View {
         }
       }
       .sheet(isPresented: $show) { if let cash { CashScreen(initial: cash) } }
+    if let pending = cash?.Pending {
+      Button(action: updatePending) {
+        VStack(alignment: .leading, spacing: 4) {
+          Label("残高に含めていない予定を確認", systemImage: "calendar.badge.exclamationmark")
+            .font(.subheadline.bold())
+          Text(pending.text).font(.footnote)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+      }.accessibilityIdentifier("homePending")
+    }
   }
   private struct LoadKey: Equatable {
     let active: Bool

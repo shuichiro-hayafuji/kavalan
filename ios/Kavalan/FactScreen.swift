@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FactScreen: View {
+  var startPending = false
   var trialIncome: BudgetChat.TrialIncome?
   var onIncomeSaved: (() -> Void)?
   @Environment(\.dismiss) private var dismiss
@@ -178,7 +179,10 @@ struct FactScreen: View {
         if let basis { StatementScreen(basis: basis) }
       }
       .task {
-        if basis == nil { await load(clear: false) }
+        if basis == nil {
+          await load(clear: false)
+          if startPending && basis != nil && !Task.isCancelled { await openPending() }
+        }
         #if targetEnvironment(simulator)
           supportsAI = (try? await BudgetChat.usesPlan()) == true
         #endif

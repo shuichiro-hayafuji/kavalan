@@ -6,6 +6,18 @@ struct Cash: Decodable {
   struct BudgetGap: Decodable, Hashable {
     let Category, Start, End: String
   }
+  struct PendingSummary: Decodable {
+    let MissingDate, MissingAmount, MissingBoth, Awaiting: Int
+    var text: String {
+      var items = [String]()
+      if MissingAmount > 0 { items.append("金額未確認 " + String(MissingAmount) + "件") }
+      if MissingDate > 0 { items.append("日付未定 " + String(MissingDate) + "件") }
+      if MissingBoth > 0 { items.append("日付・金額とも未定 " + String(MissingBoth) + "件") }
+      if Awaiting > 0 { items.append("確認待ち " + String(Awaiting) + "件") }
+      return items.joined(separator: " ・ ")
+    }
+  }
+  let Pending: PendingSummary?
   let BudgetGaps: [BudgetGap]?
   struct Income: Decodable {
     let ID, Category, Date: String

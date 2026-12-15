@@ -395,6 +395,22 @@ function notices(
   return rows;
 }
 
+type PendingSummary = {
+  MissingAmount: number;
+  MissingDate: number;
+  MissingBoth: number;
+  Awaiting: number;
+};
+
+function pendingLabel(p: PendingSummary) {
+  return [
+    p.MissingAmount && "金額未確認 " + p.MissingAmount + "件",
+    p.MissingDate && "日付未定 " + p.MissingDate + "件",
+    p.MissingBoth && "日付・金額とも未定 " + p.MissingBoth + "件",
+    p.Awaiting && "確認待ち " + p.Awaiting + "件",
+  ].filter(Boolean).join(" ・ ");
+}
+
 function App() {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
@@ -414,7 +430,8 @@ function App() {
   const [diary, setDiary] = useState(false);
   const [serviceEnd, setServiceEnd] = useState<ServiceEnd>();
   const [trialIncome, setTrialIncome] = useState<TrialIncome>();
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<"input" | "pending">();
+  const [pendingInfo, setPendingInfo] = useState<PendingSummary>();
   const [period, setPeriod] = useState({
     Start: "",
     End: "",
@@ -443,6 +460,7 @@ function App() {
         Budgets: (Budget & { Start: string; End: string })[] | null;
         WithoutIncome?: IncomeComparison;
         CardRisk?: IncomeComparison;
+        Pending?: PendingSummary;
         RequiredAlerts: Alerts;
         PlannedAlerts: Alerts;
         Planned: {
@@ -455,6 +473,7 @@ function App() {
           !(info.Budgets ?? []).some(b => b.Category === category && b.Start <= p.End && b.End >= p.Start)
         )
       ));
+      setPendingInfo(info.Pending);
       setPendingCards(!!info.CardRisk);
       setWarnings([
         ...notices(info.PlannedAlerts, true),
@@ -476,6 +495,7 @@ function App() {
       if (id !== request.current) return;
       setWarnings([]);
       setGroupExample(false);
+      setPendingInfo(undefined);
       setPendingCards(false);
       setRefreshFailed(true);
       throw e;
@@ -721,15 +741,17 @@ function App() {
   if (importing || trialIncome)
     return (
       <Intake
+        startPending={importing === "pending"}
         trialIncome={trialIncome}
         ai={plan.enabled && plan.ready}
         refreshConnection={plan.refresh}
         start={period.Start}
         end={period.Through}
         close={(changed) => {
-          setImporting(false);
+          setImporting(undefined);
           setTrialIncome(undefined);
           if (changed) reset();
+          else if (importing === "pending") void refresh().catch(() => {});
         }}
       />
     );
@@ -777,7 +799,7 @@ function App() {
         </button>
         <button
           disabled={busy || !!retry || !version}
-          onClick={() => setImporting(true)}
+          onClick={() => setImporting("input")}
         >
           入出金を入力
         </button>
@@ -802,6 +824,17 @@ function App() {
             {w.text}　詳細 ›
           </button>
         ))}
+        {pendingInfo && (
+          <button
+            className="home-warning"
+            disabled={busy || !!retry || !version}
+            onClick={() => setImporting("pending")}
+          >
+            <strong>残高に含めていない予定を確認　›</strong>
+            <br />
+            {pendingLabel(pendingInfo)}
+          </button>
+        )}
         <div className="summary">
           {budgets.map((b) => (
             <div key={b.Category}>
