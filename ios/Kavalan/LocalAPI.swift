@@ -15,7 +15,16 @@ struct Change: Encodable {
 }
 
 enum API {
-  static let origin = "http://127.0.0.1:18471"
+  #if KAVALAN_SWIFT_CHECK
+    static let origin: String = {
+      guard let value = ProcessInfo.processInfo.environment["KAVALAN_CHECK_PORT"],
+        let port = UInt16(value), port > 0
+      else { preconditionFailure("結合テスト用のポートが必要です。") }
+      return "http://127.0.0.1:" + String(port)
+    }()
+  #else
+    static let origin = "http://127.0.0.1:18471"
+  #endif
   static let endpoint = origin + "/v1/day"
   struct Issue: LocalizedError {
     let errorDescription: String?

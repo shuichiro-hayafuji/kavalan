@@ -179,6 +179,9 @@ func server() http.Handler {
 }
 func handler(b *consult.Book) http.Handler { return localHandler(b, nil) }
 func localHandler(b *consult.Book, c *plan.Connection) http.Handler {
+	return localHandlerAt(b, c, addr)
+}
+func localHandlerAt(b *consult.Book, c *plan.Connection, addr string) http.Handler {
 	next := consult.Next(simulate)
 	if c != nil {
 		next = c.Next

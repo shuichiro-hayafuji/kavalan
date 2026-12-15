@@ -1,0 +1,109 @@
+//go:build swiftchecks
+
+package main
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/consult"
+)
+
+func runCheckCommand(t *testing.T, port string, name string, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), "KAVALAN_CHECK_PORT="+port)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", filepath.Base(name), err, out[:min(len(out), 3000)])
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// 週次取得の停止結果と成功結果は本体のCLIから生成する。
+func weeklySamples(t *testing.T) []string {
+	t.Helper()
+	root := t.TempDir()
+	cli := filepath.Join(root, "statement")
+	runCheckCommand(t, "", "go", "build", "-o", cli, "../statement")
+	var files []string
+	for _, outcome := range []string{"locked", "saved"} {
+		dir := runCheckCommand(t, "", cli, "begin", root, "smbc", "alpha", "2032-04-01", "2032-04-30")
+		if outcome == "saved" {
+			csv := "kind,source,id,date,yen,category,confidence,included\nbank,alpha,ref,2032-04-15,97,架空,confirmed,false\n"
+			if err := os.WriteFile(filepath.Join(dir, "statement.csv"), []byte(csv), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runCheckCommand(t, "", cli, "finish", dir, outcome)
+		files = append(files, filepath.Join(dir, "result.statement"))
+	}
+	return files
+}
+
+func runSwiftCheck(t *testing.T, binary string, args ...string) {
+	t.Helper()
+	book, err := consult.NewBook(sample())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(nil)
+	defer srv.Close()
+	host := srv.Listener.Addr().String()
+	ip, port, err := net.SplitHostPort(host)
+	if err != nil || ip != "127.0.0.1" {
+		t.Fatal(host, err)
+	}
+	handler := localHandlerAt(book, nil, host)
+	var called atomic.Bool
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called.Store(true)
+		handler.ServeHTTP(w, r)
+	})
+	srv.Start()
+	runCheckCommand(t, port, binary, append([]string{"--demo"}, args...)...)
+	if !called.Load() {
+		t.Fatal("デモAPIへのアクセスがありません")
+	}
+}
+
+func TestSwiftChecks(t *testing.T) {
+	const budget = "LocalAPI Cash BudgetChat"
+	const fact = budget + " FactInput"
+	const statement = fact + " Statement"
+	const billing = statement + " Billing"
+	for _, check := range []struct{ name, sources string }{
+		{"Cash", "LocalAPI Cash"}, {"Budget", budget}, {"Fact", fact},
+		{"FinanceJourney", statement}, {"Statement", statement}, {"WeeklyStatement", statement}, {"Billing", billing},
+		{"Recurrence", fact + " Billing"}, {"Monthly", billing + " Monthly"},
+		{"Purchase", statement + " Receipt Meals PurchaseBook"}, {"Receipt", "LocalAPI Meals Receipt"},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			binary := filepath.Join(t.TempDir(), check.name)
+			args := []string{"swiftc", "-D", "KAVALAN_SWIFT_CHECK", "-enable-bare-slash-regex", "-o", binary}
+			for _, name := range strings.Fields(check.sources) {
+				args = append(args, "../../ios/Kavalan/"+name+".swift")
+			}
+			runCheckCommand(t, "", "xcrun", append(args, "../../ios/Checks/"+check.name+"Check.swift")...)
+			if check.name == "WeeklyStatement" {
+				runSwiftCheck(t, binary, weeklySamples(t)...)
+				return
+			}
+			runSwiftCheck(t, binary)
+			if check.name == "Billing" {
+				t.Run("Risk", func(t *testing.T) { runSwiftCheck(t, binary, "--risk") })
+			}
+		})
+	}
+}

@@ -56,9 +56,16 @@ import Foundation
       Statement.example
       + "\nbank,見本銀行,a,2032-05-08,-3300,引落,confirmed,false\nbank,見本銀行,b,2032-03-15,-5000,チャージ,confirmed,false\nbank,見本銀行,c,2032-03-16,-8000,ATM,confirmed,false"
     let file = try await Statement.parse(moved.Version, csv)
-    let match = try await file.preview([3, 4, 5], distinct: [])
+    do {
+      _ = try await file.preview([3, 4, 5], distinct: [])
+      preconditionFailure("基準日の確認を省略できました")
+    } catch let issue as API.Issue {
+      precondition(issue.errorDescription?.contains("基準残高") == true)
+    }
+    let choices = [4: "pending"]
+    let match = try await file.preview([3, 4, 5], distinct: [], basisChoices: choices)
     let r = try await file.preview(
-      [3, 4, 5], distinct: [], decisions: [match.Pairs![0].decision("same")])
+      [3, 4, 5], distinct: [], basisChoices: choices, decisions: [match.Pairs![0].decision("same")])
     _ = try await FactInput.confirm(
       .init(ID: r.ID, Version: r.Version, OperationID: UUID().uuidString))
     let linked = try await ledger()
@@ -72,6 +79,7 @@ import Foundation
       d.label = "見本"
       d.amount = String(1030 + index)
       d.method = method
+      d.budget = "food"
       do {
         _ = try d.request(current)
         preconditionFailure()
@@ -92,9 +100,13 @@ import Foundation
     } catch let e as API.Issue { precondition(e.conflict) }
     let question = "3月25日に食費で菓子を870円買う"
     let chat = try await BudgetChat().ask(question)
-    precondition(
-      chat.last?.Text.contains("見送り") == true && chat.last?.Advice?.first?.Remaining == 34100 - 2061
-    )
+    precondition(chat.last?.Text.contains("見送り") == true)
+    guard let advice = chat.last?.Advice?.first else { preconditionFailure("購入判断なし") }
+    // 残予算を31日で割り、端数を先頭から配ったうち、購入前日までの10日分を確保する。
+    let available = 34100 - 2061
+    let reserved = (available / 31) * 10 + min(available % 31, 10)
+    precondition(advice.DailyBeforeUse == reserved && advice.Remaining == available - reserved)
+    precondition(advice.After == advice.Remaining - 870)
     let exception = try await chat.ask("今回だけ例外")
     precondition(exception.last?.Text.contains("今回だけ") == true)
     let resumed = try await exception.ask(question)
