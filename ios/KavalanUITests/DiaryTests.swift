@@ -1545,6 +1545,23 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(field.value as? String, "2500")
   }
 
+  @MainActor func testIncomeOverlap() throws {
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["入出金を入力", "継続予定を管理", "架空の給与を入力", "説明から候補を作る", "予定と残高を確認"] {
+      reach(app.buttons[label], in: app)
+    }
+    let skip = app.buttons["単発だけを残す"].firstMatch
+    XCTAssertTrue(skip.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["予定と残高を確認"].isEnabled)
+    reach(skip, in: app)
+    reach(app.buttons.matching(identifier: "別の入金として両方残す").element(boundBy: 1), in: app)
+    reach(app.buttons["予定と残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["2032-04-15　給与　単発だけを残す"].waitForExistence(timeout: 10))
+    reach(app.buttons["予定を反映"], in: app)
+    reach(app.buttons["完了"], in: app)
+  }
+
   @MainActor func testFinalPay() throws {
     let app = XCUIApplication()
     app.launch()

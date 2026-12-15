@@ -298,6 +298,7 @@ type SinglePayment struct {
 type SingleDifference struct{ Before, After Allocation }
 
 type ScheduleInput struct {
+	IncomeChoices map[string]string `json:",omitempty"`
 	origins       []BundleOrigin
 	sources       map[string]string
 	reuse         map[string]string
@@ -324,6 +325,7 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
+	IncomeOverlaps               []IncomeOverlap   `json:",omitempty"`
 	Bundles                      []BundleHistory   `json:",omitempty"`
 	Reused                       []BundleLink      `json:",omitempty"`
 	Overlap                      *BundleOverlap    `json:",omitempty"`
@@ -446,6 +448,14 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		return ScheduleReview{}, err
 	}
 	review := ScheduleReview{Version: s.Version, Schedule: plan, Before: before.Current}
+	pending, err := b.state.checkIncome(in, &merged, old, &review)
+	if err != nil {
+		return ScheduleReview{}, err
+	}
+	if pending {
+		return review, nil
+	}
+	plan = review.Schedule
 	if len(in.bundles) > 0 || len(in.reuse) > 0 {
 		overlap, err := s.bundleOverlap(in, plan.Lines)
 		if err != nil {

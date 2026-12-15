@@ -133,7 +133,18 @@ type Data = {
   Bills: Bill[] | null;
   Lines: Line[] | null;
 };
+type IncomeOverlap = {
+  Token: string;
+  Category: string;
+  Date: string;
+  Month: string;
+  Yen: number;
+  Existing: { Yen: number; Confirmed: boolean; Included: boolean; Linked: boolean }[];
+  CanSkip: boolean;
+  Choice: string;
+};
 type Review = {
+  IncomeOverlaps?: IncomeOverlap[];
   Bundles?: Bundle[];
   Single?: { Before: Line; After: Line };
   Assigned: CardPurchase[] | null;
@@ -493,6 +504,12 @@ export function ScheduleEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const match = useMatching();
+  const [income, setIncome] = useState<IncomeOverlap[]>([]);
+  const [decisions, setDecisions] = useState<Record<string, string>>({});
+  const resetIncome = () => {
+    setIncome([]);
+    setDecisions({});
+  };
   const chooseCard = (data: Data, source: Invoice, card: string) => {
     const prior = data.Bills?.find(
       (b) => b.Card === card && month(b.Payment) === month(source.Payment),
@@ -590,6 +607,7 @@ export function ScheduleEditor({
       setChange(undefined);
     }
     setSeparate(false);
+    resetIncome();
     setDraft(d);
     match.reset();
     setError("");
@@ -764,6 +782,7 @@ export function ScheduleEditor({
       const r = await post<Review>("facts/schedule", {
         Version: data.Version,
         Decisions: match.choices,
+        IncomeChoices: decisions,
         ...(invoice
           ? {
               StatementKey: invoice.StatementKey,
@@ -789,6 +808,11 @@ export function ScheduleEditor({
             ? { Rules: [draft] }
             : { Bills: [draft] }),
       });
+      if (r.IncomeOverlaps?.some((o) => !o.Choice)) {
+        setIncome(r.IncomeOverlaps);
+        setDecisions({});
+        return;
+      }
       if (r.Unresolved?.length) {
         setError("同じ月に支払う購入の内訳を確認してください。");
         return;
@@ -863,7 +887,7 @@ export function ScheduleEditor({
         　・　架空データ専用
       </div>
       <section
-        key={review?.ID || (match.active ? "match" : draft ? "edit" : "list")}
+        key={review?.ID || (match.active ? "match" : income.length ? "income" : draft ? "edit" : "list")}
       >
         {invoice && bill && (
           <article>
@@ -951,6 +975,33 @@ export function ScheduleEditor({
             )}
           </article>
         )}
+        {!review && income.length > 0 && (
+          <article>
+            <h2>同じ日に単発の入金があります</h2>
+            <p>単発の記録は残ります。重複する場合は、その月の継続入金だけを休止します。</p>
+            {income.map((o) => (
+              <fieldset key={o.Token} disabled={busy}>
+                <legend>{o.Date}　{o.Category}（{o.Month}分）</legend>
+                <p>継続　{yen(o.Yen)} ・ 見込み</p>
+                {o.Existing.map((entry, i) => (
+                  <p key={i}>単発　{yen(entry.Yen)} ・ {entry.Confirmed ? "確定" : "見込み"}
+                    {entry.Included && " ・ 残高反映済み"}{entry.Linked && " ・ 銀行照合済み"}</p>
+                ))}
+                {!o.CanSkip && <p>同じ入金なら反映を中止し、継続予定と銀行の照合を確認してください。</p>}
+                {(o.CanSkip ? ["skip", "distinct"] : ["distinct"]).map((choice) => (
+                  <label key={choice}>
+                    <input type="radio" name={o.Token} checked={decisions[o.Token] === choice}
+                      onChange={() => {
+                        match.reset();
+                        setDecisions({ ...decisions, [o.Token]: choice });
+                      }} />
+                    {choice === "skip" ? "単発だけを残す" : "別の入金として両方残す"}
+                  </label>
+                ))}
+              </fieldset>
+            ))}
+          </article>
+        )}
         {match.view(busy || !!review)}
         {!data ? (
           <p>{error ? "予定を開けませんでした" : "読み込み中…"}</p>
@@ -958,6 +1009,10 @@ export function ScheduleEditor({
           <>
             <article>
               <h2>反映前の確認</h2>
+              {review.IncomeOverlaps?.map((o) => (
+                <p key={o.Token}>{o.Date}　{o.Category}（{o.Month}分）　
+                  {o.Choice === "skip" ? "単発だけを残す" : "別の入金として両方残す"}</p>
+              ))}
               {review.Single && (
                 <>
                   <strong>この回だけ変更 ・ 見込み</strong>
@@ -1137,6 +1192,7 @@ export function ScheduleEditor({
                       max={data.End}
                       onChange={(e) => {
                         setSinglePayment(e.target.value);
+                        resetIncome();
                         match.reset();
                         setError("");
                       }}
@@ -1151,6 +1207,7 @@ export function ScheduleEditor({
                       value={singleAmount}
                       onChange={(e) => {
                         setSingleAmount(e.target.value);
+                        resetIncome();
                         match.reset();
                         setError("");
                       }}
@@ -1410,6 +1467,7 @@ export function ScheduleEditor({
                 disabled={
                   busy ||
                   (!!overlap && !separate) ||
+                  income.some((o) => !decisions[o.Token]) ||
                   match.incomplete ||
                   missing ||
                   (!!invoice && !bill?.Card)

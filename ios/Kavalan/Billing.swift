@@ -76,7 +76,18 @@ enum Billing {
     let Token: String
     let Reasons: [String]
   }
+  struct IncomeOverlap: Decodable {
+    struct Entry: Decodable {
+      let Yen: Int
+      let Confirmed, Included, Linked: Bool
+    }
+    let Token, Date, Category, Month, Choice: String
+    let Yen: Int
+    let Existing: [Entry]
+    let CanSkip: Bool
+  }
   struct Review: Decodable {
+    let IncomeOverlaps: [IncomeOverlap]?
     let Bundles: [Bundle]?
     let Overlap: BundleOverlap?
     let Reused: [BundleLink]?
@@ -101,6 +112,7 @@ enum Billing {
     var Rules: [Rule] = []
     var Assignments: [Assignment] = []
     var Decisions: [FactInput.Decision] = []
+    var IncomeChoices: [String: String]?
     func preview() async throws -> Review {
       try await API.request("facts/schedule", body: JSONEncoder().encode(self))
     }

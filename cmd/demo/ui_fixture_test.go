@@ -26,6 +26,19 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		return b
 	}
 	s := sample()
+	if name == "testIncomeOverlap" {
+		b, err := consult.NewBook(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			snap := b.Snapshot()
+			if len(snap.Schedule.Rules) != 1 || !snap.Schedule.Rules[0].Exceptions["2032-04"].Skip || len(snap.Facts) != len(s.Facts)+1 {
+				t.Fatal(snap.Schedule.Rules)
+			}
+		})
+		return b
+	}
 	if name == "testPendingAmountChoice" {
 		s.Facts = append(s.Facts, consult.Fact{ID: "missing-amount", Category: "追加収入", Date: "2032-04-05", Confidence: "unknown"})
 	}

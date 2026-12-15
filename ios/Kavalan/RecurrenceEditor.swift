@@ -122,6 +122,9 @@ struct RecurrenceEditor: View {
           explanation = "見本定期券は" + first + "から3か月ごとに5,678円を見本カードで購入、翌月10日に引落"
         }
         if start == "2032-03-15" {
+          Button("架空の給与を入力") {
+            explanation = "給与は2032年4月15日から2032年5月15日まで毎月手取り82000円入金"
+          }
           Button("架空の最終入金日を入力") { explanation = "給与は2032年6月15日が最終入金日" }
         }
         Text("勤務日と入金日は分けて、給与は初回入金日から毎月の手取りを指定します。登録済みなら「給与は2032年6月15日が最終入金日」と入力できます。").font(.caption)
@@ -229,7 +232,8 @@ struct RuleImpact: View {
         if let n = rule.ByMonth?[key] { Text("毎年" + key + "月　" + yen(n)) }
       }
       ForEach((rule.Exceptions ?? [:]).keys.sorted(), id: \.self) { key in
-        if let e = rule.Exceptions?[key] {
+        if let e = rule.Exceptions?[key],
+          !(review.IncomeOverlaps ?? []).contains(where: { $0.Month == key && $0.Choice == "skip" }) {
           Text(key + "　" + (e.Skip ? "発生なし" : (e.Yen.map(yen) ?? "") + "　" + e.Payment))
         }
       }

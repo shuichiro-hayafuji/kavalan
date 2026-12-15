@@ -20,6 +20,8 @@ struct BillingScreen: View {
   @State private var input: Billing.Input?
   @State private var unresolved = [Billing.Purchase]()
   @State private var targets = [String: String]()
+  @State private var incomes = [Billing.IncomeOverlap]()
+  @State private var incomeChoices = [String: String]()
   @State private var pairs = [FactInput.Pair]()
   @State private var choices = [Int: String]()
   @State private var overlap: Billing.BundleOverlap?
@@ -39,6 +41,9 @@ struct BillingScreen: View {
             SavedForecast(current: saved.Current)
           }
         } else if let review {
+          ForEach(review.IncomeOverlaps ?? [], id: \.Token) { item in
+            Text(item.Date + "　" + item.Category + "　" + (item.Choice == "skip" ? "単発だけを残す" : "別の入金として両方残す"))
+          }
           if finding { MonthlyImpact(selected: monthly.selected, review: review) }
           if let diff = review.Single {
             Section("この回だけ変更 ・ 見込み") {
@@ -64,6 +69,8 @@ struct BillingScreen: View {
           }
           if !finding { BundleHistoryView(items: review.Bundles) }
           BillingImpact(review: review, ruleID: input?.Rules.first?.ID ?? series?.id)
+        } else if !incomes.isEmpty {
+          IncomeMatching(items: incomes, decisions: $incomeChoices)
         } else if let overlap {
           Section("内訳と重なる支払いがあります") {
             if (overlap.Options ?? []).isEmpty {
@@ -107,7 +114,7 @@ struct BillingScreen: View {
         }
       }
       // 入力中のスクロール位置を引き継がず、確認内容を先頭から表示する。
-      .id(overlap?.Token ?? review?.ID ?? series?.id)
+      .id(overlap?.Token ?? review?.ID ?? incomes.first?.Token ?? series?.id)
       .scrollDismissesKeyboard(.interactively).disabled(busy || pending != nil || stale)
         .navigationTitle(finding ? "月額支出" : recurring ? "継続予定" : "カード請求")
         .navigationBarTitleDisplayMode(.inline)
@@ -157,6 +164,7 @@ struct BillingScreen: View {
           )
           .disabled(
             (recurring ? series == nil : drafts.isEmpty) || choices.count != pairs.count
+              || incomes.contains { incomeChoices[$0.Token] == nil }
               || unresolved.contains { targets[$0.ID, default: ""].isEmpty })
         } else {
           Button("読み直す") { load() }
@@ -263,6 +271,8 @@ struct BillingScreen: View {
   }
   private func reset() {
     input = nil
+    incomes = []
+    incomeChoices = [:]
     unresolved = []
     targets = [:]
     overlap = nil
@@ -431,8 +441,14 @@ struct BillingScreen: View {
         }
       }
       request.Decisions = pairs.indices.map { pairs[$0].decision(choices[$0] ?? "") }
+      request.IncomeChoices = incomeChoices
       let r = try await request.preview()
-      if let purchases = r.Unresolved, !purchases.isEmpty {
+      incomes = []
+      if let items = r.IncomeOverlaps, items.contains(where: { $0.Choice.isEmpty }) {
+        input = request
+        incomes = items
+        incomeChoices = [:]
+      } else if let purchases = r.Unresolved, !purchases.isEmpty {
         input = request
         unresolved = purchases
       } else if let matches = r.Pairs, !matches.isEmpty {
@@ -549,5 +565,44 @@ struct BillingImpact: View {
     let actualDates = (review.MatchedIncome ?? []).map { $0.CSV.Date }
     ForecastImpact(
       dates: Set(dates + actualDates).sorted(), before: review.Before, after: review.After)
+  }
+}
+
+private struct IncomeMatching: View {
+  let items: [Billing.IncomeOverlap]
+  @Binding var decisions: [String: String]
+  var body: some View {
+    Section("同じ日に単発の入金があります") {
+      Text("単発の記録は残ります。重複する場合は、その月の継続入金だけを休止します。")
+    }
+    ForEach(items, id: \.Token) { item in
+      Section(item.Date + "　" + item.Category + "（" + item.Month + "分）") {
+        Text("継続　" + yen(item.Yen) + " ・ 見込み")
+        ForEach(item.Existing.indices, id: \.self) { i in
+          let entry = item.Existing[i]
+          Text("単発　" + yen(entry.Yen) + (entry.Confirmed ? " ・ 確定" : " ・ 見込み"))
+          if entry.Included { Text("残高反映済み") }
+          if entry.Linked { Text("銀行照合済み") }
+        }
+        if item.CanSkip {
+          option("単発だけを残す", item, "skip")
+        } else {
+          Text("同じ入金なら反映を中止し、継続予定と銀行の照合を確認してください。")
+        }
+        option("別の入金として両方残す", item, "distinct")
+      }
+    }
+  }
+  private func option(_ title: String, _ item: Billing.IncomeOverlap, _ value: String) -> some View {
+    Button {
+      decisions[item.Token] = value
+    } label: {
+      HStack {
+        Text(title)
+        if decisions[item.Token] == value { Image(systemName: "checkmark") }
+      }
+    }
+    .accessibilityLabel(title)
+    .accessibilityAddTraits(decisions[item.Token] == value ? .isSelected : [])
   }
 }
