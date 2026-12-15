@@ -656,3 +656,45 @@ func TestPolicyProviderScope(t *testing.T) {
 		})
 	}
 }
+
+func TestModelCardPreview(t *testing.T) {
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	s := consult.Snapshot{Version: "v", Start: "2031-03-15", End: "2031-05-14", Anchor: 15, Opening: 100, Budgets: []consult.Budget{{ID: "a", Category: "demo", Start: "2031-03-15", End: "2031-04-14", Mode: "daily", Limit: 300}}}
+	calls := 0
+	c.http.Transport = transport(func(req *http.Request) *http.Response {
+		calls++
+		buf, _ := io.ReadAll(req.Body)
+		var request struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if json.Unmarshal(buf, &request) != nil || len(request.Input) == 0 || !strings.Contains(request.Instructions, "CardPreview") {
+			t.Fatal("missing instructions")
+		}
+		var turn consult.Turn
+		if json.Unmarshal([]byte(request.Input[0].Content), &turn) != nil || len(turn.History) != calls-1 {
+			t.Fatal("history", calls)
+		}
+		switch calls {
+		case 1:
+			return response(200, delta(`{"Query":{"Kind":"budget_refs","Category":"demo","Start":"2031-03-15","End":"2031-03-15"}}`)+done)
+		case 2:
+			return response(200, delta(`{"DailyPreview":{"Version":"v","BudgetID":"a","Yen":10}}`)+done)
+		case 3:
+			return response(200, delta(`{"CardPreview":{"Version":"v","BudgetID":"a","Amount":80,"Payment":"2031-04-20","Fee":2,"AvailableFrom":"2031-04-17"}}`)+done)
+		}
+		var plan consult.FundingResult
+		if json.Unmarshal([]byte(turn.History[2].Result), &plan) != nil || plan.Current.Total != 210 || plan.Proposed.Total != 212 || plan.Proposed.BeforeAvailable != 130 || strings.Contains(turn.History[1].Result, "2031-03-22") {
+			t.Fatal("incorrect summary")
+		}
+		return response(200, delta(`{"Answer":"比較しました"}`)+done)
+	})
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return consult.NewBook(s) }, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"日額を変更して一部をカードで払うと？"}`)
+	var r consult.Reply
+	if w.Code != 200 || calls != 4 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Funding) != 1 || len(r.Proposals) != 1 || r.Proposals[0].Result.Daily == nil || !strings.Contains(r.Text, "比較しました") {
+		t.Fatal(w.Code, calls, r.Text)
+	}
+}

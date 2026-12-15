@@ -116,6 +116,11 @@ import Foundation
     precondition(revisedCardPlan.AvailableFrom == shifted.AvailableFrom && revisedCardPlan.ExcludeEstimatedIncome)
     precondition(revisedCardPlan.Moves?.first?.Payment == "2032-04-20" && revisedCardPlan.Moves?.first?.Fee == 40)
     precondition(revisedCardPlan.Moves?.first?.Amount == 500 && newFee.choose(0) != nil)
+    let combinedCardChat = try await BudgetChat().ask(
+      "交際費を22000円にして、日用品のうち500円を4月17日のカード引落に回すと、手数料10円")
+    let combinedCardPlan = combinedCardChat.last!.Funding!.first!
+    precondition(combinedCardPlan.BudgetPreview == true && combinedCardPlan.Moves?.first?.Fee == 10)
+    precondition(combinedCardPlan.Moves?.first?.BudgetID == "home" && combinedCardChat.choose(0) != nil)
     let reloaded = try await Cash.load()
     precondition(reloaded.Version == final.Version)
     print("budget OK")

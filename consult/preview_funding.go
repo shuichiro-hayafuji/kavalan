@@ -174,6 +174,10 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 		}
 		return r, true, nil
 	}
+	return s.compareProposalFunding(r, opts, index, len(item.Alternatives))
+}
+
+func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, count int) (Reply, bool, error) {
 	p := r.Proposals[0]
 	c := p.Result
 	if opts.keepFood {
@@ -215,7 +219,7 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 	}
 	r.Funding = []FundingResult{f}
 	label := "変更案"
-	if len(item.Alternatives) > 1 {
+	if count > 1 {
 		label = fmt.Sprintf("%d案目", index+1)
 	}
 	r.Text = fmt.Sprintf("%s場合、%sまでに必要な追加手取りは、現行予算で%d円、%sで%d円です。", condition, s.End, f.Current.Total, label, f.Proposed.Total)

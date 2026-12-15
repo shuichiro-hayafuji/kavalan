@@ -33,6 +33,7 @@ type Exchange struct {
 }
 
 type step struct {
+	CardPreview  *CardPreview
 	DailyPreview *DailyPreview
 	Room         *RoomRequest
 	Funding      *FundingRequest
@@ -77,6 +78,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.CardPreview != nil {
+		n++
+	}
 	if op.DailyPreview != nil {
 		n++
 	}
@@ -116,6 +120,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	turn := Turn{Question: question, Version: s.Version, Start: s.since(), End: s.End}
 	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
 	period := sourcePeriod(turn.Start, turn.End)
+	var card *Reply
 	for {
 		if err := ctx.Err(); err != nil {
 			return Reply{}, err
@@ -141,6 +146,11 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, err
 		}
 		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
+			if card != nil {
+				card.Sources = append(reply.Sources, card.Sources...)
+				card.Text += "\n" + action.Answer
+				return *card, nil
+			}
 			reply.Text = action.Answer
 			return reply, nil
 		}
@@ -148,7 +158,24 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
-		if action.DailyPreview != nil {
+		if card != nil && action.Query == nil && action.CardPreview == nil {
+			return Reply{}, ErrStep
+		}
+		if action.CardPreview != nil {
+			if len(reply.Proposals) != 1 || len(reply.Funding) != 0 {
+				return Reply{}, ErrStep
+			}
+			preview, err := s.previewCardStep(reply, *action.CardPreview)
+			if err != nil {
+				return Reply{}, err
+			}
+			if len(preview.Funding) == 0 {
+				preview.Sources = append(reply.Sources, preview.Sources...)
+				return preview, nil
+			}
+			card = &preview
+			result = preview.Funding[0]
+		} else if action.DailyPreview != nil {
 			proposal, err := s.dailyPreview(*action.DailyPreview)
 			if err != nil {
 				return Reply{}, err
