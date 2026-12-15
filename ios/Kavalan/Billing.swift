@@ -30,7 +30,26 @@ enum Billing {
     let PurchaseID, From, To: String
     let Fee: Int
   }
+  struct Comparison: Decodable {
+    let Current, Proposed: BudgetChat.Impact.Coverage
+    let Relief: [FundingPreview.Relief]?
+    let FirstIncrease: FundingIncrease?
+    let WithoutFee: BudgetChat.Impact.Coverage?
+    let DebitFirstGap: Int
+    var first: String {
+      if Current.deadline == Proposed.deadline {
+        return Current.FirstDeadline.isEmpty ? "期間内の不足なし" : "最初の不足日は " + Current.deadline + " のままです。"
+      }
+      return "最初の不足日　" + Current.deadline + " → " + Proposed.deadline
+    }
+  }
+  struct Timing: Decodable {
+    let Through: String
+    let Matched: Bool
+    let Planned, Required: Comparison
+  }
   struct Shift: Decodable {
+    let Impact: Timing?
     let Label, Use, Before, After: String
     let Amount, Fee: Int
   }

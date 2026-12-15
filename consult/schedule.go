@@ -621,6 +621,12 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		return ScheduleReview{}, err
 	}
 	review.After = after.Current
+	if postponed != nil {
+		matched := s.linked[in.Postpone.From] != "" || s.linked[in.Postpone.To] != ""
+		postponed.Impact = &PostponeImpact{Through: s.End, Matched: matched,
+			Planned:  postponed.compare(before.Current.Forecast, after.Current.Forecast, matched),
+			Required: postponed.compare(before.Required, after.Required, matched)}
+	}
 	if len(review.Assigned) == 0 && reflect.DeepEqual(merged, b.state.Schedule) && maps.Equal(s.linked, b.state.linked) {
 		return review, nil
 	}

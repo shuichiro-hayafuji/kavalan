@@ -575,6 +575,48 @@ private struct PostponeEditor: View {
   }
 }
 
+private struct PostponeComparison: View {
+  let impact: Billing.Timing
+  let payment: String
+  @State private var planned = true
+  var body: some View {
+    let c = planned ? impact.Planned : impact.Required
+    Section("延期前後の資金繰り") {
+      Picker("支出の範囲", selection: $planned) {
+        Text("予算込み").tag(true)
+        Text("必須支出のみ").tag(false)
+      }.pickerStyle(.segmented)
+      Text(c.first).bold()
+      Text(impact.Through + " までに必要な追加手取り")
+      Text(yen(c.Current.Total) + " → " + yen(c.Proposed.Total)).bold()
+      if impact.Matched {
+        Text("銀行明細との照合も含むため、延期だけの効果は表示していません。")
+      } else {
+        if let windows = c.Relief, !windows.isEmpty {
+          ForEach(windows, id: \.Start) { window in
+            Text(window.summary(relativeTo: "延期前"))
+          }
+        } else {
+          Text("必要な手取りの累計が減る日はありません。")
+        }
+        if let increase = c.FirstIncrease {
+          Text(increase.summary("延期前")).foregroundStyle(.orange)
+        }
+        if let free = c.WithoutFee {
+          Text("追加手数料なしで延期した場合").bold()
+          LabeledContent("必要な手取り", value: yen(free.Total))
+          LabeledContent("最初の不足日", value: free.deadline)
+          Text("手数料による必要額の増加　" + yen(c.Proposed.Total - free.Total))
+        }
+      }
+      if c.DebitFirstGap > 0 {
+        Text(payment + " に引落が入金より先なら " + yen(c.DebitFirstGap) + " 不足します。").foregroundStyle(.orange)
+      }
+      Text("日末残高で比較します。見込み入金を含み、未確認の入出金は除きます。").font(.footnote)
+    }
+  }
+}
+
 struct BillingImpact: View {
   let review: Billing.Review
   var ruleID: String? = nil
@@ -586,6 +628,9 @@ struct BillingImpact: View {
         Text(move.Before + " → " + move.After)
         Text("変更先の追加手数料　" + yen(move.Fee))
         Text("家計の見込みだけを更新します。").font(.footnote)
+      }
+      if let impact = move.Impact {
+        PostponeComparison(impact: impact, payment: move.After)
       }
     }
     ForEach(review.BillDifferences ?? [], id: \.After.id) { delta in
@@ -621,6 +666,9 @@ struct BillingImpact: View {
     }
     let dates = (review.Changes ?? []).flatMap { [$0.Before?.Date, $0.After?.Date] }.compactMap {
       $0
+    }
+    if review.Postponed != nil {
+      Text("以下の残高と補填期限は予算込みです。").font(.footnote)
     }
     let actualDates = (review.MatchedIncome ?? []).map { $0.CSV.Date }
     ForecastImpact(

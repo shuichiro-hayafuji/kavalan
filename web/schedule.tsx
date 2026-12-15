@@ -1,7 +1,7 @@
 import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { useEffect, useState } from "react";
-import { post, final, date, yen, type Report } from "./api";
+import { post, final, date, yen, increaseSummary, type FundingIncrease, type Report } from "./api";
 import { MatchedPayments, useMatching, type Pair } from "./reconcile";
 
 type Rule = {
@@ -146,8 +146,18 @@ type IncomeOverlap = {
   CanSkip: boolean;
   Choice: string;
 };
+type Coverage = { Total: number; FirstDeadline: string };
+type Comparison = {
+  Current: Coverage;
+  Proposed: Coverage;
+  WithoutFee?: Coverage;
+  FirstIncrease?: FundingIncrease;
+  DebitFirstGap: number;
+  Relief?: NonNullable<import("./funding").Funding["CardRelief"]>;
+};
+type Timing = { Planned: Comparison; Required: Comparison; Matched: boolean; Through: string };
 type Review = {
-  Postponed?: { Label: string; Use: string; Amount: number; Fee: number; Before: string; After: string };
+  Postponed?: { Impact?: Timing; Label: string; Use: string; Amount: number; Fee: number; Before: string; After: string };
   IncomeOverlaps?: IncomeOverlap[];
   Bundles?: Bundle[];
   Single?: { Before: Line; After: Line };
@@ -355,6 +365,47 @@ function RuleForm({ r, update }: { r: Rule; update: (r: Rule) => void }) {
           )}
         </fieldset>
       </details>
+    </>
+  );
+}
+
+function PostponeComparison({ impact, payment }: { impact: Timing; payment: string }) {
+  const [planned, setPlanned] = useState(true);
+  const c = planned ? impact.Planned : impact.Required;
+  const a = c.Current.FirstDeadline, b = c.Proposed.FirstDeadline;
+  return (
+    <>
+      <h3>延期前後の資金繰り</h3>
+      <div role="group" aria-label="支出の範囲">
+        <button aria-pressed={planned} className={planned ? "primary" : ""} onClick={() => setPlanned(true)}>予算込み</button>
+        <button aria-pressed={!planned} className={!planned ? "primary" : ""} onClick={() => setPlanned(false)}>必須支出のみ</button>
+      </div>
+      <p><strong>
+        {a === b ? (a ? "最初の不足日は " + a + " のままです。" : "期間内の不足なし")
+          : "最初の不足日　" + (a || "なし") + " → " + (b || "なし")}
+      </strong></p>
+      <p>{impact.Through} までに必要な追加手取り<br />
+        <strong>{yen(c.Current.Total)} → {yen(c.Proposed.Total)}</strong>
+      </p>
+      {impact.Matched ? <p>銀行明細との照合も含むため、延期だけの効果は表示していません。</p> : (
+        <>
+          {c.Relief?.length ? c.Relief.map(w => (
+            <p key={w.Start}>
+              {w.Start} 時点で必要な手取りの累計が {yen(w.Initial)} 減ります。
+              {w.Peak > w.Initial && <>差が最大になるのは {w.PeakDate} で、{yen(w.Peak)} です。</>}
+              {w.Ends ? w.Ends + " に延期前と同額以上になります。" : "予測期間の末日まで延期前を下回ります。"}
+            </p>
+          )) : <p>必要な手取りの累計が減る日はありません。</p>}
+          {c.FirstIncrease && <p><strong>{increaseSummary(c.FirstIncrease, "延期前")}</strong></p>}
+          {c.WithoutFee && <p>
+            追加手数料なしで延期した場合<br />必要な手取り　{yen(c.WithoutFee.Total)}<br />最初の不足日　{c.WithoutFee.FirstDeadline || "なし"}<br />
+            手数料による必要額の増加　{yen(c.Proposed.Total - c.WithoutFee.Total)}
+          </p>}
+        </>
+      )}
+      {c.DebitFirstGap > 0 && <p><strong>{payment} に引落が入金より先なら {yen(c.DebitFirstGap)} 不足します。</strong></p>}
+      <small>日末残高で比較します。見込み入金を含み、未確認の入出金は除きます。</small>
+      <h3>請求明細と予算込みの残高</h3>
     </>
   );
 }
@@ -1095,6 +1146,9 @@ export function ScheduleEditor({
                   変更先の追加手数料　{yen(review.Postponed.Fee)}<br />
                   家計の見込みだけを更新します。
                 </p>
+              )}
+              {review.Postponed?.Impact && (
+                <PostponeComparison impact={review.Postponed.Impact} payment={review.Postponed.After} />
               )}
               {review.IncomeOverlaps?.map((o) => (
                 <p key={o.Token}>{o.Date}　{o.Category}（{o.Month}分）　

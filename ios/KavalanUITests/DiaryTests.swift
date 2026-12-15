@@ -1828,6 +1828,11 @@ final class DiaryTests: XCTestCase {
     fee.typeText("10")
     reach(app.buttons["見本　2032-05-18への延期を確認"], in: app)
     XCTAssertTrue(app.staticTexts["2032-04-18 → 2032-05-18"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["最初の不足日は 2032-04-10 のままです。"].waitForExistence(timeout: 10))
+    reach(app.buttons["必須支出のみ"], in: app)
+    XCTAssertTrue(app.staticTexts["期間内の不足なし"].waitForExistence(timeout: 10))
+    reach(app.buttons["予算込み"], in: app)
+    XCTAssertTrue(app.staticTexts["最初の不足日は 2032-04-10 のままです。"].waitForExistence(timeout: 10))
     reach(app.buttons["請求を反映"], in: app)
     reach(app.buttons["完了"], in: app)
   }

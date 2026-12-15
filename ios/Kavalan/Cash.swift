@@ -226,10 +226,11 @@ struct FundingPreview: Decodable {
   struct Relief: Decodable {
     let Start, Ends, PeakDate: String
     let Initial, Peak: Int
-    var summary: String {
+    var summary: String { summary(relativeTo: "振替前") }
+    func summary(relativeTo label: String) -> String {
       var line = Start + " 時点で必要な手取りの累計が " + yen(Initial) + " 減ります。"
       if Peak > Initial { line += "差が最大になるのは " + PeakDate + " で、" + yen(Peak) + " です。" }
-      line += Ends.isEmpty ? "予測期間の末日まで振替前を下回ります。" : Ends + " に振替前と同額以上になります。"
+      line += Ends.isEmpty ? "予測期間の末日まで" + label + "を下回ります。" : Ends + " に" + label + "と同額以上になります。"
       return line
     }
   }

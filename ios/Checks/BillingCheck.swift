@@ -186,6 +186,11 @@ import Foundation
     let move = Billing.Postponement(PurchaseID: purchase.ID, From: purchase.PaymentID, To: targets[0].id, Fee: 20)
     let delayed = try await Billing.Input(Postpone: move, Version: ready.Version, Bills: []).preview()
     precondition(delayed.Postponed?.Fee == 20 && delayed.BillDifferences?.count == 2)
+    let impact = delayed.Postponed!.Impact!
+    precondition(!impact.Matched && impact.Through == "2032-09-14")
+    precondition(impact.Planned.Proposed.Total == delayed.After.Funding!.Total)
+    precondition(impact.Planned.Current.FirstDeadline == delayed.Before.Funding!.FirstDeadline)
+    precondition(impact.Planned.WithoutFee != nil && impact.Required.WithoutFee != nil)
     _ = try await save(delayed)
     let last: Billing.Desk = try await API.request("schedule")
     precondition(last.bill(purchase.PaymentID)?.Amount == 0 && last.bill(move.To)?.Amount == 3680)

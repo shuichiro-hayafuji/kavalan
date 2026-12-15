@@ -173,6 +173,10 @@ func TestPostponeBankMatch(t *testing.T) {
 	if e != nil || d.ID == "" {
 		t.Fatal(e, d.Pairs)
 	}
+	impact := d.Postponed.Impact
+	if !impact.Matched || impact.Planned.WithoutFee != nil || impact.Required.WithoutFee != nil || len(impact.Planned.Relief) > 0 || impact.Planned.FirstIncrease != nil {
+		t.Fatal(impact)
+	}
 	if _, e = b.Import(ConfirmImport{d.ID, d.Version, "match"}); e != nil {
 		t.Fatal(e)
 	}
@@ -225,5 +229,98 @@ func TestPostponeFeeRecovery(t *testing.T) {
 	v, e = restored.Snapshot().invoiceSummaries(query)
 	if e != nil || len(v) != 1 || v[0].Total != 30 || v[0].PostponementFee != 0 || v[0].Unassigned != 2 {
 		t.Fatal(e, v)
+	}
+}
+
+func TestPostponeComparison(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		opening, fee int64
+		old, new     Coverage
+		without      *Coverage
+		relief       []ReliefWindow
+	}{
+		{"leap", 24, 2, Coverage{24, "2032-02-18"}, Coverage{26, "2032-03-18"}, &Coverage{24, "2032-03-18"}, []ReliefWindow{{"2032-02-18", "2032-03-18", 4, 4, "2032-02-18"}}},
+		{"fee-only", 48, 2, Coverage{}, Coverage{2, "2032-03-18"}, &Coverage{}, nil},
+		{"no-gap", 51, 2, Coverage{}, Coverage{}, &Coverage{}, nil},
+		{"prior-shortfall", 1, 0, Coverage{47, "2032-01-16"}, Coverage{47, "2032-01-16"}, nil, []ReliefWindow{{"2032-02-18", "2032-03-18", 8, 8, "2032-02-18"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := mixedCardBook(t).Snapshot()
+			s.Opening = tc.opening
+			b, e := NewBook(s)
+			if e != nil {
+				t.Fatal(e)
+			}
+			preview := func(fee int64) *PostponeImpact {
+				t.Helper()
+				r, e := b.ReviewSchedule(ScheduleInput{Version: s.Version, Postpone: &Postpone{"soap", "bill/A/2032-02", "bill/A/2032-03", yen(fee)}})
+				if e != nil || r.ID == "" || r.Postponed == nil || r.Postponed.Impact == nil {
+					t.Fatal(e)
+				}
+				b.Discard(r.ID)
+				return r.Postponed.Impact
+			}
+			impact := preview(tc.fee)
+			p := impact.Planned
+			if impact.Through != s.End || impact.Matched || p.Current != tc.old || p.Proposed != tc.new || !reflect.DeepEqual(p.Relief, tc.relief) || !reflect.DeepEqual(p.WithoutFee, tc.without) {
+				t.Fatal(impact, p.WithoutFee)
+			}
+			if p.Proposed.Total > p.Current.Total {
+				if p.FirstIncrease == nil || p.FirstIncrease.Date != "2032-03-18" || p.FirstIncrease.Extra != 2 {
+					t.Fatal(p)
+				}
+			} else if p.FirstIncrease != nil {
+				t.Fatal(p)
+			}
+			if tc.fee > 0 {
+				free := preview(0)
+				if *p.WithoutFee != free.Planned.Proposed || *impact.Required.WithoutFee != free.Required.Proposed {
+					t.Fatal(impact, free)
+				}
+			}
+			if tc.name == "fee-only" && impact.Required.Proposed != (Coverage{}) {
+				t.Fatal(impact.Required)
+			}
+			if !reflect.DeepEqual(s, b.Snapshot()) {
+				t.Fatal("試算中に変更")
+			}
+		})
+	}
+}
+
+func TestPostponeNoFeeAgainstPriorGap(t *testing.T) {
+	s := mixedCardBook(t).Snapshot()
+	s.Facts = append(s.Facts, Fact{"pay", "給与", "2032-03-18", yen(60), "estimated"})
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	r, e := b.ReviewSchedule(ScheduleInput{Version: s.Version, Postpone: &Postpone{"soap", "bill/A/2032-02", "bill/A/2032-03", yen(2)}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := r.Postponed.Impact.Planned
+	if p.DebitFirstGap != 26 || p.Proposed != (Coverage{}) || p.WithoutFee == nil || *p.WithoutFee != (Coverage{}) || len(p.Relief) != 1 || p.Relief[0].Ends != "" {
+		t.Fatal(p)
+	}
+}
+
+// 元の引落日にも一部不足が残ると、手数料と必要手取りの増分は一致しない。
+func TestPostponePartialFeeImpact(t *testing.T) {
+	s := mixedCardBook(t).Snapshot()
+	s.Opening = 17
+	s.Facts = append(s.Facts, Fact{"pay", "給与", "2032-03-01", yen(29), "estimated"})
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	r, e := b.ReviewSchedule(ScheduleInput{Version: s.Version, Postpone: &Postpone{"soap", "bill/A/2032-02", "bill/A/2032-03", yen(2)}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := r.Postponed.Impact.Planned
+	if p.Current != (Coverage{11, "2032-02-18"}) || p.Proposed != (Coverage{4, "2032-02-18"}) || p.WithoutFee == nil || *p.WithoutFee != (Coverage{3, "2032-02-18"}) || p.FirstIncrease != nil {
+		t.Fatal(p, p.WithoutFee)
 	}
 }
