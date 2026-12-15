@@ -39,3 +39,21 @@ func TestDemoEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestInvoiceQuestions(t *testing.T) {
+	s := sample()
+	for _, tc := range []struct {
+		question, answer string
+		queries          int
+	}{
+		{"4月18日のデモの請求の内訳は？", "見つかりません", 1},
+		{"4月19日から4月18日までのデモの請求の内訳は？", "引落日と登録", 0},
+		{"請求の内訳を教えて", "引落日と登録", 0},
+		{"4月31日のデモの請求の内訳は？", "日付と費目", 0},
+	} {
+		r, e := s.Discuss(t.Context(), tc.question, simulate)
+		if e != nil || len(r.Sources) != tc.queries || !strings.Contains(r.Text, tc.answer) || len(r.Proposals) != 0 {
+			t.Fatal(tc, r, e)
+		}
+	}
+}

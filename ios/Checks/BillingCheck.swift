@@ -49,6 +49,13 @@ import Foundation
       precondition(risk.Charges[0].Payment == "2032-04-17")
       precondition(risk.Planned.Total == current.PlannedFunding.Total + 6100)
       precondition(risk.Planned.First == risk.Planned.Deadlines?.first?.Date)
+      let response = try await BudgetChat().ask("4月18日のデモの請求の内訳は？")
+      guard let reply = response.last, let source = reply.Sources?.first else {
+        preconditionFailure()
+      }
+      precondition(source.Title == "カード請求の内訳" && source.Scope == "デモ ・ 2032-04-18")
+      precondition(source.Detail.contains("7200円（確定）") && source.Detail.contains("6100円"))
+      precondition(reply.Text.contains("見本定期は6100円が未確認") && reply.Proposals?.isEmpty != false)
       let move = TransferDraft(
         budgetID: "home", amount: "8500", fee: "120", payment: TransferDraft.date("2032-04-20")!)
       let result = try await FundingPreview.preview(
@@ -78,6 +85,10 @@ import Foundation
     let saved = try await save(split)
     let closing = initial.Planned.Days.last!.Closing
     precondition(saved.Current.Forecast.Days!.last!.Closing == closing - 11200)
+    let chat = try await BudgetChat().ask("4月18日から5月18日までのデモの請求の内訳は？")
+    guard let reply = chat.last else { preconditionFailure() }
+    precondition(reply.Text.contains("見本定期は4100円を含みます") && reply.Text.contains("見本定期は2000円を含みます"))
+    precondition(reply.Text.contains("4000円（見込み）") && !reply.Text.contains("未確認"))
     let next: Billing.Desk = try await API.request("schedule")
     let incoming = Billing.Draft(card: "デモ", payment: "2032-04-22", total: 6400, desk: next)
     precondition(

@@ -63,3 +63,45 @@ func evidenceStep(t consult.Turn) (string, error) {
 	}
 	return operation("Answer", msg+"「照会と試算」から内訳を確認できます。")
 }
+
+var invoicePattern = regexp.MustCompile(`^` + dateToken + `(?:から` + dateToken + `まで)?の(.+?)の請求の内訳(?:を教えて|を見せて|は)?[？?。]?$`)
+
+func invoiceStep(t consult.Turn) (string, error) {
+	if len(t.History) == 0 {
+		m := invoicePattern.FindStringSubmatch(strings.TrimSpace(t.Question))
+		if m != nil {
+			start := consultationDate(t, m[1])
+			end := start
+			if m[2] != "" {
+				end = consultationDate(t, m[2])
+			}
+			card := strings.TrimSpace(m[3])
+			if start != "" && start <= end && card != "" && !calendar.MatchString(card) {
+				return operation("Query", consult.Query{Kind: "invoices", Start: start, End: end, Category: card})
+			}
+		}
+		return operation("Answer", "引落日と登録したカード名を指定してください。例「4月18日のデモの請求の内訳は？」")
+	}
+	var r consult.Selection
+	if err := json.Unmarshal([]byte(t.History[0].Result), &r); err != nil {
+		return "", err
+	}
+	if len(r.Invoices) == 0 {
+		return operation("Answer", "指定した条件で残高に反映する請求が見つかりません。カード名、引落期間、請求の登録状況を確認してください。")
+	}
+	var msg strings.Builder
+	for _, v := range r.Invoices {
+		msg.WriteString(v.Description())
+		if v.Purchases > 0 {
+			fmt.Fprintf(&msg, "購入実績の合計は%d円です。", v.Purchases)
+		}
+		for _, line := range v.Lines {
+			if line.Pending > 0 {
+				fmt.Fprintf(&msg, "%sは%d円が未確認です。", line.Category, line.Pending)
+			} else {
+				fmt.Fprintf(&msg, "%sは%d円を含みます。", line.Category, line.Included)
+			}
+		}
+	}
+	return operation("Answer", msg.String())
+}

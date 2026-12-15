@@ -81,6 +81,9 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 	if m := roomQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
 		return roomStep(t, m)
 	}
+	if strings.Contains(t.Question, "請求の内訳") {
+		return invoiceStep(t)
+	}
 	if isEvidenceQuestion(t.Question) {
 		return evidenceStep(t)
 	}

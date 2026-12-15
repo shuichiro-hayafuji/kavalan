@@ -363,7 +363,8 @@ func TestCashflowCorrectionAfterReschedule(t *testing.T) {
 	}
 }
 
-func TestCashInvoiceSplit(t *testing.T) {
+func splitInvoiceFixture(t *testing.T) Snapshot {
+	t.Helper()
 	s := fixture()
 	s.Start = "2032-02-01"
 	s.End = "2032-03-31"
@@ -384,6 +385,11 @@ func TestCashInvoiceSplit(t *testing.T) {
 	s.Purchases = []Purchase{{ID: "p", BudgetID: "f", Use: "2032-02-12", Method: "card", PaymentID: s.Facts[0].ID, Label: "lunch", Amount: 4}}
 	s.linked = map[string]string{s.Facts[0].ID: "bank"}
 	s.Facts = append(s.Facts, Fact{"bank", "debit", "2032-02-15", yen(-40), "confirmed"})
+	return s
+}
+
+func TestCashInvoiceSplit(t *testing.T) {
+	s := splitInvoiceFixture(t)
 	o, err := s.Cashflow()
 	if err != nil {
 		t.Fatal(err)

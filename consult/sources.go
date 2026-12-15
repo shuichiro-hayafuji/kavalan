@@ -26,6 +26,12 @@ func selectionSource(q Query, r Selection) Source {
 	}
 	scope := category + " ・ " + sourcePeriod(q.Start, q.End)
 	switch q.Kind {
+	case "invoices":
+		detail := fmt.Sprintf("残高計算に反映する請求%d件。", len(r.Invoices))
+		for _, v := range r.Invoices {
+			detail += " " + v.Description()
+		}
+		return source("カード請求の内訳", scope, detail)
 	case "estimated_income":
 		return source("見込み入金", scope, fmt.Sprintf("計算対象の見込み入金%d件。", len(r.Facts)))
 	case "facts":

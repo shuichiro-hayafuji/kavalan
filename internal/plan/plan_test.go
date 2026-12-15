@@ -532,3 +532,64 @@ func TestRecurringExtractionEndToEnd(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestInvoiceLookupByModel(t *testing.T) {
+	s := consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-06-14", Anchor: 15, Opening: 9999}
+	b, err := consult.NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, err := b.ReviewSchedule(consult.ScheduleInput{Version: s.Version,
+		Rules: []consult.Series{{ID: "ticket", Card: "A", Category: "定期券", First: "2032-03-16", Last: "2032-03-16", Every: 1, MonthsLater: 1, PaymentDay: 10, Yen: -71}},
+		Bills: []consult.Bill{{Card: "A", Payment: "2032-04-10", Amount: 83, Confirmed: true}, {Card: "A", Payment: "2032-05-10", Amount: 95}, {Card: "private-card", Payment: "2032-04-10", Amount: 1234}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(consult.ConfirmImport{ID: rev.ID, Version: rev.Version, OperationID: "seed"}); err != nil {
+		t.Fatal(err)
+	}
+	version := b.Snapshot().Version
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock-access", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, `"Kind":"invoices"`) {
+			t.Fatal("invoice instruction missing", err)
+		}
+		var turn consult.Turn
+		if json.Unmarshal([]byte(body.Input[0].Content), &turn) != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-card") {
+			t.Fatal("unexpected model context")
+		}
+		switch calls {
+		case 1:
+			return response(200, delta(`{"Query":{"Kind":"invoices","Category":"A","Start":"2032-04-10","End":"2032-04-10"}}`)+done)
+		case 2:
+			raw := turn.History[0].Result
+			if !strings.Contains(raw, `"Pending":71`) || !strings.Contains(raw, `"Unassigned":83`) || strings.Contains(raw, "2032-05-10") || strings.Contains(raw, "ticket") {
+				t.Fatal(raw)
+			}
+			return response(200, delta(`{"Query":{"Kind":"invoices","Category":"A","Start":"2032-05-10","End":"2032-05-10"}}`)+done)
+		case 3:
+			raw := turn.History[1].Result
+			if !strings.Contains(raw, `"Total":95`) || !strings.Contains(raw, `"Confidence":"estimated"`) || strings.Contains(raw, "定期券") {
+				t.Fatal(raw)
+			}
+			return response(200, delta(`{"Answer":"4月の定期券は未確認、5月分の請求は見込みです。"}`)+done)
+		default:
+			t.Fatal("unexpected request")
+			return nil
+		}
+	})
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"Aの4月10日と5月10日の請求の内訳は？"}`)
+	var reply consult.Reply
+	if w.Code != 200 || calls != 3 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.Sources) != 2 || len(reply.Proposals) != 0 || b.Snapshot().Version != version {
+		t.Fatal(w.Code, calls, w.Body.String())
+	}
+}
