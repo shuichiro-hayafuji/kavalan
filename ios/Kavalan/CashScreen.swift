@@ -431,6 +431,7 @@ private struct FundingScreen: View {
           if let summary = result.cardSummary { Text(summary) }
           if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }
           Text(result.comparisonSummary).bold()
+          FundingExclusions(result: result)
           if !result.AvailableFrom.isEmpty {
             Section("入金できる初日　" + result.AvailableFrom) {
               LabeledContent(

@@ -265,6 +265,7 @@ struct ChatScreen: View {
             }
           }
         }
+        FundingExclusions(result: result)
         funding(result.Current, shifted ? "変更案・カード振替前" : "現在の予算")
         if result.BudgetPreview == true || result.TrialNet != nil || result.cardSummary != nil
           || result.ExcludeEstimatedIncome
@@ -474,12 +475,41 @@ private struct BudgetCard<Actions: View>: View {
   }
 }
 
+struct FundingExclusions: View {
+  let result: FundingPreview
+  var body: some View {
+    if result.UnknownFacts > 0 {
+      VStack(alignment: .leading, spacing: 6) {
+        Text("未確認の入出金　" + String(result.UnknownFacts) + "件").bold()
+        Text(result.Unknown.summary)
+        if result.Unknown.Undated > 0 {
+          Text("うち日付未定 " + String(result.Unknown.Undated) + "件")
+        }
+        if let count = result.PendingCount, count > 0 {
+          Text("変更後のみ別払い " + String(count) + "件 ・ 対象外 " + String(result.UnknownFacts - count) + "件")
+        } else {
+          Text("試算に含めていません。")
+        }
+        FactEvidence(version: result.Version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: ""),
+          separate: result.SeparatePendingCards == true, scope: result.PendingScope)
+          .id(result.Version).id(result.PendingScope).id(result.SeparatePendingCards)
+      }.font(.subheadline)
+    }
+    if result.CurrentUndated > 0 || result.ProposedUndated > 0 {
+      Text("支払日未定で除いた予算　" + String(result.CurrentUndated) + "件 → " + String(result.ProposedUndated) + "件")
+    }
+  }
+}
+
 private struct FactEvidence: View {
   struct Request: Encodable {
     let Version: String
     let Query: BudgetChat.FactQuery
+    let SeparatePendingCards: Bool
+    let PendingScope: CardMonth?
   }
   struct Row: Decodable {
+    let TrialDebit: Bool?
     let Role, Category, Date, Confidence, Reason: String
     let Group: Int
     let Outside: Bool
@@ -493,6 +523,8 @@ private struct FactEvidence: View {
   }
   let version: String
   let query: BudgetChat.FactQuery
+  var separate = false
+  var scope: CardMonth? = nil
   @State private var rows: [Row]?
   @State private var busy = false
   @State private var warning = ""
@@ -513,7 +545,11 @@ private struct FactEvidence: View {
         let row = rows[i]
         VStack(alignment: .leading) {
           Text(verbatim: row.label)
-          Text(verbatim: row.Reason.isEmpty ? "残高計算に含む" : "対象外 ・ " + row.Reason).bold()
+          if row.TrialDebit == true {
+            Text("変更後のみ別払いとして計上").bold()
+          } else {
+            Text(verbatim: row.Reason.isEmpty ? "残高計算に含む" : "対象外 ・ " + row.Reason).bold()
+          }
           if row.Outside { Text("照合相手は照会範囲外です。") }
         }.padding(.vertical, 4)
       }
@@ -523,7 +559,7 @@ private struct FactEvidence: View {
     defer { busy = false }
     warning = ""
     do {
-      let body = try JSONEncoder().encode(Request(Version: version, Query: query))
+      let body = try JSONEncoder().encode(Request(Version: version, Query: query, SeparatePendingCards: separate, PendingScope: scope))
       rows = try await API.request("consult/evidence", body: body)
     } catch let issue as API.Issue where issue.conflict {
       warning = "家計が更新されました。最新の記録で相談し直してください。"

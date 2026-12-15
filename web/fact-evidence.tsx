@@ -8,6 +8,7 @@ export type FactQuery = {
   Category: string;
 };
 type Row = {
+  TrialDebit?: boolean;
   Role: string;
   Category: string;
   Date: string;
@@ -21,7 +22,11 @@ type Row = {
 export function FactEvidence({
   query,
   version,
+  separate = false,
+  scope,
 }: {
+  separate?: boolean;
+  scope?: { Card: string; Month: string };
   query: FactQuery;
   version: string;
 }) {
@@ -41,6 +46,8 @@ export function FactEvidence({
         await post<Row[]>("consult/evidence", {
           Version: version,
           Query: query,
+          SeparatePendingCards: separate,
+          PendingScope: scope,
         }),
       );
     } catch (e) {
@@ -80,7 +87,11 @@ export function FactEvidence({
               : "未確認"}
           <br />
           <strong>
-            {r.Reason ? "対象外 ・ " + r.Reason : "残高計算に含む"}
+            {r.TrialDebit
+              ? "変更後のみ別払いとして計上"
+              : r.Reason
+                ? "対象外 ・ " + r.Reason
+                : "残高計算に含む"}
           </strong>
           {r.Outside && (
             <>

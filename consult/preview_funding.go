@@ -270,6 +270,8 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 			return Reply{}, true, e
 		}
 	}
+	f.UnknownFacts, f.Unknown = s.unknownCounts()
+	f.CurrentUndated, f.ProposedUndated = len(a.Undated), len(b.Undated)
 	f.Current = summarizeFunding(a.Forecast, opts.available)
 	f.Proposed = summarizeFunding(b.Forecast, opts.available)
 	if opts.shift != nil {

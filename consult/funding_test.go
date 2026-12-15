@@ -387,6 +387,7 @@ func TestCardMonthFunding(t *testing.T) {
 	for _, r := range plan.Rows {
 		s.Facts = append(s.Facts, r.Fact)
 	}
+	s.Facts = append(s.Facts, Fact{"pending-net", "見本入金", "", yen(20), "unknown"}, Fact{"missing", "未確認", "", nil, "unknown"})
 	before := clone(s)
 	for _, tc := range []struct {
 		scope         *CardMonth
@@ -400,6 +401,27 @@ func TestCardMonthFunding(t *testing.T) {
 		r, err := s.Funding(q)
 		if err != nil || !reflect.DeepEqual(r.PendingScope, tc.scope) || r.PendingCount != tc.count || r.PendingAmount != tc.amount || r.Proposed.Total-r.Current.Total != tc.amount || r.Proposed.BeforeAvailable-r.Current.BeforeAvailable != tc.early {
 			t.Fatal(tc, r, err)
+		}
+		if r.UnknownFacts != 5 || r.Unknown != (RoomUnknown{Income: 1, Debit: 3, MissingAmount: 1, Undated: 2}) {
+			t.Fatal(r.Unknown)
+		}
+		rows, err := s.evidenceRows(EvidenceRequest{Version: s.Version, Query: Query{Kind: "room_unknown"}, SeparatePendingCards: true, PendingScope: tc.scope})
+		if err != nil || len(rows) != r.UnknownFacts {
+			t.Fatal(err, rows)
+		}
+		count, amount := 0, int64(0)
+		for _, row := range rows {
+			if !row.TrialDebit {
+				continue
+			}
+			if row.Yen == nil || *row.Yen >= 0 || row.Confidence != "unknown" || tc.scope != nil && !strings.HasPrefix(row.Date, tc.scope.Month) {
+				t.Fatal(row)
+			}
+			count++
+			amount -= *row.Yen
+		}
+		if count != r.PendingCount || amount != r.PendingAmount {
+			t.Fatal(rows, r)
 		}
 		q.ExcludeEstimatedIncome = true
 		combined, err := s.Funding(q)

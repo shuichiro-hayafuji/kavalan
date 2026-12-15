@@ -199,7 +199,18 @@ struct CardMonth: Codable, Hashable {
   var label: String { Card + " ・ " + Month + "引落" }
 }
 
+struct UnknownBreakdown: Decodable {
+  let Income, Debit, MissingAmount, Zero, Undated: Int
+  var summary: String {
+    var parts = ["入金 " + String(Income) + "件", "出金 " + String(Debit) + "件", "金額不明 " + String(MissingAmount) + "件"]
+    if Zero > 0 { parts.append("0円 " + String(Zero) + "件") }
+    return parts.joined(separator: " ・ ")
+  }
+}
+
 struct FundingPreview: Decodable {
+  let UnknownFacts, CurrentUndated, ProposedUndated: Int
+  let Unknown: UnknownBreakdown
   let BudgetPreview: Bool?
   struct Delay: Codable {
     let FactID, Date: String

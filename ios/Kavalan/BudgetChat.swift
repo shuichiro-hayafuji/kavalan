@@ -135,15 +135,7 @@ struct BudgetChat {
     let Feasible: Bool
     let Deadlines: [Cash.Due]?
     let DebitRisk: Cash.Due?
-    struct Exclusions: Decodable {
-      let Income, Debit, MissingAmount, Zero, Undated: Int
-      var summary: String {
-        var parts = ["入金 " + String(Income) + "件", "出金 " + String(Debit) + "件", "金額不明 " + String(MissingAmount) + "件"]
-        if Zero > 0 { parts.append("0円 " + String(Zero) + "件") }
-        return parts.joined(separator: " ・ ")
-      }
-    }
-    let Unknown: Exclusions
+    let Unknown: UnknownBreakdown
     let EstimatedIncomes, UnknownFacts, UndatedBudgets: Int
   }
   struct BudgetPair: Decodable {

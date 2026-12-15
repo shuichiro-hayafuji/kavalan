@@ -1,3 +1,4 @@
+import { UnknownDetails, type UnknownBreakdown } from "./room";
 import { useState } from "react";
 import type { Risk } from "./income-comparison";
 import { calendarDate, calendarRange, yen, post } from "./api";
@@ -42,7 +43,9 @@ type CardMonth = { Card: string; Month: string };
 const scopeKey = (charge: Risk["Charges"][number]) =>
   JSON.stringify([charge.Card, charge.Payment.slice(0, 7)]);
 
-export type Funding = {
+export type Funding = UnknownBreakdown & {
+  CurrentUndated: number;
+  ProposedUndated: number;
   BudgetPreview?: boolean;
   PendingScope?: CardMonth;
   TrialNet?: number;
@@ -244,6 +247,28 @@ export function FundingCard({
               ? "を別の収入として試算しました。"
               : "を一度だけ受け取る仮定です。"}
             入金は登録していません。
+          </p>
+        )}
+        {data.UnknownFacts > 0 && (
+          <div>
+            <strong>未確認の入出金　{data.UnknownFacts}件</strong>
+            <p>
+              {data.PendingCount > 0
+                ? "変更後のみ別払い " + data.PendingCount + "件 ・ 対象外 " + (data.UnknownFacts - data.PendingCount) + "件"
+                : "試算に含めていません。"}
+            </p>
+            <UnknownDetails
+              data={data}
+              version={data.Version}
+              separate={data.SeparatePendingCards}
+              scope={data.PendingScope}
+            />
+          </div>
+        )}
+        {(data.CurrentUndated > 0 || data.ProposedUndated > 0) && (
+          <p>
+            支払日未定で除いた予算　{data.CurrentUndated}件
+            {compare && " → " + data.ProposedUndated + "件"}
           </p>
         )}
         {data.SeparatePendingCards && (

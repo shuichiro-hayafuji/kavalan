@@ -26,7 +26,7 @@ func (s Snapshot) cardRisk(base []forecast.Event, o Overview, plan Schedule) (*C
 		return nil, nil
 	}
 	events := append([]forecast.Event(nil), base...)
-	risk, err := s.applyPendingCards(events, plan, nil)
+	risk, err := s.applyPendingCards(events, plan, nil, nil)
 	if err != nil || risk == nil {
 		return nil, err
 	}
@@ -39,7 +39,7 @@ func (s Snapshot) cardRisk(base []forecast.Event, o Overview, plan Schedule) (*C
 }
 
 // 呼び出し元の試算専用イベントに、照合できた確認待ちの残額だけを設定する。
-func (s Snapshot) applyPendingCards(events []forecast.Event, plan Schedule, scope *CardMonth) (*CardRisk, error) {
+func (s Snapshot) applyPendingCards(events []forecast.Event, plan Schedule, scope *CardMonth, included map[string]bool) (*CardRisk, error) {
 	pending := map[string]Allocation{}
 	for _, line := range plan.Lines {
 		if line.Review && line.Remaining < 0 && line.Payment >= s.since() && line.Payment <= s.End {
@@ -68,6 +68,9 @@ func (s Snapshot) applyPendingCards(events []forecast.Event, plan Schedule, scop
 		}
 		amount := line.Remaining
 		events[i].Yen = &amount
+		if included != nil {
+			included[e.ID] = true
+		}
 		risk.Amount -= amount
 		risk.Charges = append(risk.Charges, PendingCharge{line.Card, line.Category, line.Use, line.Payment, -amount})
 	}

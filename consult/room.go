@@ -39,6 +39,29 @@ func (s Snapshot) roomUnknown(f Fact) bool {
 		(f.Date == "" || f.Date >= s.since() && f.Date <= s.End)
 }
 
+func (s Snapshot) unknownCounts() (count int, unknown RoomUnknown) {
+	for _, f := range s.Facts {
+		if !s.roomUnknown(f) {
+			continue
+		}
+		count++
+		if f.Date == "" {
+			unknown.Undated++
+		}
+		switch {
+		case f.Yen == nil:
+			unknown.MissingAmount++
+		case *f.Yen > 0:
+			unknown.Income++
+		case *f.Yen < 0:
+			unknown.Debit++
+		default:
+			unknown.Zero++
+		}
+	}
+	return count, unknown
+}
+
 type SpendingRoom struct {
 	Unknown                                      RoomUnknown
 	Draft                                        bool        `json:",omitempty"`
@@ -108,25 +131,7 @@ func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
 	} else {
 		r.BudgetDaily = dailyRates(from, to, r.Remaining)
 	}
-	for _, f := range s.Facts {
-		if !s.roomUnknown(f) {
-			continue
-		}
-		r.UnknownFacts++
-		if f.Date == "" {
-			r.Unknown.Undated++
-		}
-		switch {
-		case f.Yen == nil:
-			r.Unknown.MissingAmount++
-		case *f.Yen > 0:
-			r.Unknown.Income++
-		case *f.Yen < 0:
-			r.Unknown.Debit++
-		default:
-			r.Unknown.Zero++
-		}
-	}
+	r.UnknownFacts, r.Unknown = s.unknownCounts()
 	calc := func() (RoomLimit, error) {
 		normal, e := s.scenario(base, nil, nil)
 		if e != nil {

@@ -49,7 +49,7 @@ func TestScopedFactLinks(t *testing.T) {
 		if strings.Contains(string(data), tc.hidden) || strings.Contains(string(data), "privateBank") {
 			t.Fatal("scope leak", string(data))
 		}
-		rows, e := s.evidenceRows(EvidenceRequest{s.Version, q})
+		rows, e := s.evidenceRows(EvidenceRequest{Version: s.Version, Query: q})
 		if e != nil || len(rows) != len(r.Facts) || rows[0].Outside != (tc.want.CSV == "" || tc.want.Scheduled == "") {
 			t.Fatal(rows, e)
 		}
@@ -78,7 +78,7 @@ func TestFactEvidenceReadOnly(t *testing.T) {
 	q := Query{"facts", s.Start, s.End, ""}
 	fetch := func(v string, q Query, want int) []EvidenceRow {
 		t.Helper()
-		data, _ := json.Marshal(EvidenceRequest{v, q})
+		data, _ := json.Marshal(EvidenceRequest{Version: v, Query: q})
 		w := request(h, "consult/evidence", string(data))
 		var rows []EvidenceRow
 		if w.Code != want || want == 200 && json.Unmarshal(w.Body.Bytes(), &rows) != nil {
@@ -179,7 +179,7 @@ func TestRoomExclusionEvidence(t *testing.T) {
 	}, nil)
 	query := Query{Kind: "room_unknown"}
 	fetch := func(version string, q Query, want int) []EvidenceRow {
-		body, _ := json.Marshal(EvidenceRequest{version, q})
+		body, _ := json.Marshal(EvidenceRequest{Version: version, Query: q})
 		w := request(h, "consult/evidence", string(body))
 		var rows []EvidenceRow
 		if w.Code != want || want == 200 && json.Unmarshal(w.Body.Bytes(), &rows) != nil || strings.Contains(w.Body.String(), "private") || strings.Contains(w.Body.String(), "secret-source") {
@@ -197,6 +197,16 @@ func TestRoomExclusionEvidence(t *testing.T) {
 		}
 	}
 	fetch("old", query, 409)
+	for _, req := range []EvidenceRequest{
+		{Version: s.Version, Query: query, PendingScope: &CardMonth{"demo", "2032-02"}},
+		{Version: s.Version, Query: query, SeparatePendingCards: true, PendingScope: &CardMonth{"demo", "2032-01"}},
+		{Version: s.Version, Query: Query{Kind: "facts", Start: s.Start, End: s.End}, SeparatePendingCards: true},
+	} {
+		data, _ := json.Marshal(req)
+		if got := request(h, "consult/evidence", string(data)); got.Code != 422 {
+			t.Fatal(got.Code)
+		}
+	}
 	fetch(s.Version, Query{Kind: "room_unknown", Category: "給与"}, 422)
 	if _, e := s.Select(Query{Kind: "room_unknown", Start: s.Start, End: s.End}); e == nil {
 		t.Fatal("モデルの照会に本人用内訳を許可")

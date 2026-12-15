@@ -2,10 +2,13 @@ package consult
 
 // EvidenceRequest は本人が回答の照会条件で内訳を開くときだけ使う。
 type EvidenceRequest struct {
-	Version string
-	Query   Query
+	Version              string
+	Query                Query
+	SeparatePendingCards bool
+	PendingScope         *CardMonth
 }
 type EvidenceRow struct {
+	TrialDebit                               bool `json:",omitempty"`
 	Role, Category, Date, Confidence, Reason string
 	Yen                                      *int64
 	Group                                    int
@@ -20,6 +23,26 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 	if in.Version != s.Version {
 		return nil, ErrStale
 	}
+	if in.PendingScope != nil && !in.SeparatePendingCards {
+		return nil, ErrCandidate
+	}
+	applied := map[string]bool{}
+	if in.SeparatePendingCards {
+		if !room || !s.validPendingScope(in.PendingScope) {
+			return nil, ErrCandidate
+		}
+		base, err := s.base()
+		if err != nil {
+			return nil, err
+		}
+		plan, err := s.scheduleFor(s.Schedule)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = s.applyPendingCards(base, plan, in.PendingScope, applied); err != nil {
+			return nil, err
+		}
+	}
 	if room {
 		rows := []EvidenceRow{}
 		for _, f := range s.Facts {
@@ -32,7 +55,7 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 			} else if f.Yen != nil && *f.Yen < 0 {
 				role = "出金"
 			}
-			rows = append(rows, EvidenceRow{Role: role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: "確認待ち", Yen: f.Yen})
+			rows = append(rows, EvidenceRow{TrialDebit: applied["fact/"+f.ID], Role: role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: "確認待ち", Yen: f.Yen})
 		}
 		return rows, nil
 	}

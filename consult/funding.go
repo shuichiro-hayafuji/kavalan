@@ -60,20 +60,23 @@ type FundingPlan struct {
 	Total, BeforeAvailable int64
 }
 type FundingResult struct {
-	BudgetPreview          bool       `json:",omitempty"`
-	HeldTrial              *int64     `json:",omitempty"`
-	DistinctTrial          bool       `json:",omitempty"`
-	TrialNet               *int64     `json:",omitempty"`
-	PendingScope           *CardMonth `json:",omitempty"`
-	SeparatePendingCards   bool
-	PendingCount           int
-	PendingAmount          int64
-	ExcludeEstimatedIncome bool
-	ExcludedCount          int
-	Delays                 []DelayedIncome
-	Version, AvailableFrom string
-	Moves                  []Deferral
-	Current, Proposed      FundingPlan
+	UnknownFacts                    int
+	Unknown                         RoomUnknown
+	CurrentUndated, ProposedUndated int
+	BudgetPreview                   bool       `json:",omitempty"`
+	HeldTrial                       *int64     `json:",omitempty"`
+	DistinctTrial                   bool       `json:",omitempty"`
+	TrialNet                        *int64     `json:",omitempty"`
+	PendingScope                    *CardMonth `json:",omitempty"`
+	SeparatePendingCards            bool
+	PendingCount                    int
+	PendingAmount                   int64
+	ExcludeEstimatedIncome          bool
+	ExcludedCount                   int
+	Delays                          []DelayedIncome
+	Version, AvailableFrom          string
+	Moves                           []Deferral
+	Current, Proposed               FundingPlan
 }
 
 func summarizeFunding(r forecast.Report, available string) FundingPlan {
@@ -128,14 +131,20 @@ func (s Snapshot) overlapsTrial(events []forecast.Event, date string, net int64)
 	return false
 }
 
+func (s Snapshot) validPendingScope(scope *CardMonth) bool {
+	if scope == nil {
+		return true
+	}
+	_, err := time.Parse("2006-01", scope.Month)
+	return err == nil && strings.TrimSpace(scope.Card) != "" && len(s.since()) >= 7 && len(s.End) >= 7 && scope.Month >= s.since()[:7] && scope.Month <= s.End[:7]
+}
+
 func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error) {
 	if s.Version != q.Version {
 		return FundingResult{}, ErrStale
 	}
-	if scope := q.PendingScope; scope != nil {
-		if _, err := time.Parse("2006-01", scope.Month); err != nil || !q.SeparatePendingCards || strings.TrimSpace(scope.Card) == "" || len(s.since()) < 7 || len(s.End) < 7 || scope.Month < s.since()[:7] || scope.Month > s.End[:7] {
-			return FundingResult{}, ErrChange
-		}
+	if q.PendingScope != nil && (!q.SeparatePendingCards || !s.validPendingScope(q.PendingScope)) {
+		return FundingResult{}, ErrChange
 	}
 	if q.AvailableFrom != "" {
 		if _, e := time.Parse(time.DateOnly, q.AvailableFrom); e != nil {
@@ -172,7 +181,7 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 		if err != nil {
 			return FundingResult{}, err
 		}
-		risk, err := s.applyPendingCards(base, plan, q.PendingScope)
+		risk, err := s.applyPendingCards(base, plan, q.PendingScope, nil)
 		if err != nil {
 			return FundingResult{}, err
 		}
@@ -253,6 +262,8 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	}
 	result.ExcludedCount = excluded
 	result.Delays = delays
+	result.UnknownFacts, result.Unknown = s.unknownCounts()
+	result.CurrentUndated, result.ProposedUndated = len(before.Undated), len(after.Undated)
 	result.Current = summarizeFunding(before.Forecast, q.AvailableFrom)
 	result.Proposed = summarizeFunding(after.Forecast, q.AvailableFrom)
 	return result, nil

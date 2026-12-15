@@ -15,7 +15,10 @@ func homeProposal(_ context.Context, t Turn) (string, error) {
 }
 
 func TestPreviewFundingDeadlines(t *testing.T) {
-	b, e := NewBook(fundingFixture())
+	seed := fundingFixture()
+	seed.Facts = append(seed.Facts, Fact{"pending", "見本", "", nil, "unknown"})
+	seed.Budgets = append(seed.Budgets, Budget{ID: "open", Category: "未定", Start: seed.Start, End: "2032-02-14", Mode: "unknown", Limit: 3})
+	b, e := NewBook(seed)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -31,7 +34,7 @@ func TestPreviewFundingDeadlines(t *testing.T) {
 		t.Fatal(r.Text, e)
 	}
 	f := r.Funding[0]
-	if !f.BudgetPreview || f.Current.Total != 10 || f.Proposed.Total != 0 || len(f.Proposed.Deadlines) != 0 || !strings.Contains(r.Text, "期限はありません") {
+	if f.UnknownFacts != 1 || f.Unknown.MissingAmount != 1 || f.CurrentUndated != 1 || f.ProposedUndated != 1 || !f.BudgetPreview || f.Current.Total != 10 || f.Proposed.Total != 0 || len(f.Proposed.Deadlines) != 0 || !strings.Contains(r.Text, "期限はありません") {
 		t.Fatal(r.Text, f)
 	}
 	without, e := thread.Discuss(t.Context(), s, 2, "この案で見込み入金をすべて除くと副業はいつまでにいくら必要？", nil)

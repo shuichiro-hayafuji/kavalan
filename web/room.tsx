@@ -14,20 +14,7 @@ type RoomLimit = {
   Deadlines: Gap[] | null;
   DebitRisk: Gap | null;
 };
-export type SpendingRoom = RoomLimit & {
-  Draft?: boolean;
-  BudgetDaily?: DailyRate[];
-  Category: string;
-  Start: string;
-  End: string;
-  Through: string;
-  Mode: string;
-  Payment: string;
-  Limit: number;
-  Spent: number;
-  Remaining: number;
-  WithoutIncome?: RoomLimit;
-  EstimatedIncomes: number;
+export type UnknownBreakdown = {
   UnknownFacts: number;
   Unknown: {
     Income: number;
@@ -36,8 +23,24 @@ export type SpendingRoom = RoomLimit & {
     Zero: number;
     Undated: number;
   };
-  UndatedBudgets: number;
 };
+export type SpendingRoom = RoomLimit &
+  UnknownBreakdown & {
+    Draft?: boolean;
+    BudgetDaily?: DailyRate[];
+    Category: string;
+    Start: string;
+    End: string;
+    Through: string;
+    Mode: string;
+    Payment: string;
+    Limit: number;
+    Spent: number;
+    Remaining: number;
+    WithoutIncome?: RoomLimit;
+    EstimatedIncomes: number;
+    UndatedBudgets: number;
+  };
 function DailyRates({ rates, title }: { rates: DailyRate[]; title: string }) {
   return (
     <div>
@@ -62,7 +65,6 @@ export function RoomCard({
   room: SpendingRoom;
   version: string;
 }) {
-  const u = r.Unknown;
   return (
     <article>
       <h3>
@@ -71,20 +73,7 @@ export function RoomCard({
       {r.UnknownFacts > 0 && (
         <div>
           <strong>試算に含めていない入出金　{r.UnknownFacts}件</strong>
-          <p>
-            入金 {u.Income}件 ・ 出金 {u.Debit}件 ・ 金額不明 {u.MissingAmount}
-            件{u.Zero > 0 && " ・ 0円 " + u.Zero + "件"}
-            {u.Undated > 0 && (
-              <>
-                <br />
-                うち日付未定 {u.Undated}件
-              </>
-            )}
-          </p>
-          <FactEvidence
-            query={{ Kind: "room_unknown", Category: "", Start: "", End: "" }}
-            version={version}
-          />
+          <UnknownDetails data={r} version={version} />
         </div>
       )}
       {r.BudgetDaily && (
@@ -199,4 +188,40 @@ export function roomChoices(r: SpendingRoom): string[] {
   )
     choices.push("見込み入金を除いた上限で試算して");
   return choices;
+}
+
+export function UnknownDetails({
+  data,
+  version,
+  separate,
+  scope,
+}: {
+  data: UnknownBreakdown;
+  version: string;
+  separate?: boolean;
+  scope?: { Card: string; Month: string };
+}) {
+  const u = data.Unknown;
+  return (
+    <>
+      {" "}
+      <p>
+        入金 {u.Income}件 ・ 出金 {u.Debit}件 ・ 金額不明 {u.MissingAmount}件
+        {u.Zero > 0 && " ・ 0円 " + u.Zero + "件"}
+        {u.Undated > 0 && (
+          <>
+            <br />
+            うち日付未定 {u.Undated}件
+          </>
+        )}
+      </p>
+      <FactEvidence
+        key={JSON.stringify([version, separate, scope])}
+        separate={separate}
+        scope={scope}
+        query={{ Kind: "room_unknown", Category: "", Start: "", End: "" }}
+        version={version}
+      />
+    </>
+  );
 }

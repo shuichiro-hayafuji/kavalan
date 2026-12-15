@@ -499,6 +499,11 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(
       app.staticTexts["デモ ・ 2032-04引落のみ ・ 未確認分 1件 ・ 6,100円を各引落予定日に別払いと仮定"].waitForExistence(
         timeout: 10))
+    XCTAssertTrue(app.staticTexts["変更後のみ別払い 1件 ・ 対象外 1件"].exists)
+    press("未確認の内訳を見る")
+    XCTAssertTrue(app.staticTexts["変更後のみ別払いとして計上"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["対象外 ・ 確認待ち"].exists)
+    press("内訳を閉じる")
   }
 
   @MainActor func testCardRiskFunding() throws {
@@ -541,6 +546,7 @@ final class DiaryTests: XCTestCase {
     question.tap()
     XCTAssertTrue(app.staticTexts["未確認分 1件 ・ 6,100円を各引落予定日に別払いと仮定"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["必要な手取り　9,500円 → 409,000円"].exists)
+    XCTAssertTrue(app.staticTexts["変更後のみ別払い 1件 ・ 対象外 1件"].exists)
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 

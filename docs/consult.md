@@ -105,6 +105,12 @@ policies 照会では、照会日の対象費目に有効な方針と適用範�
 
 POST /v1/consult/funding と相談中の Funding 操作は同じ試算を使う。保存処理や外部サービスには接続しない。
 
+試算には未確認の入出金の総件数（`UnknownFacts`）と内訳（`Unknown`）を添える。日付未定は内数で、見込み入金を除いた件数（`ExcludedCount`）は別に扱う。
+
+- 通常は未確認の入出金を計算から除く。カードの別払いを仮定した場合は、未確認のうち `PendingCount` 件だけを変更後の出金に含める。残りは変更後も対象外。元の請求や入出金の確度は変えない。
+- 「未確認の内訳を見る」を押すと、本人向けの `consult/evidence` に回答時の版と `room_unknown` を送る。別払いの場合は同じ `SeparatePendingCards` と `PendingScope` を渡し、同じ判定で選ばれた行だけに `TrialDebit` が付く。内訳をモデルに送信しない。
+- 支払日未定で除いた予算は `CurrentUndated` と `ProposedUndated` で比較する。未保存の予算をカード払いに回す場合は、その案で振替前と振替後を比べる。
+
 ```json
 {
   "Version": "demo",
