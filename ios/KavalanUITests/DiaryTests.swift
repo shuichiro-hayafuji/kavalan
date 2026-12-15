@@ -1091,6 +1091,7 @@ final class DiaryTests: XCTestCase {
     confirm.tap()
     XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.staticTexts["必要な追加手取り　29,200円"].exists)
+    XCTAssertTrue(app.staticTexts["残高に含めていない入出金　1件"].exists)
     XCTAssertTrue(app.staticTexts["最初の補填期限　2032-04-03"].exists)
     app.buttons["期限ごとの追加手取り"].tap()
     XCTAssertTrue(app.staticTexts["2032-04-03 までに追加 17,100円"].waitForExistence(timeout: 5))

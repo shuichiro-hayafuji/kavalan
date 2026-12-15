@@ -128,6 +128,7 @@ enum FactInput {
       let FirstDeadline: String
       var deadline: String { FirstDeadline.isEmpty ? "なし" : FirstDeadline }
     }
+    let Unknown: UnknownBreakdown?
     let Funding: FundingSummary?
     let Undated: [String: Int]?
     struct ForecastView: Decodable {

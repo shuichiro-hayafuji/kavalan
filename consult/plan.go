@@ -53,6 +53,7 @@ type FundingSummary struct {
 }
 
 type Scenario struct {
+	Unknown  *RoomUnknown    `json:",omitempty"`
 	Funding  *FundingSummary `json:",omitempty"`
 	Forecast forecast.Report
 	Undated  map[string]int64
@@ -248,6 +249,7 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 		}
 		result.Impact.WithoutIncome = &CoveragePair{Current: coverage(a), Proposed: coverage(b)}
 	}
+	result.Current.Unknown, result.Proposed.Unknown = &result.Impact.Unknown, &result.Impact.Unknown
 	result.Current.Funding = &FundingSummary{result.Impact.Current, result.Impact.EstimatedIncomes}
 	result.Proposed.Funding = &FundingSummary{result.Impact.Proposed, result.Impact.EstimatedIncomes}
 	return result, nil

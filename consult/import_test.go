@@ -126,3 +126,47 @@ func TestImportInvalidatesBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestImportUnknownToConfirmed(t *testing.T) {
+	backup := privateDir(t)
+	b, err := OpenLocalBook(privateDir(t), backup, fixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := func(version string, fact Fact) Review {
+		t.Helper()
+		r, e := b.ReviewFacts(Intake{Version: version, Rows: []Candidate{
+			{Fact: fact, Evidence: Evidence{Source: "見本"}, Select: true},
+			{Fact: Fact{"unused", "保留", "", nil, "unknown"}, Evidence: Evidence{Source: "見本"}},
+		}})
+		if e != nil || r.ID == "" {
+			t.Fatal(e)
+		}
+		return r
+	}
+	r := review("v1", Fact{"c", "bill", "2032-02-16", yen(-17), "unknown"})
+	if r.Before.Unknown == nil || *r.Before.Unknown != (RoomUnknown{Income: 1, MissingAmount: 1, Undated: 1}) || r.After.Unknown == nil || *r.After.Unknown != (RoomUnknown{Income: 1, Debit: 1, Undated: 1}) || *r.Before.Funding != *r.After.Funding || !reflect.DeepEqual(b.Snapshot(), fixture()) {
+		t.Fatal(r.Before.Unknown, r.After.Unknown)
+	}
+	c := ConfirmImport{r.ID, r.Version, "pending"}
+	saved, err := b.Import(c)
+	if err != nil || saved.Count != 1 || !reflect.DeepEqual(saved.Current, r.After) {
+		t.Fatal(err)
+	}
+	next := review(saved.Version, Fact{"c", "bill", "2032-02-16", yen(-17), "confirmed"})
+	if !reflect.DeepEqual(next.Before, saved.Current) || next.After.Unknown == nil || *next.After.Unknown != (RoomUnknown{Income: 1, Undated: 1}) || next.After.Funding.Total != saved.Current.Funding.Total+17 {
+		t.Fatal(next.After.Unknown, next.After.Funding)
+	}
+	confirmed, err := b.Import(ConfirmImport{next.ID, next.Version, "confirmed"})
+	if err != nil || !reflect.DeepEqual(confirmed.Current, next.After) {
+		t.Fatal(err)
+	}
+	restored := openTest(t, privateDir(t), backup)
+	again, err := restored.Import(c)
+	if err != nil || !reflect.DeepEqual(again, saved) {
+		t.Fatal(err)
+	}
+	if n, u := restored.Snapshot().unknownCounts(); n != 1 || u != *confirmed.Current.Unknown {
+		t.Fatal(n, u)
+	}
+}

@@ -27,6 +27,8 @@ import Foundation
     precondition(
       trial.Before.closing("2032-03-27") != trial.After.closing("2032-03-27")
         && trial.Before.closing("2032-04-10") == trial.After.closing("2032-04-10"))
+    precondition(trial.Before.Unknown?.count == 1 && trial.After.Unknown?.count == 2)
+    precondition(trial.After.Unknown?.Income == 2 && trial.After.Unknown?.Undated == 2)
     try await FactInput.discard(trial)
     let old = FactInput.Token(ID: trial.ID, Version: trial.Version, OperationID: "discard")
     do {
@@ -44,6 +46,7 @@ import Foundation
     let result = try await FactInput.confirm(token)
     let retry = try await FactInput.confirm(token)
     precondition(result.Count == 3 && result.Version == retry.Version)
+    precondition(result.Current.Unknown?.count == 2 && retry.Current.Unknown?.Undated == 2)
     let after = try await Cash.load()
     precondition(after.Planned.Days.map(\.Closing) == review.After.Forecast.Days?.map(\.Closing))
     precondition(

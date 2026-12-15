@@ -7,6 +7,7 @@ type Period = {
   MaxGap: number;
 };
 export type Report = {
+  Unknown?: import("./room").UnknownBreakdown["Unknown"];
   Funding?: { Total: number; FirstDeadline: string; EstimatedIncomes: number };
   Undated?: Record<string, number>;
   Forecast: {

@@ -1,4 +1,43 @@
 import { type Report, yen } from "./api";
+type Counts = NonNullable<Report["Unknown"]>;
+function total(u: Counts) {
+  return u.Income + u.Debit + u.MissingAmount + u.Zero;
+}
+
+export function FactExclusions({
+  before,
+  after,
+}: {
+  before?: Report;
+  after: Report;
+}) {
+  const a = before?.Unknown,
+    b = after.Unknown;
+  if (!b || (before && !a))
+    return <p>保存時の未確認件数は記録されていません。</p>;
+  function breakdown(label: string, u: Counts) {
+    if (!total(u)) return null;
+    return (
+      <p>
+        {label}入金 {u.Income}件 ・ 出金 {u.Debit}件 ・ 金額不明{" "}
+        {u.MissingAmount}件{u.Zero > 0 && " ・ 0円 " + u.Zero + "件"}
+        <br />
+        うち日付未定 {u.Undated}件
+      </p>
+    );
+  }
+  return (
+    <>
+      <strong>
+        残高に含めていない入出金　{a && total(a) + "件 → "}
+        {total(b)}件
+      </strong>
+      {a && breakdown("反映前　", a)}
+      {breakdown(a ? "反映後　" : "", b)}
+    </>
+  );
+}
+
 export function FactCoverage({
   before,
   after,
@@ -42,6 +81,7 @@ export function FactCoverage({
         <br />
         見込み入金　{a.EstimatedIncomes}件 → {b.EstimatedIncomes}件
       </p>
+      <FactExclusions before={before} after={after} />
       <small>予算を含む日末残高で計算し、同じ不足は一度だけ数えます。</small>
       {!!(
         Object.keys(before.Undated ?? {}).length ||

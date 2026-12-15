@@ -200,6 +200,8 @@ struct CardMonth: Codable, Hashable {
 }
 
 struct UnknownBreakdown: Decodable {
+  var count: Int { Income + Debit + MissingAmount + Zero }
+  var detail: String { summary + "（うち日付未定 " + String(Undated) + "件）" }
   let Income, Debit, MissingAmount, Zero, Undated: Int
   var summary: String {
     var parts = ["入金 " + String(Income) + "件", "出金 " + String(Debit) + "件", "金額不明 " + String(MissingAmount) + "件"]

@@ -634,6 +634,11 @@ struct ForecastImpact: View {
         }
         Text("最初の補填期限　" + a.deadline + " → " + b.deadline)
         Text("見込み入金　" + String(a.EstimatedIncomes) + "件 → " + String(b.EstimatedIncomes) + "件")
+        if let old = before.Unknown, let next = after.Unknown {
+          Text("残高に含めていない入出金　" + String(old.count) + "件 → " + String(next.count) + "件")
+          if old.count > 0 { Text("反映前　" + old.detail).font(.caption) }
+          if next.count > 0 { Text("反映後　" + next.detail).font(.caption) }
+        }
         Text("予算を含む日末残高で計算し、同じ不足は一度だけ数えます。").font(.caption)
         if !(before.Undated ?? [:]).isEmpty || !(after.Undated ?? [:]).isEmpty {
           Text("支払日未定の予算は対象外です。")
@@ -684,6 +689,12 @@ struct SavedForecast: View {
         Text("見込み入金 " + String(funding.EstimatedIncomes) + "件を含む、補填前の残高です。").font(.caption)
       } else {
         Text("保存時の集計がありません。期限別の内訳は日別予測から確認できます。").font(.caption)
+      }
+      if let u = current.Unknown {
+        Text("残高に含めていない入出金　" + String(u.count) + "件")
+        if u.count > 0 { Text(u.detail).font(.caption) }
+      } else {
+        Text("保存時の未確認件数は記録されていません。").font(.caption)
       }
       if !(current.Undated ?? [:]).isEmpty { Text("支払日未定の予算は対象外です。") }
       if !deadlines.isEmpty {
