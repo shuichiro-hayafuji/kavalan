@@ -12,16 +12,18 @@ import (
 var previewFundingQuestion = regexp.MustCompile(`^(食費(?:を維持して|は維持して|はそのままで|を変えずに|を維持したまま)[、 ]*)?(この案|その案|変更案|この予算案|直前の案|([0-9]+)案目)?(?:だと|なら|では|で|の場合は?)?[、 ]*(見込み入金を(?:すべて)?除くと|確定入金だけなら)?(?:副業(?:の手取り)?(?:は|が)?(?:いつまでにいくら|いつまでに|いつから|いつ|いくら|どれくらい)必要(?:ですか)?|必要な手取りと入金期限(?:は|を教えて)?|副業の入金期限は)$`)
 
 type fundingSelection struct {
-	keepFood, exclude bool
-	available         string
-	waitingDate       bool
-	shift             *cardShift
+	choiceKind, choiceValue string
+	keepFood, exclude       bool
+	available               string
+	waitingDate             bool
+	shift                   *cardShift
 }
 
 var fundingNumber = regexp.MustCompile(`^[0-9]+案目(?:で|を確認)?$`)
 
 func (s Snapshot) previewFunding(question string, previous []string, pending *fundingSelection) (Reply, bool, error) {
 	raw := strings.TrimRight(strings.TrimSpace(narrowNumbers(question)), "？?。")
+	raw, kind, value := pending.revisionInput(raw)
 	var requested string
 	var shift *cardShift
 	clearShift := pending != nil && pending.shift != nil && (raw == "カード払いをやめると" || raw == "カード払いを解除")
@@ -145,6 +147,16 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 			c.Daily = item.Daily
 		}
 		r.Proposals = append(r.Proposals, Proposal{Input: input, Result: c})
+	}
+	if kind != "" {
+		opts.choiceKind, opts.choiceValue = kind, value
+		r.pendingFunding = &opts
+		r.CardPrompt = kind
+		r.Text = value + "に変更するのは、カード払いの金額と手数料のどちらですか？"
+		if kind == "date" {
+			r.Text = value + "に変更するのは、カードの引落日と副業の最短入金日のどちらですか？"
+		}
+		return r, true, nil
 	}
 	if opts.waitingDate {
 		r.pendingFunding = &opts

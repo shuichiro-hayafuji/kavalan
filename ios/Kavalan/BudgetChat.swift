@@ -147,6 +147,12 @@ struct BudgetChat {
     let BudgetPairs: [BudgetPair]?
     let LocalPreview: Bool?
     let PairPrompt: String?
+    let CardPrompt: String?
+    var followUpChoices: [String] {
+      if CardPrompt == "date" { return ["カードの引落日", "副業の最短入金日", "変更しない"] }
+      if CardPrompt == "yen" { return ["カード払いの金額", "手数料", "変更しない"] }
+      return PairPrompt == "month" ? ["今月だけ変更して", "翌月だけ変更して"] : []
+    }
     let Rooms: [Room]?
     let Sources: [Source]?
     let PreviousCount: Int?

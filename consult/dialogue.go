@@ -50,6 +50,7 @@ type Proposal struct {
 
 type Reply struct {
 	pendingFunding *fundingSelection
+	CardPrompt     string       `json:",omitempty"`
 	PairPrompt     string       `json:",omitempty"`
 	BudgetPairs    []BudgetPair `json:",omitempty"`
 	roomID         string

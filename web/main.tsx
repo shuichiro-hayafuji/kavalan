@@ -68,6 +68,7 @@ type Proposal = {
 type Reply = {
   LocalPreview?: boolean;
   PairPrompt?: string;
+  CardPrompt?: "date" | "yen";
   PreviousCount: number;
   Sources: {
     Title: string;
@@ -763,9 +764,14 @@ function App() {
             {reply?.BudgetPairs?.map((pair, j) => (
               <BudgetPairCard key={j} pair={pair} />
             ))}
-            {reply?.PairPrompt === "month" &&
+            {(reply?.PairPrompt === "month" || reply?.CardPrompt) &&
               i === messages.length - 1 &&
-              ["今月だけ変更して", "翌月だけ変更して"].map((choice) => (
+              (reply.CardPrompt === "date"
+                ? ["カードの引落日", "副業の最短入金日", "変更しない"]
+                : reply.CardPrompt === "yen"
+                  ? ["カード払いの金額", "手数料", "変更しない"]
+                  : ["今月だけ変更して", "翌月だけ変更して"]
+              ).map((choice) => (
                 <button
                   key={choice}
                   className="example"

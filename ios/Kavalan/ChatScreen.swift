@@ -150,8 +150,8 @@ struct ChatScreen: View {
     if let pairs = r.BudgetPairs {
       ForEach(pairs.indices, id: \.self) { i in BudgetPairCard(pair: pairs[i]) }
     }
-    if current && r.PairPrompt == "month" {
-      ForEach(["今月だけ変更して", "翌月だけ変更して"], id: \.self) { choice in
+    if current && !r.followUpChoices.isEmpty {
+      ForEach(r.followUpChoices, id: \.self) { choice in
         Button(choice) { Task { await send(choice) } }.buttonStyle(.bordered).disabled(
           !enabled || !question.isEmpty)
       }

@@ -27,6 +27,9 @@ func (s Snapshot) cardInput(raw string, pending *fundingSelection) (*cardShift, 
 		return nil, ""
 	}
 	c := *pending.shift
+	if edited := s.revisedCard(raw, c); edited != nil {
+		return edited, "この案"
+	}
 	if c.payment != "" && c.amount > 0 {
 		return nil, ""
 	}
