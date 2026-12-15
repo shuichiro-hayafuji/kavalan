@@ -40,6 +40,7 @@ type Thread struct {
 }
 
 type historyItem struct {
+	Card             *cardHistory     `json:",omitempty"`
 	Daily            *DailyConversion `json:",omitempty"`
 	Question, Answer string
 	Alternatives     [][]Difference
@@ -88,7 +89,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	if err != nil {
 		return Reply{}, err
 	}
-	item := historyItem{Question: question, Answer: reply.Text}
+	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
 	if len(reply.Proposals) == 1 {
 		item.Daily = reply.Proposals[0].Result.Daily
 	}

@@ -8,7 +8,7 @@ type CardPreview struct {
 	ExcludeEstimatedIncome                    bool
 }
 
-func (s Snapshot) previewCardStep(reply Reply, q CardPreview) (Reply, error) {
+func (s Snapshot) previewCardStep(reply Reply, q CardPreview, month string, keepFood bool) (Reply, error) {
 	if q.Version != s.Version {
 		return Reply{}, ErrStale
 	}
@@ -24,7 +24,7 @@ func (s Snapshot) previewCardStep(reply Reply, q CardPreview) (Reply, error) {
 	if category == "" {
 		return Reply{}, ErrChange
 	}
-	opts := fundingSelection{exclude: q.ExcludeEstimatedIncome, available: q.AvailableFrom, shift: &cardShift{category: category, payment: q.Payment, amount: q.Amount, fee: q.Fee}}
+	opts := fundingSelection{keepFood: keepFood, exclude: q.ExcludeEstimatedIncome, available: q.AvailableFrom, shift: &cardShift{month: month, category: category, payment: q.Payment, amount: q.Amount, fee: q.Fee}}
 	reply.Sources = nil
 	if q.Payment != "" && s.availableDay(q.Payment) != q.Payment {
 		opts.shift.payment = ""

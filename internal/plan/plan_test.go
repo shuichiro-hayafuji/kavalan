@@ -674,10 +674,25 @@ func TestModelCardPreview(t *testing.T) {
 			t.Fatal("missing instructions")
 		}
 		var turn consult.Turn
-		if json.Unmarshal([]byte(request.Input[0].Content), &turn) != nil || len(turn.History) != calls-1 {
+		if json.Unmarshal([]byte(request.Input[0].Content), &turn) != nil || len(turn.History) != (calls-1)%4 {
 			t.Fatal("history", calls)
 		}
 		switch calls {
+		case 5:
+			var last struct {
+				Card  *consult.CardPreview
+				Daily *consult.DailyConversion
+			}
+			if !strings.Contains(request.Instructions, "ReviseCard") || len(turn.Previous) != 1 || json.Unmarshal([]byte(turn.Previous[0]), &last) != nil || last.Card == nil || last.Card.Fee != 2 || last.Card.Amount != 80 || last.Daily == nil || last.Daily.Yen != 10 {
+				t.Fatal("missing prior card or daily input")
+			}
+			return response(200, delta(`{"ReviseCard":{"Version":"v","Fee":0}}`)+done)
+		case 6:
+			var revised consult.FundingResult
+			if json.Unmarshal([]byte(turn.History[0].Result), &revised) != nil || revised.Proposed.Total != 210 || revised.Proposed.BeforeAvailable != 130 {
+				t.Fatal("incorrect revised summary")
+			}
+			return response(200, delta(`{"Answer":"再計算しました"}`)+done)
 		case 1:
 			return response(200, delta(`{"Query":{"Kind":"budget_refs","Category":"demo","Start":"2031-03-15","End":"2031-03-15"}}`)+done)
 		case 2:
@@ -691,10 +706,23 @@ func TestModelCardPreview(t *testing.T) {
 		}
 		return response(200, delta(`{"Answer":"比較しました"}`)+done)
 	})
-	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return consult.NewBook(s) }, c.Next))
-	w := visit(h, "/v1/consult/chat", "local", `{"Question":"日額を変更して一部をカードで払うと？"}`)
+	book, err := consult.NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := book.StartThread()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return book, nil }, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", fmt.Sprintf(`{"ThreadID":"%s","Question":"日額を変更して一部をカードで払うと？"}`, id))
 	var r consult.Reply
 	if w.Code != 200 || calls != 4 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Funding) != 1 || len(r.Proposals) != 1 || r.Proposals[0].Result.Daily == nil || !strings.Contains(r.Text, "比較しました") {
 		t.Fatal(w.Code, calls, r.Text)
+	}
+	w = visit(h, "/v1/consult/chat", "local", fmt.Sprintf(`{"ThreadID":"%s","Revision":1,"Question":"さっきの条件で手数料をなくしたケースも見たい"}`, id))
+	var next consult.Reply
+	if w.Code != 200 || calls != 6 || json.Unmarshal(w.Body.Bytes(), &next) != nil || len(next.Proposals) != 1 || next.Proposals[0].Result.Daily == nil || next.Proposals[0].Result.Daily.Yen != 10 || len(next.Funding) != 1 || next.Funding[0].Moves[0].Fee != 0 || book.Snapshot().Budgets[0].Limit != 300 {
+		t.Fatal(w.Code, calls, next.Text)
 	}
 }

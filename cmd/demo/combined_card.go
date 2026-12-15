@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
@@ -41,4 +42,30 @@ func combinedCardStep(t consult.Turn, m []string) (string, error) {
 	amount, _ := strconv.ParseInt(m[4], 10, 64)
 	fee, _ := strconv.ParseInt(m[6], 10, 64)
 	return operation("CardPreview", consult.CardPreview{Version: t.Version, BudgetID: id, Amount: amount, Fee: fee, Payment: consultationDate(t, m[5])})
+}
+
+var revisePreviousCard = regexp.MustCompile(`^(?:さっき|直前|先ほど)の(?:試算|案)で[、 ]*(?:カード払いを([0-9]{1,9})円にして[、 ]*)?手数料(?:は|を)?(なし|[0-9]{1,9}円)(?:にして|で|なら)?(?:[、 ]*見込み入金を(含めて|除いて))?(?:再計算して|計算して)?[？?。]?$`)
+
+func revisePreviousStep(t consult.Turn, m []string) (string, error) {
+	var last struct{ Card *consult.CardPreview }
+	if len(t.Previous) == 0 || json.Unmarshal([]byte(t.Previous[len(t.Previous)-1]), &last) != nil || last.Card == nil {
+		return operation("Answer", "直前のカード払いの試算がありません。先に予算案と振替条件を指定してください。")
+	}
+	if len(t.History) > 0 {
+		return operation("Answer", "直前の予算案を使い、指定された条件を変更しました。")
+	}
+	var fee int64
+	if m[2] != "なし" {
+		fee, _ = strconv.ParseInt(strings.TrimSuffix(m[2], "円"), 10, 64)
+	}
+	q := consult.CardRevision{Version: t.Version, Fee: &fee}
+	if m[1] != "" {
+		n, _ := strconv.ParseInt(m[1], 10, 64)
+		q.Amount = &n
+	}
+	if m[3] != "" {
+		exclude := m[3] == "除いて"
+		q.ExcludeEstimatedIncome = &exclude
+	}
+	return operation("ReviseCard", q)
 }

@@ -134,19 +134,15 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 		if index >= 0 && i != index {
 			continue
 		}
-		input := Preview{Version: s.Version}
-		for _, d := range diffs {
-			limit := d.After
-			input.Changes = append(input.Changes, Change{ID: d.ID, Limit: &limit})
+		var daily *DailyConversion
+		if len(item.Alternatives) == 1 {
+			daily = item.Daily
 		}
-		c, e := s.Compare(input.Changes)
+		proposal, e := s.previousProposal(diffs, daily)
 		if e != nil {
 			return Reply{}, true, e
 		}
-		if len(item.Alternatives) == 1 {
-			c.Daily = item.Daily
-		}
-		r.Proposals = append(r.Proposals, Proposal{Input: input, Result: c})
+		r.Proposals = append(r.Proposals, proposal)
 	}
 	if kind != "" {
 		opts.choiceKind, opts.choiceValue = kind, value

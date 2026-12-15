@@ -1,0 +1,92 @@
+package consult
+
+import "encoding/json"
+
+// CardRevision は明示された条件だけを変更する。0円の手数料と見込み入金の再算入も区別する。
+type CardRevision struct {
+	Version                string
+	Amount, Fee            *int64  `json:",omitempty"`
+	Payment, AvailableFrom *string `json:",omitempty"`
+	ExcludeEstimatedIncome *bool   `json:",omitempty"`
+}
+
+type cardHistory struct {
+	CardPreview
+	Category string
+	Month    string `json:",omitempty"`
+	KeepFood bool   `json:",omitempty"`
+}
+
+func (r Reply) cardHistory() *cardHistory {
+	p := r.pendingFunding
+	if p == nil || p.shift == nil || len(r.Proposals) != 1 || len(r.Funding) != 1 {
+		return nil
+	}
+	f := r.Funding[0]
+	if !f.BudgetPreview || len(f.Moves) != 1 {
+		return nil
+	}
+	m := f.Moves[0]
+	return &cardHistory{
+		CardPreview: CardPreview{Version: r.Version, BudgetID: m.BudgetID, Amount: m.Amount, Fee: m.Fee, Payment: m.Payment, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome},
+		Category:    p.shift.category, Month: p.shift.month, KeepFood: p.keepFood,
+	}
+}
+
+func (s Snapshot) previousProposal(diffs []Difference, daily *DailyConversion) (Proposal, error) {
+	input := Preview{Version: s.Version}
+	for _, d := range diffs {
+		limit := d.After
+		input.Changes = append(input.Changes, Change{ID: d.ID, Limit: &limit})
+	}
+	c, e := s.Compare(input.Changes)
+	if e != nil {
+		return Proposal{}, e
+	}
+	c.Daily = daily
+	return Proposal{Input: input, Result: c}, nil
+}
+
+func (s Snapshot) reviseCardStep(reply Reply, previous []string, current *Reply, q CardRevision) (Reply, error) {
+	if q.Version != s.Version {
+		return Reply{}, ErrStale
+	}
+	if len(reply.Proposals) != 0 || len(reply.Funding) != 0 || len(previous) == 0 {
+		return Reply{}, ErrStep
+	}
+	var item historyItem
+	if json.Unmarshal([]byte(previous[len(previous)-1]), &item) != nil || item.Card == nil || len(item.Alternatives) != 1 || len(item.Alternatives[0]) == 0 {
+		return Reply{}, ErrStep
+	}
+	c := item.Card
+	if current != nil {
+		c = current.cardHistory()
+	}
+	if c == nil || c.Version != s.Version {
+		return Reply{}, ErrStale
+	}
+	p, err := s.previousProposal(item.Alternatives[0], item.Daily)
+	if err != nil {
+		return Reply{}, err
+	}
+	reply.Proposals = []Proposal{p}
+	if q.Amount != nil {
+		c.Amount = *q.Amount
+	}
+	if q.Fee != nil {
+		c.Fee = *q.Fee
+	}
+	if q.Payment != nil {
+		c.Payment = *q.Payment
+		if c.Payment != "" && s.availableDay(c.Payment) == c.Payment {
+			c.Month = ""
+		}
+	}
+	if q.AvailableFrom != nil {
+		c.AvailableFrom = *q.AvailableFrom
+	}
+	if q.ExcludeEstimatedIncome != nil {
+		c.ExcludeEstimatedIncome = *q.ExcludeEstimatedIncome
+	}
+	return s.previewCardStep(reply, c.CardPreview, c.Month, c.KeepFood)
+}

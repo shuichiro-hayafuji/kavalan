@@ -33,6 +33,7 @@ type Exchange struct {
 }
 
 type step struct {
+	ReviseCard   *CardRevision
 	CardPreview  *CardPreview
 	DailyPreview *DailyPreview
 	Room         *RoomRequest
@@ -78,6 +79,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.ReviseCard != nil {
+		n++
+	}
 	if op.CardPreview != nil {
 		n++
 	}
@@ -158,14 +162,19 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
-		if card != nil && action.Query == nil && action.CardPreview == nil {
+		if card != nil && action.Query == nil && action.CardPreview == nil && action.ReviseCard == nil {
 			return Reply{}, ErrStep
 		}
-		if action.CardPreview != nil {
-			if len(reply.Proposals) != 1 || len(reply.Funding) != 0 {
-				return Reply{}, ErrStep
+		if action.CardPreview != nil || action.ReviseCard != nil {
+			var preview Reply
+			if action.ReviseCard != nil {
+				preview, err = s.reviseCardStep(reply, previous, card, *action.ReviseCard)
+			} else {
+				if len(reply.Proposals) != 1 || len(reply.Funding) != 0 {
+					return Reply{}, ErrStep
+				}
+				preview, err = s.previewCardStep(reply, *action.CardPreview, "", false)
 			}
-			preview, err := s.previewCardStep(reply, *action.CardPreview)
 			if err != nil {
 				return Reply{}, err
 			}

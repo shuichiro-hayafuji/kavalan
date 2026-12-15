@@ -121,6 +121,12 @@ import Foundation
     let combinedCardPlan = combinedCardChat.last!.Funding!.first!
     precondition(combinedCardPlan.BudgetPreview == true && combinedCardPlan.Moves?.first?.Fee == 10)
     precondition(combinedCardPlan.Moves?.first?.BudgetID == "home" && combinedCardChat.choose(0) != nil)
+    let freeFollowUp = try await combinedCardChat.ask(
+      "さっきの案でカード払いを600円にして、手数料なし、見込み入金を除いて再計算して")
+    let freeFollowPlan = freeFollowUp.last!.Funding!.first!
+    precondition(freeFollowPlan.ExcludeEstimatedIncome && freeFollowPlan.Moves?.first?.Fee == 0)
+    precondition(freeFollowPlan.Moves?.first?.Amount == 600 && freeFollowPlan.Moves?.first?.Payment == "2032-04-17")
+    precondition(freeFollowUp.choose(0) != nil)
     let reloaded = try await Cash.load()
     precondition(reloaded.Version == final.Version)
     print("budget OK")
