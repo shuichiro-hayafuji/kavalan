@@ -32,6 +32,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	recheckedBasis *dailyBasis
 	unit           *budgetUnit
 	retired        bool
 	recent         *recentReply
@@ -240,6 +241,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	t.holdWait = reply.holdWait
 	t.holdDate = reply.holdDate
 	t.offset = nextOffset
+	t.recheckedBasis = nil
+	if nextOffset != nil {
+		t.recheckedBasis = &nextOffset.basis
+	}
 	t.lastRoom = ""
 	t.allocation = reply.allocation
 	t.stopView = reply.stopView

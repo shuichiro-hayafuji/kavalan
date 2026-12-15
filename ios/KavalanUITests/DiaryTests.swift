@@ -2804,6 +2804,28 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(saved.waitForExistence(timeout: 12))
   }
 
+  @MainActor func testRecheckPeriod() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"].firstMatch
+    waitForAction(field)
+    field.tap()
+    field.typeText("食費は残り37200円、足りなければ交際費で調整")
+    app.buttons["送信"].tap()
+    reach(app.buttons["予算に反映"], in: app)
+    reach(app.buttons["最新の不足額に合わせて減額を見直す"], in: app)
+    let comparison = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "再調整案　減額300円")).firstMatch
+    XCTAssertTrue(comparison.waitForExistence(timeout: 12))
+    XCTAssertTrue(app.buttons["元の減額に戻して試算する"].exists)
+    reach(app.buttons["再試算した案を反映"], in: app)
+    let saved = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "21,400円に反映しました")).firstMatch
+    XCTAssertTrue(saved.waitForExistence(timeout: 12))
+  }
+
   @MainActor func testRecheckOffset() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

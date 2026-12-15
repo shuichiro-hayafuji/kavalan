@@ -11,6 +11,7 @@ import (
 // 直前の版の最終候補だけを短時間参照する。質問文やAIの回答は引き継がない。
 // 日額や配分の指定を残し、古い補填額や期限は比較にだけ使う。
 type dailyBasis struct {
+	period             *budgetUnit
 	budgetID, offsetID string
 	yen                int64
 }
@@ -126,6 +127,13 @@ func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 						old.daily.offsetID = d.Offset.BudgetID
 					}
 				}
+				if old.daily == nil && len(item.Alternatives) == 1 {
+					if t.recheckedBasis != nil {
+						old.daily = t.recheckedBasis
+					} else if u := t.unit; u != nil && u.kind != dailyRate && u.offset != "" {
+						old.daily = &dailyBasis{period: u, budgetID: u.id, offsetID: u.offset}
+					}
+				}
 				prev.proposals[id] = old
 			}
 		}
@@ -143,25 +151,14 @@ func (s Snapshot) recheckDaily(basis *dailyBasis, rows []Difference) (*DailyConv
 	if basis == nil {
 		return nil, nil, nil
 	}
-	proposal, e := s.dailyPreview(DailyPreview{Version: s.Version, BudgetID: basis.budgetID, Yen: &basis.yen, OffsetBudgetID: basis.offsetID})
+	latest, offset, keep, e := s.latestOffset(*basis, rows)
 	if e != nil {
 		return nil, nil, e
 	}
-	daily := proposal.Result.Daily
-	limits := map[string]int64{}
-	for _, b := range s.Budgets {
-		limits[b.ID] = b.Limit
-	}
-	for _, d := range rows {
-		limits[d.ID] = d.After
-	}
-	if daily.Limit != limits[daily.BudgetID] {
-		return nil, nil, ErrChange
-	}
-	if daily.Offset == nil {
+	daily := latest.Result.Daily
+	if offset == nil {
 		return daily, nil, nil
 	}
-	offset := daily.Offset
 	var reduction int64
 	for _, d := range rows {
 		if d.ID == offset.BudgetID {
@@ -174,8 +171,10 @@ func (s Snapshot) recheckDaily(basis *dailyBasis, rows []Difference) (*DailyConv
 	if reduction == offset.Reduction {
 		return daily, nil, nil
 	}
-	review := &offsetReview{basis: *basis, original: rows, latest: offset.Reduction}
-	offset.Reduction = reduction
+	review := &offsetReview{basis: *basis, original: rows, latest: offset.Reduction, keep: keep, previous: reduction, category: offset.Category}
+	if daily != nil {
+		daily.Offset.Reduction = reduction
+	}
 	return daily, review, nil
 }
 
@@ -230,7 +229,10 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	}
 	r.Text += fmt.Sprintf("\n同じ予算案を最新の入出金で再試算しました。登録済みの見込み入金を含め、仮の副業入金やカード振替は含めていません。\n必要な追加手取り　%d円 → %d円\n最初の補填期限　%s → %s\n内容を確認してから反映してください。", before.Total, after.Total, deadline(before), deadline(after))
 	if review != nil {
-		r.Text += fmt.Sprintf("\n%sの減額は元の案の%d円を維持しました。最新の入出金で不足を減らすために有効な減額は%d円です。", daily.Offset.Category, daily.Offset.Reduction, review.latest)
+		if old.daily.period != nil {
+			r.Text += "\n" + review.keep
+		}
+		r.Text += fmt.Sprintf("\n%sの減額は元の案の%d円を維持しました。最新の入出金で不足を減らすために有効な減額は%d円です。", review.category, review.previous, review.latest)
 	}
 	r.Revision = 1
 	r.Proposals = []Proposal{p}
@@ -259,6 +261,6 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	if e != nil {
 		return refreshedProposal{}, e
 	}
-	b.threads[id] = &Thread{allocation: r.allocation, offset: review, version: s.Version, revision: 1, previous: []string{string(data)}, coverages: coverages}
+	b.threads[id] = &Thread{recheckedBasis: old.daily, allocation: r.allocation, offset: review, version: s.Version, revision: 1, previous: []string{string(data)}, coverages: coverages}
 	return refreshedProposal{id, r}, nil
 }
