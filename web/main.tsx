@@ -102,11 +102,13 @@ type Token = {
 };
 function Card({
   proposal,
+  simulation,
   funding,
   apply,
   disabled,
 }: {
   proposal: Proposal;
+  simulation?: boolean;
   funding?: { label: string; ask: () => void; disabled: boolean };
   apply: () => void;
   disabled: boolean;
@@ -193,6 +195,9 @@ function Card({
             {funding.label}
           </button>
         </p>
+      )}
+      {simulation && (
+        <p>反映するのは予算だけです。仮の副業入金とカードの引落は登録されません。</p>
       )}
       <button className="primary" disabled={disabled} onClick={apply}>
         予算に反映
@@ -831,6 +836,9 @@ function App() {
               <Card
                 key={j}
                 proposal={p}
+                simulation={reply.Funding?.some(r =>
+                  r.BudgetPreview && !!(r.TrialNet || r.HeldTrial || r.Moves?.length)
+                )}
                 funding={
                   i === messages.length - 1 && !reply.Funding?.length
                     ? {

@@ -135,6 +135,23 @@ import Foundation
     precondition(freeFollowUp.choose(0) != nil)
     let reloaded = try await Cash.load()
     precondition(reloaded.Version == final.Version)
+    let held = try await freeFollowUp.ask("見込み入金を含めると")
+    let overlap = try await held.ask("2032-04-15に副業手取り81000円")
+    precondition(overlap.last?.Funding?.first?.HeldTrial == 81000)
+    let separate = try await overlap.ask("別の収入として再試算")
+    let combined = separate.last!.Funding!.first!
+    precondition(combined.DistinctTrial == true && combined.TrialNet == 81000 && combined.Moves?.first?.Amount == 600)
+    let budgetOnly = separate.last!.Proposals![0].Result
+    let applied = try await BudgetChat.apply(separate.choose(0)!)
+    let readBack = try await Cash.load()
+    precondition(applied.Version == readBack.Version && applied.Differences == budgetOnly.Differences)
+    precondition(readBack.Planned.Days.map(\.Closing) == budgetOnly.Proposed.Forecast.Days.map(\.Closing))
+    precondition(readBack.Required.Days.map(\.Closing) == reloaded.Required.Days.map(\.Closing))
+    precondition(readBack.EstimatedIncome?.map(\.ID) == reloaded.EstimatedIncome?.map(\.ID))
+    for b in readBack.Budgets! {
+      let old = reloaded.Budgets!.first { $0.ID == b.ID }!
+      precondition(b.Limit == (b.ID == "social" ? 22000 : old.Limit))
+    }
     print("budget OK")
   }
 }

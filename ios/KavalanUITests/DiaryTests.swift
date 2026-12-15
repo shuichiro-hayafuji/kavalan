@@ -555,6 +555,45 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.buttons["予算に反映"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testTrialAdoption() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    func ask(_ question: String) {
+      let field = app.descendants(matching: .any)["question"]
+      waitForAction(field)
+      field.tap()
+      field.typeText(question)
+      let send = app.buttons["送信"]
+      waitForAction(send)
+      send.tap()
+    }
+    func contains(_ phrase: String) -> Bool {
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", phrase)).firstMatch
+        .waitForExistence(timeout: 10)
+    }
+    ask("交際費を22000円にして、日用品のうち500円を4月17日のカード引落に回すと、手数料10円")
+    XCTAssertTrue(contains("5500円から5000円"))
+    ask("2032-04-15に副業手取り81000円")
+    XCTAssertTrue(contains("両案とも加算を保留"))
+    let distinct = app.buttons["別の収入として再試算"]
+    waitForAction(distinct)
+    distinct.tap()
+    XCTAssertTrue(contains("一度受け取ると仮定"))
+    XCTAssertFalse(distinct.exists)
+    XCTAssertTrue(contains("入金日前 5,000円"))
+    XCTAssertTrue(contains("反映するのは予算だけです"))
+    let save = app.buttons["予算に反映"]
+    waitForAction(save)
+    save.tap()
+    XCTAssertTrue(contains("交際費を22,000円に反映しました"))
+    XCTAssertTrue(app.staticTexts["2032-09-14 までの追加手取り　5,500円"].exists)
+    XCTAssertTrue(app.staticTexts["2032-09-14 の残高見込み　9,000円"].exists)
+    XCTAssertFalse(save.exists)
+  }
+
   @MainActor func testProposalDeadlines() throws {
     let app = XCUIApplication()
     app.launch()

@@ -177,6 +177,12 @@ struct ChatScreen: View {
                   Task { await send(label + "だと副業はいくら必要？") }
                 }.buttonStyle(.bordered).disabled(!enabled || !question.isEmpty)
               }
+              if let plan = r.Funding?.first, plan.BudgetPreview == true,
+                plan.TrialNet != nil || plan.HeldTrial != nil || !(plan.Moves ?? []).isEmpty
+              {
+                Text("反映するのは予算だけです。仮の副業入金とカードの引落は登録されません。")
+                  .font(.footnote).foregroundStyle(.secondary)
+              }
               Button("予算に反映") {
                 if let selection = session.choose(i) { Task { await apply(selection) } }
               }.buttonStyle(.borderedProminent).disabled(!enabled)
