@@ -9,6 +9,8 @@ import (
 const increaseNeed = "増額の支払日までに副業はいくら必要？"
 
 type increaseDates struct {
+	trial              *int64
+	held, distinct     bool
 	dates              []string
 	through, available string
 	waiting            bool
@@ -50,19 +52,49 @@ func (s Snapshot) increaseFunding(days *increaseDates, raw string) (Reply, bool,
 	r := Reply{Version: s.Version, LocalPreview: true, increaseLocal: true, increaseDays: days}
 	value := ""
 	normalized := narrowNumbers(raw)
-	if m := availabilityQuestion.FindStringSubmatch(normalized); m != nil && m[1] == "" {
+	retry := false
+	if m := netOnDay.FindStringSubmatch(normalized); m != nil && m[1] == "" {
+		n := cardAmount(m[3])
+		days.trial, days.held, days.distinct = &n, false, false
+		value = m[2]
+	} else if m := netOnly.FindStringSubmatch(normalized); m != nil {
+		n := cardAmount(m[1])
+		days.trial, days.held, days.distinct = &n, false, false
+		retry = true
+	} else if days.trial != nil && (raw == "仮の副業入金を解除" || raw == "副業入金なしで再計算") {
+		days.trial, days.held, days.distinct = nil, false, false
+		retry = true
+	} else if days.held && raw == "別の収入として再試算" {
+		days.distinct = true
+		retry = true
+	} else if m := availabilityQuestion.FindStringSubmatch(normalized); m != nil && m[1] == "" {
 		value = m[3]
 	} else if m := availabilityFollow.FindStringSubmatch(normalized); m != nil && (days.waiting || days.through != "") {
 		value = m[1]
 	}
+	if days.trial != nil && *days.trial <= 0 {
+		days.trial = nil
+		r.Text = "副業の手取りは1円以上で指定してください。"
+		return r, true, nil
+	}
 	if value != "" {
+		days.held, days.distinct = false, false
 		day := s.availableDay(value)
 		if day == "" {
+			days.available = ""
 			days.waiting = true
 			r.Text = fmt.Sprintf("副業の最短入金日を%s〜%sの範囲で、年を含めて指定してください。", s.since(), s.End)
 			return r, true, nil
 		}
 		days.available, days.waiting = day, false
+		retry = true
+	}
+	if retry {
+		if days.trial != nil && days.available == "" {
+			days.waiting = true
+			r.Text = "副業の手取りをいつ受け取る見込みですか？"
+			return r, true, nil
+		}
 		raw = strings.TrimSuffix(increaseNeed, "？")
 		if days.through != "" {
 			raw = increaseDateOption(days.through)
@@ -114,13 +146,29 @@ func (s Snapshot) increaseFunding(days *increaseDates, raw string) (Reply, bool,
 		return Reply{}, true, ErrStale
 	}
 	days.through = through
-	horizon := s.End
+	f := FundingResult{Version: s.Version, Through: through, AvailableFrom: days.available, AvailableUntil: s.End}
+	// 見込み入金を除く前に一度だけ重複を判定する。両案で同じ手取りを仮定する。
+	if days.trial != nil {
+		if days.available == "" {
+			days.waiting = true
+			r.Text = "副業の手取りをいつ受け取る見込みですか？"
+			return r, true, nil
+		}
+		if days.available < s.since() || days.available > s.End {
+			return Reply{}, true, ErrChange
+		}
+		base, e = s.applyTrial(base, FundingRequest{TrialNet: days.trial, AvailableFrom: days.available}, days.distinct, &f)
+		if e != nil {
+			return Reply{}, true, e
+		}
+		days.held = f.HeldTrial != nil
+	}
 	s.End = through
 	current, e := s.scenario(base, nil, nil)
 	if e != nil {
 		return Reply{}, true, e
 	}
-	f := FundingResult{Version: s.Version, Through: through, AvailableFrom: days.available, AvailableUntil: horizon, CurrentUndated: len(current.Undated), ProposedUndated: len(current.Undated)}
+	f.CurrentUndated, f.ProposedUndated = len(current.Undated), len(current.Undated)
 	f.UnknownFacts, f.Unknown = s.unknownCounts()
 	f.Current = summarizeFunding(current.Forecast, days.available)
 	f.Proposed = f.Current
@@ -136,6 +184,14 @@ func (s Snapshot) increaseFunding(days *increaseDates, raw string) (Reply, bool,
 	}
 	r.Funding = []FundingResult{f}
 	r.Text = fmt.Sprintf("%sの引落までに家計全体で必要な追加手取りは%d円です。", through, f.Current.Total)
+	if f.TrialNet != nil {
+		r.Text = fmt.Sprintf("%sに副業の手取り%d円を一度受け取ると、%sの引落までに残る不足は%d円です。", days.available, *f.TrialNet, through, f.Current.Total)
+		if f.ExcludedCount > 0 {
+			r.Text += "見込み入金を除く場合にも、この仮入金は残します。"
+		}
+	} else if f.HeldTrial != nil {
+		r.Text = fmt.Sprintf("%sに同額の入金があるため、副業の手取り%d円は加算を保留しました。", days.available, *f.HeldTrial) + r.Text
+	}
 	if len(f.Current.Deadlines) > 0 {
 		first := f.Current.Deadlines[0]
 		r.Text += fmt.Sprintf("最初の期限は%sで、%d円必要です。", first.Date, first.Additional)

@@ -20,6 +20,9 @@ func (r *Reply) trialIncomeChoice(s Snapshot) {
 }
 
 func (s Snapshot) trialIncome(f FundingResult, source string) *TrialIncome {
+	if f.Through != "" && f.AvailableFrom > f.Through {
+		return nil
+	}
 	if f.Version != s.Version || f.TrialNet == nil || f.HeldTrial != nil || f.AvailableFrom < s.since() || f.AvailableFrom > s.End {
 		return nil
 	}

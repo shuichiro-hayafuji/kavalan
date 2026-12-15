@@ -174,11 +174,11 @@ export function FundingCard({
   const a = data.Current,
     b = data.Proposed;
   const shifted = data.BudgetPreview && !!data.Moves?.length;
-  const original = shifted ? "振替前" : "現行";
-  const changed = shifted ? "振替後" : data.BudgetPreview ? "変更案" : "変更後";
+  const original = shifted ? "振替前" : data.Through && data.ExcludeEstimatedIncome ? "見込み含む" : data.Through && data.TrialNet ? "仮入金あり" : "現行";
+  const changed = data.Through ? "見込み除外" : shifted ? "振替後" : data.BudgetPreview ? "変更案" : "変更後";
   const compare =
     data.BudgetPreview ||
-    !!data.TrialNet ||
+    (!!data.TrialNet && !data.Through) ||
     data.SeparatePendingCards ||
     data.ExcludeEstimatedIncome ||
     !!data.Moves?.length ||
@@ -204,7 +204,7 @@ export function FundingCard({
           </section>
         )}
         {data.FirstIncrease && (
-          <p><strong>{increaseSummary(data.FirstIncrease, shifted ? "カード振替前" : "現行")}</strong></p>
+          <p><strong>{increaseSummary(data.FirstIncrease, shifted ? "カード振替前" : data.Through ? "見込み入金を含む場合" : original)}</strong></p>
         )}
         {sendTrial && a.Periods.length > 0 && (
           <div className="availability">
@@ -229,21 +229,19 @@ export function FundingCard({
             >
               この日で比較
             </button>
-            {!data.Through && <>
             <label>
               仮の副業手取り（円・1回分）
               <input inputMode="numeric" value={net} maxLength={9}
                 onChange={e => setNet(e.target.value)} />
             </label>
             <button disabled={!/^[1-9][0-9]{0,8}$/.test(net) || !availableDay ||
-                availableDay < a.Periods[0].Start || availableDay > a.Periods[a.Periods.length - 1].End}
+                availableDay < a.Periods[0].Start || availableDay > (data.AvailableUntil ?? a.Periods[a.Periods.length - 1].End)}
               onClick={() => sendTrial(availableDay + "に副業手取り" + net + "円")}>
               この日に入金して比較
             </button>
             {(data.TrialNet || data.HeldTrial) && (
               <button onClick={() => sendTrial("仮の副業入金を解除")}>仮の副業入金を解除</button>
             )}
-            </>}
             <small>
               当日の支払いに間に合うと仮定します。入金は登録しません。
             </small>
@@ -255,10 +253,10 @@ export function FundingCard({
               {calendarDate(data.AvailableFrom)}の{yen(data.HeldTrial)}
               は同日同額の入金と重なる可能性があり、加算していません。
             </p>
-            {data.BudgetPreview && sendTrial && (
+            {(data.BudgetPreview || data.Through) && sendTrial && (
               <button onClick={() => sendTrial("別の収入として再試算")}>別の収入として再試算</button>
             )}
-            {!data.BudgetPreview && allowCheck && (
+            {!data.BudgetPreview && !data.Through && allowCheck && (
               <button disabled={checking} onClick={confirmDistinct}>
                 別の収入として再試算
               </button>

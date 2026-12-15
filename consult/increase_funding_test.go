@@ -121,3 +121,53 @@ func TestIncreaseAvailability(t *testing.T) {
 		t.Fatal("元の選択または家計を変更")
 	}
 }
+
+func TestIncreaseTrial(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Facts: []Fact{
+		{"fee1", "会費", "2032-03-16", yen(-5), "confirmed"},
+		{"income", "入金", "2032-03-17", yen(10), "estimated"},
+		{"fee2", "会費", "2032-03-20", yen(-30), "confirmed"},
+		{"future", "後日", "2032-04-01", yen(-900), "confirmed"},
+	}}
+	before := clone(s)
+	var th Thread
+	th.increaseDays = &increaseDates{dates: []string{"2032-03-20"}}
+	for i, tc := range []struct {
+		q                         string
+		current, without, early   int64
+		held, distinct, candidate bool
+	}{
+		{"副業手取り10円", -1, 0, 0, false, false, false},
+		{"3月17日", 25, 35, 5, true, false, false},
+		{"別の収入として再試算", 15, 25, 5, false, true, true},
+		{"3月20日なら？", 15, 25, 5, false, false, true},
+		{"3月17日に副業手取り10円", 25, 35, 5, true, false, false},
+		{"副業手取り３０円", 5, 5, 5, false, false, true},
+		{"3月21日", 25, 35, 25, false, false, false},
+		{"仮の副業入金を解除", 25, 35, 25, false, false, false},
+		{"副業手取り0円", -1, 0, 0, false, false, false},
+		{"4月31日に副業手取り30円", -1, 0, 0, false, false, false},
+		{"2032-03-15", 0, 5, 0, false, false, true},
+	} {
+		r, e := th.Discuss(t.Context(), s, uint64(i), tc.q, nil)
+		if e != nil || !r.LocalPreview || len(r.Proposals) > 0 {
+			t.Fatal(i, e, r.Text)
+		}
+		if tc.current < 0 {
+			if len(r.Funding) != 0 || r.TrialIncome != nil {
+				t.Fatal(i, r.Text)
+			}
+			continue
+		}
+		if len(r.Funding) != 1 {
+			t.Fatal(i, r.Text)
+		}
+		f := r.Funding[0]
+		if f.Through != "2032-03-20" || f.Current.Total != tc.current || f.Proposed.Total != tc.without || f.Current.BeforeAvailable != tc.early || (f.HeldTrial != nil) != tc.held || f.DistinctTrial != tc.distinct || (r.TrialIncome != nil) != tc.candidate || f.ExcludedCount != 1 || tc.held && f.TrialNet != nil {
+			t.Fatalf("%d %+v %v", i, f, r.TrialIncome)
+		}
+	}
+	if !reflect.DeepEqual(before, s) {
+		t.Fatal("仮入金で家計を更新")
+	}
+}

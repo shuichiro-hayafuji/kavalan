@@ -298,7 +298,7 @@ struct ChatScreen: View {
         let result = distinct[key] ?? plans[i]
         let shifted = result.BudgetPreview == true && !(result.Moves ?? []).isEmpty
         let after = shifted ? "変更案・カード振替後" : "変更案"
-        if result.BudgetPreview != true && current && cash?.Version == result.Version {
+        if result.BudgetPreview != true && result.Through == nil && current && cash?.Version == result.Version {
           TrialCheck(plan: result) { distinct[key] = $0 }.disabled(!enabled)
           if let draft = result.TrialIncome, result.DistinctTrial == true, plans.count == 1 {
             Button("副業の入金候補を確認") { trialIncome = draft }
@@ -314,9 +314,16 @@ struct ChatScreen: View {
             Task { await send(message) }
           }.disabled(!enabled || !question.isEmpty)
         }
-        if !result.AvailableFrom.isEmpty && result.TrialNet == nil && result.HeldTrial == nil {
+        let trial = result.Through != nil && result.TrialNet != nil
+        let original = shifted ? "変更案・カード振替前" : (trial ? "副業の仮入金を含む予算" : "現行予算")
+        if let through = result.Through {
+          Text(through + " の引落までの資金繰り").bold()
+          if let summary = result.trialSummary { Text(summary) }
+          if let held = result.HeldTrial { Text("同日同額の入金があるため" + yen(held) + "は保留中です。") }
+        }
+        if !result.AvailableFrom.isEmpty && (result.Through != nil || (result.TrialNet == nil && result.HeldTrial == nil)) {
           GroupBox("最短入金日　" + result.AvailableFrom) {
-            split(result.Current, shifted ? "変更案・カード振替前" : "現行予算")
+            split(result.Current, original)
             if result.BudgetPreview == true || result.ExcludeEstimatedIncome {
               split(result.Proposed, result.BudgetPreview == true ? after : "見込み入金を除外")
             }
@@ -324,17 +331,16 @@ struct ChatScreen: View {
         }
         if let relief = result.reliefSummary { Text(relief) }
         if let change = result.FirstIncrease {
-          Text(change.summary(shifted ? "カード振替前" : "現行")).bold()
+          Text(change.summary(shifted ? "カード振替前" : (trial ? "見込み入金を含む場合" : "現行"))).bold()
         }
-        if let through = result.Through { Text(through + " の引落までの資金繰り").bold() }
         FundingExclusions(result: result)
-        funding(result.Current, shifted ? "変更案・カード振替前" : "現在の予算")
-        if result.BudgetPreview == true || result.TrialNet != nil || result.cardSummary != nil
+        funding(result.Current, trial ? original : (shifted ? "変更案・カード振替前" : "現在の予算"))
+        if result.BudgetPreview == true || (result.TrialNet != nil && !trial) || result.cardSummary != nil
           || result.ExcludeEstimatedIncome
           || !(result.Delays ?? []).isEmpty
           || !(result.Moves ?? []).isEmpty
         {
-          if let summary = result.trialSummary {
+          if !trial, let summary = result.trialSummary {
             Text(summary)
             Text(result.remainingSummary)
           }
@@ -351,7 +357,7 @@ struct ChatScreen: View {
             if let category = result.MoveCategories?[m.BudgetID] { Text(category).bold() }
             Text(m.Payment + " 引落　" + yen(m.Amount) + " ＋ 手数料" + yen(m.Fee))
           }
-          funding(result.Proposed, result.BudgetPreview == true ? after : "変更後")
+          funding(result.Proposed, result.Through != nil ? "見込み入金を除外" : (result.BudgetPreview == true ? after : "変更後"))
         }
       }
     }
@@ -959,18 +965,16 @@ private struct FundingDatePicker: View {
           in: start...end, displayedComponents: .date)
         Button("この日で比較") { apply("副業の最短入金日は" + day) }.buttonStyle(.bordered).disabled(
           day == result.AvailableFrom)
-        if result.Through == nil {
-          TextField("仮の副業手取り（円・1回分）", text: $net).keyboardType(.numberPad).textFieldStyle(
-            .roundedBorder)
-          Button("この日に入金して比較") { apply(day + "に副業手取り" + net + "円") }
-            .buttonStyle(.bordered).disabled(
-              net.range(of: "^[1-9][0-9]{0,8}$", options: .regularExpression) == nil)
-          if result.HeldTrial != nil {
-            Button("別の収入として再試算") { apply("別の収入として再試算") }.buttonStyle(.bordered)
-          }
-          if result.TrialNet != nil || result.HeldTrial != nil {
-            Button("仮の副業入金を解除") { apply("仮の副業入金を解除") }.buttonStyle(.bordered)
-          }
+        TextField("仮の副業手取り（円・1回分）", text: $net).keyboardType(.numberPad).textFieldStyle(
+          .roundedBorder)
+        Button("この日に入金して比較") { apply(day + "に副業手取り" + net + "円") }
+          .buttonStyle(.bordered).disabled(
+            net.range(of: "^[1-9][0-9]{0,8}$", options: .regularExpression) == nil)
+        if result.HeldTrial != nil {
+          Button("別の収入として再試算") { apply("別の収入として再試算") }.buttonStyle(.bordered)
+        }
+        if result.TrialNet != nil || result.HeldTrial != nil {
+          Button("仮の副業入金を解除") { apply("仮の副業入金を解除") }.buttonStyle(.bordered)
         }
         Text("当日の支払いに間に合うと仮定します。入金は登録しません。").font(.caption)
       }

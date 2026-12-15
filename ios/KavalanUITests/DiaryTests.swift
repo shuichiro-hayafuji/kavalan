@@ -1056,7 +1056,13 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-05-12 の引落までの資金繰り"].waitForExistence(timeout: 10))
     reach(app.buttons["この日で比較"].firstMatch, in: app)
     XCTAssertTrue(app.staticTexts["最短入金日　2032-03-15"].waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["この日に入金して比較"].exists)
+    let field = app.descendants(matching: .any)["question"]
+    waitForAction(field)
+    field.tap()
+    field.typeText("副業手取り1234円")
+    app.buttons["送信"].tap()
+    XCTAssertTrue(app.staticTexts["2032-03-15 に副業手取り 1,234円を仮定（未登録）"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.buttons["仮の副業入金を解除"].firstMatch.exists)
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 
