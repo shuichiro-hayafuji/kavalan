@@ -241,7 +241,9 @@ function Card({
       <h2>{allocationLabel ?? "予算案の比較"}</h2>
       {simulation && <p>ここからは入出金を登録どおりに戻し、予算だけを変更した場合です。</p>}
       {diffs.map(d => d.Hold && <p key={d.ID}>
-        {d.Hold.Mode ? <>
+        {d.Delta !== 0 ? <>
+          {d.Category}の総額 {yen(d.Before)} → {yen(d.After)}。使用済み {yen(d.After - d.Hold.Remaining)}、残額 {yen(d.Hold.Remaining)}。購入・引落の記録は変わりません。
+        </> : d.Hold.Mode ? <>
           {d.Category}の残り{yen(d.Hold.Remaining)}の配分を変更します。
           予算額{yen(d.Before)}と購入・引落の記録は変わりません。
         </> : <>{calendarDate(d.Hold.Date)} に{d.Category}の残り{yen(d.Hold.Remaining)}を確保します。
@@ -572,6 +574,7 @@ function App() {
           text:
             result.Differences.map(
               (d) =>
+                d.Hold && d.Delta !== 0 ? calendarDate(d.Start) + " からの" + d.Category + "を総額" + yen(d.After) + "に変更しました。残額は" + yen(d.Hold.Remaining) + "です（" + allocation(d.Hold) + "）。" :
                 d.Hold?.Mode ? calendarDate(d.Start) + " からの" + d.Category + "の残り" + yen(d.Hold.Remaining) + "の配分を変更しました。変更後は" + allocation(d.Hold) + "です。" :
                 d.Hold ? calendarDate(d.Hold.Date) + " に" + d.Category + "の残り" + yen(d.Hold.Remaining) + "を確保しました。" :
                 calendarDate(d.Start) +

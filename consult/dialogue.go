@@ -63,6 +63,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	holdWait    []Difference
 	holdLocal   bool
 	holdDate    *HoldPreview
 	DelayIncome *TrialIncome `json:",omitempty"`

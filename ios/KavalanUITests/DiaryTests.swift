@@ -2475,6 +2475,27 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(saved.waitForExistence(timeout: 10))
   }
 
+  @MainActor func testHoldAmount() throws {
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["確保済みの予算を変更"], in: app)
+    reach(app.buttons["2032-03-15からの確保済みの交通費を変更"], in: app)
+    reach(app.buttons["2032-03-15からの確保済みの交通費を日割り"], in: app)
+    XCTAssertTrue(app.staticTexts["交通費　確保済み → 日割り"].waitForExistence(timeout: 10))
+    let field = app.descendants(matching: .any)["question"]
+    field.tap()
+    field.typeText("5000")
+    reach(app.buttons["送信"], in: app)
+    reach(app.buttons["残額5000円"], in: app)
+    XCTAssertTrue(app.staticTexts["総額 5,300円 → 5,400円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["使用済み 400円　残額 5,000円"].exists)
+    reach(app.buttons["予算に反映"], in: app)
+    let saved = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "交通費を総額5,400円に変更しました")).firstMatch
+    XCTAssertTrue(saved.waitForExistence(timeout: 10))
+  }
+
   @MainActor func testRedistribute() throws {
     let app = XCUIApplication()
     app.launch()

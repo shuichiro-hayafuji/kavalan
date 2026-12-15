@@ -42,7 +42,7 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		return b
 	}
 	s := sample()
-	if name == "testRedistribute" {
+	if name == "testRedistribute" || name == "testHoldAmount" {
 		s.Budgets = append(s.Budgets, consult.Budget{ID: "travel", Category: "交通費", Start: s.Start, End: "2032-04-14", Mode: "hold", Limit: 5300, Spent: 400})
 	}
 	if name == "testExistingHold" {

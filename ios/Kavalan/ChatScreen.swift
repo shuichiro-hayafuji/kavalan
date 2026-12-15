@@ -458,6 +458,10 @@ struct ChatScreen: View {
       session = BudgetChat()
       let changes = result.Differences.map {
         if let hold = $0.Hold {
+          if $0.Delta != 0 {
+            let summary = $0.Start + " からの" + $0.Category + "を総額" + yen($0.After) + "に変更しました。"
+            return summary + "残額は" + yen(hold.Remaining) + "です（" + (hold.allocation ?? "残額を確保") + "）。"
+          }
           if let allocation = hold.allocation {
             return $0.Start + " からの" + $0.Category + "の残り" + yen(hold.Remaining) + "の配分を変更しました。変更後は" + allocation + "です。"
           }
@@ -520,7 +524,12 @@ private struct BudgetCard<Actions: View>: View {
         } else {
           ForEach(diff.Differences, id: \.ID) { d in
             Text(d.Start + " 〜 " + d.End).font(.caption)
-            if let hold = d.Hold, let allocation = hold.allocation {
+            if let hold = d.Hold, d.Delta != 0 {
+              Text(d.Category + "　" + hold.previous + " → " + (hold.allocation ?? "残額を確保")).font(.headline)
+              Text("総額 " + yen(d.Before) + " → " + yen(d.After))
+              Text("使用済み " + yen(d.After - hold.Remaining) + "　残額 " + yen(hold.Remaining))
+              Text("購入・引落の記録は変わりません。").font(.caption)
+            } else if let hold = d.Hold, let allocation = hold.allocation {
               Text(d.Category + "　" + hold.previous + " → " + allocation).font(.headline)
               Text("配分する残額　" + yen(hold.Remaining))
               Text("予算額 " + yen(d.Before) + " と購入・引落の記録は変わりません。").font(.caption)
