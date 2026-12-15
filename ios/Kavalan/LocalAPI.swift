@@ -143,6 +143,7 @@ extension API {
     case 401: throw Issue("接続状態を確認してください。")
     case 404: throw Issue("相談や候補の期限が切れています。最新の記録を確認してください。")
     case 429: throw Issue("利用上限に達しました。時間をおいてお試しください。")
+    case 504 where path == "consult/chat": throw Issue("回答が制限時間に間に合いませんでした。")
     case 409: throw Issue("記録が更新されました。最新の内容を確認してください。", conflict: true)
     case 422:
       if path == "facts/statement" || path == "facts/csv" || path == "facts/monthly"

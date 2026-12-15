@@ -427,6 +427,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const plan = usePlan(busy);
   const [error, setError] = useState("");
+  const [recoverQuestion, setRecoverQuestion] = useState(false);
   const [retry, setRetry] = useState<Token | null>(null);
   const [thread, setThread] = useState({ ThreadID: "", Revision: 0 });
   const bottom = useRef<HTMLDivElement>(null);
@@ -499,24 +500,30 @@ function App() {
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
   }, [messages, busy, error]);
-  function reset() {
+  function reset(keepQuestion = false) {
     setVersion("");
     setThread({ ThreadID: "", Revision: 0 });
     setMessages([]);
-    setInput("");
+    if (!keepQuestion) setInput("");
+    setRecoverQuestion(keepQuestion);
     setError("");
     setRetry(null);
-    refresh().catch(() => setError("予算を取得できませんでした。"));
+    setBusy(true);
+    refresh().then(() => setRecoverQuestion(false))
+      .catch(() => setError("予算を取得できませんでした。"))
+      .finally(() => setBusy(false));
   }
   async function send(q: string) {
     if (!plan.ready || busy || !q.trim() || retry || error) return;
     setBusy(true);
     setInput("");
     setMessages((m) => [...m, { text: q, user: true }]);
+    let attempted = false;
     try {
       const id =
         thread.ThreadID ||
         (await post<{ ThreadID: string }>("threads", {})).ThreadID;
+      attempted = true;
       const reply = await post<Reply>(
         "consult/chat",
         {
@@ -535,20 +542,19 @@ function App() {
         },
       ]);
     } catch (e) {
-      if (
-        plan.enabled &&
-        e instanceof Error &&
-        ["401", "429", "409"].includes(e.message)
-      ) {
-        await plan.refresh();
-        setInput(q);
-        setError(
-          e.message === "429"
-            ? "ChatGPTの利用上限に達しました。時間をおいて新しい相談を始めてください。"
-            : "接続状態または予算が変わりました。新しい相談を始めてください。",
-        );
-      } else
-        setError("回答を取得できませんでした。新しい相談を始めてください。");
+      setInput(q);
+      setRecoverQuestion(true);
+      const status = e instanceof Error ? e.message : "";
+      const reason = status === "429" ? "利用上限に達しました。時間をおいてお試しください。"
+        : status === "401" ? "接続状態を確認してください。"
+        : status === "409" ? "家計または相談が更新されました。"
+        : status === "504" ? "回答が制限時間に間に合いませんでした。"
+        : "回答を取得できませんでした。";
+      const delivery = attempted && plan.enabled
+        ? "外部AIが質問を受け取ったか確認できません。"
+        : "この質問は外部AIに送信していません。";
+      setError(reason + delivery + "今回の質問で家計は変更されていません。自動で再送しません。");
+      if (plan.enabled && ["401", "429", "409"].includes(status)) await plan.refresh();
     } finally {
       setBusy(false);
     }
@@ -708,7 +714,7 @@ function App() {
           <small>KAVALAN　/　DEMO</small>
           <h1>予算を相談</h1>
         </div>
-        <button disabled={busy} onClick={reset}>
+        <button disabled={busy || !!retry} onClick={() => reset()}>
           ＋ 新しい相談
         </button>
       </header>
@@ -1197,11 +1203,12 @@ function App() {
         {error && (
           <div role="alert">
             {error}
+            {recoverQuestion && <p>新しい相談には質問だけを引き継ぎます。前の会話に依存する条件は送信前に補ってください。</p>}
             <button
-              onClick={() => (retry ? adopt(retry) : reset())}
+              onClick={() => (retry ? adopt(retry) : reset(recoverQuestion))}
               disabled={busy}
             >
-              {retry ? "結果を確認" : "再読み込み"}
+              {retry ? "結果を確認" : recoverQuestion ? "質問を残して相談し直す" : "再読み込み"}
             </button>
           </div>
         )}
@@ -1215,7 +1222,7 @@ function App() {
           }}
         >
           <input
-            disabled={!plan.ready}
+            disabled={!plan.ready || busy || recoverQuestion}
             aria-label="予算を相談"
             maxLength={500}
             placeholder="費目と金額を入力"

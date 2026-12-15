@@ -238,6 +238,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ctx.Err()
 		}
 		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return Reply{}, context.DeadlineExceeded
+			}
 			if errors.Is(err, ErrUnauthorized) {
 				return Reply{}, ErrUnauthorized
 			}

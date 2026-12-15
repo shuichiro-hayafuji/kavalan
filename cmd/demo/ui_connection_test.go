@@ -17,6 +17,31 @@ import (
 func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	var expected, answer string
 	switch name {
+	case "testQuestionRecovery":
+		h := localHandler(book, nil)
+		var calls, threads atomic.Int64
+		before := book.Snapshot().Version
+		t.Cleanup(func() {
+			if calls.Load() != 2 || threads.Load() != 2 || book.Snapshot().Version != before {
+				t.Errorf("相談%d件、質問%d件。家計の版と手動再送を確認してください", threads.Load(), calls.Load())
+			}
+		})
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/threads" {
+				threads.Add(1)
+			}
+			if r.URL.Path == "/v1/consult/chat" && calls.Add(1) == 1 {
+				// 回答ができた後、端末に届く前に通信が切れた場合を再現する。
+				recorder := httptest.NewRecorder()
+				h.ServeHTTP(recorder, r)
+				if recorder.Code != 200 {
+					t.Error("相談の初回応答を作れませんでした")
+				}
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			h.ServeHTTP(w, r)
+		})
 	case "testRecheckAllocation", "testRecheck", "testRecheckDaily", "testRecheckOffset":
 		h := localHandler(book, nil)
 		var changed atomic.Bool

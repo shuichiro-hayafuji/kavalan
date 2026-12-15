@@ -14,6 +14,7 @@ struct ChatScreen: View {
   @State private var question = ""
   @State private var busy = false
   @State private var error = ""
+  @State private var recoverQuestion = false
   @State private var pending: BudgetChat.Selection?
   @State private var cash: Cash?
   @State private var flow = false
@@ -78,7 +79,10 @@ struct ChatScreen: View {
                 if let pending {
                   Button("反映結果を確認") { Task { await apply(pending) } }.disabled(busy)
                 } else {
-                  Button("最新の予算で相談し直す") { Task { await start() } }.disabled(busy)
+                  if recoverQuestion {
+                    Text("新しい相談には質問だけを引き継ぎます。前の会話に依存する条件は送信前に補ってください。")
+                  }
+                  Button(recoverQuestion ? "質問を残して相談し直す" : "最新の予算で相談し直す") { Task { await start() } }.disabled(busy)
                 }
               }
               Color.clear.frame(height: 1).id("end")
@@ -111,6 +115,7 @@ struct ChatScreen: View {
           ToolbarItem(placement: .primaryAction) {
             Button("新しい相談") {
               question = ""
+              recoverQuestion = false
               Task { await start() }
             }.disabled(busy || pending != nil)
           }
@@ -428,6 +433,7 @@ struct ChatScreen: View {
       if !usesPlan || !errorBeforeRestart.isEmpty { grant = nil }
       cash = try await Cash.load()
       ready = !usesPlan || grant != nil
+      recoverQuestion = false
     } catch { self.error = error.localizedDescription }
   }
   private func send(_ text: String) async {
@@ -446,7 +452,11 @@ struct ChatScreen: View {
       lines.append(Line(text: answer.Text, reply: answer))
     } catch {
       question = text
-      self.error = error.localizedDescription
+      recoverQuestion = true
+      let delivery = usesPlan
+        ? "外部AIが質問を受け取ったか確認できません。" : "この質問は外部AIに送信していません。"
+      let reason = (error as? API.Issue)?.errorDescription ?? "回答を取得できませんでした。"
+      self.error = reason + delivery + "今回の質問で家計は変更されていません。自動で再送しません。"
     }
   }
   private func apply(_ selection: BudgetChat.Selection) async {

@@ -2441,6 +2441,26 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(field.waitForNonExistence(timeout: 8))
   }
 
+  @MainActor func testQuestionRecovery() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let q = "食費は維持して、交際費を14800円に"
+    reach(app.buttons[q], in: app)
+    let restart = app.buttons["質問を残して相談し直す"]
+    XCTAssertTrue(restart.waitForExistence(timeout: 12))
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    XCTAssertFalse(app.buttons["送信"].isEnabled)
+    reach(restart, in: app)
+    let send = app.buttons["送信"]
+    waitForAction(send)
+    XCTAssertEqual(app.descendants(matching: .any)["question"].value as? String, q)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    send.tap()
+    XCTAssertTrue(app.buttons["予算に反映"].firstMatch.waitForExistence(timeout: 12))
+  }
+
   @MainActor func testConnectedBudget() throws {
     let app = XCUIApplication()
     pair(app, input: false)
