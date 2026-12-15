@@ -1107,7 +1107,7 @@ function App() {
                 ))}
                 sendTrial={
                   i === messages.length - 1 &&
-                  r.BudgetPreview &&
+                  (r.BudgetPreview || r.Through) &&
                   !busy &&
                   !retry &&
                   plan.ready &&

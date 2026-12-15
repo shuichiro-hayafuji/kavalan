@@ -305,7 +305,7 @@ struct ChatScreen: View {
               .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || draft.Version != cash?.Version)
           }
         }
-        if result.BudgetPreview == true && current {
+        if (result.BudgetPreview == true || result.Through != nil) && current {
           if !(result.Delays ?? []).isEmpty {
             Button("入金の仮定を解除") { Task { await send("入金の仮定を解除") } }
               .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty)
@@ -949,7 +949,7 @@ private struct FundingDatePicker: View {
   @State private var net = ""
   var body: some View {
     if let start = TransferDraft.date(result.Current.Periods.first?.Start ?? ""),
-      let end = TransferDraft.date(result.Current.Periods.last?.End ?? ""), start <= end
+      let end = TransferDraft.date(result.AvailableUntil ?? result.Current.Periods.last?.End ?? ""), start <= end
     {
       let fallback = TransferDraft.date(result.AvailableFrom) ?? start
       let day = stamp(chosen ?? fallback)
@@ -959,16 +959,18 @@ private struct FundingDatePicker: View {
           in: start...end, displayedComponents: .date)
         Button("この日で比較") { apply("副業の最短入金日は" + day) }.buttonStyle(.bordered).disabled(
           day == result.AvailableFrom)
-        TextField("仮の副業手取り（円・1回分）", text: $net).keyboardType(.numberPad).textFieldStyle(
-          .roundedBorder)
-        Button("この日に入金して比較") { apply(day + "に副業手取り" + net + "円") }
-          .buttonStyle(.bordered).disabled(
-            net.range(of: "^[1-9][0-9]{0,8}$", options: .regularExpression) == nil)
-        if result.HeldTrial != nil {
-          Button("別の収入として再試算") { apply("別の収入として再試算") }.buttonStyle(.bordered)
-        }
-        if result.TrialNet != nil || result.HeldTrial != nil {
-          Button("仮の副業入金を解除") { apply("仮の副業入金を解除") }.buttonStyle(.bordered)
+        if result.Through == nil {
+          TextField("仮の副業手取り（円・1回分）", text: $net).keyboardType(.numberPad).textFieldStyle(
+            .roundedBorder)
+          Button("この日に入金して比較") { apply(day + "に副業手取り" + net + "円") }
+            .buttonStyle(.bordered).disabled(
+              net.range(of: "^[1-9][0-9]{0,8}$", options: .regularExpression) == nil)
+          if result.HeldTrial != nil {
+            Button("別の収入として再試算") { apply("別の収入として再試算") }.buttonStyle(.bordered)
+          }
+          if result.TrialNet != nil || result.HeldTrial != nil {
+            Button("仮の副業入金を解除") { apply("仮の副業入金を解除") }.buttonStyle(.bordered)
+          }
         }
         Text("当日の支払いに間に合うと仮定します。入金は登録しません。").font(.caption)
       }

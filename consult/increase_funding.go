@@ -9,8 +9,10 @@ import (
 const increaseNeed = "増額の支払日までに副業はいくら必要？"
 
 type increaseDates struct {
-	dates   []string
-	pending bool
+	dates              []string
+	through, available string
+	waiting            bool
+	pending            bool
 }
 
 func (r *Reply) offerIncreaseFunding(report *IncreaseReport) {
@@ -42,7 +44,30 @@ func (s Snapshot) increaseFunding(days *increaseDates, raw string) (Reply, bool,
 	if days == nil {
 		return Reply{}, false, nil
 	}
+	// 相談履歴が共有する直前の選択は変更しない。
+	state := *days
+	days = &state
 	r := Reply{Version: s.Version, LocalPreview: true, increaseLocal: true, increaseDays: days}
+	value := ""
+	normalized := narrowNumbers(raw)
+	if m := availabilityQuestion.FindStringSubmatch(normalized); m != nil && m[1] == "" {
+		value = m[3]
+	} else if m := availabilityFollow.FindStringSubmatch(normalized); m != nil && (days.waiting || days.through != "") {
+		value = m[1]
+	}
+	if value != "" {
+		day := s.availableDay(value)
+		if day == "" {
+			days.waiting = true
+			r.Text = fmt.Sprintf("副業の最短入金日を%s〜%sの範囲で、年を含めて指定してください。", s.since(), s.End)
+			return r, true, nil
+		}
+		days.available, days.waiting = day, false
+		raw = strings.TrimSuffix(increaseNeed, "？")
+		if days.through != "" {
+			raw = increaseDateOption(days.through)
+		}
+	}
 	through := ""
 	switch raw {
 	case strings.TrimSuffix(increaseNeed, "？"), "その日までに副業はいくら必要", "支払日までにいくら必要", "その日までにいくら必要", "その支払日までの必要手取り", "支払日までの必要手取り":
@@ -88,14 +113,16 @@ func (s Snapshot) increaseFunding(days *increaseDates, raw string) (Reply, bool,
 	if through < s.since() || through > s.End {
 		return Reply{}, true, ErrStale
 	}
+	days.through = through
+	horizon := s.End
 	s.End = through
 	current, e := s.scenario(base, nil, nil)
 	if e != nil {
 		return Reply{}, true, e
 	}
-	f := FundingResult{Version: s.Version, Through: through, CurrentUndated: len(current.Undated), ProposedUndated: len(current.Undated)}
+	f := FundingResult{Version: s.Version, Through: through, AvailableFrom: days.available, AvailableUntil: horizon, CurrentUndated: len(current.Undated), ProposedUndated: len(current.Undated)}
 	f.UnknownFacts, f.Unknown = s.unknownCounts()
-	f.Current = summarizeFunding(current.Forecast, "")
+	f.Current = summarizeFunding(current.Forecast, days.available)
 	f.Proposed = f.Current
 	f.ExcludedCount = omitEstimatedIncome(base, s.estimatedIncome(s.since(), through, ""))
 	if f.ExcludedCount > 0 {
@@ -104,7 +131,7 @@ func (s Snapshot) increaseFunding(days *increaseDates, raw string) (Reply, bool,
 			return Reply{}, true, e
 		}
 		f.ExcludeEstimatedIncome = true
-		f.Proposed = summarizeFunding(without.Forecast, "")
+		f.Proposed = summarizeFunding(without.Forecast, days.available)
 		f.FirstIncrease = firstFundingIncrease(f.Current, f.Proposed)
 	}
 	r.Funding = []FundingResult{f}
@@ -116,7 +143,16 @@ func (s Snapshot) increaseFunding(days *increaseDates, raw string) (Reply, bool,
 	if f.ExcludedCount > 0 {
 		r.Text += fmt.Sprintf("見込み入金を除くと累計%d円です。", f.Proposed.Total)
 	}
-	if len(f.Current.DebitRisks) > 0 {
+	if days.available != "" {
+		r.Text += availabilitySummary(f.Current, days.available)
+		if f.ExcludedCount > 0 {
+			r.Text += fmt.Sprintf("見込み入金を除く場合、前日までに別途%d円、当日以降に追加で%d円が必要です。", f.Proposed.BeforeAvailable, f.Proposed.Total-f.Proposed.BeforeAvailable)
+		}
+		if days.available > through {
+			r.Text += "副業の入金はこの引落には間に合いません。"
+		}
+	}
+	if len(f.Current.DebitRisks) > 0 || len(f.Proposed.DebitRisks) > 0 {
 		r.Text += "同じ日の出金が入金より早い場合は、前日までに必要な残高も確認してください。"
 	}
 	if days.pending {

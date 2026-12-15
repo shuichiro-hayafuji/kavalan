@@ -46,6 +46,7 @@ const scopeKey = (charge: Risk["Charges"][number]) =>
 
 export type Funding = UnknownBreakdown & {
   Through?: string;
+  AvailableUntil?: string;
   DelayIncome?: TrialIncome;
   TrialIncome?: TrialIncome;
   CardRelief?: { Start: string; Ends: string; Initial: number; Peak: number; PeakDate: string }[];
@@ -212,7 +213,7 @@ export function FundingCard({
               <input
                 type="date"
                 min={a.Periods[0].Start}
-                max={a.Periods[a.Periods.length - 1].End}
+                max={data.AvailableUntil ?? a.Periods[a.Periods.length - 1].End}
                 value={availableDay}
                 onChange={(e) => setAvailableDay(e.target.value)}
               />
@@ -222,12 +223,13 @@ export function FundingCard({
                 !availableDay ||
                 availableDay === data.AvailableFrom ||
                 availableDay < a.Periods[0].Start ||
-                availableDay > a.Periods[a.Periods.length - 1].End
+                availableDay > (data.AvailableUntil ?? a.Periods[a.Periods.length - 1].End)
               }
               onClick={() => sendTrial("副業の最短入金日は" + availableDay)}
             >
               この日で比較
             </button>
+            {!data.Through && <>
             <label>
               仮の副業手取り（円・1回分）
               <input inputMode="numeric" value={net} maxLength={9}
@@ -241,6 +243,7 @@ export function FundingCard({
             {(data.TrialNet || data.HeldTrial) && (
               <button onClick={() => sendTrial("仮の副業入金を解除")}>仮の副業入金を解除</button>
             )}
+            </>}
             <small>
               当日の支払いに間に合うと仮定します。入金は登録しません。
             </small>
@@ -366,7 +369,7 @@ export function FundingCard({
         </table>
         {data.AvailableFrom && (
           <p>
-            最短入金日より前の不足は副業の入金が間に合いません。前後の合計が全期間の必要手取りです。
+            最短入金日より前の不足は副業の入金が間に合いません。前後の合計が{data.Through ? "引落日まで" : "全期間"}の必要手取りです。
           </p>
         )}
         {data.BudgetPreview && sendTrial && !!data.Delays?.length && (

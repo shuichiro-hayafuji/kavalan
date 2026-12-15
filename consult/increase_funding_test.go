@@ -75,3 +75,49 @@ func TestIncreaseFundingGaps(t *testing.T) {
 		t.Fatal(r.BudgetChecks)
 	}
 }
+
+func TestIncreaseAvailability(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 0, Facts: []Fact{
+		{"fee1", "会費", "2032-03-16", yen(-5), "confirmed"},
+		{"income", "入金", "2032-03-17", yen(10), "estimated"},
+		{"fee2", "会費", "2032-03-20", yen(-30), "confirmed"},
+		{"later", "会費", "2032-03-28", yen(-8), "confirmed"},
+		{"future", "後日", "2032-04-01", yen(-900), "confirmed"},
+	}}
+	days := &increaseDates{dates: []string{"2032-03-20", "2032-03-28"}}
+	var th Thread
+	th.increaseDays = days
+	old := clone(s)
+	for i, tc := range []struct {
+		q, through, day        string
+		before, without, total int64
+	}{
+		{"副業の最短入金日は３月２０日", "", "", 0, 0, 0},
+		{increaseDateOption("2032-03-20"), "2032-03-20", "2032-03-20", 5, 5, 25},
+		{"副業の最短入金日を4月15日に変更", "", "", 0, 0, 0},
+		{"3月21日なら？", "2032-03-20", "2032-03-21", 25, 35, 25},
+		{increaseDateOption("2032-03-28"), "2032-03-28", "2032-03-21", 25, 35, 33},
+		{"副業の最短入金日は2032-03-15", "2032-03-28", "2032-03-15", 0, 0, 33},
+	} {
+		r, e := th.Discuss(t.Context(), s, uint64(i), tc.q, nil)
+		if e != nil || !r.LocalPreview || len(r.Proposals) > 0 {
+			t.Fatal(i, e, r.Text)
+		}
+		if tc.through == "" {
+			if len(r.Funding) != 0 || i == 0 && len(r.DraftChoices) != 2 {
+				t.Fatal(i, r)
+			}
+			continue
+		}
+		if len(r.Funding) != 1 {
+			t.Fatal(i, r.Text)
+		}
+		f := r.Funding[0]
+		if f.AvailableUntil != s.End || f.Through != tc.through || f.AvailableFrom != tc.day || f.Current.BeforeAvailable != tc.before || f.Proposed.BeforeAvailable != tc.without || f.Current.Total != tc.total || f.Proposed.Total != tc.total+10 || f.TrialNet != nil {
+			t.Fatalf("%d %+v", i, f)
+		}
+	}
+	if days.through != "" || days.available != "" || !reflect.DeepEqual(old, s) {
+		t.Fatal("元の選択または家計を変更")
+	}
+}
