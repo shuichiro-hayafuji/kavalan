@@ -145,8 +145,22 @@ enum FactInput {
     let Current: Scenario
   }
   struct Empty: Decodable {}
-  static func extract(_ text: String) async throws -> Batch {
-    try await API.request("facts/lines", body: JSONEncoder().encode(["Text": text]))
+  struct SuggestedRule: Decodable {
+    let Question, Category, First: String
+    let Yen: Int
+    let ByMonth: [String: Int]?
+  }
+  static func recurring(_ text: String, version: String, grant: BudgetChat.Grant?) async throws
+    -> SuggestedRule
+  {
+    try await API.request(
+      grant == nil ? "facts/recurring-input" : "facts/recurring-extract",
+      body: JSONEncoder().encode(["Version": version, "Text": text]), simulatorKey: grant?.Key)
+  }
+  static func extract(_ text: String, grant: BudgetChat.Grant? = nil) async throws -> Batch {
+    try await API.request(
+      grant == nil ? "facts/lines" : "facts/extract", body: JSONEncoder().encode(["Text": text]),
+      simulatorKey: grant?.Key)
   }
   static func review(_ version: String, _ drafts: [Draft], decisions: [Decision] = []) async throws
     -> Review

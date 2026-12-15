@@ -85,20 +85,20 @@ func TestSimulatorExpiry(t *testing.T) {
 	c := fresh(t)
 	c.Welcomed = true
 	c.active = &session{browser: "owner"}
-	code, _ := c.configureSimulator("owner", true)
+	code, _ := c.configureSimulator("owner", chatScope)
 	for range 5 {
-		c.redeem("wrong")
+		c.redeem("wrong", chatScope)
 	}
-	if _, err := c.redeem(code); err == nil {
+	if _, err := c.redeem(code, chatScope); err == nil {
 		t.Fatal("too many attempts")
 	}
-	code, _ = c.configureSimulator("owner", true)
+	code, _ = c.configureSimulator("owner", chatScope)
 	c.active.sim.until = time.Now()
-	if _, err := c.redeem(code); err == nil {
+	if _, err := c.redeem(code, chatScope); err == nil {
 		t.Fatal("expired code")
 	}
-	code, _ = c.configureSimulator("owner", true)
-	key, err := c.redeem(code)
+	code, _ = c.configureSimulator("owner", chatScope)
+	key, err := c.redeem(code, chatScope)
 	if err != nil || !c.active.sim.valid(key) {
 		t.Fatal("missing grant")
 	}
@@ -106,10 +106,52 @@ func TestSimulatorExpiry(t *testing.T) {
 	if c.active.sim.valid(key) {
 		t.Fatal("expired grant")
 	}
-	code, _ = c.configureSimulator("owner", true)
-	key, _ = c.redeem(code)
-	c.configureSimulator("owner", true)
+	code, _ = c.configureSimulator("owner", chatScope)
+	key, _ = c.redeem(code, chatScope)
+	c.configureSimulator("owner", chatScope)
 	if c.active.sim.valid(key) {
 		t.Fatal("replaced grant")
 	}
+}
+
+func TestSimulatorFactScope(t *testing.T) {
+	c := fresh(t)
+	c.active = &session{browser: "owner", model: "test", expires: time.Now().Add(time.Hour)}
+	c.Welcomed = true
+	h := c.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := c.authorize(r.Context(), "owner"); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(204)
+	}))
+	const root = "/v1/plan/simulator/"
+	if visit(h, root+"issue-facts", "other", "{}").Code != 401 {
+		t.Fatal("wrong browser")
+	}
+	issued := visit(h, root+"issue-facts", "owner", "{}").Body.String()
+	if visit(h, root+"connect", "", issued).Code != 401 {
+		t.Fatal("wrong purpose")
+	}
+	var grant struct{ Key string }
+	if json.Unmarshal(visit(h, root+"connect-facts", "", issued).Body.Bytes(), &grant) != nil || grant.Key == "" {
+		t.Fatal("no grant")
+	}
+	check := func(path string, want int) {
+		r := httptest.NewRequest("POST", "/v1/"+path, strings.NewReader("{}"))
+		r.Header.Set(simulatorHeader, grant.Key)
+		r.Header.Set("X-Kavalan-Plan", "chatgpt")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+	for _, path := range []string{"facts/extract", "facts/recurring-extract"} {
+		check(path, 204)
+	}
+	for _, path := range []string{"consult/chat", "day/extract", "facts/confirm", "facts/review", "plan/ack", "plan/stop"} {
+		check(path, 401)
+	}
+	visit(h, root+"issue", "owner", "{}")
+	check("facts/extract", 401)
 }

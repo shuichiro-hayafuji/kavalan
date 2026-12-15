@@ -13,6 +13,9 @@ struct FactScreen: View {
   @State private var source = ""
   @State private var status = [String: String]()
   @State private var text = ""
+  @State private var supportsAI = false
+  @State private var code = ""
+  @State private var grant: BudgetChat.Grant?
   @State private var batch: FactInput.Batch?
   @State private var choices = [Int: Int]()
   @State private var drafts = [FactInput.Draft]()
@@ -109,7 +112,7 @@ struct FactScreen: View {
       }
       .interactiveDismissDisabled(busy || pending != nil || review != nil)
       .sheet(isPresented: $recurring, onDismiss: { Task { await load(clear: false) } }) {
-        if let basis { BillingScreen(basis: basis, recurring: true) }
+        if let basis { BillingScreen(basis: basis, recurring: true, inputGrant: grant) }
       }
       .sheet(isPresented: $billing, onDismiss: { Task { await load(clear: false) } }) {
         if let basis { BillingScreen(basis: basis) }
@@ -120,7 +123,12 @@ struct FactScreen: View {
       .sheet(isPresented: $showCSV, onDismiss: { Task { await load(clear: false) } }) {
         if let basis { StatementScreen(basis: basis) }
       }
-      .task { if basis == nil { await load(clear: false) } }
+      .task {
+        if basis == nil { await load(clear: false) }
+        #if targetEnvironment(simulator)
+          supportsAI = (try? await BudgetChat.usesPlan()) == true
+        #endif
+      }
     }
   }
   @ViewBuilder private var input: some View {
@@ -136,7 +144,25 @@ struct FactScreen: View {
     Section("1行に1件、最大10件") {
       TextField("例　4月3日に交通費を2400円支払い", text: $text, axis: .vertical).lineLimit(3...10)
         .accessibilityIdentifier("explanation")
-      Text("年は予測期間内で一つに決まる場合だけ補います。外部AIへの送信はありません。").font(.footnote)
+      Text("年は予測期間内で一つに決まる場合だけ補います。「候補を作る」は外部AIに送信しません。").font(.footnote)
+    }
+    if supportsAI {
+      Section("ChatGPTで入力を支援") {
+        Text("AIに送信すると、入力欄の説明文をOpenAIに渡します。ChatGPTの契約枠を使います。架空データだけでお試しください。").font(.footnote)
+        if let grant {
+          Button("説明文をAIに送信して候補を作る") { Task { await extract(grant: grant) } }
+            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          Text("「継続予定を管理」でも説明文を送信できます。").font(.footnote)
+          Button("コードを入れ直す") {
+            self.grant = nil
+            warning = ""
+          }
+        } else {
+          Text("同じMacのブラウザで「iPhoneシミュレータと接続」を開き、入力支援用のコードを発行してください。接続は15分間有効です。").font(.footnote)
+          SecureField("8桁の入力支援用コード", text: $code).keyboardType(.numberPad)
+          Button("入力支援に接続") { Task { await connect() } }.disabled(code.count != 8)
+        }
+      }
     }
     Section("例を入力欄に入れる") {
       ForEach(
@@ -229,14 +255,26 @@ struct FactScreen: View {
       basis = b
     } catch { warning = error.localizedDescription }
   }
-  private func extract() async {
+  private func connect() async {
+    guard !busy else { return }
+    busy = true
+    warning = ""
+    defer {
+      busy = false
+      code = ""
+    }
+    do {
+      grant = try await BudgetChat.connect(code, forFacts: true)
+    } catch { warning = error.localizedDescription }
+  }
+  private func extract(grant: BudgetChat.Grant? = nil) async {
     guard !busy else { return }
     busy = true
     defer { busy = false }
     warning = ""
     choices = [:]
     do {
-      let b = try await FactInput.extract(text)
+      let b = try await FactInput.extract(text, grant: grant)
       guard b.Version == basis?.Version else {
         stale = true
         throw API.Issue("記録が更新されました。再取得してください。")

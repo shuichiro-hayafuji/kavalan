@@ -11,7 +11,25 @@ import (
 const simulatorHeader = "X-Kavalan-Simulator"
 
 type simulatorKey struct{}
+type simulatorScope string
+
+const (
+	chatScope  simulatorScope = "chat"
+	factsScope simulatorScope = "facts"
+)
+
+func scopeOf(path string) simulatorScope {
+	switch path {
+	case "/v1/consult/chat":
+		return chatScope
+	case "/v1/facts/extract", "/v1/facts/recurring-extract":
+		return factsScope
+	}
+	return ""
+}
+
 type simulator struct {
+	scope     simulatorScope
 	code, key string
 	attempts  int
 	until     time.Time
@@ -21,14 +39,14 @@ func (s simulator) valid(key string) bool {
 	return key != "" && s.key != "" && time.Now().Before(s.until) && subtle.ConstantTimeCompare([]byte(s.key), []byte(digest(key))) == 1
 }
 
-func (c *Connection) configureSimulator(browser string, issue bool) (string, error) {
+func (c *Connection) configureSimulator(browser string, scope simulatorScope) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if browser == "" || c.active == nil || c.active.browser != browser || !c.Welcomed {
 		return "", errSession
 	}
 	c.active.sim = simulator{}
-	if !issue {
+	if scope == "" {
 		return "", nil
 	}
 	n, err := rand.Int(rand.Reader, big.NewInt(100000000))
@@ -36,18 +54,18 @@ func (c *Connection) configureSimulator(browser string, issue bool) (string, err
 		return "", err
 	}
 	code := fmt.Sprintf("%08d", n)
-	c.active.sim = simulator{code: digest(code), attempts: 5, until: time.Now().Add(2 * time.Minute)}
+	c.active.sim = simulator{scope: scope, code: digest(code), attempts: 5, until: time.Now().Add(2 * time.Minute)}
 	return code, nil
 }
 
-func (c *Connection) redeem(code string) (string, error) {
+func (c *Connection) redeem(code string, scope simulatorScope) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.active == nil || !c.Welcomed {
 		return "", errSession
 	}
 	s := &c.active.sim
-	if s.attempts <= 0 || !time.Now().Before(s.until) {
+	if s.scope != scope || s.attempts <= 0 || !time.Now().Before(s.until) {
 		return "", errSession
 	}
 	s.attempts--
@@ -55,6 +73,6 @@ func (c *Connection) redeem(code string) (string, error) {
 		return "", errSession
 	}
 	key := random()
-	*s = simulator{key: digest(key), until: time.Now().Add(15 * time.Minute)}
+	*s = simulator{scope: scope, key: digest(key), until: time.Now().Add(15 * time.Minute)}
 	return key, nil
 }

@@ -41,7 +41,7 @@ func (c *Connection) Wrap(next http.Handler) http.Handler {
 			w.WriteHeader(code)
 		}
 		key := r.Header.Get(simulatorHeader)
-		if key != "" && (c == nil || r.Method != "POST" || r.URL.Path != "/v1/consult/chat" || browser != "") {
+		if key != "" && (c == nil || r.Method != "POST" || scopeOf(r.URL.Path) == "" || browser != "") {
 			fail(errSession)
 			return
 		}
@@ -59,21 +59,32 @@ func (c *Connection) Wrap(next http.Handler) http.Handler {
 		}
 		ctx := r.Context()
 		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/plan/simulator/issue", "POST /v1/plan/simulator/revoke":
-			code, e := c.configureSimulator(browser, r.URL.Path == "/v1/plan/simulator/issue")
+		case "POST /v1/plan/simulator/issue", "POST /v1/plan/simulator/issue-facts", "POST /v1/plan/simulator/revoke":
+			var scope simulatorScope
+			switch r.URL.Path {
+			case "/v1/plan/simulator/issue":
+				scope = chatScope
+			case "/v1/plan/simulator/issue-facts":
+				scope = factsScope
+			}
+			code, e := c.configureSimulator(browser, scope)
 			if e != nil {
 				fail(e)
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
 			reply(map[string]string{"Code": code})
-		case "POST /v1/plan/simulator/connect":
+		case "POST /v1/plan/simulator/connect", "POST /v1/plan/simulator/connect-facts":
+			scope := chatScope
+			if r.URL.Path == "/v1/plan/simulator/connect-facts" {
+				scope = factsScope
+			}
 			var input struct{ Code string }
 			if browser != "" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 128)).Decode(&input) != nil {
 				fail(errSession)
 				return
 			}
-			token, e := c.redeem(input.Code)
+			token, e := c.redeem(input.Code, scope)
 			if e != nil {
 				fail(e)
 				return
@@ -134,7 +145,7 @@ func (c *Connection) Wrap(next http.Handler) http.Handler {
 		case "POST /v1/consult/chat", "POST /v1/facts/extract", "POST /v1/facts/recurring-extract", "POST /v1/day/extract", "POST /v1/day/task-extract":
 			c.mu.Lock()
 			ok := c.active != nil && browser != "" && c.active.browser == browser && c.Welcomed
-			if key != "" && c.active != nil && c.Welcomed && c.active.sim.valid(key) {
+			if key != "" && c.active != nil && c.Welcomed && c.active.sim.scope == scopeOf(r.URL.Path) && c.active.sim.valid(key) {
 				browser = c.active.browser
 				ctx = context.WithValue(ctx, simulatorKey{}, key)
 				ok = true

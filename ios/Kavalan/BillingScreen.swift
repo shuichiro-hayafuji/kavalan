@@ -3,6 +3,7 @@ import SwiftUI
 struct BillingScreen: View {
   let basis: FactInput.Basis
   var recurring = false
+  var inputGrant: BudgetChat.Grant? = nil
   var correctionKey: String?
   var directBill: Cash.Entry.InvoiceDetail?
   var invoice: WeeklyStatement.CardInvoice? = nil
@@ -71,7 +72,8 @@ struct BillingScreen: View {
           } else if recurring {
             RecurrenceEditor(
               desk: desk, start: basis.Start, series: $series, explanation: $explanation,
-              sourceText: $sourceText, direct: correctionKey != nil, suggest: suggest,
+              sourceText: $sourceText, direct: correctionKey != nil, suggest: { suggest(nil) },
+              suggestAI: inputGrant.map { grant in { suggest(grant) } },
               adjust: adjust
             ) {
               finding = true
@@ -308,16 +310,10 @@ struct BillingScreen: View {
       series = draft
     }
   }
-  private struct SuggestedRule: Decodable {
-    let Question, Category, First: String
-    let Yen: Int
-    let ByMonth: [String: Int]?
-  }
-  private func suggest() {
+  private func suggest(_ grant: BudgetChat.Grant?) {
     let text = explanation
     run {
-      let body = try JSONEncoder().encode(["Version": basis.Version, "Text": text])
-      let candidate: SuggestedRule = try await API.request("facts/recurring-input", body: body)
+      let candidate = try await FactInput.recurring(text, version: basis.Version, grant: grant)
       guard candidate.Question.isEmpty else { throw API.Issue(candidate.Question) }
       var draft = Billing.Recurrence(nil, start: candidate.First)
       draft.category = candidate.Category
@@ -330,7 +326,8 @@ struct BillingScreen: View {
   private func analyzeCards(_ urls: [URL], _ service: String, _ source: String, _ index: Int?) {
     run {
       if !urls.isEmpty {
-        monthly.pending = try await Monthly.selectedFiles(urls, replacing: index, in: monthly.pending)
+        monthly.pending = try await Monthly.selectedFiles(
+          urls, replacing: index, in: monthly.pending)
       }
       monthly = try await Monthly.analyzeCards(basis.Version, service, source, monthly.pending)
     }

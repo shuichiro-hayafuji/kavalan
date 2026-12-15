@@ -94,13 +94,15 @@ extension API {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     }
     if let simulatorKey {
-      guard path == "consult/chat", body != nil, !simulatorKey.isEmpty else {
-        throw Issue("この操作には予算相談の接続を使えません。")
+      guard ["consult/chat", "facts/extract", "facts/recurring-extract"].contains(path),
+        body != nil, !simulatorKey.isEmpty
+      else {
+        throw Issue("この操作には一時接続を使えません。")
       }
       request.setValue("chatgpt", forHTTPHeaderField: "X-Kavalan-Plan")
       request.setValue(simulatorKey, forHTTPHeaderField: "X-Kavalan-Simulator")
     }
-    let pairing = path == "plan/simulator/connect"
+    let pairing = path == "plan/simulator/connect" || path == "plan/simulator/connect-facts"
     let data: Data
     let response: URLResponse
     if pairing || simulatorKey != nil {
@@ -133,7 +135,10 @@ extension API {
         if path == "facts/monthly/review" { throw Issue("次の利用日、金額、カードの引落日と重複を確認してください。") }
         throw Issue("明細の内容を確認してください。")
       }
-      if path == "facts/lines" { throw Issue("空行を除き、1行300文字、合計10行・1500文字以内で入力してください。") }
+      if path == "facts/recurring-extract" { throw Issue("毎月の口座入出金を1件、短い1行で入力してください。") }
+      if path == "facts/lines" || path == "facts/extract" {
+        throw Issue("空行を除き、1行300文字、合計10行・1500文字以内で入力してください。")
+      }
       if path == "facts/rematch" { throw Issue("ほかの照合や購入の支払元と矛盾します。明細を確認してください。") }
       if path == "facts/basis" { throw Issue("基準日時と残高への反映状況を確認してください。") }
       if path == "facts/confirm" { throw Issue("候補を反映できません。最新の記録を確認してください。") }

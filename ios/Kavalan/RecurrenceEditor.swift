@@ -8,6 +8,7 @@ struct RecurrenceEditor: View {
   @Binding var sourceText: String
   let direct: Bool
   let suggest: () -> Void
+  let suggestAI: (() -> Void)?
   let adjust: (String, String) -> Void
   @State private var selected = ""
   @State private var instruction = ""
@@ -114,6 +115,10 @@ struct RecurrenceEditor: View {
         Button("架空の教材費を入力") { explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
         Text("指定月の金額は毎年の総額です。差額なら「増額」と付けてください。").font(.caption)
         Button("説明から候補を作る", action: suggest).disabled(explanation.isEmpty)
+        if let suggestAI {
+          Text("AIを使う場合は、この説明文だけをOpenAIに送ります。ChatGPTの契約枠を使います。").font(.footnote)
+          Button("説明文をAIに送信して候補を作る", action: suggestAI).disabled(explanation.isEmpty)
+        }
       }
     }
   }

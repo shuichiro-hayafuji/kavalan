@@ -14,6 +14,7 @@ const usage = (
 export function usePlan(busy: boolean) {
   const [state, set] = useState<Status>();
   const [notice, warn] = useState("");
+  const [forFacts, setFacts] = useState(false);
   const [code, showCode] = useState("");
   useEffect(() => {
     if (!code) return;
@@ -55,7 +56,7 @@ export function usePlan(busy: boolean) {
       return () => d.close();
     }
   }, [state?.Welcome]);
-  async function simulator(operation: "issue" | "revoke") {
+  async function simulator(operation: "issue" | "issue-facts" | "revoke") {
     if (disabled) return;
     lock(true);
     showCode("");
@@ -65,8 +66,10 @@ export function usePlan(busy: boolean) {
         "plan/simulator/" + operation,
         {},
       );
-      if (operation === "issue") showCode(response.Code);
-      else warn("シミュレータの接続と未使用のコードを無効にしました。");
+      if (operation !== "revoke") {
+        setFacts(operation === "issue-facts");
+        showCode(response.Code);
+      } else warn("シミュレータの接続と未使用のコードを無効にしました。");
     } catch {
       warn(
         "接続の変更を確認できません。Macのサインイン状態を確認してください。",
@@ -125,23 +128,35 @@ export function usePlan(busy: boolean) {
             {state.Model}　{usage}　{stop}
             {!state.Welcome && (
               <details>
-                <summary>iPhoneシミュレータで予算を相談</summary>
+                <summary>iPhoneシミュレータと接続</summary>
                 <p>
                   同じMacのシミュレータ1台に、15分間の予算相談を許可します。ChatGPTの契約枠を使い、質問、会話履歴、照会した家計情報と試算結果をOpenAIに送ります。架空のデータだけでお試しください。
                 </p>
                 <button disabled={disabled} onClick={() => simulator("issue")}>
-                  接続コードを発行
+                  予算相談用のコードを発行
+                </button>
+                <p>
+                  入出金予定と継続予定の候補を作る場合は、入力支援用のコードを発行します。15分間、本人が送信する説明文をChatGPTの契約枠で処理します。
+                </p>
+                <button
+                  disabled={disabled}
+                  onClick={() => simulator("issue-facts")}
+                >
+                  入力支援用のコードを発行
                 </button>
                 <button disabled={disabled} onClick={() => simulator("revoke")}>
                   シミュレータの接続を解除
                 </button>
                 {code && (
                   <p role="status">
-                    接続コード <strong>{code}</strong>
+                    {forFacts ? "入力支援用" : "予算相談用"}{" "}
+                    <strong>{code}</strong>
                     　発行から2分以内に1回だけ使えます。
                   </p>
                 )}
-                <p>再発行すると以前のコードと接続は無効になります。</p>
+                <p>
+                  用途を問わず、新しいコードを発行すると以前のコードと接続は無効になります。
+                </p>
               </details>
             )}
             {state.Welcome && (

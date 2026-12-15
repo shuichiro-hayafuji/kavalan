@@ -117,7 +117,7 @@ struct ChatScreen: View {
   @ViewBuilder private var connection: some View {
     #if targetEnvironment(simulator)
       Text("Macと接続して予算を相談").font(.headline)
-      Text("同じMacのブラウザで「iPhoneシミュレータで予算を相談」を開き、コードを発行してください。")
+      Text("同じMacのブラウザで「iPhoneシミュレータと接続」を開き、予算相談用のコードを発行してください。")
       Text("15分間、ChatGPTの契約枠を使います。送信すると質問、会話履歴、照会した家計情報と試算結果がOpenAIに送られます。架空データだけでお試しください。").font(
         .footnote)
       SecureField("8桁の接続コード", text: $code).keyboardType(.numberPad).textFieldStyle(.roundedBorder)

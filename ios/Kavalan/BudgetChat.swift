@@ -181,13 +181,13 @@ struct BudgetChat {
   private(set) var revision = 0
   private(set) var last: Reply?
   struct Grant: Decodable { let Key: String }
-  static func connect(_ code: String) async throws -> Grant {
+  static func connect(_ code: String, forFacts: Bool = false) async throws -> Grant {
     #if targetEnvironment(simulator) || KAVALAN_SWIFT_CHECK
       guard code.utf8.count == 8, code.utf8.allSatisfy({ (48...57).contains($0) }) else {
         throw API.Issue("8桁の接続コードを入力してください。")
       }
       let grant: Grant = try await API.request(
-        "plan/simulator/connect",
+        forFacts ? "plan/simulator/connect-facts" : "plan/simulator/connect",
         body: JSONEncoder().encode(["Code": code]))
       guard grant.Key.utf8.count == 43 else { throw API.Issue("接続を確認できません。") }
       return grant
