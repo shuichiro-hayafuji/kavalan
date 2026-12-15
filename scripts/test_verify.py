@@ -1,0 +1,53 @@
+import argparse
+import contextlib
+import io
+import unittest
+from unittest.mock import patch
+
+import verify
+
+
+def pr(number, parent):
+    return dict(number=number, headRefName=str(number), headRefOid=str(number),
+                baseRefName=parent, baseRefOid=parent, isCrossRepository=False)
+
+
+class VerificationTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = [pr(2, "main"), pr(3, "2"), pr(4, "2")]
+        self.graph = {"4": ["2"], "3": ["2"], "2": ["main"], "5": ["3", "4"]}
+
+    def test_merged_branches(self):
+        self.assertEqual(verify.audit(self.rows, "main", self.graph, "5"), [3, 4])
+
+    def test_missing_branch(self):
+        with self.assertRaisesRegex(ValueError, "#3: head missing"):
+            verify.audit(self.rows, "main", self.graph, "4")
+
+    def test_included_but_wrong_parent(self):
+        self.rows[1] = pr(3, "4")
+        with self.assertRaisesRegex(ValueError, "#3: base"):
+            verify.audit(self.rows, "main", self.graph, "5")
+
+    def test_changed_parent(self):
+        self.rows[1]["baseRefOid"] = "main"
+        with self.assertRaisesRegex(ValueError, "changed base"):
+            verify.audit(self.rows, "main", self.graph, "5")
+
+    def test_duplicates_and_cap(self):
+        for rows in (self.rows * 2, self.rows * verify.LIMIT):
+            with self.assertRaises(ValueError):
+                verify.audit(rows, "main", self.graph, "5")
+
+    def test_stop_after_failure(self):
+        args = argparse.Namespace(prs_only=False, prs=True, swift=False)
+        log = io.StringIO()
+        with patch.object(verify, "clean_head", return_value="5"), \
+                patch.object(verify, "read", return_value="file.go"), \
+                patch.object(verify, "run", side_effect=OSError("missing")) as run, \
+                patch.object(verify, "pull_requests") as prs, \
+                contextlib.redirect_stderr(log), contextlib.redirect_stdout(log):
+            self.assertEqual(verify.verify(args), 1)
+            run.assert_called_once()
+            prs.assert_not_called()
+            self.assertIn("FAILED Whitespace", log.getvalue())

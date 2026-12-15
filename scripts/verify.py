@@ -1,0 +1,138 @@
+"""Local verification. Never updates pull requests or branches."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+LIMIT = 1000
+
+
+def run(*args, capture=False):
+    return subprocess.run(args, cwd=ROOT, check=True, text=True,
+                          stdout=subprocess.PIPE if capture else None).stdout
+
+
+def read(*args):
+    return run(*args, capture=True).strip()
+
+
+def ancestors(graph, head):
+    seen = set()
+    pending = [head]
+    while pending:
+        oid = pending.pop()
+        if oid not in seen:
+            seen.add(oid)
+            pending.extend(graph.get(oid, []))
+    return seen
+
+
+def audit(rows, main, graph, head):
+    if len(rows) >= LIMIT:
+        raise ValueError("PR listing may be truncated")
+    included = ancestors(graph, head)
+    if main not in included:
+        raise ValueError("HEAD does not include remote main")
+    refs = {"main": main}
+    for row in rows:
+        name = row["headRefName"]
+        if row["isCrossRepository"] or name in refs:
+            raise ValueError(f'#{row["number"]}: external or duplicate head')
+        refs[name] = row["headRefOid"]
+    errors = []
+    for row in rows:
+        oid = row["headRefOid"]
+        base = row["baseRefOid"]
+        if oid not in included:
+            errors.append(f'#{row["number"]}: head missing from HEAD')
+        if refs.get(row["baseRefName"]) != base or not base:
+            errors.append(f'#{row["number"]}: unknown or changed base')
+        elif base == oid or base not in ancestors(graph, oid):
+            errors.append(f'#{row["number"]}: base is not a strict ancestor')
+    if errors:
+        raise ValueError("\n".join(errors))
+    bases = {r["baseRefName"] for r in rows}
+    return [r["number"] for r in rows if r["headRefName"] not in bases]
+
+
+def pull_requests():
+    fields = ("number,headRefName,headRefOid,baseRefName,baseRefOid,"
+              "isDraft,isCrossRepository,statusCheckRollup")
+    rows = json.loads(read("gh", "pr", "list", "--state", "open", "--limit",
+                           str(LIMIT), "--json", fields))
+    main = read("git", "ls-remote", "--exit-code", "origin", "refs/heads/main").split()[0]
+    graph = {}
+    for line in read("git", "rev-list", "--parents", "HEAD").splitlines():
+        oid, *parents = line.split()
+        graph[oid] = parents
+    leaves = audit(rows, main, graph, read("git", "rev-parse", "HEAD"))
+    print("Open:", len(rows), "Draft:", sum(r["isDraft"] for r in rows),
+          "PR tips:", sorted(leaves))
+    print("No GitHub checks reported:", sum(not r["statusCheckRollup"] for r in rows),
+          "(ancestry only, check results not evaluated)")
+
+
+def clean_head():
+    if read("git", "status", "--porcelain"):
+        raise ValueError("Working tree changed or uncommitted")
+    return read("git", "rev-parse", "HEAD")
+
+
+def local(swift):
+    yield "Whitespace", lambda: run("git", "diff", "--check", "origin/main...HEAD")
+    files = read("git", "ls-files", "-z", "*.go").rstrip("\0").split("\0")
+
+    def formatted():
+        if read("gofmt", "-l", *files):
+            raise ValueError("Run gofmt on tracked Go files")
+
+    yield "Verification tests", lambda: run(sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts")
+    yield "Go format", formatted
+    yield "Go vet", lambda: run("go", "vet", "./...")
+    yield "Go race tests", lambda: run("go", "test", "-race", "-count=1", "./...")
+    yield "Web", lambda: run("npm", "--prefix", "web", "run", "build")
+    if swift:
+        yield "Swift integration vet", lambda: run("go", "vet", "-tags=swiftchecks", "./cmd/demo")
+        yield "Swift integration", lambda: run(
+            "go", "test", "-tags=swiftchecks", "-timeout=15m", "-count=1",
+            "-run", "^TestSwiftChecks$", "-v", "./cmd/demo")
+        yield "iOS build", lambda: run(
+            "xcodebuild", "-quiet", "-project", "ios/Kavalan.xcodeproj",
+            "-scheme", "Kavalan", "-destination", "generic/platform=iOS Simulator",
+            "build-for-testing")
+
+
+def verify(args):
+    stage = "Initial revision"
+    try:
+        head = clean_head()
+        print("HEAD", head, flush=True)
+        stages = [] if args.prs_only else list(local(args.swift))
+        if args.prs or args.prs_only:
+            stages.append(("PR ancestry", pull_requests))
+        for stage, action in stages:
+            print("RUN", stage, flush=True)
+            action()
+            print("PASS", stage, flush=True)
+        stage = "Final revision"
+        if clean_head() != head:
+            raise ValueError("HEAD changed")
+        print("Verified", head)
+        return 0
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
+        print("FAILED", stage, error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--swift", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--prs", action="store_true")
+    group.add_argument("--prs-only", action="store_true")
+    options = parser.parse_args()
+    if options.swift and options.prs_only:
+        parser.error("--swift requires local verification")
+    sys.exit(verify(options))
