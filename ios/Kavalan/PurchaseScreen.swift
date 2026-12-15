@@ -137,6 +137,29 @@ struct PurchaseScreen: View {
           }
         }
       }
+      if let cards = p.Cards {
+        Section("カード利用と引落") {
+          LabeledContent("期間中の利用", value: yen(cards.Used))
+          LabeledContent("うち次期以降の引落", value: yen(cards.Later)).font(.footnote)
+          LabeledContent("期間中の引落", value: yen(cards.Due))
+          LabeledContent("うち前期以前の利用", value: yen(cards.Earlier)).font(.footnote)
+          Text("登録した購入分だけを表示します。購入実績には利用日に一度だけ含めます。").font(.caption)
+          DisclosureGroup("利用日と引落日を確認") {
+            ForEach(cards.Items, id: \.ID) { item in
+              VStack(alignment: .leading, spacing: 4) {
+                LabeledContent(item.Label, value: yen(item.Amount))
+                Text(item.detail).font(.footnote)
+                let other = p.contains(item.Use) ? item.Payment : item.Use
+                if !p.contains(other), let target = book.Periods.first(where: { $0.contains(other) }) {
+                  Button(p.contains(item.Use) ? "引落期間を見る" : "利用期間を見る") {
+                    periodKey = target.Start
+                  }.buttonStyle(.borderless)
+                }
+              }
+            }
+          }.id(p.Start)
+        }
+      }
       Section("購入履歴 ・ 選んで訂正") {
         let records = (book.Purchases ?? []).filter { p.contains($0.Use) }.sorted {
           $0.Use > $1.Use
@@ -213,9 +236,7 @@ struct PurchaseScreen: View {
     run {
       let data: PurchaseBook = try await API.request("purchases")
       if periodKey.isEmpty {
-        let basis: FactInput.Basis = try await API.request("basis")
-        periodKey =
-          data.Periods.first { $0.contains(String(basis.Balance.AsOf.prefix(10))) }?.Start ?? ""
+        periodKey = data.Periods.first { $0.contains(data.ForecastStart) }?.Start ?? ""
       }
       if !data.Periods.contains(where: { $0.Start == periodKey }) {
         periodKey = data.Periods.first?.Start ?? ""

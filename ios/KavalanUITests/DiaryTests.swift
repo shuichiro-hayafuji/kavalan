@@ -1150,7 +1150,15 @@ final class DiaryTests: XCTestCase {
     press("変更内容を確認")
     press("変更を反映")
     XCTAssertTrue(app.staticTexts["反映しました。"].waitForExistence(timeout: 8))
-    app.swipeUp()
+    if !app.buttons["利用日と引落日を確認"].exists { app.swipeUp() }
+    press("利用日と引落日を確認")
+    XCTAssertTrue(app.staticTexts["2032-03-15 利用 → 2032-04-21 引落（見込み）"].waitForExistence(timeout: 6))
+    press("引落期間を見る")
+    XCTAssertFalse(app.buttons["purchaseEntry"].exists)
+    if !app.buttons["利用日と引落日を確認"].exists { app.swipeUp() }
+    press("利用日と引落日を確認")
+    press("利用期間を見る")
+    if !app.buttons["purchaseEntry"].exists { app.swipeUp() }
     press("purchaseEntry")
     press("購入の取消を確認")
     press("変更を反映")

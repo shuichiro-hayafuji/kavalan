@@ -34,6 +34,11 @@ import Foundation
     precondition(same.Version == initial.Version)
     let saved = try await save(item.request(initial).preview())
     precondition(saved.Periods[0].Net == -8700 && saved.Periods[0].Purchases == 8700)
+    let use = saved.Periods[0].Cards!
+    let due = saved.Periods[1].Cards!
+    precondition(use.Used == 8700 && use.Later == 8700 && use.Due == 0)
+    precondition(due.Earlier == 8700 && due.Due == 8700 && due.Used == 0)
+    precondition(due.Items.first?.detail == "2032-04-14 利用 → 2032-05-08 引落（見込み）")
     let pairChat = try await BudgetChat().ask("今月と翌月の日用品を比べて")
     let pair = pairChat.last!.BudgetPairs!.first!
     precondition(pair.Current?.Spent == 8700 && pair.Current?.Remaining == -200)
@@ -58,6 +63,9 @@ import Foundation
     let moved = try await save(correction.request(saved).preview())
     precondition(moved.Periods[0].Purchases == 0 && moved.Periods[1].Purchases == 3300)
     precondition(moved.budget("home")?.Spent == 0 && moved.budget("home1")?.Spent == 3300)
+    precondition(moved.Periods[0].Cards == nil && moved.Periods[1].Cards?.Earlier == 0)
+    precondition(moved.Periods[1].Cards?.Due == 3300 && moved.Periods[1].Cards?.Used == 3300)
+    precondition(moved.Periods[1].Cards?.Items.count == 1)
     let changed = try await BudgetChat().ask("今月と来月の日用品の予算と実績は？")
     let revised = changed.last!.BudgetPairs!.first!
     precondition(
@@ -81,6 +89,7 @@ import Foundation
       .init(ID: r.ID, Version: r.Version, OperationID: UUID().uuidString))
     let linked = try await ledger()
     precondition(linked.source(record.PaymentID)?.Category == "引落")
+    precondition(linked.Periods[1].Cards?.Items.first?.Confidence == "confirmed")
     let cancel = PurchaseBook.Draft(linked, period: linked.Periods[1], record: linked.Purchases![0])
     var current = try await save(cancel.request(linked, remove: true).preview())
     precondition(current.Linked == nil && current.Payments!.contains { $0.Category == "引落" })
@@ -98,6 +107,7 @@ import Foundation
       d.payment = d.eligible(current).first { $0.Category == (index == 0 ? "チャージ" : "ATM") }!.ID
       current = try await save(d.request(current).preview())
     }
+    precondition(current.Periods.allSatisfy { $0.Cards == nil })
     precondition(current.Periods[0].Purchases == 2061 && current.Automatic!.isEmpty)
     let change = PurchaseBook.Intake(
       Version: current.Version, Policy: .init(BudgetID: "food", Text: "菓子は控える"))

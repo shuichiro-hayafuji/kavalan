@@ -3,7 +3,20 @@ import Foundation
 struct PurchaseBook: Decodable {
   typealias Record = Basket.Purchase
   typealias Budget = Basket.Budget
+  struct CardActivity: Decodable {
+    struct Item: Decodable {
+      let ID, Label, Use, Payment, Confidence: String
+      let Amount: Int
+      var detail: String {
+        Use + " 利用 → " + Payment + " 引落" + (Confidence == "confirmed" ? "（確定）" : "（見込み）")
+      }
+    }
+    let Used, Due, Later, Earlier: Int
+    let Items: [Item]
+  }
+  let ForecastStart: String
   struct Period: Decodable {
+    let Cards: CardActivity?
     let Start, End: String
     let Income, Purchases, Net: Int
     var label: String { Start + " 〜 " + End }

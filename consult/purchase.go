@@ -21,7 +21,17 @@ type PurchaseChange struct {
 	Remove       bool
 }
 
+// CardActivity は購入に割り当てた分だけを利用日と引落日の両方から見る。請求総額は足さない。
+type CardActivity struct {
+	Used, Due, Later, Earlier int64
+	Items                     []CardActivityItem
+}
+type CardActivityItem struct {
+	ID, Label, Use, Payment, Confidence string
+	Amount                              int64
+}
 type SpendingPeriod struct {
+	Cards                  *CardActivity `json:",omitempty"`
 	Start, End             string
 	Income, Purchases, Net int64
 }
@@ -190,7 +200,9 @@ func (s Snapshot) Ledger() (Ledger, error) {
 	for _, b := range s.Schedule.Bills {
 		out.BillDates = append(out.BillDates, b.Payment)
 	}
+	payments := make(map[string]Fact)
 	for _, f := range s.Facts {
+		payments[f.ID] = f
 		if strings.HasPrefix(f.ID, "purchase/") {
 			out.Automatic[f.ID] = f
 			continue
@@ -218,7 +230,13 @@ func (s Snapshot) Ledger() (Ledger, error) {
 			}
 		}
 		for _, p := range s.Purchases {
-			if p.Use >= row.Start && p.Use <= row.End {
+			used := p.Use >= row.Start && p.Use <= row.End
+			if p.Method == "card" {
+				if err := row.addCard(p, payments[s.paymentID(p.PaymentID)], used); err != nil {
+					return Ledger{}, err
+				}
+			}
+			if used {
 				if row.Purchases > math.MaxInt64-p.Amount {
 					return Ledger{}, ErrCandidate
 				}
@@ -229,6 +247,37 @@ func (s Snapshot) Ledger() (Ledger, error) {
 		out.Periods = append(out.Periods, row)
 	}
 	return out, nil
+}
+
+func (row *SpendingPeriod) addCard(p Purchase, payment Fact, used bool) error {
+	due := payment.Date >= row.Start && payment.Date <= row.End
+	if !used && !due {
+		return nil
+	}
+	if row.Cards == nil {
+		row.Cards = &CardActivity{}
+	}
+	cards := row.Cards
+	if used {
+		if p.Amount > math.MaxInt64-cards.Used {
+			return ErrCandidate
+		}
+		cards.Used += p.Amount
+		if !due {
+			cards.Later += p.Amount
+		}
+	}
+	if due {
+		if p.Amount > math.MaxInt64-cards.Due {
+			return ErrCandidate
+		}
+		cards.Due += p.Amount
+		if !used {
+			cards.Earlier += p.Amount
+		}
+	}
+	cards.Items = append(cards.Items, CardActivityItem{p.ID, p.Label, p.Use, payment.Date, payment.Confidence, p.Amount})
+	return nil
 }
 
 // preparePayment は購入専用の出金のみを作成・訂正・削除する。

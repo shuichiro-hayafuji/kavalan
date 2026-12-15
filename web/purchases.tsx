@@ -19,7 +19,15 @@ type Fact = {
   Yen: number;
   Confidence: string;
 };
+type CardActivity = {
+  Used: number;
+  Due: number;
+  Later: number;
+  Earlier: number;
+  Items: { ID: string; Label: string; Use: string; Payment: string; Confidence: string; Amount: number }[];
+};
 type Period = {
+  Cards?: CardActivity;
   Start: string;
   End: string;
   Income: number;
@@ -36,6 +44,7 @@ type Purchase = {
   PaymentID: string;
 };
 type Ledger = {
+  ForecastStart: string;
   PolicyWindows?: PolicyWindow[];
   DefaultPolicies?: Record<string, string>;
   Policies: Record<string, string> | null;
@@ -94,6 +103,51 @@ function Remaining({ rows }: { rows: Budget[] }) {
   );
 }
 
+function contains(period: Period, day: string) {
+  return period.Start <= day && day <= period.End;
+}
+
+function CardSummary({ periods, period, cards, select }: {
+  periods: Period[];
+  period: Period;
+  cards: CardActivity;
+  select: (index: number) => void;
+}) {
+  return (
+    <article>
+      <h2>カード利用と引落</h2>
+      <p>期間中の利用　<b>{yen(cards.Used)}</b><br />
+        <small>うち次期以降の引落　{yen(cards.Later)}</small>
+      </p>
+      <p>期間中の引落　<b>{yen(cards.Due)}</b><br />
+        <small>うち前期以前の利用　{yen(cards.Earlier)}</small>
+      </p>
+      <p>登録した購入分だけを表示します。購入実績には利用日に一度だけ含めます。</p>
+      <details>
+        <summary>利用日と引落日を確認</summary>
+        {cards.Items.map(item => {
+          const used = contains(period, item.Use);
+          const other = used ? item.Payment : item.Use;
+          const target = periods.findIndex(p => contains(p, other));
+          return (
+            <p key={item.ID} style={{ overflowWrap: "anywhere" }}>
+              {item.Label}　<b>{yen(item.Amount)}</b><br />
+              <small>{item.Use} 利用 → {item.Payment} 引落
+                {item.Confidence === "confirmed" ? "（確定）" : "（見込み）"}
+              </small>
+              {!contains(period, other) && target >= 0 && (
+                <button onClick={() => select(target)}>
+                  {used ? "引落期間を見る" : "利用期間を見る"}
+                </button>
+              )}
+            </p>
+          );
+        })}
+      </details>
+    </article>
+  );
+}
+
 export function Purchases({ close }: { close: (changed: boolean) => void }) {
   const match = useMatching();
   const [policy, setPolicy] = useState<Budget>();
@@ -114,7 +168,10 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
         if (!r.ok) throw Error();
         return r.json();
       })
-      .then(setLedger)
+      .then((data: Ledger) => {
+        setIndex(Math.max(0, data.Periods.findIndex(p => contains(p, data.ForecastStart))));
+        setLedger(data);
+      })
       .catch(() =>
         setError("実績を読み込めません。画面を開き直してください。"),
       );
@@ -471,6 +528,9 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
               <h2>予算の残り</h2>
               <Remaining rows={budgets(ledger)} />
             </article>
+            {period.Cards && (
+              <CardSummary periods={ledger.Periods} period={period} cards={period.Cards} select={setIndex} />
+            )}
             <article>
               <h2>支出方針</h2>
               {budgets(ledger).map((b) => (

@@ -63,6 +63,10 @@ func TestPurchaseLedger(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &ledger) != nil || ledger.Periods[0].Purchases != 29 || ledger.Periods[0].Net != 1 || ledger.Periods[1].Net != 0 || ledger.Budgets[0].Spent != 23 {
 		t.Fatal("集計", w.Code)
 	}
+	used, due := ledger.Periods[0].Cards, ledger.Periods[1].Cards
+	if used == nil || due == nil || used.Used != 16 || used.Later != 16 || used.Due != 0 || due.Due != 16 || due.Earlier != 16 || due.Used != 0 || len(due.Items) != 2 || !reflect.DeepEqual(used.Items, due.Items) || due.Items[0].Payment != "2032-02-16" || due.Items[0].Confidence != "estimated" {
+		t.Fatal(used, due)
+	}
 	if r, e := b.ReviewFacts(Intake{Version: s.Version, Purchase: &PurchaseChange{Purchase: buy}}); e != nil || r.ID != "" {
 		t.Fatal("重複", e)
 	}
@@ -167,10 +171,20 @@ func TestPurchaseOwnedPayment(t *testing.T) {
 	if err != nil || linked.Linked[p.PaymentID] != "csv/b" || linked.Periods[0].Purchases != 13 {
 		t.Fatal("購入と明細の参照", err)
 	}
+	rolled := b.Snapshot()
+	rolled.ForecastStart, rolled.AsOf, rolled.BalanceSource = "2032-02-15", "2032-02-15T09:00:00+09:00", "demo"
+	history, e := rolled.Ledger()
+	if e != nil || history.ForecastStart != history.Periods[1].Start || !reflect.DeepEqual(history.Periods, linked.Periods) {
+		t.Fatal("基準日更新後の履歴", e)
+	}
+	debit := history.Periods[1].Cards
+	if debit == nil || debit.Due != 13 || debit.Earlier != 13 || len(debit.Items) != 1 || debit.Items[0].Confidence != "confirmed" {
+		t.Fatal(debit)
+	}
 	before, _ := b.Snapshot().Compare(nil)
 	save(true)
 	cleared, err := b.Snapshot().Ledger()
-	if err != nil || len(cleared.Linked) != 0 {
+	if err != nil || len(cleared.Linked) != 0 || cleared.Periods[0].Cards != nil || cleared.Periods[1].Cards != nil {
 		t.Fatal("取消後の明細参照", err)
 	}
 	after, _ := b.Snapshot().Compare(nil)
