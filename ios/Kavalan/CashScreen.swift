@@ -352,6 +352,30 @@ struct Deadlines: View {
   }
 }
 
+struct TrialCheck: View {
+  let plan: FundingPreview
+  let apply: (FundingPreview) -> Void
+  @State private var busy = false
+  @State private var error = ""
+  var body: some View {
+    if let net = plan.HeldTrial {
+      VStack(alignment: .leading, spacing: 8) {
+        Text(plan.AvailableFrom + " の " + yen(net) + "は同日同額の入金と重なる可能性があり、加算していません。")
+        Button("別の収入として再試算") {
+          busy = true
+          Task {
+            defer { busy = false }
+            do { apply(try await plan.confirmDistinct()) } catch {
+              self.error = error.localizedDescription
+            }
+          }
+        }.buttonStyle(.bordered).disabled(busy)
+        if !error.isEmpty { Text(error).foregroundStyle(.red) }
+      }
+    }
+  }
+}
+
 private struct FundingScreen: View {
   let cash: Cash
   @Environment(\.dismiss) private var dismiss
@@ -370,6 +394,7 @@ private struct FundingScreen: View {
         if let result {
           Text("試算のみです。入金の登録やカードの手続きは行いません。")
           Button("条件を変更") { self.result = nil }
+          TrialCheck(plan: result) { self.result = $0 }
           if let summary = result.trialSummary { Text(summary) }
           if let summary = result.cardSummary { Text(summary) }
           if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }

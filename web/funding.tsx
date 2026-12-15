@@ -40,6 +40,8 @@ type Plan = {
 };
 export type Funding = {
   TrialNet?: number;
+  HeldTrial?: number;
+  DistinctTrial?: boolean;
   SeparatePendingCards: boolean;
   PendingCount: number;
   PendingAmount: number;
@@ -93,7 +95,57 @@ function Schedule({ plan, title }: { plan: Plan; title: string }) {
     </article>
   );
 }
-export function FundingCard({ data }: { data: Funding }) {
+export function FundingCard({
+  data: initial,
+  allowCheck = true,
+}: {
+  data: Funding;
+  allowCheck?: boolean;
+}) {
+  const [confirmed, setConfirmed] = useState<{
+    original: Funding;
+    value: Funding;
+  }>();
+  const [checking, setChecking] = useState(false);
+  const [warning, setWarning] = useState("");
+  const data = confirmed?.original === initial ? confirmed.value : initial;
+  async function confirmDistinct() {
+    if (checking || !allowCheck || !data.HeldTrial) return;
+    setChecking(true);
+    setWarning("");
+    try {
+      const updated = await post<Funding>("consult/funding", {
+        Version: data.Version,
+        AvailableFrom: data.AvailableFrom,
+        TrialNet: data.HeldTrial,
+        DistinctTrial: true,
+        Moves: data.Moves,
+        Delays: data.Delays?.map(({ FactID, Date, Exclude }) => ({
+          FactID,
+          Date,
+          Exclude,
+        })),
+        SeparatePendingCards: data.SeparatePendingCards,
+        ExcludeEstimatedIncome: data.ExcludeEstimatedIncome,
+      });
+      if (
+        !updated.DistinctTrial ||
+        updated.Version !== data.Version ||
+        updated.AvailableFrom !== data.AvailableFrom ||
+        updated.TrialNet !== data.HeldTrial
+      )
+        throw Error("409");
+      setConfirmed({ original: initial, value: updated });
+    } catch (e) {
+      setWarning(
+        e instanceof Error && e.message === "409"
+          ? "家計が更新されました。最新の記録で試算し直してください。"
+          : "再試算できませんでした。条件を確認してください。",
+      );
+    } finally {
+      setChecking(false);
+    }
+  }
   const a = data.Current,
     b = data.Proposed;
   const compare =
@@ -106,10 +158,27 @@ export function FundingCard({ data }: { data: Funding }) {
     <>
       <article>
         <h2>追加で必要な手取り</h2>
+        {data.HeldTrial != null && (
+          <>
+            <p role="alert">
+              {calendarDate(data.AvailableFrom)}の{yen(data.HeldTrial)}
+              は同日同額の入金と重なる可能性があり、加算していません。
+            </p>
+            {allowCheck && (
+              <button disabled={checking} onClick={confirmDistinct}>
+                別の収入として再試算
+              </button>
+            )}
+            {warning && <p role="alert">{warning}</p>}
+          </>
+        )}
         {data.TrialNet != null && (
           <p>
             {calendarDate(data.AvailableFrom)}に副業手取り {yen(data.TrialNet)}
-            を一度だけ受け取る仮定です。入金は登録していません。
+            {data.DistinctTrial
+              ? "を別の収入として試算しました。"
+              : "を一度だけ受け取る仮定です。"}
+            入金は登録していません。
           </p>
         )}
         {data.SeparatePendingCards && (

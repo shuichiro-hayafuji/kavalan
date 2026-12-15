@@ -193,6 +193,28 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["必要な手取り　5,200円 → 5,200円"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testTrialOverlap() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    let field = app.descendants(matching: .any)["question"].firstMatch
+    waitForAction(field)
+    field.tap()
+    field.typeText("4月15日に副業の手取り81000円が入ったら足りる？")
+    app.buttons["送信"].tap()
+    let confirm = app.buttons["別の収入として再試算"].firstMatch
+    waitForAction(confirm)
+    XCTAssertFalse(app.staticTexts["2032-04-15 に副業手取り 81,000円を別の収入として試算（未登録）"].exists)
+    if !confirm.isHittable { app.swipeDown() }
+    confirm.tap()
+    XCTAssertTrue(
+      app.staticTexts["2032-04-15 に副業手取り 81,000円を別の収入として試算（未登録）"].waitForExistence(timeout: 10))
+    XCTAssertFalse(confirm.exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testTrialNetChat() throws {
     let app = XCUIApplication()
     app.launch()

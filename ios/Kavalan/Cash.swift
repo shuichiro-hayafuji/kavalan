@@ -192,16 +192,20 @@ struct FundingPreview: Decodable {
   }
   struct Change: Decodable {
     let Original, Category, Date: String
+    let FactID: String
     let Exclude: Bool
     var description: String {
       Category + " " + Original + " → " + (Exclude ? "期間内の入金なし" : Date)
     }
   }
   let ExcludeEstimatedIncome: Bool
+  let HeldTrial: Int?
+  let DistinctTrial: Bool?
   let TrialNet: Int?
   var trialSummary: String? {
     guard let net = TrialNet else { return nil }
-    return AvailableFrom + " に副業手取り " + yen(net) + "を仮定（未登録）"
+    return AvailableFrom + " に副業手取り " + yen(net)
+      + (DistinctTrial == true ? "を別の収入として試算（未登録）" : "を仮定（未登録）")
   }
   var remainingSummary: String {
     "入金日前 " + yen(Proposed.BeforeAvailable) + " ・ 当日以降に追加 "
@@ -236,10 +240,26 @@ struct FundingPreview: Decodable {
     let Moves: [Move]
     var SeparatePendingCards = false
     var TrialNet: Int? = nil
+    var DistinctTrial = false
   }
   let Version, AvailableFrom: String
   let Current, Proposed: Cash.Plan
   let Moves: [Move]?
+  func confirmDistinct() async throws -> FundingPreview {
+    guard let net = HeldTrial else { throw API.Issue("確認待ちの入金がありません。") }
+    let input = Input(
+      Version: Version, AvailableFrom: AvailableFrom,
+      ExcludeEstimatedIncome: ExcludeEstimatedIncome,
+      Delays: (Delays ?? []).map { Delay(FactID: $0.FactID, Date: $0.Date, Exclude: $0.Exclude) },
+      Moves: Moves ?? [], SeparatePendingCards: SeparatePendingCards ?? false, TrialNet: net,
+      DistinctTrial: true)
+    let updated: FundingPreview = try await API.request(
+      "consult/funding", body: JSONEncoder().encode(input))
+    guard updated.Version == Version, updated.DistinctTrial == true, updated.TrialNet == net,
+      updated.AvailableFrom == AvailableFrom
+    else { throw API.Issue("資金繰りを再読み込みしてください。") }
+    return updated
+  }
   static func preview(
     _ cash: Cash, _ available: Date?, _ drafts: [TransferDraft], _ income: [IncomeDraft],
     excludeAll: Bool = false, separateCards: Bool = false, trial: String = ""

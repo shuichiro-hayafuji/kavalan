@@ -75,6 +75,13 @@ import Foundation
       _ = try await FundingPreview.preview(cash, nil, [], [], trial: "3000")
       preconditionFailure()
     } catch is API.Issue {}
+    let held = try await FundingPreview.preview(cash, available, [], [], trial: "81000")
+    precondition(
+      held.HeldTrial == 81000 && held.TrialNet == nil && held.Proposed.Total == held.Current.Total)
+    let separate = try await held.confirmDistinct()
+    precondition(
+      separate.DistinctTrial == true
+        && separate.Proposed.Periods[1].Closing == held.Current.Periods[1].Closing + 81000)
     let unchanged = try await Cash.load()
     precondition(
       unchanged.Version == cash.Version

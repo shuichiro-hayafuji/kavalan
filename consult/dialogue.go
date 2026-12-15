@@ -182,6 +182,11 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if plan.TrialNet != nil {
 				detail += fmt.Sprintf("%sに副業の手取り%d円が一度入ると仮定。入金前の不足は残し、当日は支払い前に着金。入金登録なし。", plan.AvailableFrom, *plan.TrialNet)
 			}
+			if plan.HeldTrial != nil {
+				reply.Text = fmt.Sprintf("%sの副業手取り%d円は、同日同額の入金と重なる可能性があるため、最初の試算には加算していません。別の収入と確認できた場合だけ、再試算してください。", plan.AvailableFrom, *plan.HeldTrial)
+				reply.Sources = append(reply.Sources, source("補填の試算", period, detail+"同日同額の入金があるため、副業手取りの追加を保留。"))
+				return reply, nil
+			}
 			reply.Sources = append(reply.Sources, source("補填の試算", period, detail))
 			result = plan
 		} else if action.Shopping != nil {

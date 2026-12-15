@@ -174,7 +174,11 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 			Question, ThreadID string
 			Revision           uint64
 		}
-		var f FundingRequest
+		// 別の収入と確認する操作は本人用の画面だけに公開する。
+		var f struct {
+			FundingRequest
+			DistinctTrial bool
+		}
 		var q Query
 		var p Preview
 		var input any = &p
@@ -235,7 +239,7 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 				return
 			}
 		} else if funding {
-			result, err = s.Funding(f)
+			result, err = s.funding(f.FundingRequest, f.DistinctTrial)
 			if errors.Is(err, ErrStale) {
 				w.WriteHeader(409)
 				return

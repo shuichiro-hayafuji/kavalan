@@ -754,7 +754,16 @@ function App() {
                 </button>
               ))}
             {reply?.Funding?.map((r, j) => (
-              <FundingCard key={j} data={r} />
+              <FundingCard
+                key={j}
+                data={r}
+                allowCheck={
+                  i === messages.length - 1 &&
+                  version === r.Version &&
+                  !busy &&
+                  !retry
+                }
+              />
             ))}
             {reply?.Advice?.map((a, j) => (
               <ShoppingCard key={j} a={a} />

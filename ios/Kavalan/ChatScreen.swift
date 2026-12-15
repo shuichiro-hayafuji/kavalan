@@ -17,6 +17,7 @@ struct ChatScreen: View {
   @State private var pending: BudgetChat.Selection?
   @State private var cash: Cash?
   @State private var flow = false
+  @State private var distinct: [String: FundingPreview] = [:]
   @State private var ready = false
   @FocusState private var typing: Bool
   private var enabled: Bool { ready && !busy && pending == nil && error.isEmpty }
@@ -49,7 +50,9 @@ struct ChatScreen: View {
                 } else {
                   Text(verbatim: line.text).textSelection(.enabled)
                   if let saved = line.saved { BudgetReceipt(saved: saved, version: cash?.Version) }
-                  if let reply = line.reply { response(reply, current: line.id == lines.last?.id) }
+                  if let reply = line.reply {
+                    response(reply, current: line.id == lines.last?.id, lineID: line.id)
+                  }
                 }
               }
               if busy { ProgressView(pending == nil ? "確認しています" : "予算に反映しています") }
@@ -121,7 +124,9 @@ struct ChatScreen: View {
       Button(example) { Task { await send(example) } }.buttonStyle(.bordered).disabled(!enabled)
     }
   }
-  @ViewBuilder private func response(_ r: BudgetChat.Reply, current: Bool) -> some View {
+  @ViewBuilder private func response(_ r: BudgetChat.Reply, current: Bool, lineID: UUID)
+    -> some View
+  {
     if let sources = r.Sources, let count = r.PreviousCount {
       DisclosureGroup("照会と試算（\(sources.count)件）") {
         VStack(alignment: .leading, spacing: 10) {
@@ -165,7 +170,11 @@ struct ChatScreen: View {
     }
     if let plans = r.Funding {
       ForEach(plans.indices, id: \.self) { i in
-        let result = plans[i]
+        let key = lineID.uuidString + "-" + String(i)
+        let result = distinct[key] ?? plans[i]
+        if current && cash?.Version == result.Version {
+          TrialCheck(plan: result) { distinct[key] = $0 }.disabled(!enabled)
+        }
         funding(result.Current, "現在の予算")
         if result.TrialNet != nil || result.cardSummary != nil || result.ExcludeEstimatedIncome
           || !(result.Delays ?? []).isEmpty
@@ -233,6 +242,7 @@ struct ChatScreen: View {
     ready = false
     error = ""
     lines = []
+    distinct = [:]
     session = BudgetChat()
     cash = nil
     do {

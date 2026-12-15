@@ -279,3 +279,95 @@ func TestTrialNet(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestTrialOverlap(t *testing.T) {
+	s := fundingFixture()
+	before := clone(s)
+	q := FundingRequest{Version: s.Version, AvailableFrom: "2032-02-15", TrialNet: yen(6)}
+	check := func(want bool) {
+		t.Helper()
+		r, err := s.Funding(q)
+		if err != nil || (r.HeldTrial != nil) != want || (r.TrialNet != nil) == want || r.DistinctTrial {
+			t.Fatal(r, err)
+		}
+	}
+	check(true)
+	q.Delays = []IncomeDelay{{FactID: "pay", Date: "2032-02-16"}}
+	check(true)
+	q.AvailableFrom = "2032-02-16"
+	check(true)
+	q.Delays = nil
+	check(false)
+	q.AvailableFrom = "2032-02-15"
+	q.ExcludeEstimatedIncome = true
+	check(false)
+	q.ExcludeEstimatedIncome = false
+	if !reflect.DeepEqual(before, s) {
+		t.Fatal("試算で家計が変わりました")
+	}
+	s.Facts[0].Confidence = "unknown"
+	check(false)
+	s.Facts[0].Confidence = "confirmed"
+	s.AsOf = "2032-02-15T12:00:00+09:00"
+	s.BalanceSource = "test"
+	s.ForecastStart = q.AvailableFrom
+	s.Evidence = map[string]Evidence{"pay": {Included: true}}
+	check(true)
+}
+
+func TestTrialCheckOnlyInUserEndpoint(t *testing.T) {
+	s := fundingFixture()
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := App(func(_ *http.Request, write bool) (*Book, error) {
+		if write {
+			t.Fatal("unexpected write")
+		}
+		return b, nil
+	}, nil)
+	raw := `{"Version":"v","AvailableFrom":"2032-02-15","TrialNet":6`
+	check := func(body string) FundingResult {
+		t.Helper()
+		w := request(h, "consult/funding", body)
+		var r FundingResult
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil {
+			t.Fatal(w.Code, w.Body)
+		}
+		return r
+	}
+	held := check(raw + "}")
+	if held.HeldTrial == nil || *held.HeldTrial != 6 || held.TrialNet != nil || !reflect.DeepEqual(held.Current, held.Proposed) {
+		t.Fatal(held)
+	}
+	distinct := raw + `,"DistinctTrial":true}`
+	result := check(distinct)
+	if !result.DistinctTrial || result.HeldTrial != nil || *result.TrialNet != 6 || result.Proposed.Periods[1].Closing != result.Current.Periods[1].Closing+6 {
+		t.Fatal(result)
+	}
+	if _, err := parseStep(`{"Funding":` + distinct + "}"); !errors.Is(err, ErrStep) {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{strings.Replace(distinct, `"v"`, `"old"`, 1), 409},
+		{strings.Replace(distinct, "Net\":6", "Net\":7", 1), 422},
+		{`{"Version":"v","DistinctTrial":true}`, 422},
+	} {
+		if w := request(h, "consult/funding", tc.body); w.Code != tc.code {
+			t.Fatal(w.Code, tc)
+		}
+	}
+	reply, err := s.Discuss(t.Context(), "副業", func(_ context.Context, turn Turn) (string, error) {
+		if len(turn.History) > 0 {
+			t.Fatal("保留時はアプリから本人に確認する")
+		}
+		return `{"Funding":` + raw + "}}", nil
+	})
+	if err != nil || len(reply.Funding) != 1 || len(reply.Sources) != 1 || !strings.Contains(reply.Text, "加算していません") || !reflect.DeepEqual(b.Snapshot(), s) {
+		t.Fatal(err, reply)
+	}
+}

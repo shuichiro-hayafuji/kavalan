@@ -58,6 +58,8 @@ type FundingPlan struct {
 	Total, BeforeAvailable int64
 }
 type FundingResult struct {
+	HeldTrial              *int64 `json:",omitempty"`
+	DistinctTrial          bool   `json:",omitempty"`
 	TrialNet               *int64 `json:",omitempty"`
 	SeparatePendingCards   bool
 	PendingCount           int
@@ -98,6 +100,31 @@ func summarizeFunding(r forecast.Report, available string) FundingPlan {
 
 // Funding は実際の決済・収入登録や予算変更をせず、同じ基準版から両案を計算する。
 func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
+	return s.funding(q, false)
+}
+
+// 日付変更後に重なる入金と、変更前から同日同額だった入金を確認する。
+// 試算から除外した見込み入金は重複しない。開始日の基準残高に含まれた入金は確認する。
+func (s Snapshot) overlapsTrial(events []forecast.Event, date string, net int64) bool {
+	counted := map[string]bool{}
+	for _, event := range events {
+		if event.Yen == nil || *event.Yen != net {
+			continue
+		}
+		if event.Date == date {
+			return true
+		}
+		counted[event.ID] = true
+	}
+	for _, f := range s.Facts {
+		if f.Date == date && f.Yen != nil && *f.Yen == net && (s.Evidence[f.ID].Included || counted["fact/"+s.paymentID(f.ID)]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error) {
 	if s.Version != q.Version {
 		return FundingResult{}, ErrStale
 	}
@@ -107,6 +134,9 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 		}
 	}
 	if q.TrialNet != nil && (q.AvailableFrom < s.since() || q.AvailableFrom > s.End || *q.TrialNet <= 0 || *q.TrialNet > 999999999) {
+		return FundingResult{}, ErrChange
+	}
+	if distinct && q.TrialNet == nil {
 		return FundingResult{}, ErrChange
 	}
 	if q.ExcludeEstimatedIncome && len(q.Delays) > 0 {
@@ -203,8 +233,17 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 	// 実際の入金を選ぶ処理が終わってから、仮の手取りを一度だけ加える。
 	if q.TrialNet != nil {
 		net := *q.TrialNet
-		result.TrialNet = &net
-		base = append(base, forecast.Event{ID: "trial/net", Date: q.AvailableFrom, Yen: &net})
+		overlap := s.overlapsTrial(base, q.AvailableFrom, net)
+		if distinct && !overlap {
+			return FundingResult{}, ErrChange
+		}
+		if overlap && !distinct {
+			result.HeldTrial = &net
+		} else {
+			result.DistinctTrial = distinct
+			result.TrialNet = &net
+			base = append(base, forecast.Event{ID: "trial/net", Date: q.AvailableFrom, Yen: &net})
+		}
 	}
 	after, e := s.scenario(base, changes, nil)
 	if e != nil {
