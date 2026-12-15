@@ -45,6 +45,11 @@ struct MealScreen: View {
     self.route = route
     _draft = State(initialValue: MealDraft(date: route.date, photoID: route.photo))
   }
+  private var submitTitle: String {
+    if pending != nil { return "保存結果を確認" }
+    if request?.Food.Remove != nil { return "この記録を取り消す" }
+    return review?.ID.isEmpty == false ? "記録を保存" : "反映結果を確認"
+  }
   var body: some View {
     NavigationStack {
       Form {
@@ -96,7 +101,7 @@ struct MealScreen: View {
             if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
             if !busy && (!saved || review != nil) && week != nil {
               Button(action: { Task { await submit() } }) {
-                Text(pending != nil ? "保存結果を確認" : review?.ID.isEmpty == false ? "記録を保存" : "反映結果を確認")
+                Text(submitTitle)
                   .frame(maxWidth: .infinity)
               }.buttonStyle(.borderedProminent)
             }
@@ -155,6 +160,12 @@ struct MealScreen: View {
     }
   }
 
+  private func removalButton(_ meal: Serving, _ week: MealWeek) -> some View {
+    Button("取り消しを確認") {
+      Task { await submit(.removeServing(meal, version: week.Version)) }
+    }.buttonStyle(.borderless)
+  }
+
   @ViewBuilder func summary(_ week: MealWeek) -> some View {
     if let day = week.Days.first(where: { $0.Date == stamp(saved ? draft.eaten : route.date) }) {
       Section(day.Date) {
@@ -169,7 +180,10 @@ struct MealScreen: View {
         ).font(.footnote)
         ForEach(day.Meals, id: \.ID) { meal in
           if meal.Skipped {
-            Text(meal.Slot + " ・ 食べなかった")
+            VStack(alignment: .leading) {
+              Text(meal.Slot + " ・ 食べなかった")
+              if !saved { removalButton(meal, week) }
+            }
           } else if let lot = week.lot(for: meal.ItemID),
             let item = lot.Items.first(where: { $0.ID == meal.ItemID })
           {
@@ -194,6 +208,7 @@ struct MealScreen: View {
                   revisedEnergy = item.Kcal.map(String.init) ?? ""
                   correcting = item
                 }.buttonStyle(.borderless)
+                removalButton(meal, week)
               }
               if let price = lot.Prices?[item.ID] {
                 Text("品目金額　" + String(price) + "円").font(.caption)
@@ -416,7 +431,22 @@ struct MealScreen: View {
   }
 
   @ViewBuilder func confirmation(_ request: MealRequest, _ review: MealReview) -> some View {
-    if let serving, let revised = request.Food.Meals.first,
+    if let id = request.Food.Remove?.first, let week,
+      let meal = week.Days.flatMap({ $0.Meals }).first(where: { $0.ID == id })
+    {
+      Section("取り消す記録") {
+        if meal.Skipped {
+          Text(meal.Date + " " + meal.Slot + " ・ 食べなかった")
+          Text("この区分は未記録に戻ります。食事を入力し直せます。")
+        } else if let lot = week.lot(for: meal.ItemID),
+          let item = lot.Items.first(where: { $0.ID == meal.ItemID })
+        {
+          Text(item.Name + " ・ " + servingLabel(meal, item))
+          Text("購入日 " + lot.Bought + " " + lot.Clock)
+          Text("食べた量を残量に戻します。購入、レシート写真、他の食事は残ります。")
+        }
+      }
+    } else if let serving, let revised = request.Food.Meals.first,
       let item = week?.lot(for: serving.ItemID)?.Items.first(where: { $0.ID == serving.ItemID })
     {
       Section(item.Name) {
@@ -507,7 +537,11 @@ struct MealScreen: View {
         }
       }
     }
-    if pending == nil { Button("訂正する") { Task { await discard(close: false) } } }
+    if pending == nil {
+      Button(request.Food.Remove == nil ? "訂正する" : "取り消さずに戻る") {
+        Task { await discard(close: false) }
+      }
+    }
   }
   func load() async {
     busy = true
@@ -557,7 +591,7 @@ struct MealScreen: View {
       if close { dismiss() }
     } catch { warning = error.localizedDescription }
   }
-  func submit(_ link: MealRequest? = nil) async {
+  func submit(_ action: MealRequest? = nil) async {
     guard let week, let basket, !busy else { return }
     busy = true
     defer { busy = false }
@@ -570,13 +604,14 @@ struct MealScreen: View {
         pending = token
         let _: Ack = try await API.request("facts/confirm", body: JSONEncoder().encode(token))
         let linkChange = request?.Food.Link
+        let removed = request?.Food.Remove != nil
         let revised = serving == nil ? nil : request?.Food.Meals.first
         serving = nil
         pending = nil
         self.review = nil
         request = nil
         correctionNotice = ""
-        let edited = correcting != nil || revised != nil
+        let edited = correcting != nil || revised != nil || removed
         correcting = nil
         saved = !edited
         note = "記録を保存しました。"
@@ -591,7 +626,9 @@ struct MealScreen: View {
             let refreshed: Basket = try await API.request("purchases")
             guard self.week?.Version == refreshed.Version else { throw API.Issue("記録が更新されました。") }
             self.basket = refreshed
-            if let revised {
+            if removed {
+              correctionNotice = "記録を取り消しました。"
+            } else if let revised {
               correctionNotice = revised.Date + "の" + revised.Slot + "に食事を訂正しました。"
             } else if edited {
               correctionNotice = "概算kcalを更新しました。"
@@ -613,7 +650,7 @@ struct MealScreen: View {
       } else if let correcting {
         payload = try MealRequest.correctEnergy(week, itemID: correcting.ID, text: revisedEnergy)
       } else {
-        payload = try link ?? request ?? draft.build(week, basket)
+        payload = try action ?? request ?? draft.build(week, basket)
       }
       if let pairs = review?.Pairs {
         guard pairs.indices.allSatisfy({ !(decisions[$0] ?? "").isEmpty }) else {

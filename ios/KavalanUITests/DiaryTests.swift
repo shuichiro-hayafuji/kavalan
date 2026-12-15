@@ -134,6 +134,54 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["間食 ・ demo"].waitForExistence(timeout: 8))
     XCTAssertFalse(app.staticTexts["昼 ・ demo"].exists)
     XCTAssertTrue(app.staticTexts["0.5個　121 kcal（概算）"].exists)
+    let remove = app.buttons["取り消しを確認"]
+    waitForAction(remove)
+    remove.tap()
+    let cancel = app.buttons["取り消さずに戻る"]
+    waitForAction(cancel)
+    cancel.tap()
+    waitForAction(remove)
+    XCTAssertTrue(app.staticTexts["間食 ・ demo"].exists)
+    remove.tap()
+    let confirm = app.buttons["この記録を取り消す"]
+    waitForAction(confirm)
+    confirm.tap()
+    XCTAssertTrue(app.staticTexts["記録を取り消しました。"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["食事は未記録"].exists)
+    XCTAssertFalse(app.staticTexts["間食 ・ demo"].exists)
+  }
+
+  @MainActor func testSkippedRemoval() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let open = app.buttons["食事と購入を記録"]
+    waitForAction(open)
+    if !open.isHittable { app.swipeUp() }
+    open.tap()
+    let source = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "入力方法")).firstMatch
+    waitForAction(source)
+    if !source.isHittable { app.swipeUp(velocity: .slow) }
+    source.tap()
+    app.buttons["食べなかった"].tap()
+    app.buttons["反映結果を確認"].tap()
+    let save = app.buttons["記録を保存"]
+    waitForAction(save)
+    save.tap()
+    let done = app.buttons["完了"]
+    waitForAction(done)
+    done.tap()
+    open.tap()
+    let skip = app.staticTexts["昼 ・ 食べなかった"]
+    XCTAssertTrue(skip.waitForExistence(timeout: 8))
+    app.buttons["取り消しを確認"].tap()
+    let confirm = app.buttons["この記録を取り消す"]
+    waitForAction(confirm)
+    XCTAssertTrue(app.staticTexts["この区分は未記録に戻ります。食事を入力し直せます。"].exists)
+    confirm.tap()
+    XCTAssertTrue(app.staticTexts["記録を取り消しました。"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["食事は未記録"].exists)
+    XCTAssertFalse(skip.exists)
   }
 
   @MainActor func testWeeklyGoal() throws {

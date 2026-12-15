@@ -380,6 +380,42 @@ struct ReceiptCheck {
     precondition(
       destination.lot(for: id)?.PhotoID == photo
         && destination.lot(for: id)?.PurchaseID == separate.id)
+    let remove = MealRequest.removeServing(moved[0], version: destination.Version)
+    precondition(
+      remove.Food.Remove == [original.ID] && remove.Food.Lot == nil && remove.Food.Meals.isEmpty
+        && remove.Purchase == nil)
+    try await commit(remove)
+    let restored: MealWeek = try await API.request(nextPath)
+    precondition(restored.Remaining[id] == 500 && restored.Days[0].Meals.isEmpty)
+    precondition(!restored.Days[0].Known && restored.Kcal == upcoming.Kcal)
+    let prior: MealWeek = try await API.request(path)
+    precondition(
+      prior.Kcal == source.Kcal
+        && prior.Days.flatMap { $0.Meals }.map(\.ID) == source.Days.flatMap { $0.Meals }.map(\.ID))
+    var skip = MealDraft(date: f.date(from: "2032-04-05")!)
+    skip.source = .skip
+    skip.slot = "昼"
+    let stock: Basket = try await API.request("purchases")
+    try await commit(skip.build(restored, stock))
+    let skipped: MealWeek = try await API.request(nextPath)
+    let lunch = skipped.Days[0]
+    precondition(lunch.Known && lunch.Kcal == 0 && lunch.Meals.count == 1 && lunch.Meals[0].Skipped)
+    precondition(lunch.Missing?.contains("昼") != true)
+    try await commit(.removeServing(lunch.Meals[0], version: skipped.Version))
+    let cleared: MealWeek = try await API.request(nextPath)
+    precondition(
+      !cleared.Days[0].Known && cleared.Days[0].Missing?.contains("昼") == true
+        && cleared.Remaining == restored.Remaining)
+    let available: Basket = try await API.request("purchases")
+    skip.source = .stock
+    skip.stockID = id
+    skip.portion = "0.5"
+    try await commit(skip.build(cleared, available))
+    let reentered: MealWeek = try await API.request(nextPath)
+    precondition(reentered.Days[0].Meals.count == 1 && reentered.Days[0].Meals[0].Slot == "昼")
+    precondition(reentered.Remaining[id] == 0 && reentered.Days[0].Kcal == 150)
+    precondition(
+      reentered.lot(for: id)?.PhotoID == photo && reentered.lot(for: id)?.PurchaseID == separate.id)
     let kept: Basket = try await API.request("purchases")
     precondition(kept.Purchases?.map(\.ID) == unchanged.Purchases?.map(\.ID))
     precondition(kept.Purchases?.map(\.Amount) == unchanged.Purchases?.map(\.Amount))

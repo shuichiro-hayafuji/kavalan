@@ -111,6 +111,11 @@ struct MealRequest: Encodable {
     var Link: MealRequest.Link? = nil
     let Lot: FoodLot?
     let Meals: [Serving]
+    var Remove: [String]? = nil
+  }
+  static func removeServing(_ meal: Serving, version: String) -> MealRequest {
+    MealRequest(
+      Version: version, Food: Change(Lot: nil, Meals: [], Remove: [meal.ID]), Purchase: nil)
   }
   static func correctServing(
     _ week: MealWeek, id: String, date: String, slot: String,
