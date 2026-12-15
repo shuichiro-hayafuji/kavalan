@@ -260,7 +260,14 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 		return Reply{}, e
 	}
 	if rows[0].Hold != nil {
-		comparison.Differences = append([]Difference{rows[0]}, comparison.Differences...)
+		// 配分と総額を同時に変更した費目にも差分は一つだけ残す。
+		diffs := []Difference{rows[0]}
+		for _, d := range comparison.Differences {
+			if d.ID != rows[0].ID {
+				diffs = append(diffs, d)
+			}
+		}
+		comparison.Differences = diffs
 		comparison.Impact.Payments = trial.changedPayments(comparison.Differences)
 	}
 	if len(comparison.Differences) == 0 {

@@ -32,7 +32,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
-	holdWait       []Difference
+	holdWait       *holdSelection
 	holdDate       *HoldPreview
 	allocation     *AllocationRequest
 	stopView       *stopView
