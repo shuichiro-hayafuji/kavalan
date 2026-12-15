@@ -3,7 +3,6 @@ package consult
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // 上限の照会結果は採用できる案にしない。再計算のために直前の案だけを保持する。
@@ -44,6 +43,9 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 	}
 	if q.Version != s.Version {
 		return Reply{}, ErrStale
+	}
+	if p == nil {
+		p = &fundingSelection{}
 	}
 	previous = p.roomHistory(previous)
 	var item historyItem
@@ -115,7 +117,11 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 		return r, nil
 	}
 	b := targets[0]
-	room, e := trial.spendingLimit(RoomRequest{s.Version, b.ID}, p)
+	conditions := p
+	if !p.timedRoom() && !p.exclude {
+		conditions = nil
+	}
+	room, e := trial.spendingLimit(RoomRequest{s.Version, b.ID}, conditions)
 	if e != nil {
 		return Reply{}, e
 	}
@@ -134,19 +140,47 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 		r.describeFood(trial, fresh, rows)
 		return r, nil
 	}
+	if room.WithoutIncome != nil {
+		r.Text += "見込み入金を含む場合と、すべて除く場合を比較します。"
+	}
 	if room.Reserved > 0 {
 		r.Text += fmt.Sprintf("カード払いに回す%d円は残額から除きました。", room.Reserved)
 	}
 	if !room.Feasible {
+		if room.WithoutIncome != nil {
+			r.Text += "見込み入金を含めても、"
+		}
 		r.Text += fmt.Sprintf("%sの残りを使わなくても、追加手取りが%d円必要です。", b.Category, room.MinimumTotal)
 		return r, nil
 	}
-	r.Text += fmt.Sprintf("この条件で使える残額の上限は%d円です。", room.Maximum)
-	if changes[b.ID].New != nil && changes[b.ID].New.Mode == "rate" || item.Daily != nil && item.Daily.BudgetID == b.ID || room.Spent+room.Reserved > 999999999-room.Maximum {
+	if alt := room.WithoutIncome; alt != nil {
+		r.Text += fmt.Sprintf("見込み入金を含む残額の上限は%d円です。", room.Maximum)
+		if alt.Feasible {
+			r.Text += fmt.Sprintf("除くと%d円です。", alt.Maximum)
+		} else {
+			r.Text += fmt.Sprintf("除くと、残りを使わなくても%d円不足します。", alt.MinimumTotal)
+		}
+	} else {
+		r.Text += fmt.Sprintf("この条件で使える残額の上限は%d円です。", room.Maximum)
+	}
+	if changes[b.ID].New != nil && changes[b.ID].New.Mode == "rate" || item.Daily != nil && item.Daily.BudgetID == b.ID {
 		return r, nil
 	}
-	r.roomID = b.ID
-	r.DraftChoices = append([]string{"この上限で試算して"}, r.DraftChoices...)
+	if room.WithoutIncome != nil {
+		if room.Spent <= 999999999-room.Maximum {
+			r.DraftChoices = append(r.DraftChoices, "見込み入金を含む上限で試算して")
+		}
+		if alt := room.WithoutIncome; alt.Feasible && room.Spent <= 999999999-alt.Maximum {
+			r.DraftChoices = append(r.DraftChoices, "見込み入金を除いた上限で試算して")
+		}
+	} else if room.Spent+room.Reserved <= 999999999-room.Maximum {
+		r.DraftChoices = append([]string{"この上限で試算して"}, r.DraftChoices...)
+	} else {
+		return r, nil
+	}
+	if len(r.DraftChoices) > 0 {
+		r.roomID = b.ID
+	}
 	return r, nil
 }
 
@@ -173,14 +207,31 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 	if e != nil || r.roomID != id {
 		return r, e
 	}
-	if mode != "" {
+	room := r.Rooms[0]
+	opts := *p
+	opts.roomBasis = ""
+	if alt := room.WithoutIncome; alt != nil {
+		switch mode {
+		case "exclude":
+			if !alt.Feasible {
+				r.Text += "見込み入金を除いた上限はありません。"
+				return r, nil
+			}
+			room.RoomLimit = *alt
+			opts.exclude = true
+		case "include":
+		default:
+			r.Text += "見込み入金を含む場合と除く場合のどちらで試算しますか？"
+			return r, nil
+		}
+	} else if mode != "" {
 		r.Text += "同じ試算条件を使う場合は「この上限で試算して」を選んでください。"
 		return r, nil
 	}
-	room := r.Rooms[0]
+	if room.Spent+room.Reserved > 999999999-room.Maximum {
+		return r, nil
+	}
 	limit := room.Spent + room.Reserved + room.Maximum
-	opts := *p
-	opts.roomBasis = ""
 	if rows[0].New != nil {
 		proposal, msg, e := s.editNew(rows, NewBudgetRevision{Version: s.Version, KeepFood: p.keepFood, Edits: []BudgetEdit{{target.Category, target.Start, &limit}}})
 		if e != nil {
@@ -218,9 +269,26 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 	return out, e
 }
 
-func timedQuestion(raw string, previous []string, p *fundingSelection) (DraftRoomRequest, bool) {
-	if !p.timedRoom() || len(p.roomHistory(previous)) == 0 {
-		return DraftRoomRequest{}, false
+// 通常の変更案は直前の差分だけを参照する。新規案は専用の照会で扱う。
+func (p *fundingSelection) useProposalRoom(previous []string, wait *newClarification) bool {
+	if p.timedRoom() {
+		return len(p.roomHistory(previous)) > 0
 	}
-	return draftTarget(keepFoodPrefix.ReplaceAllString(strings.TrimSpace(raw), ""))
+	if wait != nil {
+		return false
+	}
+	if !draftAvailable(p) {
+		return false
+	}
+	history := p.roomHistory(previous)
+	var item historyItem
+	if len(history) == 0 || json.Unmarshal([]byte(history[len(history)-1]), &item) != nil || item.Card != nil || len(item.Alternatives) == 0 {
+		return false
+	}
+	for _, rows := range item.Alternatives {
+		if len(rows) == 0 || rows[0].New != nil {
+			return false
+		}
+	}
+	return true
 }

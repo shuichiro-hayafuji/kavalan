@@ -261,7 +261,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			}
 			var calculated Reply
 			var e error
-			if pending.timedRoom() {
+			if pending.useProposalRoom(previous, wait) {
 				calculated, e = s.timedDraftRoom(*action.DraftRoom, previous, pending, keepDraftFood)
 			} else {
 				calculated, e = s.draftRoom(draftRows, *action.DraftRoom, pending, keepDraftFood)

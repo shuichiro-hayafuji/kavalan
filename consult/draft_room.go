@@ -14,25 +14,28 @@ func draftAvailable(p *fundingSelection) bool {
 }
 
 func (r *Reply) draftChoices(s Snapshot) {
-	if len(r.Proposals) == 1 && r.pendingFunding.timedRoom() && len(r.Funding) == 1 && len(r.Proposals[0].Result.Differences) > 0 && r.Proposals[0].Result.Differences[0].New == nil {
-		r.DraftChoices = append(r.DraftChoices, "この案で交際費の上限は？", "この案で日用品の上限は？")
-		for _, b := range s.Budgets {
-			if b.Category != "食費" || b.Mode != "daily" || b.Start > s.End || b.End < s.since() {
-				continue
-			}
-			for _, d := range r.Proposals[0].Result.Differences {
-				if b.Start <= d.End && d.Start <= b.End {
-					r.DraftChoices = append(r.DraftChoices, "この案で食費の日額は？")
-					return
+	if len(r.Proposals) != 1 || r.CardPrompt != "" || r.PairPrompt != "" || len(r.SpendingChoices) > 0 || len(r.DraftChoices) > 0 {
+		return
+	}
+	if !draftAvailable(r.pendingFunding) && (!r.pendingFunding.timedRoom() || len(r.Funding) != 1) {
+		return
+	}
+	rows := r.Proposals[0].Result.Differences
+	if len(rows) == 0 {
+		return
+	}
+	if rows[0].New == nil {
+		for _, category := range []string{"交際費", "日用品", "食費"} {
+			if s.hasRoomBudget(category, rows) {
+				question := "この案で" + category + "の上限は？"
+				if category == "食費" {
+					question = "この案で食費の日額は？"
 				}
+				r.DraftChoices = append(r.DraftChoices, question)
 			}
 		}
 		return
 	}
-	if len(r.Proposals) != 1 || (!draftAvailable(r.pendingFunding) && !r.pendingFunding.timedRoom()) {
-		return
-	}
-	rows := r.Proposals[0].Result.Differences
 	for _, d := range rows {
 		if d.New == nil {
 			return
@@ -57,11 +60,25 @@ func (r *Reply) draftChoices(s Snapshot) {
 	}
 }
 
+func (s Snapshot) hasRoomBudget(category string, rows []Difference) bool {
+	for _, b := range s.Budgets {
+		if b.Category != category || b.Start > s.End || b.End < s.since() || b.Mode != "daily" && (b.Mode != "dated" || category == "食費") {
+			continue
+		}
+		for _, d := range rows {
+			if b.Start <= d.End && d.Start <= b.End {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 var draftQuestion = regexp.MustCompile(`^(?:この案で|この案なら|この案だと)?(?:([0-9]{4}-[0-9]{2}-[0-9]{2})の)?(交際費|日用品)(?:の上限は|はいくらまで使える|はいくらまでなら副業不要)$`)
 
 func (s Snapshot) askDraftRoom(question string, previous []string, wait *newClarification, p *fundingSelection) (Reply, bool, error) {
 	raw := strings.TrimRight(strings.TrimSpace(narrowNumbers(question)), "？?。")
-	if q, ok := timedQuestion(raw, previous, p); ok {
+	if q, ok := draftTarget(keepFoodPrefix.ReplaceAllString(raw, "")); ok && p.useProposalRoom(previous, wait) {
 		q.Version = s.Version
 		r, e := s.timedDraftRoom(q, previous, p, keepFoodPrefix.MatchString(raw) || wait != nil && wait.keepFood)
 		return r, true, e
@@ -170,7 +187,7 @@ func (s Snapshot) draftRoom(rows []Difference, q DraftRoomRequest, p *fundingSel
 }
 
 func (s Snapshot) previewSelectedRoom(id, mode string, wait *newClarification, p *fundingSelection) (Reply, error) {
-	if p.timedRoom() && p.roomBasis != "" {
+	if p != nil && p.roomBasis != "" {
 		return s.timedLimitProposal(id, mode, p)
 	}
 	if wait == nil || id == "" {
