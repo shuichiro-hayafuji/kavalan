@@ -203,3 +203,22 @@ func TestBundleSourceScope(t *testing.T) {
 		}
 	}
 }
+
+func TestBundleRequiresParentCheck(t *testing.T) {
+	b := openTest(t, privateDir(t), privateDir(t))
+	in := MonthlyInput{b.Snapshot().Version, strings.ReplaceAll(mediaSeries, "media", "rent")}
+	result, err := b.Snapshot().Monthly(in)
+	if err != nil || len(result.Candidates) != 1 || len(result.Candidates[0].Matches) == 0 {
+		t.Fatal("合算額の一致候補", err)
+	}
+	c := result.Candidates[0]
+	req := MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{{Key: c.Key, Category: c.Merchant, Choice: "continue", First: c.First, PaymentDay: 15, Amount: 7, Parts: []MonthlyPart{{"a", 5}, {"b", 2}}}}}
+	if _, err = b.ReviewMonthly(req); err != ErrSchedule {
+		t.Fatal("未確認の合算額", err)
+	}
+	req.Choices[0].Distinct = true
+	r, err := b.ReviewMonthly(req)
+	if err != nil || r.ID == "" {
+		t.Fatal("確認済みの合算額", err)
+	}
+}

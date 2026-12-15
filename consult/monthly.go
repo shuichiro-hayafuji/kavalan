@@ -351,7 +351,7 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 				return ScheduleReview{}, ErrSchedule
 			}
 		case "continue":
-			if (len(c.Matches) > 0 || len(d.Parts) > 0) && !d.Distinct || d.Amount <= 0 || d.Amount > 999999999 || strings.TrimSpace(d.Category) == "" || d.First < analysis.Start || d.First > analysis.End {
+			if len(c.Matches) > 0 && !d.Distinct || d.Amount <= 0 || d.Amount > 999999999 || strings.TrimSpace(d.Category) == "" || d.First < analysis.Start || d.First > analysis.End {
 				return ScheduleReview{}, ErrSchedule
 			}
 			rule := Series{ID: "monthly-" + c.Key, First: d.First, Yen: -d.Amount, Category: d.Category, Every: 1, MonthsLater: d.MonthsLater, PaymentDay: d.PaymentDay}

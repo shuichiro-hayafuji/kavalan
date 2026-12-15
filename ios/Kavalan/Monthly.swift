@@ -108,7 +108,7 @@ enum Monthly {
         else { throw API.Issue("サービス名の重複と金額を確認し、内訳の合計を月額に合わせてください。") }
         choice.Parts = parts.map { Part(Category: $0.name, Amount: $0.value) }
       }
-      if (!parts.isEmpty || !(candidate.Matches ?? []).isEmpty) && !distinct {
+      if !(candidate.Matches ?? []).isEmpty && !distinct {
         throw API.Issue(candidate.Merchant + "と登録済みの予定の重複を確認してください。")
       }
       choice.Category = category

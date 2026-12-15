@@ -1162,11 +1162,6 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["内訳の合計を月額に合わせてください。"].exists)
     app.textFields.matching(identifier: "内訳（円）").element(boundBy: 1).typeText("5")
     XCTAssertFalse(app.staticTexts["内訳の合計を月額に合わせてください。"].exists)
-    let toggle = app.switches["内訳を既存の予定と照合する"].firstMatch
-    reveal(toggle)
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    if !toggle.isHittable { app.swipeUp(velocity: .slow) }
-    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
     func checkBundle() {
       press("判断と残高を確認")
       if reuse {

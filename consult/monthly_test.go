@@ -219,10 +219,6 @@ func TestMonthlyBundle(t *testing.T) {
 	}
 	d.Parts = []MonthlyPart{{"A", 5}, {"B", 2}}
 	d.Distinct = false
-	if _, err := review(); !errors.Is(err, ErrSchedule) {
-		t.Fatal("unchecked duplicate")
-	}
-	d.Distinct = true
 	rev, err := review()
 	if err != nil || len(rev.Schedule.Lines) != 2 || rev.After.Forecast.Days[2].Closing != rev.Before.Forecast.Days[2].Closing-7 {
 		t.Fatal("bundle", err)

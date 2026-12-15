@@ -262,8 +262,8 @@ private struct MonthlyParts: View {
         Button("内訳を消して一括で登録する形式に戻す") { draft.parts = [] }
         if !(draft.candidate.Matches ?? []).isEmpty {
           Text("合算額の予定がすでにある場合は保留にしてください。照合で選べるのは内訳と条件が一致した予定だけです。").foregroundStyle(.orange)
+          Toggle("合算額は登録済みの予定とは別の支払いです", isOn: $draft.distinct)
         }
-        Toggle("内訳を既存の予定と照合する", isOn: $draft.distinct)
       }
     }.onChange(of: draft.parts) { draft.distinct = false }
   }

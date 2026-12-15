@@ -129,7 +129,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         !d.First ||
         d.First < data!.Start ||
         d.First > data!.End ||
-        ((!!c.Matches?.length || !!d.Parts?.length) && !d.Distinct) ||
+        (!!c.Matches?.length && !d.Distinct) ||
         (c.Kind === "card" &&
           (!Number.isInteger(d.PaymentDay) ||
             d.PaymentDay < 1 ||
@@ -642,7 +642,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                           {!!d.Parts?.length && !!c.Matches?.length && (
                             <p role="alert">合算額の予定がすでにある場合は保留にしてください。照合で選べるのは内訳と条件が一致した予定だけです。</p>
                           )}
-                          {(!!c.Matches?.length || !!d.Parts?.length) && (
+                          {!!c.Matches?.length && (
                             <label>
                               <input
                                 type="checkbox"
@@ -651,7 +651,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                                   update({ Distinct: e.target.checked })
                                 }
                               />
-                              {d.Parts?.length ? "内訳を既存の予定と照合する" : "別の支払いとして追加する"}
+                              {d.Parts?.length ? "合算額は登録済みの予定とは別の支払いです" : "別の支払いとして追加する"}
                             </label>
                           )}
                         </>
