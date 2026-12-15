@@ -588,6 +588,7 @@ export function Intake({
                 "4月3日に交通費を2400円支払い",
                 "4月5日に副業で8000円入金",
                 "固定費を4月2日に変更",
+                "固定費を翌月10日に変更",
                 "4月15日の給与は4月16日に82000円入金で確定",
                 "4月15日の給与は額面10万円、手取り82000円",
               ].map((q) => (
@@ -685,6 +686,8 @@ export function Intake({
                                     r.Before.Category +
                                     "　" +
                                     format(r.Before.Yen)}
+                                  {r.Before.Date && r.Candidate.Fact.Date && r.Before.Date !== r.Candidate.Fact.Date &&
+                                    " → " + r.Candidate.Fact.Date}
                                   {(!r.Before.Date || r.Before.Yen === null) &&
                                     r.BeforeEvidence?.Source &&
                                     " ・ " + r.BeforeEvidence.Source}
@@ -953,8 +956,7 @@ export function Intake({
                       )}
                     {Before && status === "updated" && (
                       <p>
-                        登録内容　{Before.Date || "日付未確認"}　
-                        {format(Before.Yen)} ・ {confidence(Before)}
+                        登録内容　{Before.Date || "日付未確認"} ・ {format(Before.Yen)} ・ {confidence(Before)}
                       </p>
                     )}
                     {!f.ID ? (

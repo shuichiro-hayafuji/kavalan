@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
@@ -21,7 +20,7 @@ const amountToken = `([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円`
 
 var add = regexp.MustCompile(`^(?:` + dateToken + `[にの]?)?` + categoryToken + `(?:を|が|で)?` + amountToken + `(?:の|を)?(入金|出金|支払い|支払う|入る|引き落とし)(?:予定|する)?[。？]?$`)
 var confirmEstimate = regexp.MustCompile(`^` + dateToken + `の` + categoryToken + `(?:を|は|が)(?:` + dateToken + `に)?(?:` + amountToken + `(入金|出金|支払い|引き落とし)で)?確定(?:した|する)?[。]?$`)
-var nextMonth = regexp.MustCompile(`^` + dateToken + `の` + categoryToken + `(?:の引き落とし|の引落)?を翌月(?:([0-9]{1,2})日)?に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
+var nextMonth = regexp.MustCompile(`^(?:` + dateToken + `の)?` + categoryToken + `(?:の引き落とし|の引落し?|の支払日)?を翌月(?:([0-9]{1,2})日)?に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
 var move = regexp.MustCompile(`^(?:` + dateToken + `の)?` + categoryToken + `を` + dateToken + `に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
 
 func signedAmount(raw, direction string) (*int64, error) {
@@ -61,16 +60,21 @@ func parse(text string, window consult.ForecastWindow) (consult.FactIntent, erro
 		if err != nil {
 			return intent, err
 		}
-		t, _ := time.Parse(time.DateOnly, intent.OriginalDate)
-		d := t.Day()
+		day := 0
 		if v[3] != "" {
-			d, _ = strconv.Atoi(v[3])
+			day, _ = strconv.Atoi(v[3])
+			if day < 1 || day > 31 {
+				return intent, errInvalidDate
+			}
 		}
-		next := time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-		if d < 1 || d > next.AddDate(0, 1, -1).Day() || next.Year() > 9999 {
+		if intent.OriginalDate == "" {
+			intent.NextMonthDay = &day
+			return intent, nil
+		}
+		intent.Date, err = consult.FollowingMonth(intent.OriginalDate, day)
+		if err != nil {
 			return intent, errInvalidDate
 		}
-		intent.Date = next.AddDate(0, 0, d-1).Format(time.DateOnly)
 		return intent, nil
 	}
 	v := move.FindStringSubmatch(text)

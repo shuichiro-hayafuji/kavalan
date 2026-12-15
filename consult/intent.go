@@ -7,6 +7,8 @@ import (
 
 // FactIntent は説明から抽出した一件の入力意図。本人が対象を選ぶまでIDは付けない。
 type FactIntent struct {
+	// 元の日付を省いた翌月指定。0なら変更前と同じ日を使う。
+	NextMonthDay                 *int
 	NetIncome                    bool
 	Category, OriginalDate, Date string
 	Yen                          *int64
@@ -21,10 +23,13 @@ type Suggested struct {
 
 // Suggest は検証可能な候補だけを返し、確認用のIDや保存権限を渡さない。
 func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
+	if intent.NextMonthDay != nil && (!intent.Update || intent.Confirm || intent.NetIncome || intent.Yen != nil || intent.Date != "" || intent.OriginalDate != "" || *intent.NextMonthDay < 0 || *intent.NextMonthDay > 31) {
+		return Suggested{}, ErrCandidate
+	}
 	if intent.Confirm && (!intent.Update || intent.OriginalDate == "") {
 		return Suggested{}, ErrCandidate
 	}
-	if strings.TrimSpace(intent.Category) == "" || !intent.Update && (target != "" || intent.OriginalDate != "") || intent.Update && !intent.Confirm && intent.Date == "" && intent.Yen == nil {
+	if strings.TrimSpace(intent.Category) == "" || !intent.Update && (target != "" || intent.OriginalDate != "") || intent.Update && !intent.Confirm && intent.Date == "" && intent.Yen == nil && intent.NextMonthDay == nil {
 		return Suggested{}, ErrCandidate
 	}
 	for _, d := range []string{intent.OriginalDate, intent.Date} {
@@ -46,6 +51,17 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 			}
 			if row.Category != intent.Category || intent.OriginalDate != "" && intent.OriginalDate != row.Date || target != "" && row.ID != target {
 				continue
+			}
+			if intent.NextMonthDay != nil {
+				if row.Date < s.since() || row.Date > s.End || row.Date == "" {
+					continue
+				}
+				// 一部の月だけを除くと別の予定を一意の候補と誤認するため、元の日付を求める。
+				date, err := FollowingMonth(row.Date, *intent.NextMonthDay)
+				if err != nil {
+					return Suggested{}, err
+				}
+				intent.Date = date
 			}
 			answer.Options = append(answer.Options, row)
 		}

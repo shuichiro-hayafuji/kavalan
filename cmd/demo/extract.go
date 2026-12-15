@@ -139,20 +139,22 @@ func anchored(line string, f *fields, window consult.ForecastWindow) (consult.Fa
 	return v, nil
 }
 
-func suggestions(s consult.Snapshot, v consult.FactIntent) consult.Suggested {
+func checkedSuggestions(s consult.Snapshot, v consult.FactIntent) (consult.Suggested, error) {
 	out, e := s.Suggest(v, "")
 	if e != nil {
-		return consult.Suggested{}
+		return consult.Suggested{}, e
 	}
 	if len(out.Options) > 40 {
-		return consult.Suggested{}
+		return consult.Suggested{}, consult.ErrCandidate
 	}
 	for _, f := range out.Options {
 		if choice, e := s.Suggest(v, f.ID); e == nil {
 			out.Rows = append(out.Rows, choice.Rows...)
+		} else if v.NextMonthDay != nil {
+			return consult.Suggested{}, e
 		}
 	}
-	return out
+	return out, nil
 }
 
 func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
@@ -216,10 +218,11 @@ func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
 			}
 			g := group{Line: i + 1}
 			if e == nil {
-				options := suggestions(s, v)
+				var options consult.Suggested
+				options, e = checkedSuggestions(s, v)
 				g.Choices, g.Recurring = options.Rows, options.Recurring
 			}
-			if errors.Is(e, errNetPay) || errors.Is(e, errSpecifyYear) || errors.Is(e, errInvalidDate) {
+			if errors.Is(e, consult.ErrFollowingMonth) || errors.Is(e, errNetPay) || errors.Is(e, errSpecifyYear) || errors.Is(e, errInvalidDate) {
 				g.Problem = e.Error()
 			} else if len(g.Choices) == 0 {
 				g.Problem = "予定を特定できません。費目・日付・入出金の向きを確認してください。"

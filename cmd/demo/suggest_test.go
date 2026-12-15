@@ -63,7 +63,7 @@ func TestNextMonth(t *testing.T) {
 			t.Fatal(tc, v, e)
 		}
 	}
-	for _, q := range []string{"固定費を翌月に変更", "1月31日の固定費を翌月に変更", "1月3日の固定費を翌月30日に変更", "2月31日の固定費を翌月に変更"} {
+	for _, q := range []string{"固定費を翌月0日に変更", "1月31日の固定費を翌月に変更", "1月3日の固定費を翌月30日に変更", "2月31日の固定費を翌月に変更"} {
 		if _, e := parse(q, window); e == nil {
 			t.Fatal(q)
 		}
@@ -145,4 +145,9 @@ func TestRejectUnclearConfirmation(t *testing.T) {
 			t.Fatal(line)
 		}
 	}
+}
+
+func suggestions(s consult.Snapshot, v consult.FactIntent) consult.Suggested {
+	out, _ := checkedSuggestions(s, v)
+	return out
 }

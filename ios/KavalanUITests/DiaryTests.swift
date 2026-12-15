@@ -1356,6 +1356,26 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["必要な追加手取り　0円"].exists)
   }
 
+  @MainActor func testChooseNextMonth() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["入出金を入力", "固定費を翌月10日に変更", "候補を作る"] {
+      reach(app.buttons[label], in: app)
+    }
+    let option = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", "→ 2032-04-10")).firstMatch
+    XCTAssertTrue(option.waitForExistence(timeout: 12))
+    XCTAssertTrue(option.label.contains("2032-03-27"))
+    XCTAssertFalse(app.buttons["候補を編集"].isEnabled)
+    reach(option, in: app)
+    reach(app.buttons["候補を編集"], in: app)
+    reach(app.buttons["includeFact"].firstMatch, in: app)
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    reach(app.buttons["破棄"], in: app)
+    XCTAssertTrue(app.buttons["入出金を入力"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testFactPreview() throws {
     let app = XCUIApplication()
     app.launch()
