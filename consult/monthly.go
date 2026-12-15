@@ -51,6 +51,7 @@ type MonthlyChoice struct {
 	Distinct                     bool
 }
 type MonthlyReview struct {
+	Reuse        map[string]string
 	OverlapToken string
 	MonthlyInput
 	Choices   []MonthlyChoice
@@ -298,12 +299,19 @@ func (s Snapshot) monthlyEvidence(m merchant, value int64, history []Observation
 	c := MonthlyCandidate{Key: id, Kind: m.Kind, Source: m.Source, Merchant: m.Name, History: history, First: first, Previous: s.Schedule.Monthly[id]}
 	related, linked := s.relatedMonthly(m, value, history)
 	c.Related = related
+	reused := map[string]bool{}
+	for _, link := range s.Schedule.BundleLinks {
+		base, _, _ := strings.Cut(link.Part, "-part-")
+		if linked[base] || base == "monthly-"+id {
+			reused[link.Rule] = true
+		}
+	}
 	for _, r := range s.Schedule.Rules {
 		if r.Yen >= 0 || r.Last != "" && r.Last < s.since() {
 			continue
 		}
 		base, _, _ := strings.Cut(r.ID, "-part-")
-		if linked[base] || base == "monthly-"+id || norm(r.Category) == norm(m.Name) || (-r.Yen == latest && r.Card == m.Source) {
+		if reused[r.ID] || linked[base] || base == "monthly-"+id || norm(r.Category) == norm(m.Name) || (-r.Yen == latest && r.Card == m.Source) {
 			c.Matches = append(c.Matches, "繰り返し　"+r.Category+"　"+r.Card+"　"+strconv.FormatInt(-r.Yen, 10)+"円")
 		}
 	}
@@ -327,7 +335,7 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 	for _, c := range analysis.Candidates {
 		index[c.Key] = c
 	}
-	req := ScheduleInput{overlapToken: in.OverlapToken, Version: in.Version, Decisions: in.Decisions, monthly: map[string]string{}}
+	req := ScheduleInput{sources: map[string]string{}, reuse: in.Reuse, overlapToken: in.OverlapToken, Version: in.Version, Decisions: in.Decisions, monthly: map[string]string{}}
 	if len(in.Choices) == 0 || len(in.Choices) > 100 {
 		return ScheduleReview{}, ErrSchedule
 	}
@@ -366,6 +374,12 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 				}
 				for _, r := range rules {
 					req.bundles[r.ID] = rule.ID
+				}
+			}
+			if c.Kind != "card" {
+				source := monthlyKey(merchant{Kind: c.Kind, Source: c.Source}, 0)
+				for _, r := range rules {
+					req.sources[r.ID] = source
 				}
 			}
 			req.Rules = append(req.Rules, rules...)

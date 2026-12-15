@@ -41,8 +41,10 @@ type Choice = {
   PaymentDay: number;
   Distinct: boolean;
 };
+type BundleLink = { Part: string; Rule: string; Label: string };
 type Review = {
-  Overlap?: { Token: string; Reasons: string[] };
+  Reused?: BundleLink[];
+  Overlap?: { Token: string; Reasons: string[]; Options?: BundleLink[] };
   Version: string;
   ID: string;
   Before: Report;
@@ -103,6 +105,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
+  const [reuse, setReuse] = useState<Record<string, string>>({});
   const [accepted, accept] = useState("");
   const [review, setReview] = useState<Review>();
   const [op, setOp] = useState("");
@@ -226,6 +229,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       const result = await post<Review>("facts/monthly/review", {
         Version: data.Version,
         CSV: csv,
+        Reuse: reuse,
         OverlapToken: review?.Overlap?.Token || accepted,
         Decisions: match.choices,
         Choices: selected.map((c) => {
@@ -234,6 +238,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         }),
       });
       if (result.Overlap) {
+        setReuse({});
         setReview(result);
         return;
       }
@@ -252,6 +257,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
   }
   async function discard() {
     if (review?.ID) await post("facts/discard", { ID: review.ID });
+    setReuse({});
     accept("");
     setReview(undefined);
   }
@@ -382,12 +388,26 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         ) : review?.Overlap ? (
           <article>
             <h2>内訳と重なる支払いがあります</h2>
-            <p>同じ支払いなら入力に戻り、該当する候補を保留にしてください。別の支払いとして進むと両方を計上します。</p>
+            <p>既存の予定を使う内訳だけ選んでください。選ばない内訳は別の支払いとして追加します。同じ支払いを選べない場合は入力に戻って保留にしてください。</p>
+            {review.Overlap.Options?.map(({ Part, Rule, Label }) => (
+              <label key={JSON.stringify([Part, Rule])}>
+                <input type="checkbox" checked={reuse[Part] === Rule}
+                  disabled={busy || (reuse[Part] !== Rule && Object.values(reuse).includes(Rule))}
+                  onChange={e => {
+                    const next = { ...reuse };
+                    if (e.target.checked) next[Part] = Rule;
+                    else delete next[Part];
+                    setReuse(next);
+                  }} />
+                {Label}
+              </label>
+            ))}
             {review.Overlap.Reasons.map((reason, i) => <p key={i}>{reason}</p>)}
           </article>
         ) : review ? (
           <>
             <h2>反映前の確認</h2>
+            {review.Reused?.map(link => <p key={link.Part}>追加なし　{link.Label}</p>)}
             {selected.map((c) => {
               const d = choices[c.Key],
                 lines = review.Schedule.Lines?.filter((l) =>
@@ -505,6 +525,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
               const d = choices[c.Key] ?? initial(c);
               const update = (patch: Partial<Choice>) => {
                 warn("");
+                setReuse({});
                 accept("");
                 match.reset();
                 setChoices({ ...choices, [c.Key]: { ...d, ...patch } });
@@ -618,6 +639,9 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                           ) : (
                             <small>利用日に引き落とす予定です。</small>
                           )}
+                          {!!d.Parts?.length && !!c.Matches?.length && (
+                            <p role="alert">合算額の予定がすでにある場合は保留にしてください。照合で選べるのは内訳と条件が一致した予定だけです。</p>
+                          )}
                           {(!!c.Matches?.length || !!d.Parts?.length) && (
                             <label>
                               <input
@@ -627,7 +651,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                                   update({ Distinct: e.target.checked })
                                 }
                               />
-                              {d.Parts?.length ? "各サービスが既存の予定と重複しないことを確認した" : "別の支払いとして追加する"}
+                              {d.Parts?.length ? "内訳を既存の予定と照合する" : "別の支払いとして追加する"}
                             </label>
                           )}
                         </>
@@ -644,6 +668,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                 setAudits([]);
                 setCardNote("");
                 setCSV("");
+                setReuse({});
                 accept("");
                 match.reset();
                 warn("");
@@ -659,7 +684,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         {review?.Overlap ? (
           <>
             <button disabled={busy} onClick={() => run(discard)}>入力に戻って訂正する</button>
-            <button disabled={busy} onClick={preview}>すべて別の支払いとして試算する</button>
+            <button disabled={busy} onClick={preview}>{Object.keys(reuse).length ? "選んだ予定を使って試算する" : "すべて別の支払いとして試算する"}</button>
           </>
         ) : review ? (
           <>

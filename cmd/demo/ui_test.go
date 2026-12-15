@@ -57,9 +57,12 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 			}
 		})
 	}
-	if name == "testMonthlyBundleLifecycle" {
+	if name == "testMonthlyBundleLifecycle" || name == "testReuseBundle" {
 		t.Cleanup(func() {
 			s := book.Snapshot()
+			if name == "testReuseBundle" && (len(s.Schedule.BundleLinks) != 1 || s.Schedule.BundleLinks[0].Rule != "existing-video") {
+				t.Error("既存の予定との対応がありません")
+			}
 			if len(s.Schedule.Monthly) != 1 || len(s.Schedule.Rules) != 2 || len(s.Facts) != len(sample().Facts)+7 {
 				t.Error("合算請求の判断、継続予定、決済の件数が不正です")
 			}

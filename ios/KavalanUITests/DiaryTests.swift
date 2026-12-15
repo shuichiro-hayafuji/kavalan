@@ -1117,7 +1117,11 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.textFields["費目"].waitForExistence(timeout: 8))
   }
 
-  @MainActor func testMonthlyBundleLifecycle() throws {
+  @MainActor func testMonthlyBundleLifecycle() throws { runBundle(reuse: false) }
+
+  @MainActor func testReuseBundle() throws { runBundle(reuse: true) }
+
+  @MainActor private func runBundle(reuse: Bool) {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launch()
@@ -1158,15 +1162,27 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["内訳の合計を月額に合わせてください。"].exists)
     app.textFields.matching(identifier: "内訳（円）").element(boundBy: 1).typeText("5")
     XCTAssertFalse(app.staticTexts["内訳の合計を月額に合わせてください。"].exists)
-    let toggle = app.switches["各サービスが既存の予定と重複しないことを確認した"].firstMatch
+    let toggle = app.switches["内訳を既存の予定と照合する"].firstMatch
     reveal(toggle)
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
     if !toggle.isHittable { app.swipeUp(velocity: .slow) }
     toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-    press("判断と残高を確認")
-    XCTAssertTrue(app.staticTexts["Video　445円"].waitForExistence(timeout: 8))
+    func checkBundle() {
+      press("判断と残高を確認")
+      if reuse {
+        let label = "Video（445円）に「Video」を使う（2032-03-31から毎月）"
+        let link = app.switches[label].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["判断を保存"].exists)
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        press("選んだ予定を使って試算する")
+        XCTAssertTrue(app.staticTexts["追加なし　" + label].waitForExistence(timeout: 8))
+      }
+      XCTAssertTrue(app.staticTexts["Video　445円"].waitForExistence(timeout: 8))
+    }
+    checkBundle()
     press("判断を訂正")
-    press("判断と残高を確認")
+    checkBundle()
     press("判断を保存")
     press("完了")
     press("継続予定を管理")

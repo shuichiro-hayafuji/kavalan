@@ -214,6 +214,7 @@ struct MonthlyImpact: View {
   let review: Billing.Review
   var body: some View {
     Section("今回の判断") {
+      ForEach(review.Reused ?? [], id: \.Part) { link in Text("追加なし　" + link.Label) }
       ForEach(selected) { d in
         Text(
           d.candidate.Source + " ・ " + d.candidate.Merchant + "　"
@@ -259,7 +260,10 @@ private struct MonthlyParts: View {
         if draft.total != Int(draft.amount) { Text("内訳の合計を月額に合わせてください。").foregroundStyle(.orange) }
         if draft.parts.count < 20 { Button("内訳を追加") { draft.parts.append(.init()) } }
         Button("内訳を消して一括で登録する形式に戻す") { draft.parts = [] }
-        Toggle("各サービスが既存の予定と重複しないことを確認した", isOn: $draft.distinct)
+        if !(draft.candidate.Matches ?? []).isEmpty {
+          Text("合算額の予定がすでにある場合は保留にしてください。照合で選べるのは内訳と条件が一致した予定だけです。").foregroundStyle(.orange)
+        }
+        Toggle("内訳を既存の予定と照合する", isOn: $draft.distinct)
       }
     }.onChange(of: draft.parts) { draft.distinct = false }
   }

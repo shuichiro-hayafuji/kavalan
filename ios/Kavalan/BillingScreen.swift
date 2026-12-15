@@ -21,6 +21,7 @@ struct BillingScreen: View {
   @State private var pairs = [FactInput.Pair]()
   @State private var choices = [Int: String]()
   @State private var overlap: Billing.BundleOverlap?
+  @State private var reuse = [String: String]()
   @State private var acceptedOverlap = ""
   @State private var review: Billing.Review?
   @State private var pending: FactInput.Token?
@@ -62,7 +63,13 @@ struct BillingScreen: View {
           BillingImpact(review: review, ruleID: input?.Rules.first?.ID ?? series?.id)
         } else if let overlap {
           Section("内訳と重なる支払いがあります") {
-            Text("同じ支払いなら入力に戻り、該当する候補を保留にしてください。別の支払いとして進むと両方を計上します。")
+            Text("既存の予定を使う内訳だけ選んでください。選ばない内訳は別の支払いとして追加します。同じ支払いを選べない場合は入力に戻って保留にしてください。")
+            ForEach(overlap.Options ?? [], id: \.self) { link in
+              Toggle(link.Label, isOn: Binding(
+                get: { reuse[link.Part] == link.Rule },
+                set: { reuse[link.Part] = $0 ? link.Rule : nil }
+              )).disabled(reuse[link.Part] != link.Rule && reuse.values.contains(link.Rule))
+            }
             ForEach(overlap.Reasons.indices, id: \.self) { i in Text(overlap.Reasons[i]) }
           }
         } else if !pairs.isEmpty {
@@ -128,7 +135,7 @@ struct BillingScreen: View {
             .borderedProminent)
         } else if let overlap {
           Button("入力に戻って訂正する") { reset() }
-          Button("すべて別の支払いとして試算する") { previewMonthly(token: overlap.Token) }
+          Button(reuse.isEmpty ? "すべて別の支払いとして試算する" : "選んだ予定を使って試算する") { previewMonthly(token: overlap.Token) }
         } else if finding {
           if !pairs.isEmpty { Button("判断に戻る") { reset() } }
           if monthly.report != nil {
@@ -251,6 +258,7 @@ struct BillingScreen: View {
     unresolved = []
     targets = [:]
     overlap = nil
+    reuse = [:]
     acceptedOverlap = ""
     pairs = []
     choices = [:]
@@ -361,10 +369,11 @@ struct BillingScreen: View {
     run {
       var request = try Monthly.request(report, monthly.csv, monthly.drafts)
       request.OverlapToken = token ?? acceptedOverlap
+      request.Reuse = reuse
       request.Decisions = pairs.indices.map { pairs[$0].decision(choices[$0] ?? "") }
       let r = try await request.preview()
       overlap = r.Overlap
-      if overlap != nil { return }
+      if overlap != nil { reuse = [:]; return }
       acceptedOverlap = request.OverlapToken
       if let matches = r.Pairs, !matches.isEmpty {
         pairs = matches

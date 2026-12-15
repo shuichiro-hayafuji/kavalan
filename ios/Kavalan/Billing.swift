@@ -44,12 +44,17 @@ enum Billing {
     let Key, Payment: String
     let Amount: Int
   }
+  struct BundleLink: Decodable, Hashable {
+    let Part, Rule, Label: String
+  }
   struct BundleOverlap: Decodable {
+    let Options: [BundleLink]?
     let Token: String
     let Reasons: [String]
   }
   struct Review: Decodable {
     let Overlap: BundleOverlap?
+    let Reused: [BundleLink]?
     let Single: SingleDifference?
     let ID, Version: String
     let Changes: [Change]?

@@ -3,11 +3,13 @@ package consult
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
 // BundleOverlap は別払いかどうかの判断を、照合した版と予定に結び付ける。
 type BundleOverlap struct {
+	Options []BundleLink `json:",omitempty"`
 	Token   string
 	Reasons []string
 }
@@ -69,9 +71,69 @@ func (s Snapshot) bundleOverlap(in ScheduleInput, lines []Allocation) (*BundleOv
 	if len(reasons) == 0 {
 		return nil, nil
 	}
-	data, err := json.Marshal([]any{s.Version, in.Rules, reasons})
+	var options []BundleLink
+	used := map[string]bool{}
+	for _, link := range s.Schedule.BundleLinks {
+		used[link.Rule] = true
+	}
+	for _, part := range in.Rules {
+		if in.bundles[part.ID] == "" {
+			continue
+		}
+		for _, old := range s.Schedule.Rules {
+			if !seen[[2]string{part.ID, old.ID}] || used[old.ID] || !sameMonthlyPayment(part, old) {
+				continue
+			}
+			// カード以外は支払元を確認できた場合だけ既存の予定を使える。
+			if part.Card == "" && (in.sources[part.ID] == "" || in.sources[part.ID] != s.Schedule.MonthlySources[old.ID]) {
+				continue
+			}
+			label := fmt.Sprintf("%s（%d円）に「%s」を使う（%sから毎月）", part.Category, -part.Yen, old.Category, old.First)
+			options = append(options, BundleLink{Part: part.ID, Rule: old.ID, Label: label})
+		}
+	}
+	data, err := json.Marshal([]any{s.Version, in.Rules, reasons, options})
 	if err != nil {
 		return nil, err
 	}
-	return &BundleOverlap{Token: sum(data), Reasons: reasons}, nil
+	return &BundleOverlap{Options: options, Token: sum(data), Reasons: reasons}, nil
+}
+
+// BundleLink は登録時の対応を保持する。以後の金額と終了日は既存の予定に従う。
+type BundleLink struct{ Part, Rule, Label string }
+
+func sameMonthlyPayment(part, old Series) bool {
+	if old.Every != 1 || old.Yen != part.Yen || old.Card != part.Card || old.MonthsLater != part.MonthsLater || old.PaymentDay != part.PaymentDay || old.Last != "" || old.First > part.First || old.First[8:] != part.First[8:] || len(old.ByMonth) > 0 {
+		return false
+	}
+	for month := range old.Exceptions {
+		if month >= part.First[:7] {
+			return false
+		}
+	}
+	return true
+}
+
+func (data *ScheduleData) reuseParts(reuse map[string]string, overlap *BundleOverlap) ([]BundleLink, error) {
+	if overlap == nil {
+		return nil, ErrSchedule
+	}
+	used := map[string]bool{}
+	var links []BundleLink
+	for _, option := range overlap.Options {
+		if reuse[option.Part] != option.Rule {
+			continue
+		}
+		if used[option.Rule] {
+			return nil, ErrSchedule
+		}
+		used[option.Rule] = true
+		links = append(links, option)
+	}
+	if len(links) != len(reuse) {
+		return nil, ErrSchedule
+	}
+	data.Rules = slices.DeleteFunc(data.Rules, func(r Series) bool { _, ok := reuse[r.ID]; return ok })
+	data.BundleLinks = append(data.BundleLinks, links...)
+	return links, nil
 }

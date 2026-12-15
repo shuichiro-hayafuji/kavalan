@@ -88,3 +88,118 @@ func TestBundleOverlapScopes(t *testing.T) {
 		t.Fatal("同じ請求内や反映済みの出金", result, err)
 	}
 }
+
+func TestBundleReuseExisting(t *testing.T) {
+	p, q := privateDir(t), privateDir(t)
+	b := openTest(t, p, q)
+	existing := Series{ID: "video", Category: "original", Card: "A", First: "2032-01-14", PaymentDay: 15, Yen: -5, Every: 1}
+	r, err := b.ReviewSchedule(ScheduleInput{Version: b.Snapshot().Version, Rules: []Series{existing}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{r.ID, r.Version, "existing"}); err != nil {
+		t.Fatal(err)
+	}
+	before := b.Snapshot()
+	input := MonthlyInput{before.Version, mediaSeries}
+	result, err := before.Monthly(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := result.Candidates[0]
+	req := MonthlyReview{MonthlyInput: input, Choices: []MonthlyChoice{{
+		Key: c.Key, Category: c.Merchant, Choice: "continue", First: c.First, PaymentDay: 15, Amount: 7, Distinct: true,
+		Parts: []MonthlyPart{{"video", 5}, {"music", 2}},
+	}}}
+	review, err := b.ReviewMonthly(req)
+	if err != nil || review.Overlap == nil || len(review.Overlap.Options) != 1 {
+		t.Fatal("options", err, review.Overlap)
+	}
+	link := review.Overlap.Options[0]
+	req.OverlapToken = review.Overlap.Token
+	for _, bad := range []map[string]string{{link.Part: "unknown"}, {"other": link.Rule}, {existing.ID: existing.ID}} {
+		req.Reuse = bad
+		if _, err = b.ReviewMonthly(req); err == nil {
+			t.Fatal("invalid target", bad)
+		}
+	}
+	req.Reuse = map[string]string{link.Part: link.Rule}
+	preview, err := b.ReviewMonthly(req)
+	if err != nil || preview.ID == "" || len(preview.Reused) != 1 || len(preview.Changes) != 1 || preview.After.Forecast.Days[2].Closing != preview.Before.Forecast.Days[2].Closing-2 || !reflect.DeepEqual(before, b.Snapshot()) {
+		t.Fatal("preview", err)
+	}
+	token := ConfirmImport{preview.ID, preview.Version, "reuse"}
+	if _, err = b.Import(token); err != nil {
+		t.Fatal(err)
+	}
+	b = openTest(t, p, q)
+	if _, err = b.Import(token); err != nil {
+		t.Fatal(err)
+	}
+	s := b.Snapshot()
+	if len(s.Schedule.Rules) != 2 || !reflect.DeepEqual(s.Schedule.Rules[0], existing) || len(s.Schedule.BundleLinks) != 1 || s.Schedule.BundleLinks[0] != link || len(s.Facts) != len(before.Facts)+1 {
+		t.Fatal("restored")
+	}
+	input.Version = s.Version
+	again, err := s.Monthly(input)
+	if err != nil || len(again.Candidates[0].Matches) != 2 || again.Candidates[0].Previous != "continue" {
+		t.Fatal("evidence", err)
+	}
+	s.Schedule.BundleLinks[0].Rule = "other"
+	if b.Snapshot().Schedule.BundleLinks[0] != link {
+		t.Fatal("mutable alias")
+	}
+}
+
+func TestBundleReuseLimits(t *testing.T) {
+	rule := Series{ID: "a", Category: "one", First: "2032-02-14", Every: 1, Yen: -5, Card: "A", MonthsLater: 1, PaymentDay: 15}
+	for _, change := range []func(*Series){
+		func(s *Series) { s.Last = s.First }, func(s *Series) { s.First = "2032-02-15" }, func(s *Series) { s.First = "2032-03-14" },
+		func(s *Series) { s.Yen = -6 }, func(s *Series) { s.Every = 2 }, func(s *Series) { s.PaymentDay = 16 }, func(s *Series) { s.MonthsLater = 2 },
+		func(s *Series) { s.Card = "B" }, func(s *Series) { s.Exceptions = map[string]Adjustment{"2032-03": {Skip: true}} },
+	} {
+		other := rule
+		change(&other)
+		if sameMonthlyPayment(rule, other) {
+			t.Fatal(other)
+		}
+	}
+	overlap := &BundleOverlap{Options: []BundleLink{{"part1", "old", "first"}, {"part2", "old", "second"}}}
+	data := ScheduleData{}
+	if _, err := data.reuseParts(map[string]string{"part1": "old", "part2": "old"}, overlap); err == nil {
+		t.Fatal("duplicate target")
+	}
+}
+
+func TestBundleSourceScope(t *testing.T) {
+	p, q := privateDir(t), privateDir(t)
+	b := openTest(t, p, q)
+	history := func(src, shop string) MonthlyInput {
+		return MonthlyInput{b.Snapshot().Version, historyHeader + src + ",a,2031-12-14," + shop + ",7\n" + src + ",b,2032-01-14," + shop + ",7\n"}
+	}
+	draft := func(in MonthlyInput) MonthlyReview {
+		result, err := b.Snapshot().Monthly(in)
+		if err != nil || len(result.Candidates) != 1 {
+			t.Fatal("candidate", err)
+		}
+		c := result.Candidates[0]
+		return MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{{Key: c.Key, Category: c.Merchant, First: c.First, Choice: "continue", Amount: 7, Distinct: true}}}
+	}
+	r, err := b.ReviewMonthly(draft(history("bank,A", "single")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{r.ID, r.Version, "source"}); err != nil {
+		t.Fatal(err)
+	}
+	b = openTest(t, p, q)
+	for _, src := range []string{"bank,A", "bank,B", "wallet,A"} {
+		req := draft(history(src, "group"))
+		req.Choices[0].Parts = []MonthlyPart{{"alias", 7}, {"new", 2}}
+		req.Choices[0].Amount = 9
+		r, err := b.ReviewMonthly(req)
+		if err != nil || r.Overlap == nil || (len(r.Overlap.Options) > 0) != (src == "bank,A") {
+			t.Fatal(src, err, r.Overlap)
+		}
+	}
+}

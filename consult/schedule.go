@@ -249,17 +249,21 @@ func buildSchedule(from, to time.Time, rules []Series, bills []Bill) (Schedule, 
 }
 
 type ScheduleData struct {
-	InvoiceCards map[string]string `json:",omitempty"`
-	CardAliases  map[string]string `json:",omitempty"`
-	Monthly      map[string]string `json:",omitempty"`
-	Rules        []Series
-	Bills        []Bill
+	MonthlySources map[string]string `json:",omitempty"`
+	BundleLinks    []BundleLink      `json:",omitempty"`
+	InvoiceCards   map[string]string `json:",omitempty"`
+	CardAliases    map[string]string `json:",omitempty"`
+	Monthly        map[string]string `json:",omitempty"`
+	Rules          []Series
+	Bills          []Bill
 }
 
 func (v ScheduleData) clone() ScheduleData {
 	v.InvoiceCards = maps.Clone(v.InvoiceCards)
 	v.CardAliases = maps.Clone(v.CardAliases)
 	v.Monthly = maps.Clone(v.Monthly)
+	v.MonthlySources = maps.Clone(v.MonthlySources)
+	v.BundleLinks = slices.Clone(v.BundleLinks)
 	v.Rules = slices.Clone(v.Rules)
 	v.Bills = slices.Clone(v.Bills)
 	for i, r := range v.Rules {
@@ -289,6 +293,8 @@ type SinglePayment struct {
 type SingleDifference struct{ Before, After Allocation }
 
 type ScheduleInput struct {
+	sources       map[string]string
+	reuse         map[string]string
 	bundles       map[string]string
 	overlapToken  string
 	Single        *SinglePayment
@@ -312,6 +318,7 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
+	Reused                       []BundleLink      `json:",omitempty"`
 	Overlap                      *BundleOverlap    `json:",omitempty"`
 	Single                       *SingleDifference `json:",omitempty"`
 	MatchedIncome, MatchedDebits []Pair            `json:",omitempty"`
@@ -432,7 +439,7 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		return ScheduleReview{}, err
 	}
 	review := ScheduleReview{Version: s.Version, Schedule: plan, Before: before.Current}
-	if len(in.bundles) > 0 {
+	if len(in.bundles) > 0 || len(in.reuse) > 0 {
 		overlap, err := s.bundleOverlap(in, plan.Lines)
 		if err != nil {
 			return ScheduleReview{}, err
@@ -441,6 +448,28 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 			review.Overlap = overlap
 			review.After = review.Before
 			return review, nil
+		}
+		if len(in.reuse) > 0 {
+			review.Reused, err = merged.reuseParts(in.reuse, overlap)
+			if err != nil {
+				return ScheduleReview{}, err
+			}
+			plan, err = s.scheduleFor(merged)
+			if err != nil {
+				return ScheduleReview{}, err
+			}
+			review.Schedule = plan
+		}
+	}
+	for _, rule := range in.Rules {
+		if rule.Card != "" {
+			delete(merged.MonthlySources, rule.ID)
+		}
+		if source := in.sources[rule.ID]; source != "" && in.reuse[rule.ID] == "" {
+			if merged.MonthlySources == nil {
+				merged.MonthlySources = map[string]string{}
+			}
+			merged.MonthlySources[rule.ID] = source
 		}
 	}
 	priorBills := map[string]Bill{}
