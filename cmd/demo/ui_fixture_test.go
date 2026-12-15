@@ -10,6 +10,10 @@ import (
 func uiBook(t *testing.T, name string) *consult.Book {
 	t.Helper()
 	s := sample()
+	if name == "testRollingBalance" {
+		s.End = "2032-04-14"
+		s.Budgets = s.Budgets[:3]
+	}
 	if name == "testConnectedBalance" {
 		past := int64(-250)
 		s.Facts = append(s.Facts, consult.Fact{ID: "past", Date: "2032-03-20", Category: "見本会費", Confidence: "confirmed", Yen: &past})

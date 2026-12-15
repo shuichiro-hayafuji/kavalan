@@ -168,7 +168,7 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 			scope := *q.PendingScope
 			result.PendingScope = &scope
 		}
-		plan, err := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+		plan, err := s.scheduleFor(s.Schedule)
 		if err != nil {
 			return FundingResult{}, err
 		}

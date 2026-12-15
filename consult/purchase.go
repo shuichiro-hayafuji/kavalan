@@ -213,11 +213,20 @@ func (s Snapshot) Ledger() (Ledger, error) {
 	}
 	periods := result.Current.Forecast.Periods
 	if s.since() != s.Start {
-		history, e := forecast.Project(s.Start, s.End, s.Anchor, 0, nil, false)
-		if e != nil {
-			return Ledger{}, e
+		from, e := time.Parse(time.DateOnly, s.Start)
+		to, err := time.Parse(time.DateOnly, s.End)
+		if e != nil || err != nil || from.After(to) || to.After(from.AddDate(10, 0, 0)) {
+			return Ledger{}, ErrCandidate
 		}
-		periods = history.Periods
+		periods = nil
+		for !from.After(to) {
+			next := clamped(month(from), s.Anchor)
+			if !next.After(from) {
+				next = next.AddDate(0, 1, 0)
+			}
+			periods = append(periods, forecast.Period{Start: from.Format(time.DateOnly), End: min(s.End, next.AddDate(0, 0, -1).Format(time.DateOnly))})
+			from = next
+		}
 	}
 	for _, period := range periods {
 		row := SpendingPeriod{Start: period.Start, End: period.End}

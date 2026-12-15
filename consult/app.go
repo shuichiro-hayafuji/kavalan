@@ -34,7 +34,7 @@ func App(resolve ResolveBook, next Next) http.Handler {
 		case "/v1/facts/balance-input":
 			intake = &balanceInput{}
 		case "/v1/facts/basis":
-			intake = &Rebase{}
+			intake = &basisRequest{}
 		case "/v1/facts/adjustment-input":
 			intake = &adjustmentInput{}
 		case "/v1/facts/recurring-input":
@@ -128,7 +128,7 @@ func App(resolve ResolveBook, next Next) http.Handler {
 				return
 			}
 			if r.URL.Path == "/v1/schedule" {
-				plan, e := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+				plan, e := s.scheduleFor(s.Schedule)
 				if e != nil {
 					w.WriteHeader(503)
 					return

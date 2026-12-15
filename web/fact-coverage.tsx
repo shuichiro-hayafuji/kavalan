@@ -23,10 +23,19 @@ export function FactCoverage({
   return (
     <>
       <h3>必要な追加手取り ・ 反映前 → 反映後</h3>
-      <strong>
-        {after.Forecast.Periods.at(-1)?.End} まで　{yen(a.Total)} →{" "}
-        {yen(b.Total)}
-      </strong>
+      {before.Forecast.Periods.at(-1)?.End !==
+      after.Forecast.Periods.at(-1)?.End ? (
+        <p>
+          反映前　{before.Forecast.Periods.at(-1)?.End}まで　{yen(a.Total)}
+          <br />
+          反映後　{after.Forecast.Periods.at(-1)?.End}まで　{yen(b.Total)}
+        </p>
+      ) : (
+        <strong>
+          {after.Forecast.Periods.at(-1)?.End} まで　{yen(a.Total)} →{" "}
+          {yen(b.Total)}
+        </strong>
+      )}
       <p>
         最初の補填期限　{a.FirstDeadline || "なし"} →{" "}
         {b.FirstDeadline || "なし"}

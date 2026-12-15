@@ -61,6 +61,7 @@ func cashAlerts(days []forecast.Day) CashAlerts {
 }
 
 type Overview struct {
+	BudgetGaps                      []BudgetGap       `json:",omitempty"`
 	CardRisk                        *CardRisk         `json:",omitempty"`
 	WithoutIncome                   *IncomeComparison `json:",omitempty"`
 	RequiredAlerts, PlannedAlerts   CashAlerts
@@ -89,12 +90,13 @@ func (s Snapshot) Cashflow() (Overview, error) {
 		return Overview{}, err
 	}
 	o := Overview{EstimatedIncome: s.estimatedIncome(s.since(), s.End, ""), Anchor: s.Anchor, Budgets: append([]Budget{}, s.Budgets...), Version: s.Version, Balance: basis(s), Required: required, Entries: []CashEntry{}}
+	o.BudgetGaps = s.budgetGaps()
 	s.explain(required)
 	editable := map[string]Allocation{}
 	var invoices map[string]*CashInvoice
 	var schedule Schedule
 	if len(s.Schedule.Rules)+len(s.Schedule.Bills) > 0 {
-		plan, err := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+		plan, err := s.scheduleFor(s.Schedule)
 		if err != nil {
 			return Overview{}, err
 		}

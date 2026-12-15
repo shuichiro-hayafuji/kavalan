@@ -145,7 +145,14 @@ extension API {
       if path == "facts/balance-input" || path == "facts/balance-extract" {
         throw Issue("残高の説明は300文字以内で入力してください。")
       }
-      if path == "facts/basis" { throw Issue("基準日時と残高への反映状況を確認してください。") }
+      if path == "facts/basis" {
+        if let flags = try? JSONDecoder().decode([String: Bool].self, from: data),
+          flags["ExtensionBlocked"] == true
+        {
+          throw Issue("期間を延長できません。継続予定と銀行明細の重複や件数を確認するか、延長をオフにしてください。")
+        }
+        throw Issue("基準日時と残高への反映状況を確認してください。")
+      }
       if path == "facts/confirm" { throw Issue("候補を反映できません。最新の記録を確認してください。") }
       if path == "facts/schedule" { throw Issue("利用期間と例外の年月、決済日、請求の内訳と重複を確認してください。") }
       if path == "facts/review" { throw Issue("日付、金額、重複の有無、食事の場合は残量も確認してください。") }

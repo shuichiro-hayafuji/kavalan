@@ -48,7 +48,7 @@ func (s Snapshot) adjustOne(selected, target, day string, amount int64) (adjustm
 	ask := func(msg string) (adjustmentDraft, error) { return adjustmentDraft{Question: msg}, nil }
 	data := s.Schedule.clone()
 	lookup := func() (*Allocation, error) {
-		plan, e := BuildSchedule(s.Start, s.End, data.Rules, data.Bills)
+		plan, e := s.scheduleFor(data)
 		if e != nil {
 			return nil, e
 		}

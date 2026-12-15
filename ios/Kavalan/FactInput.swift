@@ -95,7 +95,13 @@ enum FactInput {
       (Items ?? []).filter { !$0.Linked && $0.Date == date && $0.Confidence == "confirmed" }
     }
   }
+  struct Extension: Decodable {
+    let Start, End: String
+    let Items: [Item]?
+    let BudgetGaps: [Cash.BudgetGap]?
+  }
   struct Rebase: Encodable {
+    let SixPeriods: Bool
     let Version: String
     let Balance: Balance
     let Status: [String: String]
@@ -133,6 +139,7 @@ enum FactInput {
     }
   }
   struct Review: Decodable {
+    let Extension: FactInput.Extension?
     let ID, Version: String
     let Before, After: Scenario
     let BeforeBalance: Balance
@@ -148,6 +155,7 @@ enum FactInput {
   }
   struct Token: Encodable { let ID, Version, OperationID: String }
   struct Result: Decodable {
+    let BudgetGaps: [Cash.BudgetGap]?
     let Count: Int
     let Version: String
     let Current: Scenario
@@ -202,7 +210,8 @@ enum FactInput {
     return value
   }
   static func rebase(
-    _ basis: Basis, _ date: Date, _ amount: String, _ source: String, _ selection: [String: String]
+    _ basis: Basis, _ date: Date, _ amount: String, _ source: String, _ selection: [String: String],
+    sixPeriods: Bool = true
   ) async throws -> Review {
     let stamp = format(date)
     let day = String(stamp.prefix(10))
@@ -217,6 +226,7 @@ enum FactInput {
       status[item.ID] = choice
     }
     let request = Rebase(
+      SixPeriods: sixPeriods,
       Version: basis.Version, Balance: Balance(AsOf: stamp, Source: source, Yen: n), Status: status)
     return try await API.request("facts/basis", body: JSONEncoder().encode(request))
   }

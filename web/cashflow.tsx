@@ -1,3 +1,4 @@
+import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import {
   FundingComparison,
   type Comparison,
@@ -74,6 +75,7 @@ type Overview = {
   CardRisk?: Risk;
   Impact: Record<string, Impact>;
   Anchor: number;
+  BudgetGaps?: BudgetGap[];
   EstimatedIncome: Income[] | null;
   MonthEnds: BalanceDay[] | null;
   PeriodEnds: BalanceDay[] | null;
@@ -372,6 +374,7 @@ export function Cashflow({
               </button>
             ))}
           </div>
+          {planned && <BudgetGaps gaps={data.BudgetGaps} />}
           <div className="period">
             <button
               aria-label="前の期間"

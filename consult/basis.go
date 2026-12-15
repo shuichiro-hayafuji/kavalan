@@ -1,6 +1,7 @@
 package consult
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -40,6 +41,7 @@ type Rebase struct {
 	Status map[string]string
 }
 type RebaseReview struct {
+	Extension                         *Extension `json:",omitempty"`
 	ID, Version                       string
 	BeforeBalance, AfterBalance       Balance
 	Before, After                     Scenario
@@ -58,6 +60,10 @@ func (s Snapshot) balanceView() BalanceView {
 }
 
 func (b *Book) ReviewBasis(in Rebase) (RebaseReview, error) {
+	return b.reviewBasis(basisRequest{Rebase: in})
+}
+func byBalanceDate(a, b BalanceItem) int { return strings.Compare(a.Date, b.Date) }
+func (b *Book) reviewBasis(in basisRequest) (RebaseReview, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	s := clone(b.state)
@@ -108,17 +114,23 @@ func (b *Book) ReviewBasis(in Rebase) (RebaseReview, error) {
 	if len(in.Status) != required {
 		return RebaseReview{}, ErrCandidate
 	}
-	byDate := func(a, b BalanceItem) int { return strings.Compare(a.Date, b.Date) }
-	slices.SortStableFunc(r.PastConfirmed, byDate)
-	slices.SortStableFunc(r.PastPending, byDate)
+
+	slices.SortStableFunc(r.PastConfirmed, byBalanceDate)
+	slices.SortStableFunc(r.PastPending, byBalanceDate)
 	s.ForecastStart = date
 	s.AsOf, s.BalanceSource, s.Opening = in.Balance.AsOf, in.Balance.Source, *in.Balance.Yen
+	if in.SixPeriods {
+		r.Extension, e = s.extendPeriods()
+		if e != nil {
+			return RebaseReview{}, errors.Join(errExtend, e)
+		}
+	}
 	after, e := s.Compare(nil)
 	if e != nil {
 		return RebaseReview{}, ErrCandidate
 	}
 	r.After = after.Current
-	if reflect.DeepEqual(r.BeforeBalance, r.AfterBalance) && changed == 0 {
+	if reflect.DeepEqual(r.BeforeBalance, r.AfterBalance) && changed == 0 && r.Extension == nil {
 		return r, nil
 	}
 	r.ID, e = b.stage(s, changed+1)

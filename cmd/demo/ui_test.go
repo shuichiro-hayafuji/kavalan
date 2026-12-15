@@ -25,6 +25,11 @@ func uiBuild(t *testing.T, args ...string) string {
 	cmd.Dir = "../.."
 	data, err := cmd.CombinedOutput()
 	if err != nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.Contains(line, ": error:") {
+				t.Log(line)
+			}
+		}
 		t.Fatalf("xcodebuild: %v (%v)\n%s", err, ctx.Err(), data[max(0, len(data)-5000):])
 	}
 	return string(data)

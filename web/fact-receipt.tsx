@@ -1,9 +1,15 @@
+import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import { final, yen, type Report } from "./api";
 
 export const pendingNotice =
   "反映結果を受け取れませんでした。画面を閉じずに「反映結果を確認」を押してください。";
 
-export type FactResult = { Count: number; Version: string; Current: Report };
+export type FactResult = {
+  BudgetGaps?: BudgetGap[];
+  Count: number;
+  Version: string;
+  Current: Report;
+};
 
 export function SavedForecast({ current }: { current: Report }) {
   const { Days, Periods } = current.Forecast;
@@ -80,6 +86,7 @@ export function FactComplete({
       </header>
       <section>
         <article>
+          <BudgetGaps gaps={saved.BudgetGaps} />
           <SavedForecast current={saved.Current} />
           <button className="primary" onClick={() => close(true)}>
             {returnLabel}

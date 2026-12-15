@@ -45,6 +45,10 @@ export async function post<T>(
     body: JSON.stringify(body),
   });
   if (!res.ok) {
+    if (path === "facts/basis" && res.status === 422) {
+      const problem = await res.json().catch(() => null);
+      if (problem?.ExtensionBlocked) throw new Error("extension");
+    }
     if (
       (path === "facts/csv" ||
         path === "facts/statement" ||

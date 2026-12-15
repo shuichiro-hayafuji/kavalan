@@ -1274,7 +1274,9 @@ final class DiaryTests: XCTestCase {
     reach(copy, in: app, back: true)
     let preview = app.buttons["反映前の残高を確認"]
     XCTAssertFalse(preview.isEnabled)
-    reach(app.buttons[connected ? "これから" : "反映済み"].firstMatch, in: app)
+    let choice = app.buttons[connected ? "これから" : "反映済み"].firstMatch
+    reach(choice, in: app)
+    XCTAssertTrue(choice.isSelected)
     XCTAssertEqual(app.textFields["balanceAmount"].value as? String, "12345")
     waitForAction(preview)
     preview.tap()
@@ -1303,5 +1305,22 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["根拠　見本の請求書"].exists)
     reach(app.buttons["破棄"], in: app)
     XCTAssertTrue(app.buttons["入出金を入力"].waitForExistence(timeout: 10))
+  }
+
+  @MainActor func testRollingBalance() throws {
+    let app = XCUIApplication()
+    previewBalance(app, connected: false)
+    XCTAssertTrue(app.staticTexts["2032-04-15 〜 2032-09-14"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["予算が未設定の期間があります"].exists)
+    let food = app.staticTexts["食費　2032-04-15 〜 2032-09-14"]
+    if !food.isHittable { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(food.waitForExistence(timeout: 5))
+    reach(app.buttons["追加期間の明細（10件）"], in: app)
+    XCTAssertTrue(app.staticTexts["2032-04-15　給与　81,000円"].waitForExistence(timeout: 5))
+    reach(app.buttons["家計に反映"], in: app)
+    XCTAssertTrue(
+      app.staticTexts["反映時点の見通し　2032-03-27 〜 2032-09-14"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["予算が未設定の期間があります"].exists)
+    XCTAssertTrue(food.exists)
   }
 }

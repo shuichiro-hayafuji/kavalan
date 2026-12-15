@@ -157,6 +157,20 @@ func BuildSchedule(start, end string, rules []Series, bills []Bill) (Schedule, e
 	if err != nil {
 		return Schedule{}, err
 	}
+	return buildSchedule(from, to, rules, bills)
+}
+
+// 予測の上限は1年。過去の照合や利用日を含む記録は別に保持する。
+func (s Snapshot) scheduleFor(data ScheduleData) (Schedule, error) {
+	_, to, e := dates(s.since(), s.End)
+	from, err := time.Parse(time.DateOnly, s.Start)
+	if e != nil || err != nil || s.Start > s.since() || to.After(from.AddDate(10, 0, 0)) {
+		return Schedule{}, ErrSchedule
+	}
+	return buildSchedule(from, to, data.Rules, data.Bills)
+}
+func buildSchedule(from, to time.Time, rules []Series, bills []Bill) (Schedule, error) {
+	start := from.Format(time.DateOnly)
 	out := Schedule{}
 	keys := map[string]int{}
 	ids := map[string]bool{}
@@ -402,11 +416,11 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 	if len(merged.Rules)+len(merged.Bills) > 1000 {
 		return ScheduleReview{}, ErrSchedule
 	}
-	old, err := BuildSchedule(s.Start, s.End, b.state.Schedule.Rules, b.state.Schedule.Bills)
+	old, err := s.scheduleFor(b.state.Schedule)
 	if err != nil {
 		return ScheduleReview{}, err
 	}
-	plan, err := BuildSchedule(s.Start, s.End, merged.Rules, merged.Bills)
+	plan, err := s.scheduleFor(merged)
 	if err != nil {
 		return ScheduleReview{}, err
 	}

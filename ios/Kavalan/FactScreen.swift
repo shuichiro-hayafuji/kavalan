@@ -8,6 +8,7 @@ struct FactScreen: View {
   @State private var showMatches = false
   @State private var showCSV = false
   @State private var balanceMode = false
+  @State private var sixPeriods = true
   @State private var date = Date()
   @State private var balanceNote = ""
   @State private var suggestion: FactInput.Balance?
@@ -43,6 +44,7 @@ struct FactScreen: View {
           if let saved {
             Section("反映しました") {
               Text(balanceMode ? "基準残高を更新しました。" : String(saved.Count) + "件の入出金予定を更新しました。")
+              BudgetGapNotice(gaps: saved.BudgetGaps)
               SavedForecast(current: saved.Current)
               Button("続けて入力") { Task { await load(clear: true) } }
             }
@@ -287,6 +289,9 @@ struct FactScreen: View {
         }.pickerStyle(.segmented)
       }
     }
+    Section("予測期間") {
+      Toggle("当期を含む6期間分まで見通しを延ばす", isOn: $sixPeriods)
+    }
   }
   private func suggestBalance(_ b: FactInput.Basis, grant: BudgetChat.Grant? = nil) async {
     guard !busy else { return }
@@ -384,7 +389,7 @@ struct FactScreen: View {
     do {
       let r: FactInput.Review
       if balanceMode {
-        r = try await FactInput.rebase(basis, date, balance, source, status)
+        r = try await FactInput.rebase(basis, date, balance, source, status, sixPeriods: sixPeriods)
       } else {
         let decisions = pairs.indices.compactMap { i in matches[i].map { pairs[i].decision($0) } }
         r = try await FactInput.review(basis.Version, drafts, decisions: decisions)
@@ -502,6 +507,20 @@ private struct FactEditor: View {
   }
 }
 
+struct BudgetGapNotice: View {
+  let gaps: [Cash.BudgetGap]?
+  var body: some View {
+    if let gaps, !gaps.isEmpty {
+      Text("予算が未設定の期間があります").bold()
+      Text("この期間の未設定分は、予算込みの残高からも引いていません。").font(.footnote)
+      ForEach(gaps, id: \.self) { gap in
+        Text((gap.Category.isEmpty ? "全費目" : gap.Category) + "　" + gap.Start + " 〜 " + gap.End)
+          .font(.footnote)
+      }
+    }
+  }
+}
+
 struct Impact: View {
   let review: FactInput.Review
   let balanceMode: Bool
@@ -514,6 +533,19 @@ struct Impact: View {
           Text("変更後　" + after.AsOf + "　" + yen(after.Yen) + " ・ " + after.Source)
         }
         Text("基準日を進めると以前の日付には戻せません。").font(.footnote)
+      }
+      if let extra = review.Extension {
+        Section("見通しに追加する期間") {
+          Text(extra.Start + " 〜 " + extra.End)
+          Text("登録済みの入出金と継続予定を使います。単発の入金や予算は繰り返しません。").font(.footnote)
+          BudgetGapNotice(gaps: extra.BudgetGaps)
+          DisclosureGroup("追加期間の明細（" + String(extra.Items?.count ?? 0) + "件）") {
+            ForEach(extra.Items ?? [], id: \.ID) { item in
+              Text(item.Date + "　" + item.Category + "　" + (item.Yen.map(yen) ?? "金額未確認"))
+              Text(item.balanceStatus).font(.footnote)
+            }
+          }
+        }
       }
       if let past = review.PastConfirmed, !past.isEmpty {
         Section("新しい基準日より前の確定明細") {
@@ -589,7 +621,12 @@ struct ForecastImpact: View {
     }
     if let a = before.Funding, let b = after.Funding, let last = after.Forecast.Periods?.last {
       Section("必要な追加手取り ・ 反映前 → 反映後") {
-        Text(last.End + " まで　" + yen(a.Total) + " → " + yen(b.Total)).bold()
+        if let old = before.Forecast.Periods?.last, old.End != last.End {
+          Text("反映前　" + old.End + "まで　" + yen(a.Total))
+          Text("反映後　" + last.End + "まで　" + yen(b.Total))
+        } else {
+          Text(last.End + " まで　" + yen(a.Total) + " → " + yen(b.Total)).bold()
+        }
         Text("最初の補填期限　" + a.deadline + " → " + b.deadline)
         Text("見込み入金　" + String(a.EstimatedIncomes) + "件 → " + String(b.EstimatedIncomes) + "件")
         Text("予算を含む日末残高で計算し、同じ不足は一度だけ数えます。").font(.caption)

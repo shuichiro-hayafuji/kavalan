@@ -57,9 +57,10 @@ type Review struct {
 }
 type ConfirmImport struct{ ID, Version, OperationID string }
 type Imported struct {
-	Version string
-	Count   int
-	Current Scenario
+	BudgetGaps []BudgetGap `json:",omitempty"`
+	Version    string
+	Count      int
+	Current    Scenario
 }
 type pendingImport struct {
 	statement *StatementReceipt
@@ -386,7 +387,7 @@ func (b *Book) importLocked(c ConfirmImport) (Imported, error) {
 	if err != nil {
 		return Imported{}, err
 	}
-	r := Imported{version, p.count, result.Current}
+	r := Imported{Version: version, Count: p.count, Current: result.Current, BudgetGaps: p.state.budgetGaps()}
 	data, err := json.Marshal(r)
 	if err != nil {
 		return Imported{}, err

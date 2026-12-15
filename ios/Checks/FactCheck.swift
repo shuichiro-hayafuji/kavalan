@@ -72,6 +72,17 @@ import Foundation
     precondition(
       rebased.start == "2032-04-03" && rebased.Required.Days[0].Closing == 42000
         && rebased.Version == saved.Version)
+    let latest: FactInput.Basis = try await API.request("basis")
+    let april = ISO8601DateFormatter().date(from: "2032-04-15T12:00:00+09:00")!
+    let extended = try await FactInput.rebase(latest, april, "41000", "テスト", [:])
+    precondition(extended.Extension?.End == "2032-10-14")
+    precondition(extended.Extension?.BudgetGaps?.count == 3)
+    let receipt = try await FactInput.confirm(
+      .init(ID: extended.ID, Version: extended.Version, OperationID: UUID().uuidString))
+    precondition(receipt.BudgetGaps == extended.Extension?.BudgetGaps)
+    let six = try await Cash.load()
+    precondition(six.Required.Days.last?.Date == "2032-10-14")
+    precondition(six.BudgetGaps?.first?.Start == "2032-09-15")
     print("facts OK")
   }
 }

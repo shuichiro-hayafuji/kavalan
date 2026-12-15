@@ -37,8 +37,8 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 		result, err = b.ReviewMonthly(*req)
 	case *balanceInput:
 		result, err = b.Snapshot().balanceCandidate(*req)
-	case *Rebase:
-		result, err = b.ReviewBasis(*req)
+	case *basisRequest:
+		result, err = b.reviewBasis(*req)
 	case *adjustmentInput:
 		result, err = b.Snapshot().adjustment(*req)
 	case *recurringInput:
@@ -62,6 +62,12 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 		result = struct{}{}
 	default:
 		w.WriteHeader(400)
+		return
+	}
+	if errors.Is(err, errExtend) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ExtensionBlocked": true})
 		return
 	}
 	var problem CSVProblem

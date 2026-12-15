@@ -1,3 +1,4 @@
+import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { useState, useEffect } from "react";
@@ -21,6 +22,12 @@ type View = {
   Items: Item[] | null;
 };
 type Review = {
+  Extension?: {
+    Start: string;
+    End: string;
+    Items: Item[] | null;
+    BudgetGaps: BudgetGap[] | null;
+  };
   Version: string;
   ID: string;
   BeforeBalance: Balance;
@@ -43,6 +50,7 @@ export function Basis({
   refreshConnection: () => Promise<void>;
   close: (saved: boolean) => void;
 }) {
+  const [sixPeriods, setSixPeriods] = useState(true);
   const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<View>();
   const [note, setNote] = useState("");
@@ -82,6 +90,12 @@ export function Basis({
       await action();
     } catch (e) {
       const code = e instanceof Error ? e.message : "";
+      if (code === "extension") {
+        setError(
+          "期間を延長できません。継続予定と銀行明細の重複や件数を確認するか、延長をオフにしてください。",
+        );
+        return;
+      }
       if (code === "409" || code === "422") setOperation("");
       setError(
         code === "409"
@@ -152,6 +166,7 @@ export function Basis({
           Source: source.trim(),
         },
         Status: status,
+        SixPeriods: sixPeriods,
       });
       if (!r.ID) {
         setError("変更はありません。");
@@ -280,6 +295,33 @@ export function Basis({
                 </details>
               )}
             </article>
+            {review.Extension && (
+              <article>
+                <h2>見通しに追加する期間</h2>
+                <p>
+                  {review.Extension.Start} 〜 {review.Extension.End}
+                </p>
+                <p>
+                  登録済みの入出金と継続予定を使います。単発の入金や予算は繰り返しません。
+                </p>
+                <BudgetGaps gaps={review.Extension.BudgetGaps} />
+                <details>
+                  <summary>
+                    追加期間の明細（{review.Extension.Items?.length ?? 0}件）
+                  </summary>
+                  {review.Extension.Items?.map((f) => (
+                    <p key={f.ID}>
+                      {f.Date}　{f.Category}　{amount(f)} ・{" "}
+                      {f.Confidence === "confirmed"
+                        ? "確定"
+                        : f.Confidence === "estimated"
+                          ? "見込み"
+                          : "未確認・試算対象外"}
+                    </p>
+                  ))}
+                </details>
+              </article>
+            )}
             <article>
               <h2>予算込みの残高見込み</h2>
               <p>
@@ -302,7 +344,9 @@ export function Basis({
                   ).map((d) => (
                     <tr key={d}>
                       <th>{date(d)}</th>
-                      <td>{final(review.Before, d)}</td>
+                      <td>
+                        {d > data.End ? "期間外" : final(review.Before, d)}
+                      </td>
                       <td>{final(review.After, d)}</td>
                     </tr>
                   ))}
@@ -384,6 +428,14 @@ export function Basis({
                 までの日時を指定します。基準日を進めた後も購入履歴は残ります。
               </p>
               <fieldset disabled={busy}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={sixPeriods}
+                    onChange={(e) => setSixPeriods(e.target.checked)}
+                  />
+                  当期を含む6期間分まで見通しを延ばす
+                </label>
                 <label>
                   基準日時
                   <input

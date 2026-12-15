@@ -3,6 +3,10 @@ import Foundation
 func yen(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "ja_JP"))) + "円" }
 
 struct Cash: Decodable {
+  struct BudgetGap: Decodable, Hashable {
+    let Category, Start, End: String
+  }
+  let BudgetGaps: [BudgetGap]?
   struct Income: Decodable {
     let ID, Category, Date: String
     let Yen: Int
