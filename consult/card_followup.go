@@ -52,6 +52,7 @@ func (s Snapshot) previousProposal(diffs []Difference, daily *DailyConversion) (
 			return Proposal{}, e
 		}
 		c.Differences = diffs
+		c.Impact.Payments = trial.changedPayments(diffs)
 		return Proposal{Input: input, Result: c}, nil
 	}
 	c, e := trial.Compare(input.Changes)

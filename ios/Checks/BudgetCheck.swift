@@ -162,6 +162,16 @@ import Foundation
       let old = reloaded.Budgets!.first { $0.ID == b.ID }!
       precondition(b.Limit == (b.ID == "social" ? 22000 : old.Limit))
     }
+    let reserved = try await BudgetChat().ask("2032年3月15日から未設定の交通費を4800円で試算")
+    _ = try await BudgetChat.apply(reserved.choose(0)!)
+    let move = try await BudgetChat().ask("確保済みの交通費を2032-04-18に一括")
+    let shiftedBudget = move.last!.Proposals![0].Result
+    precondition(shiftedBudget.affected.map(\.Start) == ["2032-03-15", "2032-04-15"])
+    precondition(shiftedBudget.Differences.first?.Hold?.Payment == "2032-04-18")
+    _ = try await BudgetChat.apply(move.choose(0)!)
+    let changed = try await Cash.load()
+    precondition(changed.Required.Days.map(\.Closing) == readBack.Required.Days.map(\.Closing))
+    precondition(changed.Planned.Days.map(\.Closing) == shiftedBudget.Proposed.Forecast.Days.map(\.Closing))
     print("budget OK")
   }
 }

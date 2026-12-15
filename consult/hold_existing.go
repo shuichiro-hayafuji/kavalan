@@ -6,9 +6,11 @@ import (
 	"strings"
 )
 
-// HoldPreview は登録済みの未配分予算だけを対象とする。金額は登録内容から決める。
-type HoldPreview struct{ Version, Category, Start string }
+// HoldPreview は未配分のまま残した予算と、すでに確保した予算を扱う。金額は登録内容から決める。
+type HoldPreview struct{ Version, Category, Start, Mode, Payment string }
 type BudgetHold struct {
+	Mode      string `json:",omitempty"`
+	Payment   string `json:",omitempty"`
 	Date      string
 	Remaining int64
 }
@@ -16,10 +18,12 @@ type BudgetHold struct {
 var holdChoice = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})からの(.+)の未配分予算を確保$`)
 var holdCategory = regexp.MustCompile(`^未配分の(.+)を(?:確保|確保して|確保すると|確保したら|確保して試算)$`)
 
-func (s Snapshot) holdQuestion(raw string) (Reply, bool, error) {
+func (s Snapshot) holdQuestion(raw string, pending *HoldPreview) (Reply, bool, error) {
 	q := HoldPreview{Version: s.Version}
 	raw = strings.TrimRight(strings.TrimSpace(raw), "？?。")
-	if m := holdChoice.FindStringSubmatch(raw); m != nil {
+	if request, ok := s.redistribution(raw, pending); ok {
+		q = request
+	} else if m := holdChoice.FindStringSubmatch(raw); m != nil {
 		q.Start, q.Category = m[1], m[2]
 	} else if m := holdCategory.FindStringSubmatch(raw); m != nil {
 		q.Category = m[1]
@@ -30,16 +34,41 @@ func (s Snapshot) holdQuestion(raw string) (Reply, bool, error) {
 	return r, true, e
 }
 
-func (s Snapshot) holdDifference(b Budget) (Difference, error) {
-	if b.Mode != "unknown" || b.Payment != "" || b.Start > s.End || b.End < s.since() || b.Spent < 0 || b.Spent >= b.Limit {
+func (s Snapshot) holdDifference(b Budget, mode, payment string) (Difference, error) {
+	source := "unknown"
+	switch mode {
+	case "":
+	case "choose", "daily", "dated", "unknown":
+		source = "hold"
+	default:
 		return Difference{}, ErrChange
 	}
-	return Difference{ID: b.ID, Category: b.Category, Start: b.Start, End: b.End, Before: b.Limit, After: b.Limit, Hold: &BudgetHold{Date: max(b.Start, s.since()), Remaining: b.Limit - b.Spent}}, nil
+	if mode != "dated" && payment != "" {
+		return Difference{}, ErrChange
+	}
+	if b.Mode != source || b.Payment != "" || b.Start > s.End || b.End < s.since() || b.Spent < 0 || b.Spent >= b.Limit {
+		return Difference{}, ErrChange
+	}
+	return Difference{ID: b.ID, Category: b.Category, Start: b.Start, End: b.End, Before: b.Limit, After: b.Limit, Hold: &BudgetHold{Mode: mode, Payment: payment, Date: max(b.Start, s.since()), Remaining: b.Limit - b.Spent}}, nil
 }
 
 func (s Snapshot) previewHold(q HoldPreview) (Reply, error) {
 	if q.Version != s.Version {
 		return Reply{}, ErrStale
+	}
+	switch q.Mode {
+	case "", "choose", "daily", "unknown":
+		if q.Payment != "" {
+			return Reply{}, ErrChange
+		}
+	case "dated":
+		if q.Payment != "" {
+			if _, _, e := dates(q.Payment, q.Payment); e != nil {
+				return Reply{}, ErrChange
+			}
+		}
+	default:
+		return Reply{}, ErrChange
 	}
 	if strings.TrimSpace(q.Category) != q.Category || q.Start != "" && q.Category == "" {
 		return Reply{}, ErrChange
@@ -56,7 +85,7 @@ func (s Snapshot) previewHold(q HoldPreview) (Reply, error) {
 		if q.Category != "" && q.Category != b.Category || q.Start != "" && q.Start != b.Start {
 			continue
 		}
-		d, e := s.holdDifference(b)
+		d, e := s.holdDifference(b, q.Mode, q.Payment)
 		if e != nil {
 			continue
 		}
@@ -65,10 +94,16 @@ func (s Snapshot) previewHold(q HoldPreview) (Reply, error) {
 	}
 	if len(rows) == 0 {
 		r.Text = "対象期間に残額のある未配分予算はありません。"
+		if q.Mode != "" {
+			r.Text = "対象期間に配分を変更できる確保済みの予算はありません。"
+		}
 		return r, nil
 	}
 	if len(rows) != 1 || q.Category == "" {
 		r.Text = "確保したい未配分予算を選んでください。まだ残高には反映していません。"
+		if q.Mode != "" {
+			r.Text = "配分を変更したい確保済みの予算を選んでください。"
+		}
 		ambiguous := false
 		for _, d := range rows {
 			label := d.Start + "からの" + d.Category
@@ -76,7 +111,11 @@ func (s Snapshot) previewHold(q HoldPreview) (Reply, error) {
 				ambiguous = true
 				continue
 			}
-			r.DraftChoices = append(r.DraftChoices, label+"の未配分予算を確保")
+			if q.Mode != "" {
+				r.DraftChoices = append(r.DraftChoices, redistributionLabel(d, q.Mode, q.Payment))
+			} else {
+				r.DraftChoices = append(r.DraftChoices, label+"の未配分予算を確保")
+			}
 		}
 		if ambiguous {
 			r.Text += "同じ開始日と費目の予算が複数あるため、重複分は選択から除きました。"
@@ -84,6 +123,9 @@ func (s Snapshot) previewHold(q HoldPreview) (Reply, error) {
 		return r, nil
 	}
 	d := rows[0]
+	if q.Mode != "" {
+		return s.previewRedistribution(r, d)
+	}
 	p, e := s.previousProposal(rows, nil)
 	if e != nil {
 		return Reply{}, e

@@ -29,7 +29,7 @@ func TestExistingHold(t *testing.T) {
 	}
 	c := r.Proposals[0].Result
 	d := c.Differences[0]
-	if d.Before != 50 || d.After != 50 || d.Delta != 0 || d.Hold == nil || *d.Hold != (BudgetHold{"2032-02-15", 38}) || len(c.Current.Undated) != 2 || len(c.Proposed.Undated) != 1 || c.Proposed.Undated["other"] != 8 || c.Impact.Current.Total != 0 || c.Impact.Proposed.Total != 33 || c.Impact.Proposed.FirstDeadline != "2032-02-15" || c.Impact.WithoutIncome.Current.Total != 15 || c.Impact.WithoutIncome.Proposed.Total != 53 {
+	if d.Before != 50 || d.After != 50 || d.Delta != 0 || d.Hold == nil || *d.Hold != (BudgetHold{Date: "2032-02-15", Remaining: 38}) || len(c.Current.Undated) != 2 || len(c.Proposed.Undated) != 1 || c.Proposed.Undated["other"] != 8 || c.Impact.Current.Total != 0 || c.Impact.Proposed.Total != 33 || c.Impact.Proposed.FirstDeadline != "2032-02-15" || c.Impact.WithoutIncome.Current.Total != 15 || c.Impact.WithoutIncome.Proposed.Total != 53 {
 		t.Fatal(d, c.Impact, c.Current.Undated, c.Proposed.Undated)
 	}
 	follow, e := th.Discuss(t.Context(), old, 2, "この案で見込み入金を除くと副業はいくら必要？", nil)
@@ -100,7 +100,7 @@ func TestExistingHoldScope(t *testing.T) {
 	if _, e = parseStep(`{"HoldPreview":{"Version":"v1","Remaining":1}}`); e == nil {
 		t.Fatal("上書き")
 	}
-	if _, e = s.previewHold(HoldPreview{"old", "misc", ""}); !errors.Is(e, ErrStale) {
+	if _, e = s.previewHold(HoldPreview{Version: "old", Category: "misc"}); !errors.Is(e, ErrStale) {
 		t.Fatal(e)
 	}
 	s.Budgets = append(s.Budgets, Budget{"second", "misc", "2032-02-15", s.End, 2, 0, "unknown", ""})

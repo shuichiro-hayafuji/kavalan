@@ -102,12 +102,18 @@ func (s Snapshot) prepareProposal(diffs []Difference) (Snapshot, error) {
 				if b.ID != d.ID {
 					continue
 				}
-				expected, e := s.holdDifference(b)
+				expected, e := s.holdDifference(b, d.Hold.Mode, d.Hold.Payment)
 				if e != nil || !reflect.DeepEqual(d, expected) {
 					return Snapshot{}, ErrStale
 				}
 				s.Budgets = append([]Budget(nil), s.Budgets...)
-				s.Budgets[i].Mode = "hold"
+				mode := d.Hold.Mode
+				if mode == "" {
+					mode = "hold"
+				} else if !s.validRedistribution(d) {
+					return Snapshot{}, ErrChange
+				}
+				s.Budgets[i].Mode, s.Budgets[i].Payment = mode, d.Hold.Payment
 				copied, found = true, true
 				break
 			}

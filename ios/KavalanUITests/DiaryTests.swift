@@ -2461,6 +2461,21 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(food.exists)
   }
 
+  @MainActor func testRedistribute() throws {
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["確保済みの予算を変更"], in: app)
+    reach(app.buttons["2032-03-15からの確保済みの交通費を変更"], in: app)
+    reach(app.buttons["2032-03-15からの確保済みの交通費を日割り"], in: app)
+    XCTAssertTrue(app.staticTexts["交通費　確保済み → 日割り"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["配分する残額　4,900円"].exists)
+    reach(app.buttons["予算に反映"], in: app)
+    let saved = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "交通費の残り4,900円の配分を変更しました")).firstMatch
+    XCTAssertTrue(saved.waitForExistence(timeout: 10))
+  }
+
   @MainActor func testExistingHold() throws {
     let app = XCUIApplication()
     app.launch()

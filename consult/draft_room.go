@@ -25,6 +25,13 @@ func (r *Reply) draftChoices(s Snapshot) {
 		return
 	}
 	if rows[0].New == nil {
+		if rows[0].Hold != nil {
+			trial, e := s.prepareProposal(rows)
+			if e != nil {
+				return
+			}
+			s = trial
+		}
 		for _, category := range []string{"交際費", "日用品", "食費"} {
 			if s.hasRoomBudget(category, rows) {
 				question := "この案で" + category + "の上限は？"

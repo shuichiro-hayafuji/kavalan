@@ -64,6 +64,7 @@ type Proposal struct {
 
 type Reply struct {
 	holdLocal   bool
+	holdDate    *HoldPreview
 	DelayIncome *TrialIncome `json:",omitempty"`
 	TrialIncome *TrialIncome `json:",omitempty"`
 	ServiceEnds []ServiceEnd `json:",omitempty"`
@@ -177,7 +178,7 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	if err := ctx.Err(); err != nil {
 		return Reply{}, err
 	}
-	r, local, e := s.holdQuestion(question)
+	r, local, e := s.holdQuestion(question, nil)
 	if !local {
 		r, local, e = s.followAllocation(nil, nil, strings.TrimRight(strings.TrimSpace(question), "？?。"))
 	}

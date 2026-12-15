@@ -117,6 +117,10 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 		return r, nil
 	}
 	b := targets[0]
+	if b.Mode == "unknown" {
+		r.Text = "この案では対象の予算を未配分に戻すため、残額の上限は計算できません。"
+		return r, nil
+	}
 	conditions := p
 	if !p.timedRoom() && !p.exclude {
 		conditions = nil
@@ -257,6 +261,7 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 	}
 	if rows[0].Hold != nil {
 		comparison.Differences = append([]Difference{rows[0]}, comparison.Differences...)
+		comparison.Impact.Payments = trial.changedPayments(comparison.Differences)
 	}
 	if len(comparison.Differences) == 0 {
 		r.DraftChoices = p.roomChoices()
