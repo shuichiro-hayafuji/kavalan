@@ -212,9 +212,14 @@ func OpenLocalBook(primary, backup string, initial Snapshot) (*Book, error) {
 		b.journal = j
 		return b, nil
 	}
+	return replayJournal(j, n, total)
+}
+
+// 主系の指定がなければ復元用の内容を読み取るだけで、ファイルを作成しない。
+func replayJournal(j *journal, n, total int) (*Book, error) {
 	b := &Book{journal: j, threads: map[string]*Thread{}, completed: map[string]receipt{}, imports: map[string]importReceipt{}}
 	for i := 1; i <= total; i++ {
-		sealed, err := os.ReadFile(filepath.Join(backup, fileName(i)))
+		sealed, err := os.ReadFile(filepath.Join(j.backup, fileName(i)))
 		if err != nil {
 			return nil, err
 		}
@@ -224,11 +229,11 @@ func OpenLocalBook(primary, backup string, initial Snapshot) (*Book, error) {
 			return nil, ErrRecovery
 		}
 		if i <= n {
-			existing, err := os.ReadFile(filepath.Join(primary, fileName(i)))
+			existing, err := os.ReadFile(filepath.Join(j.primary, fileName(i)))
 			if err != nil || !bytes.Equal(existing, sealed) {
 				return nil, ErrRecovery
 			}
-		} else if put(primary, i, sealed) != nil {
+		} else if j.primary != "" && put(j.primary, i, sealed) != nil {
 			return nil, ErrRecovery
 		}
 		j.previous = string(hash)
