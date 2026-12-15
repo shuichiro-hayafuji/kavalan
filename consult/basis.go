@@ -2,6 +2,7 @@ package consult
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
@@ -39,10 +40,10 @@ type Rebase struct {
 	Status map[string]string
 }
 type RebaseReview struct {
-	ID, Version                 string
-	BeforeBalance, AfterBalance Balance
-	Before, After               Scenario
-	Items, PastPending          []BalanceItem
+	ID, Version                       string
+	BeforeBalance, AfterBalance       Balance
+	Before, After                     Scenario
+	Items, PastPending, PastConfirmed []BalanceItem
 }
 
 func (s Snapshot) balanceView() BalanceView {
@@ -81,6 +82,8 @@ func (b *Book) ReviewBasis(in Rebase) (RebaseReview, error) {
 		if item.Date < date {
 			if item.Confidence != "confirmed" {
 				r.PastPending = append(r.PastPending, item)
+			} else if !item.Evidence.Included {
+				r.PastConfirmed = append(r.PastConfirmed, item)
 			}
 			continue
 		}
@@ -105,6 +108,9 @@ func (b *Book) ReviewBasis(in Rebase) (RebaseReview, error) {
 	if len(in.Status) != required {
 		return RebaseReview{}, ErrCandidate
 	}
+	byDate := func(a, b BalanceItem) int { return strings.Compare(a.Date, b.Date) }
+	slices.SortStableFunc(r.PastConfirmed, byDate)
+	slices.SortStableFunc(r.PastPending, byDate)
 	s.ForecastStart = date
 	s.AsOf, s.BalanceSource, s.Opening = in.Balance.AsOf, in.Balance.Source, *in.Balance.Yen
 	after, e := s.Compare(nil)

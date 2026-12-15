@@ -29,6 +29,7 @@ type Review = {
   After: Report;
   Items: Item[] | null;
   PastPending: Item[] | null;
+  PastConfirmed: Item[] | null;
 };
 const amount = (f: Item) => (f.Yen === null ? "金額未確認" : yen(f.Yen));
 const jst = (s: string) =>
@@ -239,6 +240,30 @@ export function Basis({
                         : "未確認・試算対象外"}
                 </p>
               ))}
+              {!!review.PastConfirmed?.length && (
+                <>
+                  <h3>新しい基準日より前の確定明細</h3>
+                  <p>
+                    更新後の計算から外れます。まだ入出金がなければ、戻って予定日を訂正してください。
+                  </p>
+                  <details>
+                    <summary>
+                      確定明細を確認（{review.PastConfirmed.length}件）
+                    </summary>
+                    {review.PastConfirmed.map((f) => (
+                      <p key={f.ID}>
+                        {date(f.Date)}　{f.Category}　{amount(f)}
+                        {f.Evidence.Source && (
+                          <>
+                            <br />
+                            根拠　{f.Evidence.Source}
+                          </>
+                        )}
+                      </p>
+                    ))}
+                  </details>
+                </>
+              )}
               {!!review.PastPending?.length && (
                 <details open>
                   <summary>

@@ -1298,6 +1298,9 @@ final class DiaryTests: XCTestCase {
     let app = XCUIApplication()
     previewBalance(app, connected: true)
     XCTAssertTrue(app.staticTexts["確定・これからの入出金に含めます"].exists)
+    reach(app.buttons["確定明細を確認（1件）"], in: app)
+    XCTAssertTrue(app.staticTexts["2032-03-20　見本会費　-250円"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["根拠　見本の請求書"].exists)
     reach(app.buttons["破棄"], in: app)
     XCTAssertTrue(app.buttons["入出金を入力"].waitForExistence(timeout: 10))
   }

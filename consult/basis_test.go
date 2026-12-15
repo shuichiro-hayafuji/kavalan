@@ -30,7 +30,8 @@ func TestBasisRollAndHistory(t *testing.T) {
 	raw, _ := json.Marshal(in)
 	w = request(h, "facts/basis", string(raw))
 	var r RebaseReview
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.ID == "" || len(r.Items) != 3 || len(r.PastPending) != 1 || r.BeforeBalance.AsOf != s.AsOf || !reflect.DeepEqual(b.Snapshot(), s) {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.ID == "" || len(r.Items) != 3 || len(r.PastPending) != 1 ||
+		len(r.PastConfirmed) != 1 || r.PastConfirmed[0].ID != "old" || r.BeforeBalance.AsOf != s.AsOf || !reflect.DeepEqual(b.Snapshot(), s) {
 		t.Fatal("preview", w.Code)
 	}
 	if r.After.Forecast.Days[0].Closing != 107 || r.After.Forecast.Days[28].Closing != 79 {
@@ -285,5 +286,72 @@ func TestFirstStatementBasisChoice(t *testing.T) {
 	in.Version = b.Snapshot().Version
 	if _, err = b.ReviewFacts(in); !errors.Is(err, ErrCandidate) {
 		t.Fatal("wrong date", err)
+	}
+}
+
+func TestBasisPastConfirmedWindow(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 90, AsOf: "2032-03-15T10:00:00+09:00", BalanceSource: "初期",
+		Facts: []Fact{
+			{"late", "追加収入", "2032-03-19", yen(7), "confirmed"},
+			{"included", "交通費", "2032-03-15", yen(-1), "confirmed"},
+			{"pending", "会費", "2032-03-15", yen(-2), "confirmed"},
+			{"manual/pay", "固定費", "2032-03-16", yen(-22), "confirmed"},
+			{"due", "手当", "2032-03-20", yen(3), "confirmed"},
+			{"later", "書籍", "2032-03-22", yen(-4), "confirmed"},
+			{"unsure", "返金", "2032-03-18", nil, "unknown"},
+		},
+		Evidence: map[string]Evidence{"included": {Source: "前回", Included: true}},
+	}
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual := Fact{"csv/test", "振替", "2032-03-16", yen(-22), "confirmed"}
+	match, err := b.ReviewFacts(Intake{
+		Version:   s.Version,
+		Rows:      []Candidate{{Fact: actual, Select: true, Evidence: Evidence{Source: "bank/test"}}},
+		Decisions: []Decision{{actual.ID, "manual/pay", "same"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Import(ConfirmImport{match.ID, s.Version, "match"}); err != nil {
+		t.Fatal(err)
+	}
+	before := b.Snapshot()
+	if before.linked["manual/pay"] != actual.ID {
+		t.Fatal("照合に失敗")
+	}
+	in := Rebase{before.Version, Balance{"2032-03-20T10:00:00+09:00", yen(60), "残高"}, map[string]string{"due": "pending"}}
+	r, err := b.ReviewBasis(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, f := range r.PastConfirmed {
+		ids = append(ids, f.ID)
+	}
+	if !reflect.DeepEqual(ids, []string{"pending", "csv/test", "late"}) || r.PastConfirmed[1].Evidence.Source != "bank/test" ||
+		len(r.PastPending) != 1 || r.PastPending[0].ID != "unsure" || len(r.Items) != 1 || r.Items[0].ID != "due" {
+		t.Fatal(ids, r.PastPending, r.Items)
+	}
+	if r.After.Forecast.Days[0].Closing != 63 || r.After.Forecast.Days[2].Closing != 59 {
+		t.Fatal("過去の入出金が再計上されています")
+	}
+	b.Discard(r.ID)
+	if !reflect.DeepEqual(before, b.Snapshot()) {
+		t.Fatal("破棄後の保存値が変わりました")
+	}
+	r, err = b.ReviewBasis(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := b.Import(ConfirmImport{r.ID, before.Version, "advance"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := b.ReviewBasis(Rebase{saved.Version, Balance{"2032-03-21T11:00:00+09:00", yen(63), "残高"}, nil})
+	if err != nil || len(next.PastConfirmed) != 1 || next.PastConfirmed[0].ID != "due" || len(next.PastPending) != 0 {
+		t.Fatal(err, next.PastConfirmed)
 	}
 }

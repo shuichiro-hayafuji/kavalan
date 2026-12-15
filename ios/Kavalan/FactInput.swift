@@ -139,7 +139,7 @@ enum FactInput {
     let AfterBalance: Balance?
     let Rows: [Row]?
     let Pairs, MatchedIncome, MatchedDebits: [Pair]?
-    let Items, PastPending: [Item]?
+    let Items, PastPending, PastConfirmed: [Item]?
     var dates: [String] {
       let changed = (Rows ?? []).flatMap { [$0.Before?.Date ?? "", $0.Candidate.Fact.Date] }
       let linked = (MatchedIncome ?? []).flatMap { [$0.Scheduled.Date, $0.CSV.Date] }

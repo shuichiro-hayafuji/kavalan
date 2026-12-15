@@ -515,6 +515,20 @@ struct Impact: View {
         }
         Text("基準日を進めると以前の日付には戻せません。").font(.footnote)
       }
+      if let past = review.PastConfirmed, !past.isEmpty {
+        Section("新しい基準日より前の確定明細") {
+          Text("更新後の計算から外れます。まだ入出金がなければ、更新を破棄して予定日を訂正してください。")
+            .font(.footnote)
+          DisclosureGroup("確定明細を確認（" + String(past.count) + "件）") {
+            ForEach(past, id: \.ID) { item in
+              Text(item.Date + "　" + item.Category + "　" + (item.Yen.map(yen) ?? "金額未確認"))
+              if !item.Evidence.Source.isEmpty {
+                Text("根拠　" + item.Evidence.Source).font(.footnote)
+              }
+            }
+          }
+        }
+      }
       if let past = review.PastPending, !past.isEmpty {
         Section("新しい基準日より前の未確定分 ・ 計算対象外") {
           ForEach(past, id: \.ID) { item in
