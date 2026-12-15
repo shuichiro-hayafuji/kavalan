@@ -110,3 +110,14 @@ go test -tags=uichecks -timeout=100m -count=1 -v -run '^TestIsolatedUI$' ./cmd/d
 ビルド結果を再利用し、各テストの開始前に架空データ専用のデモを起動する。未確認のカード利用を扱う `testScopedCardFunding`、`testCardRiskFunding`、`testCardRiskConsultation`、`testCardRiskComparison` では、起動前に見本の定期券と翌月の確定請求を順に登録する。定期券が請求に含まれるかは未確認のままにする。ほかのテストではこの登録を行わない。`go test -run '^TestUIBook$' ./cmd/demo` で、通常時と別払い時の必要手取りと次のテストへの影響を確認できる。同じテスト内でアプリを開き直すと、保存した内容が残る。テストが終わると通信を終了し、家計・食事・体重・予定のデータを破棄する。保存先と ChatGPT の接続設定は参照しない。テスト中は通常のデモを起動しない。127.0.0.1 のポート 18471 が使用中なら、既存のプロセスに接続せず失敗する。
 
 成功の判定には、指定したテストの成功が Xcode の出力に記録され、かつテスト用サーバーがリクエストを受け取ったことが必要。実機のカメラ、外部サービス、永続化の検証は別に行う。
+
+### D4　接続後の予算相談と入力支援
+
+上記の画面テストのうち `testConnectedBudget`、`testConnectedInput`、`testConnectedRecurrence` は専用の模擬接続を使う。テスト用サーバーがメモリ上で認可済みの状態を用意し、モデルへの通信をプロセス内で受け取る。本人のアカウント、保存先、外部サービスは使用しない。この3件はテスト用サーバーを起動する以下の手順で実行する。
+
+```sh
+go test -race -tags=uichecks -count=1 -run '^TestUI(Connection|Book)$' ./cmd/demo
+go test -tags=uichecks -timeout=20m -count=1 -v -run '^TestIsolatedUI$/^testConnected' ./cmd/demo
+```
+
+1行目は画面の操作を伴わず、テスト用の接続と応答を確認する。2行目はシミュレータでコードの入力から予算の質問、単発支出の候補、特定月の金額が異なる継続予定の確認までを別々に試す。各ケースで送信内容と回数、家計の版が変わらないことを確認する。模擬応答はそれぞれ1回で完結する。実際のモデルが追加照会を行う回数にはこの条件を適用しない。ブラウザでの認可、コード発行と外部サービスへの実送信は別途確認する。

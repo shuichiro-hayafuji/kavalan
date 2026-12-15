@@ -1203,4 +1203,59 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["反映しました。"].waitForExistence(timeout: 8))
     XCTAssertFalse(app.buttons["purchaseEntry"].exists)
   }
+
+  @MainActor private func reach(_ element: XCUIElement, in app: XCUIApplication, back: Bool = false) {
+    for _ in 0..<3 {
+      if element.waitForExistence(timeout: 2) && element.isHittable { break }
+      if back { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+    }
+    waitForAction(element)
+    element.tap()
+  }
+
+  @MainActor private func pair(_ app: XCUIApplication, input: Bool) {
+    app.launch()
+    let open = app.buttons[input ? "入出金を入力" : "予算を相談"]
+    waitForAction(open)
+    open.tap()
+    let field = app.secureTextFields.firstMatch
+    reach(field, in: app)
+    field.typeText("01234567")
+    reach(app.buttons[input ? "入力支援に接続" : "接続する"], in: app)
+    XCTAssertTrue(field.waitForNonExistence(timeout: 8))
+  }
+
+  @MainActor func testConnectedBudget() throws {
+    let app = XCUIApplication()
+    pair(app, input: false)
+    reach(app.buttons["食費は1日いくら使える？"], in: app, back: true)
+    XCTAssertTrue(app.staticTexts["食費の確認を受け付けました。"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
+  @MainActor func testConnectedInput() throws {
+    let app = XCUIApplication()
+    pair(app, input: true)
+    reach(app.buttons["4月3日に交通費を2400円支払い"], in: app)
+    reach(app.buttons["説明文をAIに送信して候補を作る"], in: app, back: true)
+    let include = app.buttons["includeFact"].firstMatch
+    XCTAssertTrue(include.waitForExistence(timeout: 10))
+    XCTAssertEqual(include.value as? String, "未選択")
+    XCTAssertFalse(app.buttons["反映前の残高を確認"].isEnabled)
+    XCTAssertEqual(app.textFields["factAmount"].value as? String, "2400")
+  }
+
+  @MainActor func testConnectedRecurrence() throws {
+    let app = XCUIApplication()
+    pair(app, input: true)
+    reach(app.buttons["継続予定を管理"], in: app, back: true)
+    reach(app.buttons["架空の教材費を入力"], in: app)
+    reach(app.buttons["説明文をAIに送信して候補を作る"], in: app)
+    let preview = app.buttons["予定と残高を確認"]
+    waitForAction(preview)
+    preview.tap()
+    XCTAssertTrue(app.staticTexts["毎年4月　-6,000円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["2032-04-20 → 2032-04-20　-6,000円"].exists)
+    app.buttons["破棄"].tap()
+  }
 }

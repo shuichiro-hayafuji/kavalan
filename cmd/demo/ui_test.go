@@ -38,7 +38,7 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 	}
 	t.Cleanup(func() { listener.Close() })
 	book := uiBook(t, name)
-	handler := localHandler(book, nil)
+	handler := uiHandler(t, book, name)
 	var requests atomic.Int64
 	srv := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second}
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,92 @@
+//go:build uichecks
+
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/plan"
+)
+
+func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
+	var expected, answer string
+	switch name {
+	case "testConnectedBudget":
+		expected = "食費は1日いくら使える？"
+		answer = `{"Answer":"食費の確認を受け付けました。"}`
+	case "testConnectedInput":
+		expected = `["4月3日に交通費を2400円支払い"]`
+		answer = `[{"Action":"add","Category":"交通費","Date":"4月3日","Amount":"2400円","Direction":"out"}]`
+	case "testConnectedRecurrence":
+		expected = `["教材費は毎月20日に2,400円を支払い、4月と8月は6,000円"]`
+		answer = `{"Category":"教材費","Day":"20日","Normal":"2,400円","Special":"6,000円","Months":["4月","8月"],"Direction":"支払い","Increase":""}`
+	default:
+		return localHandler(book, nil)
+	}
+	var calls atomic.Int64
+	before := book.Snapshot().Version
+	t.Cleanup(func() {
+		if calls.Load() != 1 || book.Snapshot().Version != before {
+			t.Errorf("モデル呼び出し %d 回。送信回数と未反映の状態を確認してください", calls.Load())
+		}
+	})
+	connection := plan.UIConnection(t, name != "testConnectedBudget", func(input string) string {
+		calls.Add(1)
+		if name == "testConnectedBudget" {
+			var turn consult.Turn
+			if json.Unmarshal([]byte(input), &turn) != nil {
+				t.Error("質問を読み取れません")
+			}
+			input = turn.Question
+		}
+		if input != expected {
+			t.Error("送信内容が入力と一致しません")
+		}
+		return answer
+	})
+	return localHandler(book, connection)
+}
+
+func TestUIConnection(t *testing.T) {
+	for _, tc := range []struct{ name, path, body, want string }{
+		{"testConnectedBudget", "consult/chat", `{"Question":"食費は1日いくら使える？"}`, "食費の確認を受け付けました。"},
+		{"testConnectedInput", "facts/extract", `{"Text":"4月3日に交通費を2400円支払い"}`, `"Yen":-2400`},
+		{"testConnectedRecurrence", "facts/recurring-extract", `{"Version":"demo","Text":"教材費は毎月20日に2,400円を支払い、4月と8月は6,000円"}`, `"4":-6000`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := uiHandler(t, uiBook(t, tc.name), tc.name)
+			send := func(path, body, key string) string {
+				req := httptest.NewRequest("POST", "http://"+addr+"/v1/"+path, strings.NewReader(body))
+				req.Header.Set("Origin", "http://"+addr)
+				req.Header.Set("Content-Type", "application/json")
+				if key != "" {
+					req.Header.Set("X-Kavalan-Simulator", key)
+					req.Header.Set("X-Kavalan-Plan", "chatgpt")
+				}
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, req)
+				if w.Code != 200 {
+					t.Fatalf("%s: %d", path, w.Code)
+				}
+				return w.Body.String()
+			}
+			path := "plan/simulator/connect"
+			if tc.path != "consult/chat" {
+				path += "-facts"
+			}
+			var v struct{ Key string }
+			if json.Unmarshal([]byte(send(path, `{"Code":"01234567"}`, "")), &v) != nil || v.Key == "" {
+				t.Fatal("接続失敗")
+			}
+			if !strings.Contains(send(tc.path, tc.body, v.Key), tc.want) {
+				t.Fatal("期待した候補がありません")
+			}
+		})
+	}
+}
