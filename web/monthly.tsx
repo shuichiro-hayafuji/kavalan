@@ -42,6 +42,7 @@ type Choice = {
   Distinct: boolean;
 };
 type Review = {
+  Overlap?: { Token: string; Reasons: string[] };
   Version: string;
   ID: string;
   Before: Report;
@@ -102,6 +103,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
+  const [accepted, accept] = useState("");
   const [review, setReview] = useState<Review>();
   const [op, setOp] = useState("");
   const [service, setService] = useState("myjcb");
@@ -224,13 +226,20 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       const result = await post<Review>("facts/monthly/review", {
         Version: data.Version,
         CSV: csv,
+        OverlapToken: review?.Overlap?.Token || accepted,
         Decisions: match.choices,
         Choices: selected.map((c) => {
           const d = choices[c.Key];
           return d.Choice === "continue" ? d : { Key: c.Key, Choice: d.Choice };
         }),
       });
+      if (result.Overlap) {
+        setReview(result);
+        return;
+      }
       if (result.Pairs?.length) {
+        if (review?.Overlap) accept(review.Overlap.Token);
+        setReview(undefined);
         match.reset(result.Pairs);
         return;
       }
@@ -242,12 +251,13 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
     });
   }
   async function discard() {
-    if (review) await post("facts/discard", { ID: review.ID });
+    if (review?.ID) await post("facts/discard", { ID: review.ID });
+    accept("");
     setReview(undefined);
   }
   function confirm() {
     return run(async () => {
-      if (!review) return;
+      if (!review?.ID) return;
       const id = op || crypto.randomUUID();
       setOp(id);
       const saved = await post<FactResult>("facts/confirm", {
@@ -286,7 +296,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         </button>
       </header>
       <section
-        key={review?.ID || (match.active ? "match" : data ? "list" : "source")}
+        key={review?.Overlap?.Token || review?.ID || (match.active ? "match" : data ? "list" : "source")}
       >
         {match.view(busy || !!review)}
         {!data ? (
@@ -368,6 +378,12 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
               </p>
               <pre>{sample.split("\n").slice(0, 2).join("\n")}</pre>
             </details>
+          </article>
+        ) : review?.Overlap ? (
+          <article>
+            <h2>内訳と重なる支払いがあります</h2>
+            <p>同じ支払いなら入力に戻り、該当する候補を保留にしてください。別の支払いとして進むと両方を計上します。</p>
+            {review.Overlap.Reasons.map((reason, i) => <p key={i}>{reason}</p>)}
           </article>
         ) : review ? (
           <>
@@ -489,6 +505,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
               const d = choices[c.Key] ?? initial(c);
               const update = (patch: Partial<Choice>) => {
                 warn("");
+                accept("");
                 match.reset();
                 setChoices({ ...choices, [c.Key]: { ...d, ...patch } });
               };
@@ -627,6 +644,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                 setAudits([]);
                 setCardNote("");
                 setCSV("");
+                accept("");
                 match.reset();
                 warn("");
               }}
@@ -638,7 +656,12 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       </section>
       <footer>
         {error && <p role="alert">{op ? pendingNotice : error}</p>}
-        {review ? (
+        {review?.Overlap ? (
+          <>
+            <button disabled={busy} onClick={() => run(discard)}>入力に戻って訂正する</button>
+            <button disabled={busy} onClick={preview}>すべて別の支払いとして試算する</button>
+          </>
+        ) : review ? (
           <>
             <button className="primary" disabled={busy} onClick={confirm}>
               {op ? "反映結果を確認" : "選択した内容を反映"}

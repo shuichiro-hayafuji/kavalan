@@ -126,6 +126,14 @@ import Foundation
     let separate = try await Monthly.request(matched, other, [overlap]).preview()
     precondition(!separate.ID.isEmpty)
     try await FactInput.discard(id: separate.ID)
+    overlap.parts = [.init(name: "配信A", amount: "500"), .init(name: "B", amount: "460")]
+    var check = try Monthly.request(matched, other, [overlap])
+    let blocked = try await check.preview()
+    precondition(blocked.ID.isEmpty && blocked.Overlap?.Reasons.count == 1)
+    check.OverlapToken = blocked.Overlap!.Token
+    let accepted = try await check.preview()
+    precondition(!accepted.ID.isEmpty && accepted.Overlap == nil)
+    try await FactInput.discard(id: accepted.ID)
     let splitCSV = csv + "\ncard,見本カード,s1,2032-01-19,配信A,790\ncard,見本カード,s2,2032-02-19,配信A,790"
     let split = try await Monthly.analyze(result.Version, splitCSV)
     let relatedCards = (split.Candidates ?? []).filter { $0.Merchant == "配信A" }

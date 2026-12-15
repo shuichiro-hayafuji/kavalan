@@ -51,6 +51,7 @@ type MonthlyChoice struct {
 	Distinct                     bool
 }
 type MonthlyReview struct {
+	OverlapToken string
 	MonthlyInput
 	Choices   []MonthlyChoice
 	Decisions []Decision
@@ -326,7 +327,7 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 	for _, c := range analysis.Candidates {
 		index[c.Key] = c
 	}
-	req := ScheduleInput{Version: in.Version, Decisions: in.Decisions, monthly: map[string]string{}}
+	req := ScheduleInput{overlapToken: in.OverlapToken, Version: in.Version, Decisions: in.Decisions, monthly: map[string]string{}}
 	if len(in.Choices) == 0 || len(in.Choices) > 100 {
 		return ScheduleReview{}, ErrSchedule
 	}
@@ -357,6 +358,14 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 				base, _, _ := strings.Cut(old.ID, "-part-")
 				if base == rule.ID {
 					return ScheduleReview{}, ErrSchedule
+				}
+			}
+			if len(d.Parts) > 0 {
+				if req.bundles == nil {
+					req.bundles = map[string]string{}
+				}
+				for _, r := range rules {
+					req.bundles[r.ID] = rule.ID
 				}
 			}
 			req.Rules = append(req.Rules, rules...)

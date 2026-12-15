@@ -20,6 +20,8 @@ struct BillingScreen: View {
   @State private var targets = [String: String]()
   @State private var pairs = [FactInput.Pair]()
   @State private var choices = [Int: String]()
+  @State private var overlap: Billing.BundleOverlap?
+  @State private var acceptedOverlap = ""
   @State private var review: Billing.Review?
   @State private var pending: FactInput.Token?
   @State private var saved: FactInput.Result?
@@ -58,6 +60,11 @@ struct BillingScreen: View {
             Section("同じ引落月の再取り込み先です") { Text(invoice.Card + " → " + target.Card) }
           }
           BillingImpact(review: review, ruleID: input?.Rules.first?.ID ?? series?.id)
+        } else if let overlap {
+          Section("内訳と重なる支払いがあります") {
+            Text("同じ支払いなら入力に戻り、該当する候補を保留にしてください。別の支払いとして進むと両方を計上します。")
+            ForEach(overlap.Reasons.indices, id: \.self) { i in Text(overlap.Reasons[i]) }
+          }
         } else if !pairs.isEmpty {
           PaymentMatching(pairs: pairs, choices: $choices)
         } else if !unresolved.isEmpty {
@@ -85,7 +92,7 @@ struct BillingScreen: View {
         }
       }
       // 入力中のスクロール位置を引き継がず、確認内容を先頭から表示する。
-      .id(review?.ID)
+      .id(overlap?.Token ?? review?.ID)
       .scrollDismissesKeyboard(.interactively).disabled(busy || pending != nil || stale)
         .navigationTitle(finding ? "月額支出" : recurring ? "継続予定" : "カード請求")
         .navigationBarTitleDisplayMode(.inline)
@@ -119,6 +126,9 @@ struct BillingScreen: View {
           }
           .buttonStyle(
             .borderedProminent)
+        } else if let overlap {
+          Button("入力に戻って訂正する") { reset() }
+          Button("すべて別の支払いとして試算する") { previewMonthly(token: overlap.Token) }
         } else if finding {
           if !pairs.isEmpty { Button("判断に戻る") { reset() } }
           if monthly.report != nil {
@@ -240,6 +250,8 @@ struct BillingScreen: View {
     input = nil
     unresolved = []
     targets = [:]
+    overlap = nil
+    acceptedOverlap = ""
     pairs = []
     choices = [:]
     review = nil
@@ -344,12 +356,16 @@ struct BillingScreen: View {
         csv: csv, report: result, drafts: (result.Candidates ?? []).map(Monthly.Draft.init))
     }
   }
-  private func previewMonthly() {
+  private func previewMonthly(token: String? = nil) {
     guard let report = monthly.report else { return }
     run {
       var request = try Monthly.request(report, monthly.csv, monthly.drafts)
+      request.OverlapToken = token ?? acceptedOverlap
       request.Decisions = pairs.indices.map { pairs[$0].decision(choices[$0] ?? "") }
       let r = try await request.preview()
+      overlap = r.Overlap
+      if overlap != nil { return }
+      acceptedOverlap = request.OverlapToken
       if let matches = r.Pairs, !matches.isEmpty {
         pairs = matches
         choices = [:]

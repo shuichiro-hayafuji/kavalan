@@ -128,6 +128,7 @@ enum Monthly {
   struct Request: Encodable {
     let Version, CSV: String
     let Choices: [Choice]
+    var OverlapToken = ""
     var Decisions: [FactInput.Decision] = []
     func preview() async throws -> Billing.Review {
       let body = try JSONEncoder().encode(self)

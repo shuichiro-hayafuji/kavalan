@@ -289,6 +289,8 @@ type SinglePayment struct {
 type SingleDifference struct{ Before, After Allocation }
 
 type ScheduleInput struct {
+	bundles       map[string]string
+	overlapToken  string
 	Single        *SinglePayment
 	StatementKey  string
 	InvoiceSource *InvoiceSource
@@ -310,6 +312,7 @@ type BillDifference struct {
 }
 
 type ScheduleReview struct {
+	Overlap                      *BundleOverlap    `json:",omitempty"`
 	Single                       *SingleDifference `json:",omitempty"`
 	MatchedIncome, MatchedDebits []Pair            `json:",omitempty"`
 	Assigned, Unresolved         []CardPurchase
@@ -429,6 +432,17 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		return ScheduleReview{}, err
 	}
 	review := ScheduleReview{Version: s.Version, Schedule: plan, Before: before.Current}
+	if len(in.bundles) > 0 {
+		overlap, err := s.bundleOverlap(in, plan.Lines)
+		if err != nil {
+			return ScheduleReview{}, err
+		}
+		if overlap != nil && overlap.Token != in.overlapToken {
+			review.Overlap = overlap
+			review.After = review.Before
+			return review, nil
+		}
+	}
 	priorBills := map[string]Bill{}
 	for _, v := range b.state.Schedule.clone().Bills {
 		priorBills[v.Card+"/"+v.Payment[:7]] = v
