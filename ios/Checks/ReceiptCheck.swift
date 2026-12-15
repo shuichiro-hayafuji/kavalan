@@ -3,7 +3,7 @@ import Foundation
 
 @main
 struct ReceiptCheck {
-  static func fixture(_ rows: [String], size: CGFloat) -> Data {
+  static func fixture(_ rows: [String], size: CGFloat, ink: CGFloat = 0) -> Data {
     let width = 900
     let height = rows.count * 90 + 100
     let image = NSBitmapImageRep(
@@ -16,7 +16,7 @@ struct ReceiptCheck {
     NSRect(x: 0, y: 0, width: width, height: height).fill()
     for (i, line) in rows.enumerated() {
       let attr: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.black,
+        .font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor(white: ink, alpha: 1),
       ]
       let segments = line.components(separatedBy: "|")
       for (j, part) in segments.enumerated() {
@@ -65,10 +65,63 @@ struct ReceiptCheck {
         result.clock == "12:31", "seen", result.items.map(\.name), result.total as Any)
     }
 
+    checkAdjustments()
+    if CommandLine.arguments.contains("--stress") { try checkDifficultPrint() }
     try checkChoices()
     if CommandLine.arguments.contains("--demo") {
       try await verify(fixture(cases[0].0, size: cases[0].4))
     }
+  }
+
+  static func checkAdjustments() {
+    let discount = ReceiptReading.parse([
+      "バナナ ￥２５０", "会計値引 -¥10", "クーポン利用 20円", "まとめ買い割引 15円", "パン ¥180",
+      "軽減対象 385", "８％対象額 ￥３８５", "うち消費税 ¥28", "合計 ￥３８５",
+    ])
+    precondition(discount.hasDiscount && discount.amountMismatch && discount.uncertain == 0)
+    precondition(discount.items.map(\.name) == ["バナナ", "パン"] && discount.total == 385)
+    var draft = MealDraft(date: Date())
+    draft.fill(discount, estimates: [:])
+    precondition(draft.total == "385" && draft.items.map(\.price) == ["250", "180"])
+    precondition(discount.reviewNotes.contains { $0.contains("支払合計が異なります") })
+    let faint = ReceiptReading.parse(["", "パン ¥18?", "合計 ¥1,8", "お支払額 ¥180"])
+    precondition(faint.items.isEmpty && faint.total == nil && faint.uncertain > 0)
+    precondition(faint.reviewNotes.contains { $0.contains("支払合計は未確認") })
+    precondition(faint.reviewNotes.contains { $0.contains("購入時刻は未確認") })
+    let ordinary = ReceiptReading.parse(["クーポン付きパン ¥200", "合計 ¥200"])
+    precondition(!ordinary.hasDiscount && !ordinary.amountMismatch && ordinary.items.count == 1)
+  }
+
+  static func checkDifficultPrint() throws {
+    let tests: [(String, [String], CGFloat, Int)] = [
+      ("discount", ["おにぎり|¥180", "食パン|¥220", "会計値引|¥30", "クーポン|¥20", "合計|¥350"], 0, 350),
+      (
+        "tax", ["おにぎり|¥180", "食パン|¥220", "8%対象|¥180", "10%対象|¥220", "うち消費税|¥33", "合計|¥400"], 0, 400
+      ),
+      ("faint", ["おにぎり|¥180", "食パン|¥220", "合計|¥400"], 0.85, 400),
+      (
+        "combined", ["おにぎり|¥180", "食パン|¥220", "まとめ買い割引|¥20", "軽減対象|¥380", "税込合計|¥380", "お釣り|¥120"],
+        0.55, 380
+      ),
+    ]
+    var passed = 0
+    for (label, lines, ink, total) in tests {
+      let data = fixture(["サンプル商店", "2032/04/03 12:31"] + lines, size: 36, ink: ink)
+      let start = ContinuousClock.now
+      let r = try ReceiptReading.recognize(data)
+      let elapsed = start.duration(to: .now)
+      let exact = r.items.map(\.name) == ["おにぎり", "食パン"] && r.items.map(\.price) == [180, 220]
+      if exact && r.total == total && r.date == "2032-04-03" && r.clock == "12:31"
+        && r.hasDiscount == (total != 400) && r.amountMismatch == (total != 400)
+      {
+        passed += 1
+      }
+      print(
+        label, elapsed, "items", exact, "total", r.total == total, "date", r.date == "2032-04-03",
+        "time", r.clock == "12:31", "seen", r.items.map(\.name), "uncertain", r.uncertain)
+    }
+    print("matched", passed, "of", tests.count)
+    if passed != tests.count { exit(1) }
   }
 
   static func checkChoices() throws {

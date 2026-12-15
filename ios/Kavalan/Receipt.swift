@@ -12,6 +12,24 @@ struct ReceiptReading {
   var date: String?
   var clock: String?
   var uncertain = 0
+  var hasDiscount = false
+  var amountMismatch: Bool {
+    guard let total, !items.isEmpty else { return false }
+    return items.reduce(0) { $0 + $1.price } != total
+  }
+
+  var reviewNotes: [String] {
+    var notes: [String] = []
+    if date == nil { notes.append("購入日は未確認のため記録日を仮置きしました。") }
+    if clock == nil { notes.append("購入時刻は未確認です。") }
+    if total == nil { notes.append("支払合計は未確認です。") }
+    if hasDiscount { notes.append("値引きやクーポンの行は食品から除きました。") }
+    if amountMismatch {
+      notes.append("品目の合計と支払合計が異なります。値引き、税額や品目の読み落としがないか原本で確認してください。")
+    }
+    if items.isEmpty || uncertain > 0 { notes.append("未確認の行は手入力で補ってください。") }
+    return notes
+  }
 
   static func recognize(_ image: Data) throws -> ReceiptReading {
     let request = VNRecognizeTextRequest()
@@ -55,6 +73,7 @@ struct ReceiptReading {
   static func parse(_ rows: [String]) -> ReceiptReading {
     var result = ReceiptReading()
     var totals = [Int]()
+    var totalRows = 0
     var footer = false
     var dates = Set<String>()
     var clocks = Set<String>()
@@ -79,6 +98,17 @@ struct ReceiptReading {
       let total = ["合計", "総合計", "お買上計", "税込合計", "お支払額"].contains { compact.hasPrefix($0) }
       if total {
         footer = true
+        totalRows += 1
+      } else if compact.firstMatch(
+        of:
+          /(?:値引き?|割引き?|クーポン(?:利用)?)(?:[0-9]+%)?(?:[¥+−ー△▲-]*[0-9,]+円?-?)?$/
+      ) != nil {
+        result.hasDiscount = true
+        continue
+      } else if compact.firstMatch(
+        of: /^(?:うち)?(?:(?:[0-9]{1,2}%|軽減|標準)(?:税率)?対象|消費税|内税|外税)/
+      ) != nil {
+        continue
       } else if footer
         || [
           "小計", "消費税", "内税", "外税", "対象", "税率", "値引", "割引", "電話", "TEL", "レジ", "ポイント", "お預", "お釣",
@@ -113,7 +143,7 @@ struct ReceiptReading {
       }
       result.items.append(Line(name: name, price: amount))
     }
-    if totals.count == 1 { result.total = totals[0] }
+    if totalRows == 1 && totals.count == 1 { result.total = totals[0] }
     if dates.count == 1 { result.date = dates.first }
     if clocks.count == 1 { result.clock = clocks.first }
     return result

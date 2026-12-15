@@ -430,9 +430,7 @@ struct MealScreen: View {
           }.value
           draft.fill(read, estimates: w.Estimates)
           note = "端末内で読み取りました。食品と金額を原本と照合し、食べた量を入力してください。"
-          if read.date == nil { note += " 購入日は未確認のため記録日を仮置きしました。" }
-          if read.total == nil { note += " 支払合計は未確認です。" }
-          if read.items.isEmpty || read.uncertain > 0 { note += " 未確認の行は手入力で補ってください。" }
+          for message in read.reviewNotes { note += " " + message }
         } catch { note = saved ? "原本を開けませんでした。" : "文字を読み取れませんでした。写真は外部AIに送信しません。手入力で補ってください。" }
       }
     } catch { warning = error.localizedDescription }
