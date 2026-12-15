@@ -35,6 +35,7 @@ type Exchange struct {
 }
 
 type step struct {
+	StopTogether        *StopTogether
 	ProposalFunding     *ProposalFunding
 	ChooseBudgetPeriods *ChooseBudgetPeriods
 	DraftRoom           *DraftRoomRequest
@@ -58,6 +59,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	groupStop       bool
 	stopCompared    bool
 	Rechecked       bool `json:",omitempty"`
 	periods         *periodChoice
@@ -96,6 +98,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.StopTogether != nil {
+		n++
+	}
 	if op.ProposalFunding != nil {
 		n++
 	}
@@ -363,6 +368,27 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			reply.Advice = append(reply.Advice, advice)
 			reply.Sources = append(reply.Sources, shoppingSource(advice))
 			result = advice
+		} else if action.StopTogether != nil {
+			req := *action.StopTogether
+			if len(req.Categories) < 2 || len(req.Categories) > maxStopNames {
+				return Reply{}, ErrStep
+			}
+			// 同じ引用を複数のサービス名に流用しない。
+			rest := question
+			for _, name := range req.Categories {
+				var found bool
+				_, rest, found = strings.Cut(rest, name)
+				if !found || strings.TrimSpace(name) != name {
+					return Reply{}, ErrStep
+				}
+			}
+			selected, e := s.stopCategories(req.Categories, req.Start, req.End)
+			if e != nil {
+				return Reply{}, ErrStep
+			}
+			reply.stopCompared = reply.stopCompared || selected.Stop.Before != nil
+			reply.Sources = append(reply.Sources, req.source(selected))
+			result = selected
 		} else if action.Query != nil {
 			selected, err := s.Select(*action.Query)
 			if err != nil {

@@ -136,9 +136,13 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			}
 		}
 	}
-	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" {
+	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" {
 		rule := consult.Series{ID: "existing-video", Category: "Video", Card: "見本カード", First: "2032-03-31", Every: 1, MonthsLater: 1, PaymentDay: 12, Yen: -445}
-		review, err := book.ReviewSchedule(consult.ScheduleInput{Version: s.Version, Rules: []consult.Series{rule}})
+		rules := []consult.Series{rule}
+		if name == "testCombinedStop" {
+			rules = append(rules, consult.Series{ID: "audio", Category: "Audio", First: "2032-03-28", Every: 1, Yen: -200})
+		}
+		review, err := book.ReviewSchedule(consult.ScheduleInput{Version: s.Version, Rules: rules})
 		if err != nil {
 			t.Fatal(err)
 		}

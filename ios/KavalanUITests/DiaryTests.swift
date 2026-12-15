@@ -829,6 +829,27 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-08-15 〜 2032-09-14"].exists)
   }
 
+  @MainActor func testCombinedStop() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    reach(field, in: app)
+    field.typeText("VideoとAudioを今月末でまとめて解約したら？")
+    reach(app.buttons["送信"], in: app)
+    for text in ["2032-04-12の445円", "Video　2032-05-12から支出減", "Audio　2032-04-28から支出減"] {
+      let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+      XCTAssertTrue(row.waitForExistence(timeout: 10), text)
+    }
+    reach(app.buttons["Videoを今月末で解約したら？"].firstMatch, in: app)
+    let single = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "Videoを2032-03-31まで利用した場合")
+    ).firstMatch
+    XCTAssertTrue(single.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testNamedStop() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

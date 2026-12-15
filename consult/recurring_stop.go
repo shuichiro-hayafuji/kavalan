@@ -10,7 +10,7 @@ import (
 
 const stopQuestion = "このサービスを今月でやめたら？"
 
-var namedStopQuestion = regexp.MustCompile(`^(.+?)を[ 　]*今月末?で(?:解約したら|やめたら|辞めたら|止めたら)(?:どうなる|どうなりますか|いくら浮く|いくら減る)?$`)
+var namedStopQuestion = regexp.MustCompile(`^(.+?)を[ 　]*今月末?で(?:まとめて|一緒に)?(?:解約したら|やめたら|辞めたら|止めたら)(?:どうなる|どうなりますか|いくら浮く|いくら減る)?$`)
 
 // 名指しの試算は会話の最初から使える。直前の照会に対する「このサービス」は既存の文脈で扱う。
 func (s Snapshot) namedStop(question string) (Reply, bool, error) {
@@ -25,6 +25,18 @@ func (s Snapshot) namedStop(question string) (Reply, bool, error) {
 	name := strings.TrimSpace(m[1])
 	if name == "" || name == "このサービス" || name == "それ" || name == "これ" {
 		return Reply{}, false, nil
+	}
+	names, ambiguous := s.stopNames(name)
+	if ambiguous {
+		return Reply{Version: s.Version, LocalPreview: true, groupStop: true, Text: "サービス名の区切りを特定できません。登録名を「、」で区切ってください。"}, true, nil
+	}
+	if len(names) > 1 {
+		day, err := time.Parse(time.DateOnly, s.since())
+		if err != nil {
+			return Reply{}, true, err
+		}
+		req := StopTogether{Categories: names, Start: month(day).AddDate(0, 1, -1).Format(time.DateOnly), End: s.End}
+		return s.groupStopReply(req)
 	}
 	q := Query{Kind: "recurring_period", Start: s.since(), End: s.since(), Category: name}
 	selected, err := s.Select(q)
@@ -75,6 +87,7 @@ func (c recurringContext) stop(s Snapshot, r Reply, period bool) (Reply, bool, e
 // StopResult は会話の再照会用。個々の入出金やサービス名は含めない。
 type StopResult struct {
 	Cutoff, Through      string
+	FirstByCategory      []string     `json:",omitempty"`
 	FirstRetained        string       `json:",omitempty"`
 	RetainedYen          int64        `json:",omitempty"`
 	FirstSaving, Missing string       `json:",omitempty"`
@@ -87,21 +100,37 @@ type StopBalance struct {
 }
 
 func (s Snapshot) stopQuery(q Query) (Selection, error) {
-	cutoff := q.Start
-	if strings.TrimSpace(q.Category) == "" || cutoff < s.since() || cutoff >= s.End || q.End != s.End {
+	return s.stopCategories([]string{q.Category}, q.Start, q.End)
+}
+
+func (s Snapshot) stopCategories(names []string, cutoff, end string) (Selection, error) {
+	if _, err := time.Parse(time.DateOnly, cutoff); err != nil || cutoff < s.since() || cutoff >= s.End || end != s.End || len(names) == 0 || len(names) > maxStopNames {
 		return Selection{}, ErrCandidate
 	}
 	out := &StopResult{Cutoff: cutoff, Through: s.End}
 	result := Selection{Version: s.Version, Start: s.since(), End: s.End, Stop: out}
-	var count int
+	counts := map[string]int{}
 	for _, rule := range s.Schedule.Rules {
-		if rule.Category == q.Category && rule.Yen < 0 {
-			count++
+		if rule.Yen < 0 {
+			counts[rule.Category]++
 		}
 	}
-	if count != 1 {
-		out.Missing = "この費目では継続支出を1件に特定できません。予定の内訳を確認してください。"
-		return result, nil
+	targets := map[string]int{}
+	for i, name := range names {
+		if strings.TrimSpace(name) == "" {
+			return Selection{}, ErrCandidate
+		}
+		if _, dup := targets[name]; dup || counts[name] != 1 {
+			out.Missing = "この費目では継続支出を1件に特定できません。予定の内訳を確認してください。"
+			if len(names) > 1 {
+				out.Missing = fmt.Sprintf("%d番目の継続支出を1件に特定できません。登録名と重複を確認してください。全体の試算は保留しました。", i+1)
+			}
+			return result, nil
+		}
+		targets[name] = i
+	}
+	if len(names) > 1 {
+		out.FirstByCategory = make([]string, len(names))
 	}
 	plan, err := s.scheduleFor(s.Schedule)
 	if err != nil {
@@ -135,7 +164,7 @@ func (s Snapshot) stopQuery(q Query) (Selection, error) {
 		return nil
 	}
 	for _, l := range plan.Lines {
-		if l.Category != q.Category || l.Yen >= 0 || l.Use > cutoff {
+		if _, ok := targets[l.Category]; !ok || l.Yen >= 0 || l.Use > cutoff {
 			continue
 		}
 		used[l.Key] = true
@@ -157,7 +186,7 @@ func (s Snapshot) stopQuery(q Query) (Selection, error) {
 	omit := map[string]bool{}
 	first := ""
 	for _, l := range plan.Lines {
-		if l.Category != q.Category || l.Yen >= 0 || l.Use <= cutoff || l.Payment > s.End || l.Remaining >= 0 || l.Review {
+		if _, ok := targets[l.Category]; !ok || l.Yen >= 0 || l.Use <= cutoff || l.Payment > s.End || l.Remaining >= 0 || l.Review {
 			continue
 		}
 		id := "series/" + l.Key
@@ -166,6 +195,12 @@ func (s Snapshot) stopQuery(q Query) (Selection, error) {
 			continue
 		}
 		omit["fact/"+id] = true
+		if len(names) > 1 {
+			i := targets[l.Category]
+			if out.FirstByCategory[i] == "" || l.Payment < out.FirstByCategory[i] {
+				out.FirstByCategory[i] = l.Payment
+			}
+		}
 		if first == "" || l.Payment < first {
 			first = l.Payment
 		}

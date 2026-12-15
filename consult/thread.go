@@ -132,10 +132,12 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
 	// 端末内の候補から選んだサービス名は、次のモデル呼び出しの履歴に含めない。
-	if reply.LocalPreview && len(reply.recurring.spans) > 0 {
+	if reply.LocalPreview && (len(reply.recurring.spans) > 0 || reply.groupStop) {
 		item.Question = "継続支出の追加照会"
 		item.Answer = "対象の確認待ち"
-		if len(reply.Sources) > 0 {
+		if reply.groupStop && reply.stopCompared {
+			item.Answer = "複数の継続支出の終了をアプリ内で照会"
+		} else if len(reply.Sources) > 0 && len(reply.recurring.spans) > 0 {
 			span := reply.recurring.spans[0]
 			item.Answer = sourcePeriod(span.Start, span.End) + "の継続支出をアプリ内で確認"
 			if span.Category != "" {
