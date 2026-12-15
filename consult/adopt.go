@@ -11,6 +11,7 @@ import (
 
 // Book は本人一人分の家計。NewBook はメモリのみ、OpenLocalBook は復元用の記録を持つ。
 type Book struct {
+	previous        *previousBook
 	statementOrder  []string
 	statementDrafts map[string]statementDraft
 	lastStatements  map[string]StatementReceipt
@@ -195,7 +196,7 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 	}
 	b.completed[c.OperationID] = receipt{c, data}
 	b.pending = nil
+	b.retireThreads(updated, t)
 	b.state = updated
-	b.threads = map[string]*Thread{}
 	return a, nil
 }

@@ -31,6 +31,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	coverages      []Coverage
 	periods        *periodChoice
 	newWait        *newClarification
 	spending       spendingContext
@@ -134,6 +135,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.previous = append(t.previous[:1], t.previous[2:]...)
 	}
 	t.previous = append(t.previous, string(b))
+	t.coverages = nil
+	for _, p := range reply.Proposals {
+		t.coverages = append(t.coverages, p.Result.Impact.Proposed)
+	}
 	t.lastRoom = ""
 	t.spending = reply.spending
 	t.pair = follow

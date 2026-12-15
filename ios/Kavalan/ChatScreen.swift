@@ -234,7 +234,7 @@ struct ChatScreen: View {
                 Text("反映するのは予算だけです。仮の副業入金とカードの引落は登録されません。")
                   .font(.footnote).foregroundStyle(.secondary)
               }
-              Button("予算に反映") {
+              Button(r.Rechecked == true ? "再試算した案を反映" : "予算に反映") {
                 if let selection = session.choose(i) { Task { await apply(selection) } }
               }.buttonStyle(.borderedProminent).disabled(!enabled)
             }
@@ -393,7 +393,18 @@ struct ChatScreen: View {
       do { cash = try await Cash.load() } catch { self.error = "反映済みです。最新の資金繰りを再取得してください。" }
     } catch let e as API.Issue {
       pending = nil
-      error = e.localizedDescription
+      guard e.conflict else { error = e.localizedDescription; return }
+      do {
+        let next = try await BudgetChat.recheck(selection)
+        let latest = try await Cash.load()
+        guard let answer = next.last, answer.Version == latest.Version else {
+          throw API.Issue("再試算中に家計が変わりました。最新の記録で相談し直してください。")
+        }
+        cash = latest
+        session = next
+        lines.append(Line(text: answer.Text, reply: answer))
+        if next.id.isEmpty { error = "最新の内容で新しい相談を始めてください。" }
+      } catch { self.error = error.localizedDescription }
     } catch { self.error = "通信が途切れました。同じ操作で結果を確認してください。" }
   }
 }

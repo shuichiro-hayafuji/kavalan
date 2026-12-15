@@ -168,6 +168,7 @@ struct BudgetChat {
     }
   }
   struct Reply: Decodable {
+    let Rechecked: Bool?
     let BudgetChecks: [BudgetCheck]?
     let Spending: [Spending]?
     let DraftChoices: [String]?
@@ -251,6 +252,18 @@ struct BudgetChat {
     return Selection(
       ThreadID: id, Version: last.Version, OperationID: UUID().uuidString, Revision: revision,
       Number: index + 1)
+  }
+  private struct Recheck: Decodable {
+    let ThreadID: String
+    let Reply: BudgetChat.Reply
+  }
+  static func recheck(_ selection: Selection) async throws -> BudgetChat {
+    let result: Recheck = try await API.request("recheck", body: JSONEncoder().encode(selection))
+    let answer = result.Reply
+    guard answer.Rechecked == true, answer.Version != selection.Version,
+      result.ThreadID.isEmpty ? (answer.Proposals ?? []).isEmpty : answer.Revision == 1
+    else { throw API.Issue("最新の家計と照合できませんでした。") }
+    return BudgetChat(id: result.ThreadID, revision: answer.Revision, last: answer)
   }
   static func apply(_ selection: Selection) async throws -> Saved {
     try await API.request("confirm", body: JSONEncoder().encode(selection))

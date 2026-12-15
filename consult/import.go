@@ -403,8 +403,8 @@ func (b *Book) importLocked(c ConfirmImport) (Imported, error) {
 	}
 	b.imports[c.OperationID] = importReceipt{c, data}
 	b.rememberStatement(p.statement)
+	b.retireThreads(p.state, nil)
 	b.state = p.state
-	b.threads = map[string]*Thread{}
 	b.pending = nil
 	return r, nil
 }

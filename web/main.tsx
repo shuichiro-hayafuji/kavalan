@@ -73,6 +73,7 @@ type Spending = {
   Due: number; Earlier: number; EstimatedDue: number; DueCount: number;
 };
 type Reply = {
+  Rechecked?: boolean;
   BudgetChecks?: BudgetCheck[];
   Spending?: Spending[];
   DraftChoices?: string[];
@@ -136,12 +137,14 @@ function SpendingCard({ row }: { row: Spending }) {
 }
 
 function Card({
+  rechecked,
   proposal,
   simulation,
   funding,
   apply,
   disabled,
 }: {
+  rechecked?: boolean;
   proposal: Proposal;
   simulation?: boolean;
   funding?: { label: string; ask: () => void; disabled: boolean };
@@ -268,7 +271,7 @@ function Card({
         <p>反映するのは予算だけです。仮の副業入金とカードの引落は登録されません。</p>
       )}
       <button className="primary" disabled={disabled} onClick={apply}>
-        予算に反映
+        {rechecked ? "再試算した案を反映" : "予算に反映"}
       </button>
     </article>
   );
@@ -388,6 +391,7 @@ function App() {
           (b) => b.Start <= current.Start && b.End >= current.Start,
         ),
       );
+      return info.Version;
     } catch (e) {
       if (id !== request.current) return;
       setWarnings([]);
@@ -517,7 +521,17 @@ function App() {
         setError("反映済みです。最新の予算を再読み込みしてください。"),
       );
     } catch (e) {
-      if (e instanceof Error && ["409", "404", "422"].includes(e.message)) {
+      if (e instanceof Error && e.message === "409") {
+        try {
+          const { ThreadID, Reply: reply } = await post<{ ThreadID: string; Reply: Reply }>("recheck", token);
+          if (!reply.Rechecked || (await refresh()) !== reply.Version) throw new Error();
+          setThread({ ThreadID, Revision: reply.Revision });
+          setMessages(m => [...m, { text: reply.Text, reply }]);
+          if (!ThreadID) setError("最新の内容で新しい相談を始めてください。");
+        } catch {
+          setError("最新の家計と照合できませんでした。再読み込みして相談し直してください。");
+        }
+      } else if (e instanceof Error && ["404", "422"].includes(e.message)) {
         setError("この案は反映できません。最新の予算で相談し直してください。");
       } else {
         setRetry(token);
@@ -830,7 +844,7 @@ function App() {
         {messages.map(({ user, text, reply, connected, saved }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
             {!!reply?.BudgetChecks?.length && <ChatBudgetChecks checks={reply.BudgetChecks} />}
-            <p>{text}</p>
+            <p style={reply?.Rechecked ? { whiteSpace: "pre-line" } : undefined}>{text}</p>
             {saved && <BudgetReceipt saved={saved} version={version} />}
             {reply?.Sources && (
               <details className="consult-sources">
@@ -946,6 +960,7 @@ function App() {
             {reply?.Proposals?.map((p, j) => (
               <Card
                 key={j}
+                rechecked={reply.Rechecked}
                 proposal={p}
                 simulation={reply.Funding?.some(r =>
                   r.BudgetPreview && !!(r.TrialNet || r.HeldTrial || r.Moves?.length)

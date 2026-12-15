@@ -57,6 +57,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	Rechecked       bool `json:",omitempty"`
 	periods         *periodChoice
 	BudgetChecks    []BudgetCheck `json:",omitempty"`
 	DraftChoices    []string      `json:",omitempty"`

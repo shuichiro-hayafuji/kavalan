@@ -17,6 +17,32 @@ import (
 func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	var expected, answer string
 	switch name {
+	case "testRecheck":
+		h := localHandler(book, nil)
+		var changed atomic.Bool
+		t.Cleanup(func() {
+			s := book.Snapshot()
+			if s.Budgets[5].Limit != 14800 || s.Facts[1].Date != "2032-04-18" || *s.Facts[1].Yen != 78600 {
+				t.Error("最新の入金と再採用した予算が一致しません")
+			}
+		})
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/confirm" && changed.CompareAndSwap(false, true) {
+				state := book.Snapshot()
+				row := state.Facts[1]
+				n := int64(78600)
+				row.Date = "2032-04-18"
+				row.Yen = &n
+				rev, e := book.ReviewFacts(consult.Intake{Version: state.Version, Rows: []consult.Candidate{{Fact: row, Select: true, Evidence: consult.Evidence{Source: "見本の訂正"}}}})
+				if e != nil {
+					t.Error(e)
+				}
+				if _, e = book.Import(consult.ConfirmImport{ID: rev.ID, Version: state.Version, OperationID: "another-device"}); e != nil {
+					t.Error(e)
+				}
+			}
+			h.ServeHTTP(w, r)
+		})
 	case "testConnectedBudget":
 		expected = "食費は1日いくら使える？"
 		answer = `{"Answer":"食費の確認を受け付けました。"}`

@@ -15,7 +15,8 @@ type ResolveBook func(r *http.Request, write bool) (*Book, error)
 func App(resolve ResolveBook, next Next) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		confirm := r.URL.Path == "/v1/confirm"
+		recheck := r.URL.Path == "/v1/recheck"
+		confirm := recheck || r.URL.Path == "/v1/confirm"
 		start := r.URL.Path == "/v1/threads"
 		var intake any
 		switch r.URL.Path {
@@ -184,6 +185,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			id, e := b.StartThread()
 			err = e
 			result = map[string]string{"ThreadID": id}
+		} else if recheck {
+			result, err = b.recheck(c)
 		} else {
 			result, err = b.Adopt(c)
 		}
