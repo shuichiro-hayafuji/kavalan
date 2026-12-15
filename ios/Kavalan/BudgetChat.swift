@@ -120,6 +120,15 @@ struct BudgetChat {
     let Deadlines: [Cash.Due]?
   }
   struct Room: Decodable {
+    struct Conditions: Decodable {
+      let TrialNet, HeldTrial: Int?
+      let AvailableFrom: String
+      let BeforeAvailable: Int
+      let ExcludeEstimatedIncome: Bool
+      let Moves: [FundingPreview.Move]?
+      let MoveCategories: [String: String]?
+    }
+    let Simulation: Conditions?
     let Delays: [FundingPreview.Change]?
     let Draft: Bool?
     let BudgetDaily, WithinDaily: [DailyRate]?

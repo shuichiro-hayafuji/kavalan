@@ -225,41 +225,15 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	}
 	var withoutMoves FundingPlan
 	if len(q.Moves) > 0 {
-		result.MoveCategories = make(map[string]string)
 		unchanged, err := s.scenario(base, nil, nil)
 		if err != nil {
 			return FundingResult{}, err
 		}
 		withoutMoves = summarizeFunding(unchanged.Forecast, q.AvailableFrom)
 	}
-	budgets := map[string]Budget{}
-	for _, b := range s.Budgets {
-		budgets[b.ID] = b
-	}
-	var changes []Change
-	for _, m := range q.Moves {
-		b, ok := budgets[m.BudgetID]
-		if !ok || b.End < s.since() || b.Start > s.End || m.Amount <= 0 || m.Amount > b.Limit-b.Spent || m.Fee < 0 || m.Fee > math.MaxInt64-m.Amount {
-			return FundingResult{}, ErrChange
-		}
-		result.MoveCategories[m.BudgetID] = b.Category
-		delete(budgets, m.BudgetID)
-		last := b.End
-		if b.Mode == "dated" {
-			last = b.Payment
-			if s.ForecastStart != "" {
-				last = max(last, s.since())
-			}
-		} else if b.Mode != "daily" {
-			return FundingResult{}, ErrChange
-		}
-		if _, e := time.Parse(time.DateOnly, m.Payment); e != nil || last < s.since() || m.Payment <= last || m.Payment > s.End {
-			return FundingResult{}, ErrChange
-		}
-		limit := b.Limit - m.Amount
-		changes = append(changes, Change{b.ID, &limit})
-		debit := -(m.Amount + m.Fee)
-		base = append(base, forecast.Event{ID: "hypothesis/" + b.ID, Date: m.Payment, Yen: &debit, Budget: true})
+	base, changes, e := s.applyMoves(base, q.Moves, &result)
+	if e != nil {
+		return FundingResult{}, e
 	}
 	after, e := s.scenario(base, changes, nil)
 	if e != nil {
@@ -341,4 +315,41 @@ func (s Snapshot) applyIncomeTiming(base []forecast.Event, q FundingRequest) ([]
 	}
 
 	return delays, excluded, nil
+}
+
+func (s Snapshot) applyMoves(base []forecast.Event, moves []Deferral, result *FundingResult) ([]forecast.Event, []Change, error) {
+	if len(moves) == 0 {
+		return base, nil, nil
+	}
+	result.MoveCategories = make(map[string]string)
+	budgets := map[string]Budget{}
+	for _, b := range s.Budgets {
+		budgets[b.ID] = b
+	}
+	var changes []Change
+	for _, m := range moves {
+		b, ok := budgets[m.BudgetID]
+		if !ok || b.End < s.since() || b.Start > s.End || m.Amount <= 0 || m.Amount > b.Limit-b.Spent || m.Fee < 0 || m.Fee > math.MaxInt64-m.Amount {
+			return nil, nil, ErrChange
+		}
+		result.MoveCategories[m.BudgetID] = b.Category
+		delete(budgets, m.BudgetID)
+		last := b.End
+		if b.Mode == "dated" {
+			last = b.Payment
+			if s.ForecastStart != "" {
+				last = max(last, s.since())
+			}
+		} else if b.Mode != "daily" {
+			return nil, nil, ErrChange
+		}
+		if _, e := time.Parse(time.DateOnly, m.Payment); e != nil || last < s.since() || m.Payment <= last || m.Payment > s.End {
+			return nil, nil, ErrChange
+		}
+		limit := b.Limit - m.Amount
+		changes = append(changes, Change{b.ID, &limit})
+		debit := -(m.Amount + m.Fee)
+		base = append(base, forecast.Event{ID: "hypothesis/" + b.ID, Date: m.Payment, Yen: &debit, Budget: true})
+	}
+	return base, changes, nil
 }

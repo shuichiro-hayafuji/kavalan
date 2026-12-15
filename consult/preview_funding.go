@@ -16,6 +16,7 @@ var netOnly = regexp.MustCompile(`^副業(?:の)?手取り(?:が|は|を)?(` + c
 
 type fundingSelection struct {
 	roomBasis               string
+	moves                   []Deferral
 	delays                  []IncomeDelay
 	trial                   *int64
 	held, distinct          bool
@@ -258,6 +259,7 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 
 func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, count int) (Reply, bool, error) {
 	opts.roomBasis = ""
+	opts.moves = nil
 	p := r.Proposals[0]
 	c := p.Result
 	var prepareErr error
@@ -321,6 +323,7 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 			r.Text = message + "カード払いの試算は行っていません。"
 			return r, true, nil
 		}
+		opts.moves = append([]Deferral(nil), f.Moves...)
 	}
 	f.FirstIncrease = firstFundingIncrease(f.Current, f.Proposed)
 	r.Funding = []FundingResult{f}

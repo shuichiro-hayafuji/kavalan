@@ -199,7 +199,7 @@ func (s Snapshot) revisionImpact(rows []Difference, p Proposal, msg string, keep
 	}
 	before, after := prior.Result.Impact.Proposed, p.Result.Impact.Proposed
 	condition := "見込み入金を含む"
-	if len(opts.delays) > 0 {
+	if opts.timedRoom() {
 		priorReply, _, err := s.compareProposalFunding(Reply{Version: s.Version, Proposals: []Proposal{prior}}, opts, 0, 1)
 		if err != nil {
 			return Reply{}, true, err
@@ -209,9 +209,9 @@ func (s Snapshot) revisionImpact(rows []Difference, p Proposal, msg string, keep
 		}
 		before = planCoverage(priorReply.Funding[0].Proposed)
 		after = planCoverage(reply.Funding[0].Proposed)
-		condition = "見込み入金の個別条件を維持"
+		condition = "入出金の試算条件を維持"
 	}
-	if opts.exclude {
+	if opts.exclude && !opts.timedRoom() {
 		condition = "見込み入金を除く"
 		if old := prior.Result.Impact.WithoutIncome; old != nil {
 			before = old.Proposed

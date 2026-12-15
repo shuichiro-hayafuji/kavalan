@@ -62,7 +62,17 @@ func (s Snapshot) unknownCounts() (count int, unknown RoomUnknown) {
 	return count, unknown
 }
 
+type RoomSimulation struct {
+	TrialNet, HeldTrial    *int64
+	AvailableFrom          string
+	BeforeAvailable        int64
+	ExcludeEstimatedIncome bool
+	Moves                  []Deferral
+	MoveCategories         map[string]string
+}
 type SpendingRoom struct {
+	Simulation                                   *RoomSimulation `json:",omitempty"`
+	Reserved                                     int64
 	Delays                                       []DelayedIncome `json:",omitempty"`
 	Unknown                                      RoomUnknown
 	Draft                                        bool        `json:",omitempty"`
@@ -90,7 +100,7 @@ type RoomLimit struct {
 func (s Snapshot) SpendingLimit(q RoomRequest) (SpendingRoom, error) {
 	return s.spendingLimit(q, nil)
 }
-func (s Snapshot) spendingLimit(q RoomRequest, delays []IncomeDelay) (SpendingRoom, error) {
+func (s Snapshot) spendingLimit(q RoomRequest, opts *fundingSelection) (SpendingRoom, error) {
 	if q.Version != s.Version {
 		return SpendingRoom{}, ErrStale
 	}
@@ -130,6 +140,48 @@ func (s Snapshot) spendingLimit(q RoomRequest, delays []IncomeDelay) (SpendingRo
 	estimates := s.estimatedIncome(s.since(), s.End, "")
 	r := SpendingRoom{Category: target.Category, Start: target.Start, End: target.End, Through: s.End, Mode: target.Mode,
 		Limit: target.Limit, Spent: target.Spent, Remaining: max(0, target.Limit-target.Spent), EstimatedIncomes: len(estimates)}
+	available := ""
+	if opts != nil {
+		available = opts.available
+		req := FundingRequest{Delays: opts.delays, TrialNet: opts.trial, AvailableFrom: available, ExcludeEstimatedIncome: opts.exclude, Moves: opts.moves}
+		var f FundingResult
+		r.Delays, f.ExcludedCount, e = s.applyIncomeTiming(base, req)
+		if e != nil {
+			return SpendingRoom{}, e
+		}
+		r.EstimatedIncomes -= f.ExcludedCount
+		for _, d := range r.Delays {
+			if d.Exclude {
+				r.EstimatedIncomes--
+			}
+		}
+		base, e = s.applyTrial(base, req, opts.distinct, &f)
+		if e != nil {
+			return SpendingRoom{}, e
+		}
+		var changes []Change
+		base, changes, e = s.applyMoves(base, opts.moves, &f)
+		if e != nil {
+			return SpendingRoom{}, e
+		}
+		if len(changes) > 0 {
+			s.Budgets = append([]Budget(nil), s.Budgets...)
+			for i, b := range s.Budgets {
+				for _, c := range changes {
+					if b.ID == c.ID {
+						s.Budgets[i].Limit = *c.Limit
+						if b.ID == target.ID {
+							r.Reserved = b.Limit - *c.Limit
+							r.Remaining -= r.Reserved
+						}
+					}
+				}
+			}
+		}
+		if len(changes) > 0 || opts.trial != nil || opts.exclude {
+			r.Simulation = &RoomSimulation{TrialNet: f.TrialNet, HeldTrial: f.HeldTrial, AvailableFrom: available, ExcludeEstimatedIncome: opts.exclude, Moves: opts.moves, MoveCategories: f.MoveCategories}
+		}
+	}
 	if target.Mode == "dated" {
 		r.Payment = first
 	} else {
@@ -153,7 +205,10 @@ func (s Snapshot) spendingLimit(q RoomRequest, delays []IncomeDelay) (SpendingRo
 			return RoomLimit{}, e
 		}
 		current := summarizeFunding(normal.Forecast, "")
-		minimum := summarizeFunding(zero.Forecast, "")
+		minimum := summarizeFunding(zero.Forecast, available)
+		if r.Simulation != nil {
+			r.Simulation.BeforeAvailable = minimum.BeforeAvailable
+		}
 		r.UndatedBudgets = len(zero.Undated)
 		result := RoomLimit{CurrentTotal: current.Total, MinimumTotal: minimum.Total, Deadlines: minimum.Deadlines}
 		if len(current.Deadlines) > 0 {
@@ -202,22 +257,11 @@ func (s Snapshot) spendingLimit(q RoomRequest, delays []IncomeDelay) (SpendingRo
 		return result, nil
 	}
 
-	if len(delays) > 0 {
-		r.Delays, _, e = s.applyIncomeTiming(base, FundingRequest{Delays: delays})
-		if e != nil {
-			return SpendingRoom{}, e
-		}
-		for _, d := range r.Delays {
-			if d.Exclude {
-				r.EstimatedIncomes--
-			}
-		}
-	}
 	r.RoomLimit, e = calc()
 	if e != nil {
 		return SpendingRoom{}, e
 	}
-	if len(estimates) > 0 && len(delays) == 0 {
+	if len(estimates) > 0 && opts == nil {
 		omitEstimatedIncome(base, estimates)
 		alternative, err := calc()
 		if err != nil {

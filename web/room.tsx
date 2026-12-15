@@ -27,6 +27,15 @@ export type UnknownBreakdown = {
 export type SpendingRoom = RoomLimit &
   UnknownBreakdown & {
     Draft?: boolean;
+    Simulation?: {
+      TrialNet: number | null;
+      HeldTrial: number | null;
+      AvailableFrom: string;
+      BeforeAvailable: number;
+      ExcludeEstimatedIncome: boolean;
+      Moves: { BudgetID: string; Payment: string; Amount: number; Fee: number }[] | null;
+      MoveCategories: Record<string, string> | null;
+    };
     Delays?: { Original: string; Category: string; Date: string; Exclude: boolean }[];
     BudgetDaily?: DailyRate[];
     Category: string;
@@ -66,11 +75,28 @@ export function RoomCard({
   room: SpendingRoom;
   version: string;
 }) {
+  const sim = r.Simulation;
   return (
     <article>
       <h3>
         {r.Category} ・ {r.Start} 〜 {r.End}
       </h3>
+      {sim && (
+        <>
+          <strong>この上限に使った試算条件</strong>
+          {sim.ExcludeEstimatedIncome && <p>見込み入金はすべて除外</p>}
+          {sim.TrialNet && <p>{sim.AvailableFrom} 副業手取り {yen(sim.TrialNet)} を仮に加算</p>}
+          {sim.HeldTrial && <p>{sim.AvailableFrom} 副業手取り {yen(sim.HeldTrial)} は同日同額の入金と重なるため保留</p>}
+          {sim.Moves?.map(m => (
+            <p key={m.BudgetID}>
+              {sim.MoveCategories?.[m.BudgetID]} {yen(m.Amount)} を振替<br />
+              {m.Payment} 引落 {yen(m.Amount + m.Fee)}（手数料 {yen(m.Fee)} 込み）
+            </p>
+          ))}
+          {sim.BeforeAvailable > 0 && <p>残りを使わなくても {sim.AvailableFrom} より前に {yen(sim.BeforeAvailable)} 不足</p>}
+          <small>試算の入出金は予算を採用しても登録されません。</small>
+        </>
+      )}
       {!!r.Delays?.length && (
         <>
           <strong>この上限に使った入金条件</strong>
@@ -95,7 +121,7 @@ export function RoomCard({
           {r.CurrentTotal > 0 && (
             <p>
               予算を維持するには全期間で手取り{yen(r.CurrentTotal)}
-              が必要です{r.Delays?.length ? "（上記の入金条件）" : "（見込み入金を含む）"}。
+              が必要です{sim || r.Delays?.length ? "（上記の入金条件）" : "（見込み入金を含む）"}。
             </p>
           )}
           <hr />
@@ -138,7 +164,7 @@ function Limit({ room: r, draft }: { room: RoomLimit; draft?: boolean }) {
           {r.WithinDaily && (
             <DailyRates
               rates={r.WithinDaily}
-              title="追加収入なしで予算内に収める場合"
+              title="予算内で使える日額"
             />
           )}
           <p>

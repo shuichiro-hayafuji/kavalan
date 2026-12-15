@@ -15,7 +15,27 @@ func (p *fundingSelection) roomHistory(previous []string) []string {
 }
 
 func (p *fundingSelection) timedRoom() bool {
-	return p != nil && len(p.delays) > 0 && p.trial == nil && p.shift == nil && !p.waitingDate
+	return p != nil && (len(p.delays) > 0 || p.trial != nil || len(p.moves) > 0) && (p.shift == nil || len(p.moves) > 0) && !p.waitingDate
+}
+
+func (p *fundingSelection) roomChoices() []string {
+	var choices []string
+	if len(p.delays) > 0 {
+		choices = append(choices, "入金の仮定を解除")
+	}
+	if p.exclude {
+		choices = append(choices, "見込み入金を含めて再計算")
+	}
+	if p.held {
+		choices = append(choices, "別の収入として再試算")
+	}
+	if p.trial != nil {
+		choices = append(choices, "仮の副業入金を解除")
+	}
+	if len(p.moves) > 0 {
+		choices = append(choices, "カード払いを解除")
+	}
+	return choices
 }
 
 func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundingSelection, keep bool) (Reply, error) {
@@ -27,7 +47,7 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 	}
 	previous = p.roomHistory(previous)
 	var item historyItem
-	if len(previous) == 0 || json.Unmarshal([]byte(previous[len(previous)-1]), &item) != nil || item.Card != nil {
+	if len(previous) == 0 || json.Unmarshal([]byte(previous[len(previous)-1]), &item) != nil || item.Card != nil && len(p.moves) == 0 {
 		return Reply{}, ErrStep
 	}
 	if len(item.Alternatives) > 1 {
@@ -54,7 +74,7 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 	}
 	opts := *p
 	opts.roomBasis = previous[len(previous)-1]
-	r := Reply{Version: s.Version, LocalPreview: true, pendingFunding: &opts, DraftChoices: []string{"入金の仮定を解除"}}
+	r := Reply{Version: s.Version, LocalPreview: true, pendingFunding: &opts, DraftChoices: p.roomChoices()}
 	fresh := rows[0].New != nil
 	if fresh {
 		opts.keepFood = keep || p.keepFood
@@ -95,7 +115,7 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 		return r, nil
 	}
 	b := targets[0]
-	room, e := trial.spendingLimit(RoomRequest{s.Version, b.ID}, p.delays)
+	room, e := trial.spendingLimit(RoomRequest{s.Version, b.ID}, p)
 	if e != nil {
 		return Reply{}, e
 	}
@@ -109,13 +129,16 @@ func (s Snapshot) timedDraftRoom(q DraftRoomRequest, previous []string, p *fundi
 		}
 		r.Sources = append(r.Sources, source("見込み入金の試算", change.Original, change.Category+" → "+end))
 	}
-	r.Sources = append(r.Sources, source("未保存の予算案", b.Category+" ・ "+sourcePeriod(b.Start, b.End), "指定した入金条件で"+s.End+"までの日末残高を確認。入金予定と予算は未変更。"))
+	r.Sources = append(r.Sources, source("未保存の予算案", b.Category+" ・ "+sourcePeriod(b.Start, b.End), "指定した入出金条件で"+s.End+"までの日末残高を確認。入金予定と予算は未変更。"))
+	if room.Reserved > 0 {
+		r.Text += fmt.Sprintf("カード払いに回す%d円は残額から除きました。", room.Reserved)
+	}
 	if !room.Feasible {
 		r.Text += fmt.Sprintf("%sの残りを使わなくても、追加手取りが%d円必要です。", b.Category, room.MinimumTotal)
 		return r, nil
 	}
-	r.Text += fmt.Sprintf("追加収入なしで使える残額の上限は%d円です。", room.Maximum)
-	if changes[b.ID].New != nil && changes[b.ID].New.Mode == "rate" || item.Daily != nil && item.Daily.BudgetID == b.ID || room.Spent > 999999999-room.Maximum {
+	r.Text += fmt.Sprintf("この条件で使える残額の上限は%d円です。", room.Maximum)
+	if changes[b.ID].New != nil && changes[b.ID].New.Mode == "rate" || item.Daily != nil && item.Daily.BudgetID == b.ID || room.Spent+room.Reserved > 999999999-room.Maximum {
 		return r, nil
 	}
 	r.roomID = b.ID
@@ -140,18 +163,18 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 		}
 	}
 	if id == "" || target.ID == "" {
-		return Reply{Version: s.Version, LocalPreview: true, pendingFunding: p, Text: "適用できる上限がありません。入金の仮定を解除するか、対象費目を指定してください。", DraftChoices: []string{"入金の仮定を解除"}}, nil
+		return Reply{Version: s.Version, LocalPreview: true, pendingFunding: p, Text: "適用できる上限がありません。試算条件を解除するか、対象費目を指定してください。", DraftChoices: p.roomChoices()}, nil
 	}
 	r, e := s.timedDraftRoom(DraftRoomRequest{s.Version, target.Category, target.Start}, nil, p, p.keepFood)
 	if e != nil || r.roomID != id {
 		return r, e
 	}
 	if mode != "" {
-		r.Text += "個別の入金条件を使う場合は「この上限で試算して」を選んでください。"
+		r.Text += "同じ試算条件を使う場合は「この上限で試算して」を選んでください。"
 		return r, nil
 	}
 	room := r.Rooms[0]
-	limit := room.Spent + room.Maximum
+	limit := room.Spent + room.Reserved + room.Maximum
 	opts := *p
 	opts.roomBasis = ""
 	if rows[0].New != nil {
@@ -174,7 +197,7 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 		return Reply{}, e
 	}
 	if len(comparison.Differences) == 0 {
-		r.DraftChoices = []string{"入金の仮定を解除"}
+		r.DraftChoices = p.roomChoices()
 		r.Text += "現在の予算がすでに上限と一致しています。"
 		return r, nil
 	}
@@ -186,7 +209,7 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 	proposal := Proposal{Input: Preview{Version: s.Version, Changes: changes}, Result: comparison}
 	out, _, e := s.compareProposalFunding(Reply{Version: s.Version, LocalPreview: true, Proposals: []Proposal{proposal}}, opts, 0, 1)
 	if e == nil {
-		out.Text = fmt.Sprintf("%sの利用済み%d円に上限%d円を加えた案です。", target.Category, room.Spent, room.Maximum) + out.Text
+		out.Text = fmt.Sprintf("%sの利用済み%d円と残額の上限%d円を含む予算%d円の案です。", target.Category, room.Spent, room.Maximum, limit) + out.Text
 	}
 	return out, e
 }

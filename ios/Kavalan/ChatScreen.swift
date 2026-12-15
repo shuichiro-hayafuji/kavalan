@@ -600,6 +600,20 @@ private struct SpendingRoomCard: View {
   var body: some View {
     GroupBox(room.Category + " ・ " + room.Start + " 〜 " + room.End) {
       VStack(alignment: .leading, spacing: 9) {
+        if let sim = room.Simulation {
+          Text("この上限に使った試算条件").bold()
+          if sim.ExcludeEstimatedIncome { Text("見込み入金はすべて除外") }
+          if let net = sim.TrialNet { Text(sim.AvailableFrom + " 副業手取り " + yen(net) + " を仮に加算") }
+          if let held = sim.HeldTrial { Text(sim.AvailableFrom + " 副業手取り " + yen(held) + " は同日同額の入金と重なるため保留") }
+          ForEach(sim.Moves ?? [], id: \.BudgetID) { move in
+            Text((sim.MoveCategories?[move.BudgetID] ?? "カード") + " " + yen(move.Amount) + " を振替")
+            Text(move.Payment + " 引落 " + yen(move.Amount + move.Fee) + "（手数料 " + yen(move.Fee) + " 込み）")
+          }
+          if sim.BeforeAvailable > 0 {
+            Text("残りを使わなくても " + sim.AvailableFrom + " より前に " + yen(sim.BeforeAvailable) + " 不足")
+          }
+          Text("試算の入出金は予算を採用しても登録されません。").font(.footnote)
+        }
         if let delays = room.Delays, !delays.isEmpty {
           Text("この上限に使った入金条件").bold()
           ForEach(delays.indices, id: \.self) { i in Text(delays[i].description) }
@@ -615,14 +629,14 @@ private struct SpendingRoomCard: View {
         if let rates = room.BudgetDaily {
           DailyRates(title: "予算を維持 ・ 残り" + yen(room.Remaining), rates: rates)
           if room.CurrentTotal > 0 {
-            Text("予算を維持するには全期間で手取り" + yen(room.CurrentTotal) + (room.Delays == nil ? "が必要です（見込み入金を含む）。" : "が必要です（上記の入金条件）。")).font(.caption)
+            Text("予算を維持するには全期間で手取り" + yen(room.CurrentTotal) + (room.Delays == nil && room.Simulation == nil ? "が必要です（見込み入金を含む）。" : "が必要です（上記の入金条件）。")).font(.caption)
           }
           Divider()
         }
         if room.WithoutIncome != nil { Text("見込み入金を含む場合").bold() }
         if room.Feasible {
           Text("予算内であと使える額　" + yen(room.WithinBudget)).font(.headline)
-          if let rates = room.WithinDaily { DailyRates(title: "追加収入なしで予算内に収める場合", rates: rates) }
+          if let rates = room.WithinDaily { DailyRates(title: "予算内で使える日額", rates: rates) }
           Text("日末残高で見た上限　" + yen(room.Maximum))
           Text("上限を1円超えると " + room.Boundary + " に不足します。")
           if let risk = room.DebitRisk {
