@@ -702,6 +702,17 @@ struct ForecastImpact: View {
         }
       }
     }
+    if let a = before.Funding, let b = after.Funding, a.EstimatedIncomes + b.EstimatedIncomes > 0 {
+      Section("見込み入金をすべて除いた場合 ・ 反映前 → 反映後") {
+        if let old = before.WithoutIncome, let next = after.WithoutIncome {
+          Text("必要な追加手取り　" + yen(old.Total) + " → " + yen(next.Total)).bold()
+          Text("最初の補填期限　" + old.deadline + " → " + next.deadline)
+          Text("確定した入金と見込みの支出は計算に含めます。").font(.caption)
+        } else {
+          Text("見込み入金を除いた集計がありません。")
+        }
+      }
+    }
     Section("期末残高と最大不足額 ・ 予算込み") {
       ForEach(after.Forecast.Periods ?? [], id: \.End) { p in
         VStack(alignment: .leading, spacing: 4) {
@@ -745,6 +756,14 @@ struct SavedForecast: View {
           ForEach(deadlines, id: \.Date) { d in
             Text(d.Date + " までに追加 " + yen(d.Additional))
           }
+        }
+      }
+      if let funding = current.Funding, funding.EstimatedIncomes > 0 {
+        if let alt = current.WithoutIncome {
+          Text("見込み入金を除いた必要手取り　" + yen(alt.Total)).bold()
+          Text("除外時の最初の期限　" + alt.deadline)
+        } else {
+          Text("見込み入金を除いた集計は保存されていません。").font(.caption)
         }
       }
       ForEach(periods, id: \.End) { p in

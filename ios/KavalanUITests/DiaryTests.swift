@@ -1031,7 +1031,16 @@ final class DiaryTests: XCTestCase {
     let extra = app.staticTexts["2032-04-15　0円 → 31,337円"]
     if !extra.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
     XCTAssertTrue(extra.waitForExistence(timeout: 5))
-    app.buttons["破棄"].tap()
+    let alternative = app.staticTexts["必要な追加手取り　395,700円 → 313,700円"]
+    if !alternative.exists { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(alternative.waitForExistence(timeout: 5))
+    app.buttons["家計に反映"].tap()
+    let receipt = app.staticTexts["見込み入金を除いた必要手取り　313,700円"]
+    XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 8))
+    if !receipt.exists { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(receipt.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["除外時の最初の期限　2032-04-10"].exists)
+    app.buttons["完了"].tap()
   }
 
   @MainActor func testPendingChoice() throws {

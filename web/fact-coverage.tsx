@@ -38,6 +38,44 @@ export function FactExclusions({
   );
 }
 
+export function WithoutIncome({
+  before,
+  after,
+}: {
+  before?: Report;
+  after: Report;
+}) {
+  if (
+    !after.Funding ||
+    (!before?.Funding?.EstimatedIncomes && !after.Funding.EstimatedIncomes)
+  )
+    return null;
+  const a = before?.WithoutIncome,
+    b = after.WithoutIncome;
+  if (!b || (before && !a))
+    return (
+      <p>
+        {before
+          ? "見込み入金を除いた集計がありません。"
+          : "見込み入金を除いた集計は保存されていません。"}
+      </p>
+    );
+  return (
+    <>
+      <h3>見込み入金をすべて除いた場合{a && " ・ 反映前 → 反映後"}</h3>
+      <strong>
+        必要な追加手取り　{a && yen(a.Total) + " → "}
+        {yen(b.Total)}
+      </strong>
+      <p>
+        最初の補填期限　{a && (a.FirstDeadline || "なし") + " → "}
+        {b.FirstDeadline || "なし"}
+      </p>
+      <small>確定した入金と見込みの支出は計算に含めます。</small>
+    </>
+  );
+}
+
 export function FactCoverage({
   before,
   after,
@@ -110,6 +148,7 @@ export function FactCoverage({
           </table>
         </details>
       )}
+      <WithoutIncome before={before} after={after} />
     </>
   );
 }

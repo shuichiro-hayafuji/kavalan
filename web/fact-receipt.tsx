@@ -1,4 +1,4 @@
-import { FactExclusions } from "./fact-coverage";
+import { FactExclusions, WithoutIncome } from "./fact-coverage";
 import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import { final, yen, type Report } from "./api";
 
@@ -51,6 +51,7 @@ export function SavedForecast({ current }: { current: Report }) {
           ))}
         </details>
       )}
+      <WithoutIncome after={current} />
       <table>
         <thead>
           <tr>

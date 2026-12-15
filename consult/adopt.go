@@ -191,17 +191,7 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 		Payments: updated.changedPayments(diffs),
 	}
 	if report.Impact.EstimatedIncomes > 0 {
-		events, err := updated.base()
-		if err != nil {
-			return Adoption{}, err
-		}
-		omitEstimatedIncome(events, updated.estimatedIncome(updated.since(), updated.End, ""))
-		alternative, err := updated.scenario(events, nil, nil)
-		if err != nil {
-			return Adoption{}, err
-		}
-		without := coverage(alternative)
-		a.WithoutIncome = &without
+		a.WithoutIncome = report.Current.WithoutIncome
 	}
 	data, err := json.Marshal(a)
 	if err != nil {

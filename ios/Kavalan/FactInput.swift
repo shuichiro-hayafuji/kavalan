@@ -142,6 +142,7 @@ enum FactInput {
     }
     let Unknown: UnknownBreakdown?
     let Funding: FundingSummary?
+    let WithoutIncome: BudgetChat.Impact.Coverage?
     let Undated: [String: Int]?
     struct ForecastView: Decodable {
       let Days: [Cash.Row]?

@@ -53,10 +53,11 @@ type FundingSummary struct {
 }
 
 type Scenario struct {
-	Unknown  *RoomUnknown    `json:",omitempty"`
-	Funding  *FundingSummary `json:",omitempty"`
-	Forecast forecast.Report
-	Undated  map[string]int64
+	WithoutIncome *Coverage       `json:",omitempty"`
+	Unknown       *RoomUnknown    `json:",omitempty"`
+	Funding       *FundingSummary `json:",omitempty"`
+	Forecast      forecast.Report
+	Undated       map[string]int64
 }
 
 type Comparison struct {
@@ -236,18 +237,27 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 	s.explain(proposed.Forecast)
 	result := Comparison{Differences: s.differences(changes), Version: s.Version, Required: required, Current: current, Proposed: proposed}
 	result.Impact = s.impact(result)
-	if result.Impact.EstimatedIncomes > 0 && len(changes) > 0 {
+	// 見込み入金がない側は通常の集計と同じ。未記録の旧形式とは区別する。
+	result.Current.WithoutIncome = &result.Impact.Current
+	result.Proposed.WithoutIncome = &result.Impact.Proposed
+	if result.Impact.EstimatedIncomes > 0 {
 		// 通常の試算が終わったので、この呼び出し専用のイベントを再利用する。
 		omitEstimatedIncome(events, s.estimatedIncome(s.since(), s.End, ""))
 		a, err := s.scenario(events, nil, nil)
 		if err != nil {
 			return Comparison{}, err
 		}
-		b, err := s.scenario(events, changes, nil)
-		if err != nil {
-			return Comparison{}, err
+		currentOnly := coverage(a)
+		result.Current.WithoutIncome = &currentOnly
+		result.Proposed.WithoutIncome = &currentOnly
+		if len(changes) > 0 {
+			b, err := s.scenario(events, changes, nil)
+			if err != nil {
+				return Comparison{}, err
+			}
+			result.Impact.WithoutIncome = &CoveragePair{Current: currentOnly, Proposed: coverage(b)}
+			result.Proposed.WithoutIncome = &result.Impact.WithoutIncome.Proposed
 		}
-		result.Impact.WithoutIncome = &CoveragePair{Current: coverage(a), Proposed: coverage(b)}
 	}
 	result.Current.Unknown, result.Proposed.Unknown = &result.Impact.Unknown, &result.Impact.Unknown
 	result.Current.Funding = &FundingSummary{result.Impact.Current, result.Impact.EstimatedIncomes}
