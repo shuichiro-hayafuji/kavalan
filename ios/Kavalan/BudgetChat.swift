@@ -44,6 +44,7 @@ struct BudgetChat {
     let Undated: [String: Int]?
   }
   struct Impact: Decodable {
+    let FirstIncrease, FirstIncreaseWithoutIncome: FundingIncrease?
     let Unknown: UnknownBreakdown?
     struct Coverage: Decodable {
       let FirstDeadline: String

@@ -33,6 +33,16 @@ func TestCardShiftPreview(t *testing.T) {
 		if f.Current.Total != tc.before || f.Proposed.Total != tc.after || f.Proposed.BeforeAvailable != tc.early {
 			t.Fatal(i, r.Text, f.Current.Total, f.Proposed.Total, f.Proposed.BeforeAvailable)
 		}
+		var increase *FundingIncrease
+		switch i {
+		case 1:
+			increase = &FundingIncrease{"2032-02-16", 10, 12, 2}
+		case 2, 3:
+			increase = &FundingIncrease{"2032-03-15", 10, 11, 1}
+		}
+		if !reflect.DeepEqual(f.FirstIncrease, increase) {
+			t.Fatal(i, f.FirstIncrease, increase)
+		}
 		if i >= 1 && i <= 3 {
 			if len(f.Moves) != 1 || f.Proposed.Periods[0].Closing != -2 || !strings.Contains(r.Text, "引落は登録されません") {
 				t.Fatal(i, r.Text)

@@ -73,6 +73,9 @@ export function BudgetReceipt({
             ).map((d) => (
               <div key={d.Date}>
                 {d.Date} までに追加 {yen(d.Additional)}
+                {d.Cumulative !== undefined && (
+                  <small>（累計 {yen(d.Cumulative)}）</small>
+                )}
               </div>
             ))}
           </section>

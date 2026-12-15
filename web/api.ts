@@ -6,6 +6,15 @@ type Period = {
   FirstGap: string;
   MaxGap: number;
 };
+export type FundingIncrease = {
+  Date: string;
+  Current: number;
+  Proposed: number;
+  Extra: number;
+};
+export const increaseSummary = (change: FundingIncrease, label: string) =>
+  change.Date + " までに" + label + "より " + yen(change.Extra) + " 多く必要です。";
+
 export type Report = {
   WithoutIncome?: { Total: number; FirstDeadline: string };
   Unknown?: import("./room").UnknownBreakdown["Unknown"];

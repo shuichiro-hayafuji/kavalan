@@ -1,7 +1,7 @@
 import { UnknownDetails, type UnknownBreakdown } from "./room";
 import { useState } from "react";
 import type { Risk } from "./income-comparison";
-import { calendarDate, calendarRange, yen, post } from "./api";
+import { calendarDate, calendarRange, yen, post, increaseSummary, type FundingIncrease } from "./api";
 
 export type Budget = {
   ID: string;
@@ -44,6 +44,7 @@ const scopeKey = (charge: Risk["Charges"][number]) =>
   JSON.stringify([charge.Card, charge.Payment.slice(0, 7)]);
 
 export type Funding = UnknownBreakdown & {
+  FirstIncrease?: FundingIncrease;
   CurrentUndated: number;
   ProposedUndated: number;
   BudgetPreview?: boolean;
@@ -182,6 +183,9 @@ export function FundingCard({
             ? "現行予算と変更案の必要手取り"
             : "追加で必要な手取り"}
         </h2>
+        {data.FirstIncrease && (
+          <p><strong>{increaseSummary(data.FirstIncrease, shifted ? "カード振替前" : "現行")}</strong></p>
+        )}
         {sendTrial && a.Periods.length > 0 && (
           <div className="availability">
             <label>

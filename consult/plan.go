@@ -247,7 +247,8 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 		if err != nil {
 			return Comparison{}, err
 		}
-		currentOnly := coverage(a)
+		without := summarizeFunding(a.Forecast, "")
+		currentOnly := planCoverage(without)
 		result.Current.WithoutIncome = &currentOnly
 		result.Proposed.WithoutIncome = &currentOnly
 		if len(changes) > 0 {
@@ -255,7 +256,9 @@ func (s Snapshot) Compare(changes []Change) (Comparison, error) {
 			if err != nil {
 				return Comparison{}, err
 			}
-			result.Impact.WithoutIncome = &CoveragePair{Current: currentOnly, Proposed: coverage(b)}
+			proposal := summarizeFunding(b.Forecast, "")
+			result.Impact.WithoutIncome = &CoveragePair{Current: currentOnly, Proposed: planCoverage(proposal)}
+			result.Impact.FirstIncreaseWithoutIncome = firstFundingIncrease(without, proposal)
 			result.Proposed.WithoutIncome = &result.Impact.WithoutIncome.Proposed
 		}
 	}

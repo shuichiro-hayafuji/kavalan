@@ -265,6 +265,9 @@ struct ChatScreen: View {
             }
           }
         }
+        if let change = result.FirstIncrease {
+          Text(change.summary(shifted ? "カード振替前" : "現行")).bold()
+        }
         FundingExclusions(result: result)
         funding(result.Current, shifted ? "変更案・カード振替前" : "現在の予算")
         if result.BudgetPreview == true || result.TrialNet != nil || result.cardSummary != nil
@@ -695,11 +698,13 @@ private struct BudgetImpact: View {
     }
     Text("最初の期限　" + impact.Current.deadline + " → " + impact.Proposed.deadline)
     Text("見込み入金 " + String(impact.EstimatedIncomes) + "件を含みます。補填前の日末残高で計算しています。").font(.caption)
+    if let change = impact.FirstIncrease { Text(change.summary("現行")).bold() }
     if let alt = impact.WithoutIncome {
       Text("見込み入金がすべて入らない場合").bold()
       Text("追加手取り（現行 → 変更案）")
       Text(yen(alt.Current.Total) + " → " + yen(alt.Proposed.Total)).font(.headline)
       Text("最初の期限　" + alt.Current.deadline + " → " + alt.Proposed.deadline)
+      if let change = impact.FirstIncreaseWithoutIncome { Text(change.summary("現行")).bold() }
     }
     BudgetExclusions(unknown: impact.Unknown, version: diff.Version, latest: version)
     if !(diff.Proposed.Undated ?? [:]).isEmpty || !(diff.Current.Undated ?? [:]).isEmpty {
@@ -731,6 +736,7 @@ private struct BudgetImpact: View {
       }, id: \.Date
     ) { d in
       Text(label + "　" + d.Date + " までに追加 " + yen(d.Additional))
+      if let total = d.Cumulative { Text(label + "の累計　" + yen(total)).font(.caption) }
     }
   }
 }
@@ -773,6 +779,7 @@ private struct BudgetReceipt: View {
                 }, id: \.Date
               ) { d in
                 Text(d.Date + " までに追加 " + yen(d.Additional))
+                if let total = d.Cumulative { Text("累計　" + yen(total)).font(.caption) }
               }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
           }

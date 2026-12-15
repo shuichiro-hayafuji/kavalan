@@ -765,6 +765,7 @@ final class DiaryTests: XCTestCase {
     if !detail.isHittable { app.swipeUp() }
     detail.tap()
     XCTAssertTrue(app.staticTexts["現行　2032-04-10 までに追加 800円"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["現行の累計　800円"].exists)
     XCTAssertTrue(app.staticTexts["2032-08-15 〜 2032-09-14"].exists)
   }
 
@@ -882,6 +883,7 @@ final class DiaryTests: XCTestCase {
     }
     ask("交際費を22000円にして、日用品のうち500円を4月17日のカード引落に回すと、手数料10円")
     XCTAssertTrue(contains("5500円から5000円"))
+    XCTAssertTrue(contains("2032-04-10 までに現行より 300円 多く必要です。"))
     ask("2032-04-15に副業手取り81000円")
     XCTAssertTrue(contains("両案とも加算を保留"))
     let distinct = app.buttons["別の収入として再試算"]

@@ -1,8 +1,16 @@
 import { UnknownDetails, type UnknownBreakdown } from "./room";
-import { final, yen, type Report } from "./api";
+import {
+  final,
+  yen,
+  type Report,
+  increaseSummary,
+  type FundingIncrease,
+} from "./api";
 
 type Coverage = { Total: number; FirstDeadline: string };
 export type Impact = {
+  FirstIncrease?: FundingIncrease;
+  FirstIncreaseWithoutIncome?: FundingIncrease;
   Unknown?: UnknownBreakdown["Unknown"];
   Through: string;
   EstimatedIncomes: number;
@@ -25,6 +33,9 @@ function deadlines(label: string, r: Report, i: number) {
       ).map((d) => (
         <div key={d.Date}>
           {label}　{d.Date} までに追加 {yen(d.Additional)}
+          {d.Cumulative !== undefined && (
+            <small>（累計 {yen(d.Cumulative)}）</small>
+          )}
         </div>
       ))}
     </div>
@@ -87,6 +98,11 @@ export function BudgetImpact({
         見込み入金 {x.EstimatedIncomes}
         件を含みます。補填前の日末残高で計算しています。
       </small>
+      {x.FirstIncrease && (
+        <p>
+          <strong>{increaseSummary(x.FirstIncrease, "現行")}</strong>
+        </p>
+      )}
       {x.WithoutIncome && (
         <p>
           見込み入金がすべて入らない場合
@@ -100,6 +116,14 @@ export function BudgetImpact({
           <br />
           最初の期限　{x.WithoutIncome.Current.FirstDeadline || "なし"} →{" "}
           {x.WithoutIncome.Proposed.FirstDeadline || "なし"}
+          {x.FirstIncreaseWithoutIncome && (
+            <>
+              <br />
+              <strong>
+                {increaseSummary(x.FirstIncreaseWithoutIncome, "現行")}
+              </strong>
+            </>
+          )}
         </p>
       )}
       {!!(

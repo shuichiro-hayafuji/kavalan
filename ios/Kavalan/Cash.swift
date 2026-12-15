@@ -211,7 +211,16 @@ struct UnknownBreakdown: Decodable {
   }
 }
 
+struct FundingIncrease: Decodable {
+  let Date: String
+  let Current, Proposed, Extra: Int
+  func summary(_ label: String) -> String {
+    Date + " までに" + label + "より " + yen(Extra) + " 多く必要です。"
+  }
+}
+
 struct FundingPreview: Decodable {
+  let FirstIncrease: FundingIncrease?
   let UnknownFacts, CurrentUndated, ProposedUndated: Int
   let Unknown: UnknownBreakdown
   let BudgetPreview: Bool?

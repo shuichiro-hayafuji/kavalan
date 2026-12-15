@@ -2,12 +2,14 @@ package consult
 
 // Impact は補填を実際の入金に含めず、全期間で比較する。
 type Impact struct {
-	Unknown           RoomUnknown
-	Through           string
-	Current, Proposed Coverage
-	Payments          []BudgetPayment
-	EstimatedIncomes  int
-	WithoutIncome     *CoveragePair
+	FirstIncrease              *FundingIncrease `json:",omitempty"`
+	FirstIncreaseWithoutIncome *FundingIncrease `json:",omitempty"`
+	Unknown                    RoomUnknown
+	Through                    string
+	Current, Proposed          Coverage
+	Payments                   []BudgetPayment
+	EstimatedIncomes           int
+	WithoutIncome              *CoveragePair
 }
 
 type CoveragePair struct {
@@ -25,7 +27,10 @@ type BudgetPayment struct {
 }
 
 func coverage(s Scenario) Coverage {
-	plan := summarizeFunding(s.Forecast, "")
+	return planCoverage(summarizeFunding(s.Forecast, ""))
+}
+
+func planCoverage(plan FundingPlan) Coverage {
 	c := Coverage{Total: plan.Total}
 	if len(plan.Deadlines) > 0 {
 		c.FirstDeadline = plan.Deadlines[0].Date
@@ -34,7 +39,12 @@ func coverage(s Scenario) Coverage {
 }
 
 func (s Snapshot) impact(c Comparison) Impact {
-	r := Impact{Through: s.End, Current: coverage(c.Current), Proposed: coverage(c.Proposed), EstimatedIncomes: len(s.estimatedIncome(s.since(), s.End, ""))}
+	a, b := summarizeFunding(c.Current.Forecast, ""), summarizeFunding(c.Proposed.Forecast, "")
+	r := Impact{
+		Through: s.End, Current: planCoverage(a), Proposed: planCoverage(b),
+		EstimatedIncomes: len(s.estimatedIncome(s.since(), s.End, "")),
+		FirstIncrease:    firstFundingIncrease(a, b),
+	}
 	_, r.Unknown = s.unknownCounts()
 	r.Payments = s.changedPayments(c.Differences)
 	return r

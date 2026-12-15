@@ -59,7 +59,30 @@ type FundingPlan struct {
 	DebitRisks             []Deadline
 	Total, BeforeAvailable int64
 }
+
+// FundingIncrease は同じ予測期間で、変更後の累計が初めて上回る日を示す。
+type FundingIncrease struct {
+	Date                     string
+	Current, Proposed, Extra int64
+}
+
+func firstFundingIncrease(current, proposed FundingPlan) *FundingIncrease {
+	var previous int64
+	i := 0
+	for _, due := range proposed.Deadlines {
+		for i < len(current.Deadlines) && current.Deadlines[i].Date <= due.Date {
+			previous = current.Deadlines[i].Cumulative
+			i++
+		}
+		if due.Cumulative > previous {
+			return &FundingIncrease{Date: due.Date, Current: previous, Proposed: due.Cumulative, Extra: due.Cumulative - previous}
+		}
+	}
+	return nil
+}
+
 type FundingResult struct {
+	FirstIncrease                   *FundingIncrease `json:",omitempty"`
 	UnknownFacts                    int
 	Unknown                         RoomUnknown
 	CurrentUndated, ProposedUndated int
@@ -266,6 +289,7 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	result.CurrentUndated, result.ProposedUndated = len(before.Undated), len(after.Undated)
 	result.Current = summarizeFunding(before.Forecast, q.AvailableFrom)
 	result.Proposed = summarizeFunding(after.Forecast, q.AvailableFrom)
+	result.FirstIncrease = firstFundingIncrease(result.Current, result.Proposed)
 	return result, nil
 }
 

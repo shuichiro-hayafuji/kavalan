@@ -282,6 +282,7 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 			return r, true, nil
 		}
 	}
+	f.FirstIncrease = firstFundingIncrease(f.Current, f.Proposed)
 	r.Funding = []FundingResult{f}
 	label := "変更案"
 	if count > 1 {
