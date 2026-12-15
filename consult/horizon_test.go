@@ -114,7 +114,7 @@ func TestRollingMonthBoundary(t *testing.T) {
 		{"2031-12-14", "2032-05-14"}, {"2031-12-15", "2032-06-14"}, {"2032-02-29", "2032-08-14"},
 	} {
 		s := Snapshot{Start: "2031-11-15", End: tc.day, ForecastStart: tc.day, Anchor: 15}
-		x, err := s.extendPeriods()
+		x, err := s.extendPeriods(nil, &RebaseReview{})
 		if err != nil || x == nil || x.End != tc.end || len(x.BudgetGaps) != 1 || x.BudgetGaps[0].Category != "" {
 			t.Fatal(tc, x, err)
 		}
@@ -143,16 +143,35 @@ func TestRollingHoldsUnresolvedPayment(t *testing.T) {
 	}
 	before := book.Snapshot()
 	req := basisRequest{Rebase: Rebase{Version: "v", Balance: Balance{"2032-03-01T10:00:00+09:00", yen(90), "見本"}}, SixPeriods: true}
-	if r, e := book.reviewBasis(req); !errors.Is(e, ErrCandidate) || r.ID != "" || !reflect.DeepEqual(book.Snapshot(), before) {
+	if r, e := book.reviewBasis(req); e != nil || len(r.Pairs) != 1 || r.ID != "" || !reflect.DeepEqual(book.Snapshot(), before) {
 		t.Fatal(e)
 	}
 	h := App(func(*http.Request, bool) (*Book, error) { return book, nil }, nil)
 	raw, _ := json.Marshal(req)
 	w := request(h, "facts/basis", string(raw))
-	var blocked map[string]bool
-	if w.Code != 422 || json.Unmarshal(w.Body.Bytes(), &blocked) != nil || !blocked["ExtensionBlocked"] {
+	var held RebaseReview
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &held) != nil || held.ID != "" || len(held.Pairs) != 1 || held.Extension != nil || len(held.After.Forecast.Days) != 0 {
 		t.Fatal(w.Code, w.Body.String())
 	}
+	pair := held.Pairs[0]
+	for _, choice := range []string{"same", "distinct"} {
+		req.Decisions = []Decision{{pair.CSV.ID, pair.Scheduled.ID, choice}}
+		raw, _ = json.Marshal(req)
+		w = request(h, "facts/basis", string(raw))
+		var checked RebaseReview
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &checked) != nil || checked.ID == "" || checked.Extension == nil || len(checked.Pairs) > 0 || !reflect.DeepEqual(book.Snapshot(), before) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		days := checked.After.Forecast.Days
+		want := int64(90 - 11*6)
+		if choice == "same" {
+			want += 11
+		}
+		if days[len(days)-1].Closing != want || (len(checked.MatchedDebits) == 1) != (choice == "same") {
+			t.Fatal(choice, days[len(days)-1].Closing, want)
+		}
+	}
+	req.Decisions = nil
 	req.SixPeriods = false
 	raw, _ = json.Marshal(req)
 	w = request(h, "facts/basis", string(raw))
@@ -187,5 +206,81 @@ func TestRollingKeepsCardReview(t *testing.T) {
 	days := r.After.Forecast.Days
 	if days[len(days)-1].Closing != 70 {
 		t.Fatal("確定請求と包含不明の明細の二重計上")
+	}
+}
+
+func TestExtensionIncomeDecisions(t *testing.T) {
+	seed := Snapshot{Version: "v", Start: "2032-02-15", End: "2032-03-14", Anchor: 15, Opening: 20,
+		Facts: []Fact{{"csv/pay", "給与", "2032-03-14", yen(110), "confirmed"}},
+		Schedule: ScheduleData{Rules: []Series{
+			{ID: "pay", Category: "給与", First: "2032-03-15", Last: "2032-03-15", Every: 1, Yen: 100},
+			{ID: "other", Category: "給与", First: "2032-03-18", Last: "2032-03-18", Every: 1, Yen: 30},
+		}}}
+	backup := privateDir(t)
+	b, e := OpenLocalBook(privateDir(t), backup, seed)
+	if e != nil {
+		t.Fatal(e)
+	}
+	before := b.Snapshot()
+	req := basisRequest{Rebase: Rebase{Version: "v", Balance: Balance{"2032-03-14T15:00:00+09:00", yen(130), "見本"}, Status: map[string]string{"csv/pay": "included"}}, SixPeriods: true}
+	r, e := b.reviewBasis(req)
+	if e != nil || len(r.Pairs) != 2 || r.ID != "" {
+		t.Fatal(e, r.Pairs)
+	}
+	var pay, other Decision
+	for _, p := range r.Pairs {
+		if *p.Scheduled.Yen == 100 {
+			pay = Decision{p.CSV.ID, p.Scheduled.ID, "same"}
+		} else {
+			other = Decision{p.CSV.ID, p.Scheduled.ID, "distinct"}
+		}
+	}
+	for _, bad := range [][]Decision{{pay}, {pay, pay}, {pay, {other.CSV, other.Scheduled, "same"}}, {pay, {"csv/unrelated", other.Scheduled, "distinct"}}, {pay, {other.CSV, other.Scheduled, "unsure"}}} {
+		req.Decisions = bad
+		if r, e := b.reviewBasis(req); !errors.Is(e, ErrCandidate) || r.ID != "" {
+			t.Fatal(bad, e)
+		}
+	}
+	req.Decisions = []Decision{other, pay}
+	req.SixPeriods = false
+	if _, e := b.reviewBasis(req); !errors.Is(e, ErrCandidate) {
+		t.Fatal(e)
+	}
+	req.SixPeriods = true
+	r, e = b.reviewBasis(req)
+	if e != nil || r.ID == "" || len(r.MatchedIncome) != 1 || len(r.Extension.Items) != 1 || !reflect.DeepEqual(b.Snapshot(), before) {
+		t.Fatal(e)
+	}
+	days := r.After.Forecast.Days
+	if days[len(days)-1].Closing != 160 {
+		t.Fatal("反映済み入金の二重計上")
+	}
+	b.Discard(r.ID)
+	if !reflect.DeepEqual(b.Snapshot(), before) {
+		t.Fatal("破棄した照合が残っています")
+	}
+	r, e = b.reviewBasis(req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	token := ConfirmImport{r.ID, r.Version, "extend"}
+	saved, e := b.Import(token)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if again, e := b.Import(token); e != nil || again.Version != saved.Version {
+		t.Fatal(e)
+	}
+	if _, e := b.reviewBasis(req); !errors.Is(e, ErrStale) {
+		t.Fatal(e)
+	}
+	state := openTest(t, privateDir(t), backup).Snapshot()
+	matches, e := state.savedMatches()
+	if e != nil || len(matches.Items) != 2 || state.linked[pay.Scheduled] != pay.CSV || state.linked[other.Scheduled] != "" || !state.Evidence[pay.CSV].Included {
+		t.Fatal(e, matches)
+	}
+	after, e := state.Compare(nil)
+	if e != nil || !reflect.DeepEqual(after.Current.Forecast.Days, days) {
+		t.Fatal("復元後の予測が一致しません", e)
 	}
 }

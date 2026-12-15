@@ -41,11 +41,12 @@ type Rebase struct {
 	Status map[string]string
 }
 type RebaseReview struct {
-	Extension                         *Extension `json:",omitempty"`
-	ID, Version                       string
-	BeforeBalance, AfterBalance       Balance
-	Before, After                     Scenario
-	Items, PastPending, PastConfirmed []BalanceItem
+	Pairs, MatchedIncome, MatchedDebits []Pair
+	Extension                           *Extension `json:",omitempty"`
+	ID, Version                         string
+	BeforeBalance, AfterBalance         Balance
+	Before, After                       Scenario
+	Items, PastPending, PastConfirmed   []BalanceItem
 }
 
 func (s Snapshot) balanceView() BalanceView {
@@ -120,10 +121,18 @@ func (b *Book) reviewBasis(in basisRequest) (RebaseReview, error) {
 	s.ForecastStart = date
 	s.AsOf, s.BalanceSource, s.Opening = in.Balance.AsOf, in.Balance.Source, *in.Balance.Yen
 	if in.SixPeriods {
-		r.Extension, e = s.extendPeriods()
+		r.Extension, e = s.extendPeriods(in.Decisions, &r)
 		if e != nil {
 			return RebaseReview{}, errors.Join(errExtend, e)
 		}
+		if len(r.Pairs) > 0 {
+			return r, nil
+		}
+		if r.Extension == nil && len(in.Decisions) > 0 {
+			return RebaseReview{}, ErrCandidate
+		}
+	} else if len(in.Decisions) > 0 {
+		return RebaseReview{}, ErrCandidate
 	}
 	after, e := s.Compare(nil)
 	if e != nil {

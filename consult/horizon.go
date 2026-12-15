@@ -14,6 +14,7 @@ var errExtend = errors.New("予測期間を延長できません")
 type basisRequest struct {
 	Rebase
 	SixPeriods bool
+	Decisions  []Decision
 }
 
 type Extension struct {
@@ -62,7 +63,7 @@ func (s Snapshot) budgetGaps() []BudgetGap {
 	return gaps
 }
 
-func (s *Snapshot) extendPeriods() (*Extension, error) {
+func (s *Snapshot) extendPeriods(choices []Decision, review *RebaseReview) (*Extension, error) {
 	d, err := time.Parse(time.DateOnly, s.since())
 	if err != nil || s.Anchor < 1 || s.Anchor > 28 {
 		return nil, ErrCandidate
@@ -111,14 +112,12 @@ func (s *Snapshot) extendPeriods() (*Extension, error) {
 		s.Evidence[f.ID] = row.Evidence
 		touched[f.ID] = true
 	}
-	if len(touched) > 0 {
-		pairs, err := s.reconcileRows(nil, touched)
-		if err != nil {
+	if len(touched) > 0 || len(choices) > 0 {
+		review.Pairs, err = s.extensionPairs(choices, touched)
+		if err != nil || len(review.Pairs) > 0 {
 			return nil, err
 		}
-		if len(pairs) > 0 {
-			return nil, ErrCandidate
-		}
+		review.MatchedIncome, review.MatchedDebits = s.matchedPayments(touched)
 	}
 	for _, item := range s.balanceView().Items {
 		if item.Date >= extra.Start && !item.Linked {
@@ -128,4 +127,32 @@ func (s *Snapshot) extendPeriods() (*Extension, error) {
 	slices.SortStableFunc(extra.Items, byBalanceDate)
 	extra.BudgetGaps = s.budgetGaps()
 	return extra, nil
+}
+
+// 今回の延長で提示した候補だけを受け付け、過去の照合判断は変更しない。
+func (s *Snapshot) extensionPairs(choices []Decision, touched map[string]bool) ([]Pair, error) {
+	if len(choices) == 0 {
+		return s.reconcileRows(nil, touched)
+	}
+	probe := clone(*s)
+	pairs, err := probe.reconcileRows(nil, touched)
+	if err != nil {
+		return nil, err
+	}
+	if len(choices) != len(pairs) {
+		return nil, ErrCandidate
+	}
+	allowed := map[[2]string]bool{}
+	for _, pair := range pairs {
+		allowed[[2]string{pair.CSV.ID, pair.Scheduled.ID}] = pair.CanLink
+	}
+	for _, d := range choices {
+		key := [2]string{d.CSV, d.Scheduled}
+		can, ok := allowed[key]
+		if !ok || !can && d.Choice == "same" {
+			return nil, ErrCandidate
+		}
+		delete(allowed, key)
+	}
+	return s.reconcileRows(choices, touched)
 }

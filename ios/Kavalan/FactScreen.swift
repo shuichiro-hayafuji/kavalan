@@ -52,21 +52,24 @@ struct FactScreen: View {
             Impact(
               review: review, balanceMode: balanceMode, date: day)
           } else if let basis {
-            if drafts.isEmpty && batch == nil {
+            if drafts.isEmpty && batch == nil && pairs.isEmpty {
               Picker("入力内容", selection: $balanceMode) {
                 Text("入出金予定").tag(false)
                 Text("基準残高").tag(true)
               }.pickerStyle(.segmented).onChange(of: balanceMode) { _, _ in warning = "" }
               Text("架空データ専用 ・ " + basis.Start + " 〜 " + basis.End).font(.footnote)
             }
-            if balanceMode {
-              balanceEditor(basis)
-            } else if !pairs.isEmpty {
-              Button("候補に戻る") {
+            if !pairs.isEmpty {
+              if balanceMode {
+                Text("追加期間の予定と明細を照合します。まだ残高は更新されていません。")
+              }
+              Button(balanceMode ? "残高の入力に戻る" : "候補に戻る") {
                 pairs = []
                 matches = [:]
               }
               PaymentMatching(pairs: pairs, choices: $matches)
+            } else if balanceMode {
+              balanceEditor(basis)
             } else if !drafts.isEmpty {
               Section("選んだ行だけを反映します") {
                 Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
@@ -85,7 +88,7 @@ struct FactScreen: View {
             }
           }
         }
-        .id(balanceMode && review != nil)
+        .id(balanceMode ? (review != nil ? 2 : pairs.isEmpty ? 0 : 1) : 0)
         .disabled(busy || pending != nil || stale).scrollDismissesKeyboard(.interactively)
         VStack(spacing: 8) {
           if busy { ProgressView() }
@@ -388,16 +391,17 @@ struct FactScreen: View {
     warning = ""
     do {
       let r: FactInput.Review
+      let decisions = pairs.indices.compactMap { i in matches[i].map { pairs[i].decision($0) } }
       if balanceMode {
-        r = try await FactInput.rebase(basis, date, balance, source, status, sixPeriods: sixPeriods)
+        r = try await FactInput.rebase(
+          basis, date, balance, source, status, sixPeriods: sixPeriods, decisions: decisions)
       } else {
-        let decisions = pairs.indices.compactMap { i in matches[i].map { pairs[i].decision($0) } }
         r = try await FactInput.review(basis.Version, drafts, decisions: decisions)
-        if let unresolved = r.Pairs, !unresolved.isEmpty {
-          pairs = unresolved
-          matches = [:]
-          return
-        }
+      }
+      if let unresolved = r.Pairs, !unresolved.isEmpty {
+        pairs = unresolved
+        matches = [:]
+        return
       }
       if r.ID.isEmpty {
         let blocked = Set(
@@ -534,6 +538,7 @@ struct Impact: View {
         }
         Text("基準日を進めると以前の日付には戻せません。").font(.footnote)
       }
+      MatchedPayments(pairs: (review.MatchedIncome ?? []) + (review.MatchedDebits ?? []))
       if let extra = review.Extension {
         Section("見通しに追加する期間") {
           Text(extra.Start + " 〜 " + extra.End)

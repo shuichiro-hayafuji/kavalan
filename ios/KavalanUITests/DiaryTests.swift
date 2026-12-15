@@ -1259,7 +1259,7 @@ final class DiaryTests: XCTestCase {
     app.buttons["破棄"].tap()
   }
 
-  @MainActor private func previewBalance(_ app: XCUIApplication, connected: Bool) {
+  @MainActor private func previewBalance(_ app: XCUIApplication, connected: Bool, match: Bool = false) {
     if connected {
       pair(app, input: true)
     } else {
@@ -1280,6 +1280,13 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(app.textFields["balanceAmount"].value as? String, "12345")
     waitForAction(preview)
     preview.tap()
+    if match {
+      let same = app.descendants(matching: .any)["同じ入金（明細のみ計上）"].firstMatch
+      XCTAssertTrue(same.waitForExistence(timeout: 10))
+      XCTAssertFalse(preview.isEnabled)
+      reach(same, in: app)
+      reach(preview, in: app)
+    }
     waitForAction(app.buttons["家計に反映"])
     XCTAssertTrue(
       app.staticTexts["変更後　2032-03-27T10:20:00+09:00　12,345円 ・ 銀行アプリ"].waitForExistence(timeout: 10)
@@ -1373,5 +1380,15 @@ final class DiaryTests: XCTestCase {
       NSPredicate(format: "label CONTAINS %@", "交際費は17000円から")).firstMatch
     XCTAssertTrue(revised.waitForExistence(timeout: 10))
     waitForAction(app.buttons["予算に反映"])
+  }
+
+  @MainActor func testExtensionMatch() throws {
+    let app = XCUIApplication()
+    previewBalance(app, connected: false, match: true)
+    let skipped = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "計算から外す予定")).firstMatch
+    XCTAssertTrue(skipped.waitForExistence(timeout: 5))
+    reach(app.buttons["家計に反映"], in: app)
+    XCTAssertTrue(app.staticTexts["基準残高を更新しました。"].waitForExistence(timeout: 10))
   }
 }

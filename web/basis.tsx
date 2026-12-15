@@ -1,3 +1,4 @@
+import { MatchedPayments, useMatching, type Pair } from "./reconcile";
 import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
@@ -22,6 +23,9 @@ type View = {
   Items: Item[] | null;
 };
 type Review = {
+  Pairs?: Pair[];
+  MatchedIncome?: Pair[];
+  MatchedDebits?: Pair[];
   Extension?: {
     Start: string;
     End: string;
@@ -50,6 +54,7 @@ export function Basis({
   refreshConnection: () => Promise<void>;
   close: (saved: boolean) => void;
 }) {
+  const match = useMatching();
   const [sixPeriods, setSixPeriods] = useState(true);
   const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<View>();
@@ -167,7 +172,12 @@ export function Basis({
         },
         Status: status,
         SixPeriods: sixPeriods,
+        Decisions: match.choices,
       });
+      if (r.Pairs?.length) {
+        match.reset(r.Pairs);
+        return;
+      }
       if (!r.ID) {
         setError("変更はありません。");
         return;
@@ -176,6 +186,7 @@ export function Basis({
     });
   const discard = async () => {
     if (review) await post("facts/discard", { ID: review.ID });
+    match.reset();
     setReview(undefined);
   };
   const confirm = () =>
@@ -218,7 +229,7 @@ export function Basis({
         </button>
       </header>
       <div className="context">日本時間　・　架空データ専用</div>
-      <section key={review?.ID || "edit"}>
+      <section key={review?.ID || (match.active ? "match" : "edit")}>
         {data && (
           <article>
             <h2>現在の基準残高</h2>
@@ -295,6 +306,8 @@ export function Basis({
                 </details>
               )}
             </article>
+            <MatchedPayments pairs={review.MatchedIncome} />
+            <MatchedPayments pairs={review.MatchedDebits} />
             {review.Extension && (
               <article>
                 <h2>見通しに追加する期間</h2>
@@ -354,6 +367,22 @@ export function Basis({
               </table>
               <FactCoverage before={review.Before} after={review.After} />
             </article>
+          </>
+        ) : match.active ? (
+          <>
+            <p>
+              追加期間の予定と明細を照合します。まだ残高は更新されていません。
+            </p>
+            {match.view(busy)}
+            <button
+              disabled={busy}
+              onClick={() => {
+                match.reset();
+                setError("");
+              }}
+            >
+              残高の入力に戻る
+            </button>
           </>
         ) : (
           <>
@@ -517,7 +546,9 @@ export function Basis({
         ) : (
           <button
             className="primary"
-            disabled={busy || !data || missing || !!note.trim()}
+            disabled={
+              busy || !data || missing || !!note.trim() || match.incomplete
+            }
             onClick={preview}
           >
             更新結果を確認

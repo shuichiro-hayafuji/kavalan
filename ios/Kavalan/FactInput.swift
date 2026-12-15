@@ -102,6 +102,7 @@ enum FactInput {
   }
   struct Rebase: Encodable {
     let SixPeriods: Bool
+    var Decisions: [Decision] = []
     let Version: String
     let Balance: Balance
     let Status: [String: String]
@@ -211,7 +212,7 @@ enum FactInput {
   }
   static func rebase(
     _ basis: Basis, _ date: Date, _ amount: String, _ source: String, _ selection: [String: String],
-    sixPeriods: Bool = true
+    sixPeriods: Bool = true, decisions: [Decision] = []
   ) async throws -> Review {
     let stamp = format(date)
     let day = String(stamp.prefix(10))
@@ -226,7 +227,7 @@ enum FactInput {
       status[item.ID] = choice
     }
     let request = Rebase(
-      SixPeriods: sixPeriods,
+      SixPeriods: sixPeriods, Decisions: decisions,
       Version: basis.Version, Balance: Balance(AsOf: stamp, Source: source, Yen: n), Status: status)
     return try await API.request("facts/basis", body: JSONEncoder().encode(request))
   }

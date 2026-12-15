@@ -16,6 +16,14 @@ func uiBook(t *testing.T, name string) *consult.Book {
 	if name == "testDraftRoom" || name == "testNewBudget" || name == "testGroupBudget" {
 		s.Budgets = s.Budgets[:len(s.Budgets)-3]
 	}
+	if name == "testExtensionMatch" {
+		s.End = "2032-04-14"
+		s.Budgets = s.Budgets[:3]
+		actual := int64(82300)
+		s.Facts = []consult.Fact{s.Facts[0], {ID: "csv/bank", Date: "2032-04-16", Category: "給与", Yen: &actual, Confidence: "confirmed"}}
+		s.Schedule.Rules = []consult.Series{{ID: "pay", Category: "給与", First: "2032-04-15", Every: 1, Yen: 81000}}
+		s.Evidence = map[string]consult.Evidence{"csv/bank": {Source: "見本銀行"}}
+	}
 	if name == "testRollingBalance" {
 		s.End = "2032-04-14"
 		s.Budgets = s.Budgets[:3]
