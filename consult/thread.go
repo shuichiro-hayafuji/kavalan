@@ -31,6 +31,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	periods        *periodChoice
 	newWait        *newClarification
 	spending       spendingContext
 	pendingFunding *fundingSelection
@@ -60,6 +61,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	pair := t.pair
 	pending := t.pendingFunding
 	clarify := t.newWait
+	periods := t.periods
 	previous := append([]string(nil), t.previous...)
 	t.mu.Unlock()
 	var reply Reply
@@ -74,7 +76,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if room, ok, e := s.askDraftRoom(question, previous, clarify, pending); ok {
+		if chosen, ok, e := s.applyPeriods(periods, question); ok {
+			reply, err = chosen, e
+		} else if room, ok, e := s.askDraftRoom(question, previous, clarify, pending); ok {
 			reply, err = room, e
 		} else if filtered, ok, e := spending.follow(s, question); ok {
 			reply, err = filtered, e
@@ -134,6 +138,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	t.spending = reply.spending
 	t.pair = follow
 	t.newWait = reply.newWait
+	t.periods = reply.periods
 	t.pendingFunding = reply.pendingFunding
 	if len(reply.Rooms) == 1 && len(reply.Proposals) == 0 && reply.Rooms[0].Feasible {
 		t.lastRoom = reply.roomID

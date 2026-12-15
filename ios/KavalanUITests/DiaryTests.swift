@@ -1396,4 +1396,21 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["家計に反映"], in: app)
     XCTAssertTrue(app.staticTexts["基準残高を更新しました。"].waitForExistence(timeout: 10))
   }
+
+  @MainActor func testPeriodChoices() throws {
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["未設定の食費を1日1,100円、日用品を初日に一括6,500円、交際費を初日に一括17,000円"], in: app)
+    let all = app.buttons["候補の全2期間で試算"]
+    waitForAction(all)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    reach(all, in: app)
+    let july = app.buttons["2032-07-15 〜 2032-08-14 ・ 追加予算 57,600円"]
+    reach(july, in: app, back: true)
+    XCTAssertTrue(app.staticTexts["一括支払日　2032-07-15"].firstMatch.waitForExistence(timeout: 5))
+    reach(july, in: app, back: true)
+    reach(app.buttons["予算に反映"], in: app)
+    XCTAssertTrue(app.staticTexts["予算反映時点の見通し"].waitForExistence(timeout: 10))
+  }
 }

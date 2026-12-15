@@ -122,7 +122,7 @@ func (s Snapshot) newBudget(q NewBudgetPreview) (Proposal, error) {
 	if q.Version != s.Version {
 		return Proposal{}, ErrStale
 	}
-	if len(q.Rows) < 1 || len(q.Rows) > 12 {
+	if len(q.Rows) < 1 || len(q.Rows) > maxNewRows {
 		return Proposal{}, ErrChange
 	}
 	var diffs []Difference

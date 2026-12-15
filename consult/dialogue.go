@@ -35,18 +35,19 @@ type Exchange struct {
 }
 
 type step struct {
-	DraftRoom        *DraftRoomRequest
-	ReviseNewBudget  *NewBudgetRevision
-	NewBudgetPreview *NewBudgetPreview
-	ReviseCard       *CardRevision
-	CardPreview      *CardPreview
-	DailyPreview     *DailyPreview
-	Room             *RoomRequest
-	Funding          *FundingRequest
-	Shopping         *Shopping
-	Query            *Query
-	Preview          *Preview
-	Answer           string
+	ChooseBudgetPeriods *ChooseBudgetPeriods
+	DraftRoom           *DraftRoomRequest
+	ReviseNewBudget     *NewBudgetRevision
+	NewBudgetPreview    *NewBudgetPreview
+	ReviseCard          *CardRevision
+	CardPreview         *CardPreview
+	DailyPreview        *DailyPreview
+	Room                *RoomRequest
+	Funding             *FundingRequest
+	Shopping            *Shopping
+	Query               *Query
+	Preview             *Preview
+	Answer              string
 }
 
 // Proposal の計算値はアプリが生成し、モデルの返答からは受け取らない。
@@ -56,6 +57,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	periods         *periodChoice
 	BudgetChecks    []BudgetCheck `json:",omitempty"`
 	DraftChoices    []string      `json:",omitempty"`
 	newWait         *newClarification
@@ -103,6 +105,9 @@ func parseStep(raw string) (step, error) {
 		n++
 	}
 	if op.DailyPreview != nil {
+		n++
+	}
+	if op.ChooseBudgetPeriods != nil {
 		n++
 	}
 	if op.DraftRoom != nil {
@@ -156,6 +161,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	}
 	var card, revised *Reply
 	var ranges []Query
+	queried := map[string]bool{}
 	for {
 		if err := ctx.Err(); err != nil {
 			return Reply{}, err
@@ -212,6 +218,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		}
 		if card != nil && action.Query == nil && action.CardPreview == nil && action.ReviseCard == nil {
 			return Reply{}, ErrStep
+		}
+		if action.ChooseBudgetPeriods != nil {
+			return s.choosePeriods(*action.ChooseBudgetPeriods, queried, reply)
 		}
 		if action.CardPreview != nil || action.ReviseCard != nil {
 			var preview Reply
@@ -332,6 +341,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			selected, err := s.Select(*action.Query)
 			if err != nil {
 				return Reply{}, ErrStep
+			}
+			if action.Query.Kind == "budget_slots" && selected.Start == s.since() && selected.End == s.End {
+				queried[action.Query.Category] = true
 			}
 			if len(selected.Spending) > 0 {
 				ranges = append(ranges, Query{Kind: "spending", Start: selected.Start, End: selected.End})

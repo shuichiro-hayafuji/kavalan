@@ -152,7 +152,9 @@ function Card({
   if (!diffs.length) return null;
   const { Daily: daily, Impact: impact } = proposal.Result;
   const delta = impact.Proposed.Total - impact.Current.Total;
-  const rows = diffs.map((d) => [
+  const periods = [...new Set(diffs.map(d => d.Start))].sort();
+  const grouped = periods.length > 1 && diffs.every(d => !!d.New);
+  const rows = (grouped ? [] : diffs).map((d) => [
     d.Category + "（" + calendarRange(d.Start, d.End) + "）",
     d.New ? "未設定" : yen(d.Before),
     yen(d.After),
@@ -169,7 +171,25 @@ function Card({
   return (
     <article>
       <h2>予算案の比較</h2>
-      {diffs.map(
+      {grouped && periods.map(start => {
+        const additions = diffs.filter(d => d.Start === start);
+        return (
+          <details key={start}>
+            <summary>
+              {calendarRange(start, additions[0].End)} ・ 追加予算 {yen(additions.reduce((total, d) => total + d.After, 0))}
+            </summary>
+            {additions.map(d => (
+              <p key={d.ID}>
+                {d.Category}　{yen(d.After)}<br />
+                {d.New?.Mode === "rate" ? "1日" + yen(d.New.Yen)
+                  : d.New?.Mode === "dated" ? "一括支払日　" + impact.Payments?.find(p => p.ID === d.ID)?.Date
+                  : "総額を日割り"}
+              </p>
+            ))}
+          </details>
+        );
+      })}
+      {!grouped && diffs.map(
         (d) =>
           d.New && (
             <p key={d.ID}>
@@ -230,7 +250,7 @@ function Card({
           ))}
         </tbody>
       </table>
-      {proposal.Result.Impact.Payments?.map((p) => (
+      {!grouped && proposal.Result.Impact.Payments?.map((p) => (
         <p key={p.ID}>
           {diffs.find((d) => d.ID === p.ID)?.Category}の一括支払日　{p.Date}
           {p.Outside && "（予測期間外のため対象外）"}

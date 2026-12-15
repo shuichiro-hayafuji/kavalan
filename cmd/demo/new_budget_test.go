@@ -67,3 +67,17 @@ func TestGroupBudgetDemo(t *testing.T) {
 		t.Fatal(r.Text, e)
 	}
 }
+
+func TestGroupPeriodFollowup(t *testing.T) {
+	s := sample()
+	s.Budgets = s.Budgets[:12]
+	th := new(consult.Thread)
+	r, e := th.Discuss(t.Context(), s, 0, "未設定の食費を1日1,100円、日用品を初日に一括6,500円、交際費を初日に一括17,000円", simulate)
+	if e != nil || len(r.DraftChoices) != 3 || r.DraftChoices[0] != "候補の全2期間で試算" {
+		t.Fatal(e, r.Text)
+	}
+	r, e = th.Discuss(t.Context(), s, r.Revision, r.DraftChoices[0], simulate)
+	if e != nil || len(r.Proposals) != 1 || len(r.Proposals[0].Result.Differences) != 6 {
+		t.Fatal(r.Text, e)
+	}
+}

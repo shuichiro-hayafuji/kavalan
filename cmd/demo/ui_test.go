@@ -43,6 +43,20 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 	}
 	t.Cleanup(func() { listener.Close() })
 	book := uiBook(t, name)
+	if name == "testPeriodChoices" {
+		t.Cleanup(func() {
+			state := book.Snapshot()
+			if len(state.Budgets) != 18 || len(state.Facts) != len(sample().Facts) {
+				t.Error("2期間の反映件数が不正です")
+				return
+			}
+			for _, b := range state.Budgets[12:] {
+				if b.Start != "2032-07-15" && b.Start != "2032-08-15" || b.Category == "食費" && b.Limit != 34100 || b.Category != "食費" && b.Payment != b.Start {
+					t.Error("複数月の予算の金額または支払日が不正です")
+				}
+			}
+		})
+	}
 	if name == "testGroupBudget" {
 		t.Cleanup(func() {
 			state := book.Snapshot()

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -70,8 +69,6 @@ func addBudgetStep(t consult.Turn, rows [][]string) (string, error) {
 		if counts[start] != len(rows) {
 			return operation("Answer", "未設定の期間の開始日を指定してください。最初の候補は"+starts[0]+"です。")
 		}
-	} else if len(starts) > 1 {
-		return operation("Answer", fmt.Sprintf("未設定の期間が%d件あります。開始日を含めて指定してください。例「%s年%s月%s日から%s」", len(starts), start[:4], start[5:7], start[8:], t.Question))
 	}
 	q := consult.NewBudgetPreview{Version: t.Version}
 	for _, m := range rows {
@@ -88,6 +85,13 @@ func addBudgetStep(t consult.Turn, rows [][]string) (string, error) {
 			row.Payment = start
 		}
 		q.Rows = append(q.Rows, row)
+	}
+	if rows[0][1] == "" && len(starts) > 1 {
+		choices := consult.ChooseBudgetPeriods{Version: t.Version}
+		for _, row := range q.Rows {
+			choices.Rows = append(choices.Rows, consult.RepeatedBudgetRow{Category: row.Category, Mode: row.Mode, Yen: row.Yen})
+		}
+		return operation("ChooseBudgetPeriods", choices)
 	}
 	return operation("NewBudgetPreview", q)
 }

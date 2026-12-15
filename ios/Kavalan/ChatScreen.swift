@@ -413,17 +413,33 @@ private struct BudgetCard<Actions: View>: View {
             Text(o.Payment + " の支払いより前に必要な手取り　" + yen(o.BeforePayment))
           }
         }
-        ForEach(diff.Differences, id: \.ID) { d in
-          Text(d.Start + " 〜 " + d.End).font(.caption)
-          if let row = d.New {
-            Text(d.Category + "を追加 ・ " + row.label)
-            Text("未設定 → " + yen(d.After)).font(.headline)
-          } else {
-            Text(d.Category + "　" + yen(d.Before) + " → " + yen(d.After)).font(.headline)
+        let starts = Set(diff.Differences.map(\.Start)).sorted()
+        if starts.count > 1 && diff.Differences.allSatisfy({ $0.New != nil }) {
+          ForEach(starts, id: \.self) { start in
+            let rows = diff.Differences.filter { $0.Start == start }
+            let total = rows.reduce(0) { $0 + $1.After }
+            DisclosureGroup(start + " 〜 " + (rows.first?.End ?? "") + " ・ 追加予算 " + yen(total)) {
+              ForEach(rows, id: \.ID) { d in
+                Text(d.Category + "　" + yen(d.After) + " ・ " + (d.New?.label ?? ""))
+                if let p = diff.Impact.Payments?.first(where: { $0.ID == d.ID }) {
+                  Text("一括支払日　" + p.Date).font(.caption)
+                }
+              }
+            }
           }
-          Text("差額 " + (d.Delta > 0 ? "+" : "") + yen(d.Delta))
-          if let p = diff.Impact.Payments?.first(where: { $0.ID == d.ID }) {
-            Text("一括支払日　" + p.Date + (p.Outside ? "（予測期間外のため対象外）" : ""))
+        } else {
+          ForEach(diff.Differences, id: \.ID) { d in
+            Text(d.Start + " 〜 " + d.End).font(.caption)
+            if let row = d.New {
+              Text(d.Category + "を追加 ・ " + row.label)
+              Text("未設定 → " + yen(d.After)).font(.headline)
+            } else {
+              Text(d.Category + "　" + yen(d.Before) + " → " + yen(d.After)).font(.headline)
+            }
+            Text("差額 " + (d.Delta > 0 ? "+" : "") + yen(d.Delta))
+            if let p = diff.Impact.Payments?.first(where: { $0.ID == d.ID }) {
+              Text("一括支払日　" + p.Date + (p.Outside ? "（予測期間外のため対象外）" : ""))
+            }
           }
         }
         Text("現行 → 変更案").font(.caption.bold())

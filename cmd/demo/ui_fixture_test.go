@@ -10,6 +10,9 @@ import (
 func uiBook(t *testing.T, name string) *consult.Book {
 	t.Helper()
 	s := sample()
+	if name == "testPeriodChoices" {
+		s.Budgets = s.Budgets[:12]
+	}
 	if name == "testDraftRoom" {
 		s.Opening = 900000
 	}
