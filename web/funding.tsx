@@ -104,10 +104,13 @@ function Schedule({ plan, title }: { plan: Plan; title: string }) {
 export function FundingCard({
   data: initial,
   allowCheck = true,
+  changeAvailability,
 }: {
   data: Funding;
   allowCheck?: boolean;
+  changeAvailability?: (day: string) => void;
 }) {
+  const [availableDay, setAvailableDay] = useState(initial.AvailableFrom);
   const [confirmed, setConfirmed] = useState<{
     original: Funding;
     value: Funding;
@@ -173,6 +176,34 @@ export function FundingCard({
             ? "現行予算と変更案の必要手取り"
             : "追加で必要な手取り"}
         </h2>
+        {changeAvailability && a.Periods.length > 0 && (
+          <div className="availability">
+            <label>
+              副業の最短入金日
+              <input
+                type="date"
+                min={a.Periods[0].Start}
+                max={a.Periods[a.Periods.length - 1].End}
+                value={availableDay}
+                onChange={(e) => setAvailableDay(e.target.value)}
+              />
+            </label>
+            <button
+              disabled={
+                !availableDay ||
+                availableDay === data.AvailableFrom ||
+                availableDay < a.Periods[0].Start ||
+                availableDay > a.Periods[a.Periods.length - 1].End
+              }
+              onClick={() => changeAvailability(availableDay)}
+            >
+              この日で比較
+            </button>
+            <small>
+              当日の支払いに間に合うと仮定します。入金は登録しません。
+            </small>
+          </div>
+        )}
         {data.HeldTrial != null && (
           <>
             <p role="alert">

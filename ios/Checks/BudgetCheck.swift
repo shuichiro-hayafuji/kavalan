@@ -78,6 +78,25 @@ import Foundation
       stressPlans.ExcludeEstimatedIncome
         && stressPlans.Current.Total == impact.WithoutIncome?.Current.Total
         && stressPlans.Proposed.Total == impact.WithoutIncome?.Proposed.Total)
+    let split = try await stress.ask("副業の最短入金日は2032-04-12")
+    let fundingSplit = split.last!.Funding!.first!
+    precondition(fundingSplit.AvailableFrom == "2032-04-12" && fundingSplit.ExcludeEstimatedIncome)
+    for plan in [fundingSplit.Current, fundingSplit.Proposed] {
+      let dues = plan.Deadlines ?? []
+      precondition(
+        plan.BeforeAvailable
+          == dues.filter { $0.Date < fundingSplit.AvailableFrom }.reduce(0) { $0 + $1.Additional })
+      precondition(
+        plan.Total - plan.BeforeAvailable
+          == dues.filter { $0.Date >= fundingSplit.AvailableFrom }.reduce(0) { $0 + $1.Additional })
+    }
+    let later = try await split.ask("では4月16日なら？")
+    let second = later.last!.Funding!.first!
+    precondition(
+      second.Proposed.Total == fundingSplit.Proposed.Total && second.AvailableFrom == "2032-04-16")
+    precondition(
+      second.Proposed.BeforeAvailable >= fundingSplit.Proposed.BeforeAvailable
+        && later.choose(0) != nil)
     let reloaded = try await Cash.load()
     precondition(reloaded.Version == final.Version)
     print("budget OK")

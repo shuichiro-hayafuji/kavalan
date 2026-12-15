@@ -265,3 +265,20 @@ div[role="alert"] {
 .answer .example + .example {
   margin-inline-start: 8px;
 }
+
+.availability {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin: 12px 0;
+}
+.availability label {
+  display: grid;
+  gap: 6px;
+}
+.availability input {
+  width: 100%;
+  min-height: 42px;
+  font: inherit;
+}

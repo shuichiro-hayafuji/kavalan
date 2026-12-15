@@ -11,12 +11,38 @@ import (
 // 相談ごとの直前の差分だけを再計算する。回答文の数字は参照しない。
 var previewFundingQuestion = regexp.MustCompile(`^(食費(?:を維持して|は維持して|はそのままで|を変えずに|を維持したまま)[、 ]*)?(この案|その案|変更案|この予算案|直前の案|([0-9]+)案目)?(?:だと|なら|では|で|の場合は?)?[、 ]*(見込み入金を(?:すべて)?除くと|確定入金だけなら)?(?:副業(?:の手取り)?(?:は|が)?(?:いつまでにいくら|いつまでに|いつから|いつ|いくら|どれくらい)必要(?:ですか)?|必要な手取りと入金期限(?:は|を教えて)?|副業の入金期限は)$`)
 
-type fundingSelection struct{ keepFood, exclude bool }
+type fundingSelection struct {
+	keepFood, exclude bool
+	available         string
+	waitingDate       bool
+}
 
 var fundingNumber = regexp.MustCompile(`^[0-9]+案目(?:で|を確認)?$`)
 
 func (s Snapshot) previewFunding(question string, previous []string, pending *fundingSelection) (Reply, bool, error) {
 	raw := strings.TrimRight(narrowNumbers(question), "？?。")
+	var requested string
+	if pending != nil && (raw == "見込み入金を含めると" || raw == "見込み入金を含めて再計算" || raw == "見込み入金を除くと") {
+		updated := *pending
+		updated.exclude = strings.Contains(raw, "除く")
+		pending = &updated
+		if updated.available != "" {
+			requested = updated.available
+		}
+		raw = "副業はいくら必要"
+	}
+	if date := availabilityQuestion.FindStringSubmatch(raw); date != nil {
+		requested = date[3]
+		raw = date[1] + "で副業はいくら必要"
+		if date[2] != "" {
+			raw = date[1] + "で見込み入金を除くと副業はいくら必要"
+		}
+	} else if pending != nil && (pending.available != "" || pending.waitingDate) {
+		if date := availabilityFollow.FindStringSubmatch(raw); date != nil {
+			requested = date[1]
+			raw = "副業はいくら必要"
+		}
+	}
 	if pending != nil && fundingNumber.MatchString(raw) {
 		raw = strings.Split(raw, "案目")[0] + "案目だと副業はいくら必要"
 	}
@@ -31,17 +57,42 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 		}
 	}
 	r := Reply{Version: s.Version, LocalPreview: true, Sources: []Source{}}
+	opts := fundingSelection{keepFood: m[1] != "", exclude: m[4] != ""}
+	if pending != nil {
+		opts.keepFood = opts.keepFood || pending.keepFood
+		opts.exclude = opts.exclude || pending.exclude
+		opts.available = pending.available
+		opts.waitingDate = pending.waitingDate
+	}
+	if requested != "" {
+		opts.available = s.availableDay(requested)
+		opts.waitingDate = opts.available == ""
+	}
 	if len(item.Alternatives) == 0 {
+		if (opts.available != "" || opts.waitingDate) && m[2] == "" {
+			r.pendingFunding = &opts
+			day := opts.available
+			if day == "" {
+				r.Text = "見通しの範囲内で最短入金日を年月日で指定してください。"
+				return r, true, nil
+			}
+			f, e := s.Funding(FundingRequest{Version: s.Version, AvailableFrom: day, ExcludeEstimatedIncome: opts.exclude})
+			if e != nil {
+				return Reply{}, true, e
+			}
+			r.Funding = []FundingResult{f}
+			r.Text = "現行予算で試算しました。" + availabilitySummary(f.Proposed, day) + "副業の入金は登録していません。"
+			if f.ExcludeEstimatedIncome {
+				r.Text += "見込み入金を除いた場合の内訳です。"
+			}
+			r.Sources = append(r.Sources, source("副業の最短入金日", day, "現行予算の不足を最短入金日の前後に分けて集計。"))
+			return r, true, nil
+		}
 		if m[2] == "" {
 			return Reply{}, false, nil
 		}
 		r.Text = "直前の予算案がありません。先に変更したい費目と予算額を指定してください。"
 		return r, true, nil
-	}
-	opts := fundingSelection{keepFood: m[1] != "", exclude: m[4] != ""}
-	if pending != nil {
-		opts.keepFood = opts.keepFood || pending.keepFood
-		opts.exclude = opts.exclude || pending.exclude
 	}
 	index := 0
 	if m[3] != "" {
@@ -72,6 +123,11 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 		}
 		r.Proposals = append(r.Proposals, Proposal{Input: input, Result: c})
 	}
+	if opts.waitingDate {
+		r.pendingFunding = &opts
+		r.Text = fmt.Sprintf("最短入金日を%s〜%sの範囲で、西暦を含む年月日で指定してください。", s.since(), s.End)
+		return r, true, nil
+	}
 	if index < 0 {
 		r.pendingFunding = &opts
 		r.Text = "どの変更案の入金期限を確認しますか？ 表示した案から選んでください。"
@@ -94,7 +150,8 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 			}
 		}
 	}
-	f := FundingResult{Version: s.Version, BudgetPreview: true, ExcludeEstimatedIncome: opts.exclude}
+	r.pendingFunding = &opts
+	f := FundingResult{AvailableFrom: opts.available, Version: s.Version, BudgetPreview: true, ExcludeEstimatedIncome: opts.exclude}
 	a, b := c.Current, c.Proposed
 	condition := fmt.Sprintf("見込み入金%d件を含む", c.Impact.EstimatedIncomes)
 	if f.ExcludeEstimatedIncome {
@@ -111,15 +168,18 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 		}
 		condition = fmt.Sprintf("両案から見込み入金%d件を除いた", f.ExcludedCount)
 	}
-	f.Current = summarizeFunding(a.Forecast, "")
-	f.Proposed = summarizeFunding(b.Forecast, "")
+	f.Current = summarizeFunding(a.Forecast, opts.available)
+	f.Proposed = summarizeFunding(b.Forecast, opts.available)
 	r.Funding = []FundingResult{f}
 	label := "変更案"
 	if len(item.Alternatives) > 1 {
 		label = fmt.Sprintf("%d案目", index+1)
 	}
 	r.Text = fmt.Sprintf("%s場合、%sまでに必要な追加手取りは、現行予算で%d円、%sで%d円です。", condition, s.End, f.Current.Total, label, f.Proposed.Total)
-	if first := f.Proposed.Deadlines; len(first) > 0 {
+	if opts.available != "" {
+		r.Text += "変更案の内訳です。" + availabilitySummary(f.Proposed, opts.available)
+		r.Sources = append(r.Sources, source("副業の最短入金日", opts.available, "前日までの不足を別途補い、当日の支払いに入金が間に合うと仮定。"))
+	} else if first := f.Proposed.Deadlines; len(first) > 0 {
 		r.Text += fmt.Sprintf("変更案ではまず%sまでに%d円の入金が必要です。", first[0].Date, first[0].Additional)
 	} else {
 		r.Text += "変更案では日末残高の不足による入金期限はありません。"

@@ -571,6 +571,11 @@ final class DiaryTests: XCTestCase {
       app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "副業の入金は登録していません"))
         .firstMatch.waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["予算に反映"].waitForExistence(timeout: 10))
+    let availability = app.buttons["この日で比較"]
+    waitForAction(availability)
+    availability.tap()
+    XCTAssertTrue(app.staticTexts["最短入金日　2032-03-15"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts.matching(identifier: "当日以降の追加手取り").firstMatch.exists)
   }
 
   @MainActor func testBudgetPolicy() throws {

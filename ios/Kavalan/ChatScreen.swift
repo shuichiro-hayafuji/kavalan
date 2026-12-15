@@ -192,6 +192,19 @@ struct ChatScreen: View {
         if current && cash?.Version == result.Version {
           TrialCheck(plan: result) { distinct[key] = $0 }.disabled(!enabled)
         }
+        if result.BudgetPreview == true && current {
+          FundingDatePicker(result: result) { day in
+            Task { await send("副業の最短入金日は" + day) }
+          }.disabled(!enabled || !question.isEmpty)
+        }
+        if !result.AvailableFrom.isEmpty && result.TrialNet == nil && result.HeldTrial == nil {
+          GroupBox("最短入金日　" + result.AvailableFrom) {
+            split(result.Current, "現行予算")
+            if result.BudgetPreview == true || result.ExcludeEstimatedIncome {
+              split(result.Proposed, result.BudgetPreview == true ? "変更案" : "見込み入金を除外")
+            }
+          }
+        }
         funding(result.Current, "現在の予算")
         if result.BudgetPreview == true || result.TrialNet != nil || result.cardSummary != nil
           || result.ExcludeEstimatedIncome
@@ -244,6 +257,13 @@ struct ChatScreen: View {
         }
       }
     }
+  }
+  private func split(_ plan: Cash.Plan, _ label: String) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(label).bold()
+      LabeledContent("前日までに別途必要", value: yen(plan.BeforeAvailable))
+      LabeledContent("当日以降の追加手取り", value: yen(plan.Total - plan.BeforeAvailable))
+    }.font(.footnote).padding(.vertical, 5)
   }
   @ViewBuilder private func funding(_ plan: Cash.Plan, _ label: String) -> some View {
     GroupBox(label + " ・ 必要な手取り " + yen(plan.Total)) {
@@ -629,5 +649,26 @@ private struct BudgetPairCard: View {
       Text(title + "　" + p.Start + "〜" + p.End).bold()
       ForEach(p.Policies, id: \.Start) { w in Text(verbatim: w.label) }
     }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
+  }
+}
+
+private struct FundingDatePicker: View {
+  let result: FundingPreview
+  let apply: (String) -> Void
+  @State private var chosen: Date?
+  var body: some View {
+    if let start = TransferDraft.date(result.Current.Periods.first?.Start ?? ""),
+      let end = TransferDraft.date(result.Current.Periods.last?.End ?? ""), start <= end
+    {
+      let fallback = TransferDraft.date(result.AvailableFrom) ?? start
+      let day = stamp(chosen ?? fallback)
+      VStack(alignment: .leading, spacing: 8) {
+        DatePicker(
+          "副業の最短入金日", selection: Binding(get: { chosen ?? fallback }, set: { chosen = $0 }),
+          in: start...end, displayedComponents: .date)
+        Button("この日で比較") { apply(day) }.buttonStyle(.bordered).disabled(day == result.AvailableFrom)
+        Text("当日の支払いに間に合うと仮定します。入金は登録しません。").font(.caption)
+      }
+    }
   }
 }

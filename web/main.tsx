@@ -799,6 +799,17 @@ function App() {
               <FundingCard
                 key={j}
                 data={r}
+                changeAvailability={
+                  i === messages.length - 1 &&
+                  r.BudgetPreview &&
+                  !busy &&
+                  !retry &&
+                  plan.ready &&
+                  !error &&
+                  !input
+                    ? (day) => send("副業の最短入金日は" + day)
+                    : undefined
+                }
                 allowCheck={
                   i === messages.length - 1 &&
                   version === r.Version &&
