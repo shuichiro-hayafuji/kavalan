@@ -78,6 +78,14 @@ enum FactInput {
     let Yen: Int?
     let Linked: Bool
     let Evidence: Evidence
+    var balanceStatus: String {
+      if Evidence.Included { return "反映済み・二重に計上しません" }
+      switch Confidence {
+      case "confirmed": return "確定・これからの入出金に含めます"
+      case "estimated": return "見込み・これからの入出金に含めます"
+      default: return "未確認・試算対象外"
+      }
+    }
   }
   struct Basis: Decodable {
     let Version, Start, End: String

@@ -31,6 +31,11 @@ struct FactScreen: View {
   @State private var warning = ""
   @State private var stale = false
   var day: String { String(FactInput.format(date).prefix(10)) }
+  private var missingStatus: Bool {
+    basis?.on(day).contains { item in
+      !["included", "pending"].contains(status[item.ID] ?? "")
+    } ?? false
+  }
   var body: some View {
     NavigationStack {
       VStack(spacing: 0) {
@@ -77,7 +82,9 @@ struct FactScreen: View {
               input
             }
           }
-        }.disabled(busy || pending != nil || stale).scrollDismissesKeyboard(.interactively)
+        }
+        .id(balanceMode && review != nil)
+        .disabled(busy || pending != nil || stale).scrollDismissesKeyboard(.interactively)
         VStack(spacing: 8) {
           if busy { ProgressView() }
           if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
@@ -93,7 +100,7 @@ struct FactScreen: View {
             } else if balanceMode || !drafts.isEmpty {
               Button("反映前の残高を確認") { Task { await preview() } }.buttonStyle(.borderedProminent)
                 .disabled(
-                  (balanceMode && hasNote) || matches.count != pairs.count
+                  (balanceMode && (hasNote || missingStatus)) || matches.count != pairs.count
                     || (!balanceMode && !drafts.contains { $0.value.Select }))
             } else if let batch {
               Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent).disabled(
@@ -226,6 +233,11 @@ struct FactScreen: View {
           warning = ""
         }
       Text("日本時間で残高1件と取得元を入力してください。「残高の候補を作る」は外部AIに送信しません。").font(.footnote)
+      if !hasNote {
+        Button("架空の残高例を入力") {
+          balanceNote = "3月27日 10:20時点の残高は12,345円、取得元：銀行アプリ"
+        }
+      }
       Button("残高の候補を作る") { Task { await suggestBalance(b) } }.disabled(!hasNote)
       if let suggestion {
         Text(
@@ -259,6 +271,9 @@ struct FactScreen: View {
         .accessibilityIdentifier("balanceAmount")
       TextField("根拠・取得元", text: $source)
       Text("基準日を進めると以前の日付には戻せません。残高がマイナスなら先頭に - を付けます。").font(.footnote)
+    }
+    if missingStatus {
+      Text("当日の確定明細が残高に含まれるか選んでください。").font(.footnote)
     }
     ForEach(b.on(day), id: \.ID) { item in
       Section(item.Category + "　" + (item.Yen.map(yen) ?? "未確認")) {
@@ -508,9 +523,11 @@ struct Impact: View {
         }
       }
       ForEach(review.Items ?? [], id: \.ID) { item in
-        LabeledContent(
-          item.Category + "　" + (item.Yen.map(yen) ?? "金額未確認"),
-          value: item.Evidence.Included ? "反映済み" : "これから")
+        VStack(alignment: .leading) {
+          Text(item.Category + "　" + (item.Yen.map(yen) ?? "金額未確認"))
+          Text(item.balanceStatus).font(.footnote)
+        }
+        .accessibilityElement(children: .contain)
       }
     } else {
       MatchedPayments(pairs: (review.MatchedIncome ?? []) + (review.MatchedDebits ?? []))

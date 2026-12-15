@@ -38,6 +38,16 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 	}
 	t.Cleanup(func() { listener.Close() })
 	book := uiBook(t, name)
+	if name == "testBalanceCandidate" {
+		t.Cleanup(func() {
+			snapshot := book.Snapshot()
+			flow, err := snapshot.Cashflow()
+			if err != nil || snapshot.AsOf != "2032-03-27T10:20:00+09:00" || snapshot.Opening != 12345 || !snapshot.Evidence["fixed"].Included ||
+				len(flow.Required.Days) == 0 || flow.Required.Days[0].Closing != 13045 {
+				t.Error("更新後の基準日時、金額、反映済み明細、当日残高を確認してください")
+			}
+		})
+	}
 	handler := uiHandler(t, book, name)
 	var requests atomic.Int64
 	srv := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second}

@@ -232,9 +232,11 @@ export function Basis({
                   <br />
                   {f.Evidence.Included
                     ? "反映済み・二重に計上しません"
-                    : f.Confidence === "unknown"
-                      ? "未確認・試算対象外"
-                      : "これからの入出金に含めます"}
+                    : f.Confidence === "confirmed"
+                      ? "確定・これからの入出金に含めます"
+                      : f.Confidence === "estimated"
+                        ? "見込み・これからの入出金に含めます"
+                        : "未確認・試算対象外"}
                 </p>
               ))}
               {!!review.PastPending?.length && (

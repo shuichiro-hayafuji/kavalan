@@ -10,6 +10,13 @@ import (
 func uiBook(t *testing.T, name string) *consult.Book {
 	t.Helper()
 	s := sample()
+	if name == "testBalanceCandidate" {
+		estimated, unknown := int64(700), int64(-400)
+		s.Facts = append(s.Facts,
+			consult.Fact{ID: "estimate", Date: "2032-03-27", Category: "見本手当", Confidence: "estimated", Yen: &estimated},
+			consult.Fact{ID: "unverified", Date: "2032-03-27", Category: "見本費用", Confidence: "unknown", Yen: &unknown},
+		)
+	}
 	book, err := consult.NewBook(s)
 	if err != nil {
 		t.Fatal(err)
@@ -53,5 +60,44 @@ func TestUIBook(t *testing.T) {
 				t.Fatal("初期状態の分離", err, standard.PlannedFunding.Total)
 			}
 		})
+	}
+}
+
+func TestUIBalanceReview(t *testing.T) {
+	balance := int64(12345)
+	for _, tc := range []struct {
+		choice  string
+		closing int64
+	}{{"pending", -755}, {"included", 13045}} {
+		book := uiBook(t, "testBalanceCandidate")
+		request := consult.Rebase{
+			Version: book.Snapshot().Version,
+			Balance: consult.Balance{AsOf: "2032-03-27T10:20:00+09:00", Source: "銀行アプリ", Yen: &balance},
+			Status:  map[string]string{"fixed": tc.choice},
+		}
+		review, err := book.ReviewBasis(request)
+		if err != nil || len(review.Items) != 3 {
+			t.Fatal("review", err)
+		}
+		if tc.choice == "pending" {
+			book.Discard(review.ID)
+			if book.Snapshot().Version != request.Version {
+				t.Fatal("破棄後の版")
+			}
+			review, err = book.ReviewBasis(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := book.Import(consult.ConfirmImport{ID: review.ID, Version: review.Version, OperationID: "ui-balance"}); err != nil {
+			t.Fatal(err)
+		}
+		flow, err := book.Snapshot().Cashflow()
+		if err != nil || len(flow.Required.Days) == 0 {
+			t.Fatal("日別残高を取得できません", err)
+		}
+		if flow.Required.Days[0].Closing != tc.closing {
+			t.Fatal(tc.choice, flow.Required.Days[0].Closing)
+		}
 	}
 }

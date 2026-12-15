@@ -20,6 +20,9 @@ func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	case "testConnectedBudget":
 		expected = "食費は1日いくら使える？"
 		answer = `{"Answer":"食費の確認を受け付けました。"}`
+	case "testConnectedBalance":
+		expected = `["3月27日 10:20時点の残高は12,345円、取得元：銀行アプリ"]`
+		answer = `{"Date":"3月27日","Time":"10:20","Amount":"12,345円","Source":"銀行アプリ"}`
 	case "testConnectedInput":
 		expected = `["4月3日に交通費を2400円支払い"]`
 		answer = `[{"Action":"add","Category":"交通費","Date":"4月3日","Amount":"2400円","Direction":"out"}]`
@@ -56,6 +59,7 @@ func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 func TestUIConnection(t *testing.T) {
 	for _, tc := range []struct{ name, path, body, want string }{
 		{"testConnectedBudget", "consult/chat", `{"Question":"食費は1日いくら使える？"}`, "食費の確認を受け付けました。"},
+		{"testConnectedBalance", "facts/balance-extract", `{"Version":"demo","Text":"3月27日 10:20時点の残高は12,345円、取得元：銀行アプリ"}`, `"AsOf":"2032-03-27T10:20:00+09:00"`},
 		{"testConnectedInput", "facts/extract", `{"Text":"4月3日に交通費を2400円支払い"}`, `"Yen":-2400`},
 		{"testConnectedRecurrence", "facts/recurring-extract", `{"Version":"demo","Text":"教材費は毎月20日に2,400円を支払い、4月と8月は6,000円"}`, `"4":-6000`},
 	} {

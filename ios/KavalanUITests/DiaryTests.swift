@@ -1258,4 +1258,47 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-04-20 → 2032-04-20　-6,000円"].exists)
     app.buttons["破棄"].tap()
   }
+
+  @MainActor private func previewBalance(_ app: XCUIApplication, connected: Bool) {
+    if connected {
+      pair(app, input: true)
+    } else {
+      app.launch()
+      reach(app.buttons["入出金を入力"], in: app)
+    }
+    reach(app.buttons["基準残高"], in: app, back: true)
+    reach(app.buttons["架空の残高例を入力"], in: app)
+    let action = connected ? "説明文をAIに送信して残高の候補を作る" : "残高の候補を作る"
+    reach(app.buttons[action], in: app)
+    let copy = app.buttons["候補を入力欄に移す"]
+    reach(copy, in: app, back: true)
+    let preview = app.buttons["反映前の残高を確認"]
+    XCTAssertFalse(preview.isEnabled)
+    reach(app.buttons[connected ? "これから" : "反映済み"].firstMatch, in: app)
+    XCTAssertEqual(app.textFields["balanceAmount"].value as? String, "12345")
+    waitForAction(preview)
+    preview.tap()
+    waitForAction(app.buttons["家計に反映"])
+    XCTAssertTrue(
+      app.staticTexts["変更後　2032-03-27T10:20:00+09:00　12,345円 ・ 銀行アプリ"].waitForExistence(timeout: 10)
+    )
+  }
+
+  @MainActor func testBalanceCandidate() throws {
+    let app = XCUIApplication()
+    previewBalance(app, connected: false)
+    XCTAssertTrue(app.staticTexts["反映済み・二重に計上しません"].exists)
+    XCTAssertTrue(app.staticTexts["見込み・これからの入出金に含めます"].exists)
+    XCTAssertTrue(app.staticTexts["未確認・試算対象外"].exists)
+    reach(app.buttons["家計に反映"], in: app)
+    XCTAssertTrue(app.staticTexts["基準残高を更新しました。"].waitForExistence(timeout: 10))
+  }
+
+  @MainActor func testConnectedBalance() throws {
+    let app = XCUIApplication()
+    previewBalance(app, connected: true)
+    XCTAssertTrue(app.staticTexts["確定・これからの入出金に含めます"].exists)
+    reach(app.buttons["破棄"], in: app)
+    XCTAssertTrue(app.buttons["入出金を入力"].waitForExistence(timeout: 10))
+  }
 }

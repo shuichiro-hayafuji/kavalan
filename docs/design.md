@@ -113,11 +113,18 @@ go test -tags=uichecks -timeout=100m -count=1 -v -run '^TestIsolatedUI$' ./cmd/d
 
 ### D4　接続後の予算相談と入力支援
 
-上記の画面テストのうち `testConnectedBudget`、`testConnectedInput`、`testConnectedRecurrence` は専用の模擬接続を使う。テスト用サーバーがメモリ上で認可済みの状態を用意し、モデルへの通信をプロセス内で受け取る。本人のアカウント、保存先、外部サービスは使用しない。この3件はテスト用サーバーを起動する以下の手順で実行する。
+上記の画面テストのうち `testConnectedBudget`、`testConnectedInput`、`testConnectedRecurrence`、`testConnectedBalance` は専用の模擬接続を使う。テスト用サーバーがメモリ上で認可済みの状態を用意し、モデルへの通信をプロセス内で受け取る。本人のアカウント、保存先、外部サービスは使用しない。この4件はテスト用サーバーを起動する以下の手順で実行する。
 
 ```sh
-go test -race -tags=uichecks -count=1 -run '^TestUI(Connection|Book)$' ./cmd/demo
+go test -race -tags=uichecks -count=1 -run '^TestUI(Connection|Book|BalanceReview)$' ./cmd/demo
 go test -tags=uichecks -timeout=20m -count=1 -v -run '^TestIsolatedUI$/^testConnected' ./cmd/demo
 ```
 
-1行目は画面の操作を伴わず、テスト用の接続と応答を確認する。2行目はシミュレータでコードの入力から予算の質問、単発支出の候補、特定月の金額が異なる継続予定の確認までを別々に試す。各ケースで送信内容と回数、家計の版が変わらないことを確認する。模擬応答はそれぞれ1回で完結する。実際のモデルが追加照会を行う回数にはこの条件を適用しない。ブラウザでの認可、コード発行と外部サービスへの実送信は別途確認する。
+1行目は画面の操作を伴わず、テスト用の接続と応答を確認する。2行目はシミュレータでコードの入力から予算の質問、単発支出の候補、特定月の金額が異なる継続予定の確認、基準残高の候補の破棄までを別々に試す。各ケースで送信内容と回数、家計の版が変わらないことを確認する。模擬応答はそれぞれ1回で完結する。実際のモデルが追加照会を行う回数にはこの条件を適用しない。ブラウザでの認可、コード発行と外部サービスへの実送信は別途確認する。
+
+
+### E2-01・09　基準残高の更新
+
+基準日当日の確定明細は、残高に反映済みか、これから入出金があるかを選んでから試算する。確認画面では、反映済みの明細と未確認の明細を計算から除き、これからの入出金は確定と見込みを区別して表示する。
+
+`testBalanceCandidate` は端末の入力例から候補を作り、保存後の基準日時と当日残高をサーバーで照合する。`testConnectedBalance` は模擬接続で説明文を送り、同じ明細をこれからの支払いとして確認し、変更を破棄する。両方の試算額は `TestUIBalanceReview` でも検証する。
