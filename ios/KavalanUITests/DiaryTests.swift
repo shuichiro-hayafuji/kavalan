@@ -738,6 +738,20 @@ final class DiaryTests: XCTestCase {
     }
     XCTAssertTrue(app.staticTexts["交際費の減額　8,300円"].waitForExistence(timeout: 12))
     XCTAssertTrue(app.staticTexts["必要な手取りは5,200円減ります"].exists)
+    let field = app.descendants(matching: .any)["question"]
+    for (question, expected) in [
+      ("では期間総額31001円なら？", "交際費の未使用分から2101円減らす案です。"),
+      ("32000円", "期間総額32000円で試算しました。"),
+      ("日額1000円", "交際費の減額　2,100円")
+    ] {
+      waitForAction(field)
+      field.tap()
+      field.typeText(question)
+      app.buttons["送信"].tap()
+      let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", expected)).firstMatch
+      XCTAssertTrue(answer.waitForExistence(timeout: 12), expected)
+    }
+    XCTAssertEqual(app.buttons.matching(identifier: "予算に反映").count, 1)
   }
 
   @MainActor func testOrdinaryDraftRoom() throws {

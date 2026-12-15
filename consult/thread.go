@@ -32,6 +32,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	unit           *budgetUnit
 	retired        bool
 	recent         *recentReply
 	increaseDays   *increaseDates
@@ -69,6 +70,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
+	unit := t.unit
 	increaseDays := t.increaseDays
 	holdWait := t.holdWait
 	holdDate := t.holdDate
@@ -89,6 +91,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	var err error
 	preview := func(mode string) (Reply, error) { return s.previewSelectedRoom(lastRoom, mode, clarify, pending) }
 	var nextOffset *offsetReview
+	var nextUnit *budgetUnit
 	switch raw := strings.TrimRight(strings.TrimSpace(question), "？?。"); raw {
 	case adjustOffset, restoreOffset:
 		reply, nextOffset, err = s.reviewOffset(offset, raw == adjustOffset)
@@ -132,6 +135,8 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 			if len(reply.Proposals) == 1 {
 				follow = pair
 			}
+		} else if revised, u, e := s.reviseUnit(unit, raw); u != nil || e != nil {
+			reply, nextUnit, err = revised, u, e
 		} else if revised, ok, e := s.namedRevision(question, previous, clarify, pending); ok {
 			reply, err = revised, e
 		} else if created, ok, e := s.reviseNew(question, previous, pending); ok {
@@ -227,6 +232,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	for _, p := range reply.Proposals {
 		t.coverages = append(t.coverages, p.Result.Impact.Proposed)
 	}
+	if nextUnit == nil && follow.category == "" {
+		nextUnit = s.unitOf(reply)
+	}
+	t.unit = nextUnit
 	t.increaseDays = reply.increaseDays
 	t.holdWait = reply.holdWait
 	t.holdDate = reply.holdDate
