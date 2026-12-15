@@ -361,7 +361,7 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 		r.Text += "食費は維持しています。"
 	}
 	if len(a.Undated)+len(b.Undated) > 0 {
-		r.Text += "未配分の予算は除いています。"
+		r.Text += "支払日未定の予算は、未配分の分だけを除き、確保済みの残額は含めています。"
 	}
 	for _, x := range c.Impact.Payments {
 		if x.Outside {
