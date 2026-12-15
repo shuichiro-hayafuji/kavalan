@@ -57,6 +57,11 @@ func TestReceiptBothOrders(t *testing.T) {
 				}
 				z.Decisions = []Decision{{csvID, "purchase/lunch", "same"}}
 			}
+			z.Version = b.Snapshot().Version
+			preview, err := b.ReviewFacts(z)
+			if err != nil || len(preview.MatchedDebits) != 1 || preview.MatchedDebits[0].CSV.ID != csvID || preview.MatchedDebits[0].Scheduled.ID != "purchase/lunch" {
+				t.Fatal("照合先を保存前に確認できません", err, preview.MatchedDebits)
+			}
 			mealCommit(t, b, z)
 			mealCommit(t, b, Intake{Food: &FoodChange{Meals: []Meal{{"m2", "bread", "2032-02-14", "朝", 500, false}}}})
 			s := b.Snapshot()

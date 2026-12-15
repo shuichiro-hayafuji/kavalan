@@ -218,6 +218,12 @@ func (s *Snapshot) resolvePairs(choices []Decision, touched map[string]bool, vis
 	if len(input) > 0 {
 		return nil, ErrCandidate
 	}
+	// 自動照合が候補より後に確定する場合も、同じ明細や予定を二度選ばせない。
+	for i, p := range unresolved {
+		if used[p.CSV.ID] || links[p.Scheduled.ID] != "" {
+			unresolved[i].CanLink = false
+		}
+	}
 	s.decisions = decisions
 	s.linked = links
 	return unresolved, nil

@@ -456,3 +456,32 @@ func TestManualDebitIncludedInBalance(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiptReferenceReservesBothSides(t *testing.T) {
+	line := func(id string) Fact {
+		return Fact{ID: id, Date: "2032-02-15", Yen: yen(-12), Confidence: "confirmed", Category: "food"}
+	}
+	a, b, x, y := line("csv/a"), line("csv/b"), line("purchase/x"), line("purchase/y")
+	for _, rows := range [][]Fact{{a, b, x, y}, {y, x, b, a}} {
+		s := Snapshot{Facts: rows, Food: Pantry{Refs: map[string]string{x.ID: a.ID}}}
+		pairs, err := s.reconcile(nil)
+		if err != nil || len(pairs) != 3 || s.linked[x.ID] != a.ID {
+			t.Fatal(pairs, err)
+		}
+		var choices []Decision
+		for _, p := range pairs {
+			free := p.CSV.ID == b.ID && p.Scheduled.ID == y.ID
+			if p.CanLink != free {
+				t.Fatal(p)
+			}
+			choice := "distinct"
+			if free {
+				choice = "same"
+			}
+			choices = append(choices, Decision{p.CSV.ID, p.Scheduled.ID, choice})
+		}
+		if left, err := s.reconcile(choices); err != nil || len(left) != 0 || s.linked[x.ID] != a.ID || s.linked[y.ID] != b.ID {
+			t.Fatal(left, s.linked, err)
+		}
+	}
+}

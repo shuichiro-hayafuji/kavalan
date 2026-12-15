@@ -202,19 +202,43 @@ struct MealRequest: Encodable {
 }
 struct MealReview: Decodable {
   struct Line: Decodable {
-    let ID, Category, Date: String
+    let ID, Category, Date, Confidence: String
     let Yen: Int?
     var summary: String {
       let day = Date.isEmpty ? "日付未確認" : Date
-      return day + " " + Category + " " + (Yen.map { String($0) + "円" } ?? "金額未確認")
+      let state = Confidence == "confirmed" ? "確定" : Confidence == "estimated" ? "見込み" : "未確認"
+      return day + " " + Category + " " + (Yen.map { String($0) + "円" } ?? "金額未確認") + "（" + state
+        + "）"
     }
   }
   struct Pair: Decodable {
     let CSV, Scheduled: Line
+    let CSVSource: String
     let CanLink: Bool
   }
   let Version, ID: String
   let Pairs, MatchedDebits: [Pair]?
+
+  func conflict(_ index: Int, choices: [Int: String]) -> Int? {
+    guard let pairs = Pairs, pairs.indices.contains(index) else { return nil }
+    let pair = pairs[index]
+    return pairs.indices.first { i in
+      i != index && choices[i] == "same"
+        && (pairs[i].CSV.ID == pair.CSV.ID || pairs[i].Scheduled.ID == pair.Scheduled.ID)
+    }
+  }
+
+  func answers(_ choices: [Int: String]) throws -> [MealRequest.Answer] {
+    try (Pairs ?? []).enumerated().map { i, pair in
+      guard let choice = choices[i], choice == "same" || choice == "distinct" else {
+        throw API.Issue("照合候補" + String(i + 1) + "の計上方法を選んでください。")
+      }
+      if choice == "same" && (!pair.CanLink || conflict(i, choices: choices) != nil) {
+        throw API.Issue("照合候補" + String(i + 1) + "は同じ支払いにできません。")
+      }
+      return MealRequest.Answer(CSV: pair.CSV.ID, Scheduled: pair.Scheduled.ID, Choice: choice)
+    }
+  }
 }
 struct Confirmation: Encodable { let ID, Version, OperationID: String }
 struct Ack: Decodable {}

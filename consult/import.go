@@ -232,6 +232,10 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 			return Review{}, Snapshot{}, 0, e
 		}
 		count += n
+		p := in.Purchase.Purchase
+		if !in.Purchase.Remove && p.PaymentID == "purchase/"+p.ID {
+			touched[p.PaymentID] = true
+		}
 	}
 	if in.Food != nil && in.Food.Reference != nil {
 		ref := in.Food.Reference
@@ -249,7 +253,6 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 			}
 		}
 		out.Food.Refs[in.Purchase.Purchase.PaymentID] = key
-		touched[in.Purchase.Purchase.PaymentID] = true
 	}
 	rev.Pairs, err = out.reconcileRows(in.Decisions, touched)
 	if err != nil {

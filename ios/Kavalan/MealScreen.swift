@@ -497,20 +497,23 @@ struct MealScreen: View {
         Text("食品と購入の関連付けだけを変更します。支出、明細の照合結果、食事の記録、写真はそのまま残ります。")
       }
     } else if let pairs = review.Pairs, !pairs.isEmpty {
-      Section("同じ支払いですか？") {
-        ForEach(pairs.indices, id: \.self) { i in
-          let pair = pairs[i]
-          Text("CSV　" + pair.CSV.summary)
+      ForEach(pairs.indices, id: \.self) { i in
+        let pair = pairs[i]
+        let conflict = review.conflict(i, choices: decisions)
+        Section("照合候補" + String(i + 1) + " / " + String(pairs.count)) {
+          Text(pair.CSVSource + "　" + pair.CSV.summary)
           Text("予定　" + pair.Scheduled.summary)
-          if !pair.CanLink {
-            Text("この組は照合できません。日付・金額や取引IDを見直すか、別の支払いと確認してください。").font(.caption)
+          if let conflict {
+            Text("候補" + String(conflict + 1) + "で選択済みです。変更するときは先にその選択を解除してください。").font(.caption)
+          } else if !pair.CanLink {
+            Text("日付・金額・確度や他の照合先を確認してください。この組は同じ支払いにできません。").font(.caption)
           }
           Picker("照合", selection: Binding(get: { decisions[i] ?? "" }, set: { decisions[i] = $0 }))
           {
             Text("未確認").tag("")
-            if pair.CanLink { Text("同じ支払い").tag("same") }
+            if pair.CanLink && conflict == nil { Text("同じ支払い").tag("same") }
             Text("別の支払い").tag("distinct")
-          }
+          }.pickerStyle(.segmented).accessibilityIdentifier("receiptPair" + String(i))
         }
       }
     } else {
@@ -538,6 +541,11 @@ struct MealScreen: View {
           }
           if let p = request.Purchase {
             Text("支出合計　" + String(p.Purchase.Amount) + "円")
+            if let matched = review.MatchedDebits?.first(where: {
+              $0.Scheduled.ID == p.Purchase.PaymentID
+            }) {
+              Text("照合先　" + matched.CSVSource + "　" + matched.CSV.summary)
+            }
             if let ref = request.Food.Reference {
               Text((ref.Kind == "bank" ? "銀行" : "カード引落") + " ・ " + ref.Source + " ・ " + ref.ID)
               if review.MatchedDebits?.contains(where: { $0.Scheduled.ID == p.Purchase.PaymentID })
@@ -682,22 +690,14 @@ struct MealScreen: View {
       } else {
         payload = try action ?? request ?? draft.build(week, basket)
       }
-      if let pairs = review?.Pairs {
-        guard pairs.indices.allSatisfy({ !(decisions[$0] ?? "").isEmpty }) else {
-          throw API.Issue("すべての照合結果を選んでください。")
-        }
-        payload.Decisions = pairs.enumerated().map {
-          MealRequest.Answer(
-            CSV: $0.element.CSV.ID, Scheduled: $0.element.Scheduled.ID,
-            Choice: decisions[$0.offset]!)
-        }
-      }
+      if let review { payload.Decisions = try review.answers(decisions) }
       let result: MealReview = try await API.request(
         "facts/review", body: JSONEncoder().encode(payload))
       guard !result.ID.isEmpty || !(result.Pairs ?? []).isEmpty else {
         throw API.Issue("変更がありません。")
       }
       request = payload
+      decisions = [:]
       review = result
     } catch let e as API.Issue {
       pending = nil

@@ -151,7 +151,15 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.staticTexts["間食 ・ demo"].exists)
   }
 
-  @MainActor func testReceiptReference() throws {
+  @MainActor private func fillReceipt(_ app: XCUIApplication, _ label: String, _ value: String) {
+    let field = app.textFields[label]
+    if !field.isHittable { app.swipeUp() }
+    field.tap()
+    field.typeText(value)
+    app.buttons["入力完了"].tap()
+  }
+
+  @MainActor private func openReceipt() -> XCUIApplication {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launch()
@@ -160,20 +168,40 @@ final class DiaryTests: XCTestCase {
     if !open.isHittable { app.swipeUp() }
     open.tap()
     waitForAction(app.buttons["反映結果を確認"])
-    func fill(_ label: String, _ value: String) {
-      let field = app.textFields[label]
-      if !field.isHittable { app.swipeUp() }
-      field.tap()
-      field.typeText(value)
-      app.buttons["入力完了"].tap()
-    }
-    fill("foodName", "fruit")
-    fill("支払合計（円・空欄なら食事のみ）", "427")
+    fillReceipt(app, "foodName", "fruit")
+    fillReceipt(app, "支払合計（円・空欄なら食事のみ）", "427")
+    return app
+  }
+
+  @MainActor func testReceiptPairs() throws {
+    let app = openReceipt()
+    let review = app.buttons["反映結果を確認"]
+    review.tap()
+    let a = app.segmentedControls["receiptPair0"]
+    let b = app.segmentedControls["receiptPair1"]
+    waitForAction(a.buttons["同じ支払い"])
+    a.buttons["同じ支払い"].tap()
+    XCTAssertFalse(b.buttons["同じ支払い"].exists)
+    XCTAssertTrue(b.buttons["別の支払い"].exists)
+    a.buttons["未確認"].tap()
+    waitForAction(b.buttons["同じ支払い"])
+    b.buttons["同じ支払い"].tap()
+    XCTAssertFalse(a.buttons["同じ支払い"].exists)
+    a.buttons["別の支払い"].tap()
+    review.tap()
+    let target = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "照合先　bank/other")).firstMatch
+    XCTAssertTrue(target.waitForExistence(timeout: 8))
+    app.buttons["記録を保存"].tap()
+    XCTAssertTrue(app.staticTexts["昼 ・ fruit"].waitForExistence(timeout: 8))
+  }
+
+  @MainActor func testReceiptReference() throws {
+    let app = openReceipt()
     let toggle = app.switches["共通CSVの明細を指定"]
     if !toggle.isHittable { app.swipeUp() }
     toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-    fill("取得元", "demo")
-    fill("取引ID", "fruit")
+    fillReceipt(app, "取得元", "demo")
+    fillReceipt(app, "取引ID", "fruit")
     app.buttons["反映結果を確認"].tap()
     XCTAssertTrue(app.staticTexts["明細と照合しました。出金は1回だけ計上します。"].waitForExistence(timeout: 8))
     app.buttons["記録を保存"].tap()

@@ -43,6 +43,24 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 	}
 	t.Cleanup(func() { listener.Close() })
 	book := uiBook(t, name)
+	if name == "testReceiptReference" || name == "testReceiptPairs" {
+		t.Cleanup(func() {
+			state := book.Snapshot()
+			ledger, err := state.Ledger()
+			if err != nil || len(state.Food.Meals) != 1 || len(state.Purchases) != 1 || len(ledger.Linked) != 1 {
+				t.Error("食事、購入、明細の照合が各1件になっていません")
+				return
+			}
+			want := "bank/demo"
+			if name == "testReceiptPairs" {
+				want = "bank/other"
+			}
+			id := ledger.Linked[state.Purchases[0].PaymentID]
+			if state.Evidence[id].Source != want {
+				t.Error("保存した照合先が選択した明細と異なります")
+			}
+		})
+	}
 	if name == "testPeriodChoices" {
 		t.Cleanup(func() {
 			state := book.Snapshot()

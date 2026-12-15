@@ -27,7 +27,32 @@ struct ReceiptCheck {
     NSGraphicsContext.restoreGraphicsState()
     return image.representation(using: .png, properties: [:])!
   }
+  static func checkReceiptChoices() throws {
+    func line(_ id: String) -> MealReview.Line {
+      .init(ID: id, Category: "食費", Date: "2032-02-15", Confidence: "confirmed", Yen: -12)
+    }
+    func pair(_ a: String, _ b: String, _ enabled: Bool = true) -> MealReview.Pair {
+      .init(CSV: line(a), Scheduled: line(b), CSVSource: "bank/demo", CanLink: enabled)
+    }
+    let review = MealReview(Version: "v", ID: "", Pairs: [
+      pair("a", "x"), pair("a", "y"), pair("b", "x"), pair("b", "y"), pair("c", "z", false),
+    ], MatchedDebits: nil)
+    let valid = [0: "same", 1: "distinct", 2: "distinct", 3: "same", 4: "distinct"]
+    let answers = try review.answers(valid)
+    precondition(answers.count == 5 && answers[3].CSV == "b")
+    for i in [1, 2, 4] {
+      var invalid = valid
+      invalid[i] = "same"
+      precondition((try? review.answers(invalid)) == nil)
+    }
+    precondition((try? review.answers([:])) == nil)
+    precondition(review.conflict(0, choices: [1: "same"]) == 1)
+    precondition(review.conflict(2, choices: [0: "same"]) == 0)
+    precondition(review.conflict(3, choices: valid) == nil)
+  }
+
   static func main() async throws {
+    try checkReceiptChoices()
     let missing = ReceiptReading.parse(["合計 ¥12,34", "おにぎり ¥159", "内税 ¥11", "お釣り ¥500"])
     precondition(missing.total == nil && missing.items.isEmpty)
     let r = ReceiptReading.parse([
