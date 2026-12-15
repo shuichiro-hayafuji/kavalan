@@ -26,6 +26,10 @@ func TestCardRisk(t *testing.T) {
 	if err != nil || v.CardRisk == nil {
 		t.Fatal(err)
 	}
+	a := v.AwaitingExpenses
+	if a == nil || a.Count != 2 || a.Amount != 115 || a.Items[0].Card != "A" || a.Items[0].Amount != 15 || a.Planned.Total != 110 || a.Planned.First != "2032-02-15" || a.Required.Total != 100 {
+		t.Fatal(a)
+	}
 	risk := v.CardRisk
 	if risk.Count != 1 || risk.Amount != 15 || risk.Charges[0].Category != "split" || risk.Charges[0].Payment != "2032-02-15" {
 		t.Fatal(risk)
@@ -35,6 +39,11 @@ func TestCardRisk(t *testing.T) {
 	}
 	if risk.Planned.CurrentFirst != "" || risk.Planned.First != "2032-02-17" || risk.Planned.Total != 10 || risk.Planned.FirstExtra == nil || risk.Planned.FirstExtra.Without != 5 || v.PlannedFunding.Total != 0 || v.WithoutIncome.Planned.Total != 20 || !reflect.DeepEqual(before, s) {
 		t.Fatal(risk.Planned, v.WithoutIncome)
+	}
+	only := clone(s)
+	only.Facts = only.Facts[:len(only.Facts)-1]
+	if view, e := only.Cashflow(); e != nil || view.AwaitingExpenses != nil || !reflect.DeepEqual(view.CardRisk, risk) {
+		t.Fatal(e, view.CardRisk)
 	}
 	s.ForecastStart, s.AsOf, s.BalanceSource = "2032-02-16", "2032-02-16T00:00:00+09:00", "test"
 	if out, err := s.Cashflow(); err != nil || out.CardRisk != nil {

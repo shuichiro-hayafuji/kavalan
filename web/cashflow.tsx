@@ -2,6 +2,7 @@ import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import {
   FundingComparison,
   type Comparison,
+  type ExpenseComparison,
   type Risk,
 } from "./income-comparison";
 import { FundingEditor, type Budget, type Income } from "./funding";
@@ -76,6 +77,8 @@ type Impact = {
   PlannedPrior: number;
 };
 type Overview = {
+  AwaitingExpenses?: ExpenseComparison;
+  AwaitingUnavailable?: boolean;
   WithoutIncome?: Comparison;
   CardRisk?: Risk;
   Impact: Record<string, Impact>;
@@ -584,6 +587,17 @@ export function Cashflow({
               />
             ) : (
               card && <p>現在の見通しに別払いの試算対象はありません。</p>
+            )}
+            {data.AwaitingExpenses && (
+              <FundingComparison
+                data={data.AwaitingExpenses}
+                expenses={data.AwaitingExpenses}
+                planned={planned}
+                expanded={false}
+              />
+            )}
+            {data.AwaitingUnavailable && (
+              <p role="alert">確認待ちの支出を含めた場合の試算ができません。登録額を確認してください。</p>
             )}
             {data.WithoutIncome ? (
               <FundingComparison

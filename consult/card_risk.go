@@ -21,11 +21,10 @@ type CardRisk struct {
 }
 
 // 複数の請求に載る利用も利用キーごとに一度だけ試算する。
-func (s Snapshot) cardRisk(base []forecast.Event, o Overview, plan Schedule) (*CardRisk, error) {
+func (s Snapshot) cardRisk(events []forecast.Event, o Overview, plan Schedule) (*CardRisk, error) {
 	if len(plan.Lines) == 0 {
 		return nil, nil
 	}
-	events := append([]forecast.Event(nil), base...)
 	risk, err := s.applyPendingCards(events, plan, nil, nil)
 	if err != nil || risk == nil {
 		return nil, err

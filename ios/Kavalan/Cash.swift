@@ -159,6 +159,18 @@ struct Cash: Decodable {
       return nil
     }
   }
+  struct ExpenseComparison: Decodable {
+    struct Expense: Decodable {
+      let Date, Category: String
+      let Card: String?
+      let Amount: Int
+    }
+    let Items: [Expense]
+    let Amount: Int
+    let Required, Planned: IncomeImpact
+  }
+  let AwaitingExpenses: ExpenseComparison?
+  let AwaitingUnavailable: Bool?
   let CardRisk: CardRiskInfo?
   let WithoutIncome: IncomeComparison?
   let RequiredAlerts, PlannedAlerts: Alerts

@@ -63,10 +63,12 @@ func cashAlerts(days []forecast.Day) CashAlerts {
 }
 
 type Overview struct {
-	Pending                         *PendingSummary   `json:",omitempty"`
-	BudgetGaps                      []BudgetGap       `json:",omitempty"`
-	CardRisk                        *CardRisk         `json:",omitempty"`
-	WithoutIncome                   *IncomeComparison `json:",omitempty"`
+	AwaitingExpenses                *ExpenseComparison `json:",omitempty"`
+	AwaitingUnavailable             bool               `json:",omitempty"`
+	Pending                         *PendingSummary    `json:",omitempty"`
+	BudgetGaps                      []BudgetGap        `json:",omitempty"`
+	CardRisk                        *CardRisk          `json:",omitempty"`
+	WithoutIncome                   *IncomeComparison  `json:",omitempty"`
 	RequiredAlerts, PlannedAlerts   CashAlerts
 	Impact                          map[string]DailyImpact
 	EstimatedIncome                 []Fact
@@ -153,10 +155,15 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	o.PlannedFunding = summarizeFunding(o.Planned, "")
 	s.addBalanceDates(&o)
 	o.buildImpact(s.Opening)
-	o.CardRisk, err = s.cardRisk(base, o, schedule)
+	// 支出の試算だけで使う複製にカード分、単発分の順で追加する。
+	expenseEvents := append([]forecast.Event(nil), base...)
+	o.CardRisk, err = s.cardRisk(expenseEvents, o, schedule)
 	if err != nil {
 		return Overview{}, err
 	}
+	// 仮の支出が計算可能な範囲を超えても通常の資金繰りは返す。
+	o.AwaitingExpenses, err = s.awaitingExpenses(expenseEvents, o)
+	o.AwaitingUnavailable = err != nil
 	if len(o.EstimatedIncome) > 0 {
 		o.WithoutIncome, err = s.withoutIncome(base, o)
 		if err != nil {

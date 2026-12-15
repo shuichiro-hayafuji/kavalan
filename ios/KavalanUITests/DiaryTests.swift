@@ -691,6 +691,18 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["追加収入の予定を補う"].exists)
   }
 
+  @MainActor func testExpenseComparison() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["cashNotice"], in: app)
+    reach(app.buttons["expenseComparison"], in: app)
+    let total = app.descendants(matching: .any)["expenseTotal"].firstMatch
+    XCTAssertTrue(total.waitForExistence(timeout: 8))
+    XCTAssertTrue(total.label.contains("10,700円") || String(describing: total.value).contains("10,700円"))
+    XCTAssertTrue(app.staticTexts["2032-09-14 までにさらに5,500円必要"].exists)
+  }
+
   @MainActor func testAwaitingPeriod() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
