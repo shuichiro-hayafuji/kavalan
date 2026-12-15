@@ -31,6 +31,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	offset         *offsetReview
 	coverages      []Coverage
 	periods        *periodChoice
 	newWait        *newClarification
@@ -58,6 +59,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
+	offset := t.offset
 	recurring := t.recurring
 	spending := t.spending
 	lastRoom := t.lastRoom
@@ -71,7 +73,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	var follow pairContext
 	var err error
 	preview := func(mode string) (Reply, error) { return s.previewSelectedRoom(lastRoom, mode, clarify, pending) }
-	switch strings.TrimRight(strings.TrimSpace(question), "？?。") {
+	var nextOffset *offsetReview
+	switch raw := strings.TrimRight(strings.TrimSpace(question), "？?。"); raw {
+	case adjustOffset, restoreOffset:
+		reply, nextOffset, err = s.reviewOffset(offset, raw == adjustOffset)
 	case "この上限で試算して", "その上限で試算して", "この上限で予算を比較":
 		reply, err = preview("")
 	case "見込み入金を含む上限で試算して":
@@ -116,6 +121,13 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	reply.spendingChoices(s)
 	reply.recurringChoices(s)
 	reply.draftChoices(s)
+	if nextOffset != nil {
+		label := adjustOffset
+		if nextOffset.adjusted {
+			label = restoreOffset
+		}
+		reply.DraftChoices = append([]string{label}, reply.DraftChoices...)
+	}
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
 	// 端末内の候補から選んだサービス名は、次のモデル呼び出しの履歴に含めない。
 	if reply.LocalPreview && len(reply.recurring.spans) > 0 {
@@ -156,6 +168,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	for _, p := range reply.Proposals {
 		t.coverages = append(t.coverages, p.Result.Impact.Proposed)
 	}
+	t.offset = nextOffset
 	t.lastRoom = ""
 	t.recurring = reply.recurring
 	t.spending = reply.spending

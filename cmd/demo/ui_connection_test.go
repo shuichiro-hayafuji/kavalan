@@ -17,11 +17,17 @@ import (
 func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	var expected, answer string
 	switch name {
-	case "testRecheck", "testRecheckDaily":
+	case "testRecheck", "testRecheckDaily", "testRecheckOffset":
 		h := localHandler(book, nil)
 		var changed atomic.Bool
 		t.Cleanup(func() {
 			s := book.Snapshot()
+			if name == "testRecheckOffset" {
+				if s.Budgets[0].Limit != 37200 || s.Budgets[2].Limit != 21400 || *s.Facts[0].Yen != -5800 {
+					t.Error("食費の日額、交際費の再調整額または訂正した支出が一致しません")
+				}
+				return
+			}
 			saved := s.Budgets[5].Limit == 14800
 			if name == "testRecheckDaily" {
 				saved = s.Budgets[0].Limit == 37200
@@ -36,6 +42,10 @@ func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 				row := state.Facts[1]
 				n := int64(78600)
 				row.Date = "2032-04-18"
+				if name == "testRecheckOffset" {
+					row = state.Facts[0]
+					n = -5800
+				}
 				row.Yen = &n
 				rev, e := book.ReviewFacts(consult.Intake{Version: state.Version, Rows: []consult.Candidate{{Fact: row, Select: true, Evidence: consult.Evidence{Source: "見本の訂正"}}}})
 				if e != nil {
