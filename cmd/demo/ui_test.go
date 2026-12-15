@@ -57,6 +57,31 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 			}
 		})
 	}
+	if name == "testMonthlyBundleLifecycle" {
+		t.Cleanup(func() {
+			s := book.Snapshot()
+			if len(s.Schedule.Monthly) != 1 || len(s.Schedule.Rules) != 2 || len(s.Facts) != len(sample().Facts)+7 {
+				t.Error("合算請求の判断、継続予定、決済の件数が不正です")
+			}
+			want := map[string]int64{"Music/2032-04-12": -500}
+			for m := 4; m <= 9; m++ {
+				want[fmt.Sprintf("Video/2032-%02d-12", m)] = -445
+			}
+			for _, f := range s.Facts {
+				if !strings.HasPrefix(f.ID, "series/") {
+					continue
+				}
+				k := f.Category + "/" + f.Date
+				if n, ok := want[k]; !ok || f.Yen == nil || *f.Yen != n {
+					t.Error("サービス別の引落日または金額が不正です")
+				}
+				delete(want, k)
+			}
+			if len(want) > 0 {
+				t.Error("終了前の利用分または継続分が欠けています")
+			}
+		})
+	}
 	if name == "testGroupBudget" {
 		t.Cleanup(func() {
 			state := book.Snapshot()

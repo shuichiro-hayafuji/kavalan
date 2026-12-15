@@ -1117,6 +1117,71 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.textFields["費目"].waitForExistence(timeout: 8))
   }
 
+  @MainActor func testMonthlyBundleLifecycle() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    func reveal(_ item: XCUIElement) {
+      for _ in 0..<4 {
+        if item.exists && item.isHittable { return }
+        app.swipeUp(velocity: .slow)
+      }
+    }
+    func press(_ label: String) {
+      let b = app.buttons[label]
+      if label == "合算請求を分ける" { reveal(b) }
+      waitForAction(b)
+      b.tap()
+    }
+    func enter(_ label: String, _ value: String, _ index: Int = 0) {
+      let field = app.textFields.matching(identifier: label).element(boundBy: index)
+      reveal(field)
+      XCTAssertTrue(field.waitForExistence(timeout: 5), label)
+      field.tap()
+      field.typeText(value)
+    }
+    press("入出金を入力")
+    press("継続予定を管理")
+    press("月額支出を探す")
+    press("架空の月額明細で試す")
+    let choice = app.segmentedControls["monthly-配信A"].buttons["継続"]
+    waitForAction(app.segmentedControls["monthly-会費B"].buttons["継続"])
+    reveal(choice)
+    waitForAction(choice)
+    choice.tap()
+    enter("1〜31", "12")
+    press("合算請求を分ける")
+    enter("サービス名", "Music")
+    enter("内訳（円）", "500")
+    enter("サービス名", "Video", 1)
+    enter("内訳（円）", "44", 1)
+    XCTAssertTrue(app.staticTexts["内訳の合計を月額に合わせてください。"].exists)
+    app.textFields.matching(identifier: "内訳（円）").element(boundBy: 1).typeText("5")
+    XCTAssertFalse(app.staticTexts["内訳の合計を月額に合わせてください。"].exists)
+    let toggle = app.switches["各サービスが既存の予定と重複しないことを確認した"].firstMatch
+    reveal(toggle)
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    if !toggle.isHittable { app.swipeUp(velocity: .slow) }
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    press("判断と残高を確認")
+    XCTAssertTrue(app.staticTexts["Video　445円"].waitForExistence(timeout: 8))
+    press("判断を訂正")
+    press("判断と残高を確認")
+    press("判断を保存")
+    press("完了")
+    press("継続予定を管理")
+    press("Music　-500円 ・ 1か月ごと")
+    enter("空欄で継続", "2032-03-31")
+    press("予定と残高を確認")
+    XCTAssertTrue(app.staticTexts["2032-03-31 → 2032-04-12　-500円"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.staticTexts["2032-04-30 → 2032-05-12　-500円"].exists)
+    press("予定を反映")
+    press("完了")
+    press("継続予定を管理")
+    XCTAssertTrue(app.staticTexts["2032-03-31 〜 2032-03-31"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Video　-445円 ・ 1か月ごと"].exists)
+  }
+
   @MainActor func testReviewMonthly() throws {
     let app = XCUIApplication()
     app.launch()
