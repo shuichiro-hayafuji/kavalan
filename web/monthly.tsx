@@ -4,6 +4,11 @@ import { useRef, useState } from "react";
 import { post, final, yen, type Report } from "./api";
 import { useMatching, type Pair } from "./reconcile";
 
+type FileAudit = {
+  Rows: number;
+  Inspected: number;
+  Omissions: { Reason: string; Lines: number[] }[] | null;
+};
 type Candidate = {
   Key: string;
   Kind: "card" | "bank" | "wallet";
@@ -99,6 +104,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
   const [op, setOp] = useState("");
   const [service, setService] = useState("myjcb");
   const [sourceName, setSourceName] = useState("");
+  const [audits, setAudits] = useState<(FileAudit & { name: string })[]>([]);
   const [cardNote, setCardNote] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const match = useMatching();
@@ -161,9 +167,18 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       const res = await fetch("/v1/basis");
       if (!res.ok) throw Error();
       const { Version } = await res.json();
-      const result = await post<{ Report: Result; CSV: string; Excluded: number; Overlaps: number }>(
+      const result = await post<{ Report: Result; CSV: string; Excluded: number; Overlaps: number; Files: FileAudit[] }>(
         "facts/monthly/card", { Version, Service: service, Source: sourceName, Files });
-      setCardNote(sourceName + " ・ 対象外 " + result.Excluded + "件 ・ ファイル間の重複 " + result.Overlaps + "件。請求額の照合や登録は行っていません。");
+      setAudits(result.Files.map((audit, i) => ({ ...audit, name: files[i].name })));
+      const rows = result.Files.reduce((total, file) => total + file.Rows, 0);
+      const inspected = result.Files.reduce((total, file) => total + file.Inspected, 0);
+      const excluded = rows - inspected;
+      const later = excluded - result.Excluded - result.Overlaps;
+      setCardNote(
+        sourceName + "　全" + rows + "件 ・ 照合" + inspected + "件 ・ 除外" + excluded +
+        "件（対象外 " + result.Excluded + "件 ・ ファイル間の重複 " + result.Overlaps +
+        "件 ・ 基準日以後 " + later + "件）。請求額の照合や登録は行っていません。"
+      );
       setCSV(result.CSV);
       setData(result.Report);
       setChoices({});
@@ -185,6 +200,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       const { Version } = await res.json();
       const result = await post<Result>("facts/monthly", { Version, CSV });
       setCardNote("");
+      setAudits([]);
       setData(result);
       setCSV(CSV);
       setChoices({});
@@ -383,11 +399,34 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         ) : (
           <>
             <h2>{list.length}件の月額候補</h2>
-            {cardNote && <p>{cardNote}</p>}
-            <p>
-              {data.Start}より前の{data.Inspected}件を照合。重複・基準日以後の
-              {data.Ignored}件を除外しました。
-            </p>
+            {audits.length ? (
+              <article>
+                <h2>カード明細の内訳</h2>
+                <p>{cardNote}</p>
+                {audits.map((file, i) => (
+                  <details key={i}>
+                    <summary style={{ overflowWrap: "anywhere" }}>
+                      ファイル{i + 1}　{file.name}
+                      <br />全{file.Rows}件 ・ 照合{file.Inspected}件 ・ 除外{file.Rows - file.Inspected}件
+                    </summary>
+                    {file.Omissions?.map(({ Reason, Lines }) => (
+                      <div key={Reason}>
+                        <strong>{Reason}　{Lines.length}件</strong>
+                        <p>元のCSVの行番号　{Lines.join("、")}</p>
+                      </div>
+                    ))}
+                    {!file.Omissions?.length && <p>すべて照合しました。</p>}
+                  </details>
+                ))}
+                <small>同じ明細は先に選んだファイルで数えます。照合した全件が月額候補になるとは限りません。</small>
+                <p>登録済みの銀行出金も含め、{data.Start}より前の{data.Inspected}件を照合しました。</p>
+              </article>
+            ) : (
+              <p>
+                {data.Start}より前の{data.Inspected}件を照合。重複・基準日以後の
+                {data.Ignored}件を除外しました。
+              </p>
+            )}
             <small>
               直近の利用が2か月以上連続し、間隔が24〜38日の支払いです。継続を選ぶと最新の利用額を仮置きします。同じ月に同じ利用先で同額を複数回支払った場合は、明細を個別に確認してください。
             </small>
@@ -564,6 +603,8 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
               disabled={busy}
               onClick={() => {
                 setData(undefined);
+                setAudits([]);
+                setCardNote("");
                 setCSV("");
                 match.reset();
                 warn("");

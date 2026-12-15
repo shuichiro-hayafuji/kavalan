@@ -4,6 +4,7 @@ enum Monthly {
   static let labels = ["continue": "継続", "once": "単発", "cancelled": "解約済み", "": "保留"]
   struct Session {
     var cardNote = ""
+    var files = [FileAudit]()
     var csv = ""
     var report: Report?
     var drafts = [Draft]()
@@ -107,7 +108,22 @@ enum Monthly {
     let Version, Service, Source: String
     let Files: [Data]
   }
+  struct FileAudit: Decodable {
+    struct Omission: Decodable {
+      let Reason: String
+      let Lines: [Int]
+      var lineNumbers: String { Lines.map { String($0) }.joined(separator: "、") }
+    }
+    var name = ""
+    let Rows, Inspected: Int
+    let Omissions: [Omission]?
+    enum CodingKeys: String, CodingKey { case Rows, Inspected, Omissions }
+    var summary: String {
+      "全" + String(Rows) + "件 ・ 照合" + String(Inspected) + "件 ・ 除外" + String(Rows - Inspected) + "件"
+    }
+  }
   struct CardReport: Decodable {
+    var Files: [FileAudit]
     let CSV: String
     let Report: Monthly.Report
     let Excluded, Overlaps: Int
@@ -125,9 +141,16 @@ enum Monthly {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
     let body = try encoder.encode(CardFiles(Version: version, Service: service, Source: source, Files: files))
-    let result: CardReport = try await API.request("facts/monthly/card", body: body)
-    let note = source + " ・ 対象外 " + String(result.Excluded) + "件 ・ ファイル間の重複 " + String(result.Overlaps) + "件。請求額の照合や登録は行っていません。"
-    return Session(cardNote: note, csv: result.CSV, report: result.Report,
+    var result: CardReport = try await API.request("facts/monthly/card", body: body)
+    let rows = result.Files.reduce(0) { $0 + $1.Rows }
+    let inspected = result.Files.reduce(0) { $0 + $1.Inspected }
+    let excluded = rows - inspected
+    let later = excluded - result.Excluded - result.Overlaps
+    let note = "\(source)　全\(rows)件 ・ 照合\(inspected)件 ・ 除外\(excluded)件"
+      + "（対象外 \(result.Excluded)件 ・ ファイル間の重複 \(result.Overlaps)件 ・ 基準日以後 \(later)件）。請求額の照合や登録は行っていません。"
+    guard result.Files.count == urls.count else { throw API.Issue("明細の件数を確認できませんでした。") }
+    for i in urls.indices { result.Files[i].name = urls[i].lastPathComponent }
+    return Session(cardNote: note, files: result.Files, csv: result.CSV, report: result.Report,
                    drafts: (result.Report.Candidates ?? []).map(Draft.init))
   }
   static func analyze(_ version: String, _ csv: String) async throws -> Report {

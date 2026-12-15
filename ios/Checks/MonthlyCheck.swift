@@ -16,6 +16,12 @@ import Foundation
     let cards = try await Monthly.analyzeCards(initial.Version, "amex", "demo", [jan, feb, jan])
     precondition(cards.drafts.count == 1 && cards.drafts[0].candidate.History.count == 2)
     precondition(cards.cardNote.contains("対象外 1件") && cards.cardNote.contains("重複 1件"))
+    precondition(cards.cardNote.contains("全4件 ・ 照合2件 ・ 除外2件") && cards.cardNote.contains("基準日以後 0件"))
+    precondition(cards.files.map(\.name) == ["jan.csv", "feb.csv", "jan.csv"])
+    precondition(cards.files[0].Omissions == nil && cards.files[0].Inspected == 1)
+    precondition(cards.files[1].summary == "全2件 ・ 照合1件 ・ 除外1件")
+    precondition(cards.files[1].Omissions?.first?.lineNumbers == "3")
+    precondition(cards.files[2].Omissions?.first?.Reason == "ファイル1と重複")
     precondition(!cards.csv.contains("見本返金"))
     var cardDraft = cards.drafts[0]
     cardDraft.selection = "continue"

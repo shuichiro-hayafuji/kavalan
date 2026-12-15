@@ -14,10 +14,17 @@ struct MonthlyEditor: View {
   var body: some View {
     if let report = session.report {
       Section("基準日 " + report.Start + " より前の利用") {
-        Text(
-          "確認 " + String(report.Inspected) + "件 ・ 除外 " + String(report.Ignored) + "件 ・ 候補 "
+        if session.files.isEmpty {
+          Text("確認 " + String(report.Inspected) + "件 ・ 除外 " + String(report.Ignored) + "件 ・ 候補 "
             + String(session.drafts.count) + "件")
-        if !session.cardNote.isEmpty { Text(session.cardNote).font(.footnote) }
+        } else {
+          Text("登録済みの銀行出金を含めて照合 " + String(report.Inspected) + "件 ・ 候補 " + String(session.drafts.count) + "件")
+          Text(session.cardNote).font(.footnote)
+          ForEach(session.files.indices, id: \.self) { i in
+            MonthlyFileDetail(file: session.files[i], number: i + 1)
+          }
+          Text("同じ明細は先に選んだファイルで数えます。照合した全件が月額候補になるとは限りません。").font(.caption)
+        }
         Text("継続だけを見込みに加えます。単発・解約済みは判断を記録します。契約の解約や既存予定の停止は行いません。").font(.footnote)
         if session.drafts.isEmpty && (report.NeedsReview ?? []).isEmpty { Text("条件に合う月額支出は見つかりませんでした。") }
         Button("選択を破棄して明細を選び直す") { session = Monthly.Session() }
@@ -72,6 +79,30 @@ struct MonthlyEditor: View {
     Button("継続予定の一覧に戻る", action: leave)
   }
 }
+private struct MonthlyFileDetail: View {
+  let file: Monthly.FileAudit
+  let number: Int
+  var body: some View {
+    DisclosureGroup {
+      if let reasons = file.Omissions, !reasons.isEmpty {
+        ForEach(reasons, id: \.Reason) { reason in
+          VStack(alignment: .leading) {
+            Text(reason.Reason + "　" + String(reason.Lines.count) + "件")
+            Text("元のCSVの行番号　" + reason.lineNumbers).font(.caption).textSelection(.enabled)
+          }
+        }
+      } else {
+        Text("すべて照合しました。")
+      }
+    } label: {
+      VStack(alignment: .leading) {
+        Text("ファイル" + String(number) + "　" + file.name)
+        Text(file.summary).font(.caption)
+      }
+    }
+  }
+}
+
 private struct MonthlyRelated: View {
   let item: Monthly.Candidate
   var body: some View {

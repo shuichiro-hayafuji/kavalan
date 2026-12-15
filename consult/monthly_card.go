@@ -16,7 +16,7 @@ func (s Snapshot) monthlyCard(q monthlyCardInput) (monthlyCardResult, error) {
 	if q.Version != s.Version {
 		return monthlyCardResult{}, ErrStale
 	}
-	csv, e := statement.MonthlyCharges(q.Service, q.Source, q.Files)
+	csv, e := statement.MonthlyCharges(q.Service, q.Source, q.Files, s.since())
 	if e != nil {
 		return monthlyCardResult{}, CSVProblem{0, "カードの種類・識別名と、各CSVの書式・件数・サイズを確認してください。"}
 	}

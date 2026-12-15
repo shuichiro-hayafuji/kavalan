@@ -7,6 +7,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/japanese"
@@ -16,19 +17,48 @@ import (
 type MonthlyCSV struct {
 	CSV                string
 	Excluded, Overlaps int
+	Files              []FileAudit
 }
 
-func MonthlyCharges(service, source string, files [][]byte) (MonthlyCSV, error) {
+// FileAudit は選択順のファイルごとに、明細の開始行を一つの理由だけに割り当てる。
+type FileAudit struct {
+	Rows, Inspected int
+	Omissions       []Omission
+}
+type Omission struct {
+	Reason string
+	Lines  []int
+}
+
+func (a *FileAudit) omit(reason string, line int) {
+	for i := range a.Omissions {
+		if a.Omissions[i].Reason == reason {
+			a.Omissions[i].Lines = append(a.Omissions[i].Lines, line)
+			return
+		}
+	}
+	a.Omissions = append(a.Omissions, Omission{reason, []int{line}})
+}
+
+func MonthlyCharges(service, source string, files [][]byte, since string) (MonthlyCSV, error) {
 	var result MonthlyCSV
+	if _, err := time.Parse(time.DateOnly, since); err != nil {
+		return MonthlyCSV{}, errInvoice
+	}
 	if !alias.MatchString(source) || len(files) == 0 || len(files) > 12 || service != "myjcb" && service != "amex" {
 		return MonthlyCSV{}, errInvoice
 	}
 	var output bytes.Buffer
 	w := csv.NewWriter(&output)
 	w.Write([]string{"kind", "source", "id", "date", "merchant", "amount"})
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	total, lines := 0, 0
-	for _, raw := range files {
+	for index, raw := range files {
+		audit := FileAudit{}
+		exclude := func(line int, reason string) {
+			result.Excluded++
+			audit.omit(reason, line)
+		}
 		total += len(raw)
 		if len(raw) == 0 || len(raw) > 1<<20 || total > 2<<20 {
 			return MonthlyCSV{}, errInvoice
@@ -45,33 +75,58 @@ func MonthlyCharges(service, source string, files [][]byte) (MonthlyCSV, error) 
 			return MonthlyCSV{}, errInvoice
 		}
 		occurrences := map[string]int{}
-		add := func(day, processed, name string, amount int64) {
+		add := func(day, processed, name string, amount int64, line int) {
 			name = strings.TrimSpace(name)
-			if name == "" || day == "" || len(name) > 256 || amount <= 0 || amount > 999999999 {
-				result.Excluded++
+			switch {
+			case amount < 0:
+				exclude(line, "返金・入金などのマイナス明細")
+				return
+			case amount == 0:
+				exclude(line, "利用額がゼロ")
+				return
+			case day == "" || name == "" || len(name) > 256:
+				exclude(line, "利用日・利用先の不足または文字数超過")
 				return
 			}
 			base := fmt.Sprintf("%s/%s/%s/%d/%s", service, day, processed, amount, name)
 			occurrences[base]++
 			id := Digest(strconv.Itoa(occurrences[base]) + "/" + base)
-			if seen[id] {
+			if prior := seen[id]; prior != 0 {
+				audit.omit(fmt.Sprintf("ファイル%dと重複", prior), line)
 				result.Overlaps++
 				return
 			}
-			seen[id] = true
+			seen[id] = index + 1
+			if day >= since {
+				audit.omit("基準日以後の利用", line)
+			} else {
+				audit.Inspected++
+			}
 			lines++
 			w.Write([]string{"card", source, id, day, name, strconv.FormatInt(amount, 10)})
 		}
 		if service == "myjcb" {
 			r := Run{Alias: source, Service: service, From: "0001-01-01", Through: "9999-12-31"}
-			_, err := r.parseJCB(data, nil, func(row []string, paid int64) {
+			_, err := r.parseJCB(data, nil, func(row []string, paid int64, line int) {
+				audit.Rows++
 				amount, e := bankYen(strings.TrimSpace(row[4]), false)
 				mode := strings.TrimSpace(row[5])
-				if e != nil || amount != paid || (mode != "１回" && mode != "1回") || strings.TrimSpace(row[7]) != "" {
-					result.Excluded++
-					return
+				switch {
+				case strings.TrimSpace(row[7]) != "":
+					exclude(line, "支払方法の変更・訂正")
+				case paid < 0:
+					exclude(line, "返金・入金などのマイナス明細")
+				case strings.Contains(mode, "スキップ"):
+					exclude(line, "スキップ払い")
+				case e != nil || strings.TrimSpace(row[2]) == "":
+					exclude(line, "利用日・利用額の不足")
+				case mode != "１回" && mode != "1回":
+					exclude(line, "その他の支払区分")
+				case amount != paid:
+					exclude(line, "利用額と今回支払額が異なる")
+				default:
+					add(statementDate(row[2]), "", row[3], amount, line)
 				}
-				add(statementDate(row[2]), "", row[3], amount)
 			})
 			if err != nil {
 				return MonthlyCSV{}, errInvoice
@@ -97,9 +152,12 @@ func MonthlyCharges(service, source string, files [][]byte) (MonthlyCSV, error) 
 				if day == "" || processed < day || e != nil || amount > 999999999 || amount < -999999999 {
 					return MonthlyCSV{}, errInvoice
 				}
-				add(day, processed, row[2], amount)
+				line, _ := rd.FieldPos(0)
+				audit.Rows++
+				add(day, processed, row[2], amount, line)
 			}
 		}
+		result.Files = append(result.Files, audit)
 		if lines > 1000 {
 			return MonthlyCSV{}, errInvoice
 		}

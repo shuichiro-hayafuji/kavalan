@@ -90,7 +90,7 @@ func (r Run) MyJCB(raw, screen []byte) (string, error) {
 	return r.parseJCB(data, screen, nil)
 }
 
-func (r Run) parseJCB(data, screen []byte, collect func([]string, int64)) (string, error) {
+func (r Run) parseJCB(data, screen []byte, collect func([]string, int64, int)) (string, error) {
 	rd := csv.NewReader(bytes.NewReader(data))
 	rd.FieldsPerRecord = 4
 	var v Invoice
@@ -141,7 +141,8 @@ func (r Run) parseJCB(data, screen []byte, collect func([]string, int64)) (strin
 		if strings.TrimSpace(row[8]) == "" && strings.TrimSpace(row[7]) == "支払方法変更" {
 			// 今回の請求には含めず、変更先を本人が確認できるよう件数を残す。
 			if collect != nil {
-				collect(row, 0)
+				line, _ := rd.FieldPos(0)
+				collect(row, 0, line)
 			}
 			v.Changed++
 			continue
@@ -165,7 +166,8 @@ func (r Run) parseJCB(data, screen []byte, collect func([]string, int64)) (strin
 			v.Refunds++
 		}
 		if collect != nil {
-			collect(row, n)
+			line, _ := rd.FieldPos(0)
+			collect(row, n, line)
 		}
 		amounts[n]++
 		total += n
