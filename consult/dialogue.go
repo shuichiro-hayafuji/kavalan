@@ -62,6 +62,8 @@ type Proposal struct {
 }
 
 type Reply struct {
+	allocationChanges []Change
+
 	allocation      *AllocationRequest
 	stopView        *stopView
 	groupStop       bool
@@ -191,6 +193,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		draftRows = wait.rows
 		keepDraftFood = keepDraftFood || wait.keepFood
 	}
+	history := modelHistory(previous)
 	var card, revised *Reply
 	var ranges []Query
 	var recurring recurringContext
@@ -201,7 +204,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, err
 		}
 		input := turn
-		input.Previous = append([]string(nil), previous...)
+		input.Previous = slices.Clone(history)
 		input.History = append([]Exchange(nil), turn.History...)
 		raw, err := next(ctx, input)
 		if ctx.Err() != nil {

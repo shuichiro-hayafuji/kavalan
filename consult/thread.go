@@ -49,6 +49,7 @@ type Thread struct {
 }
 
 type historyItem struct {
+	LocalAllocation  bool             `json:",omitempty"`
 	Card             *cardHistory     `json:",omitempty"`
 	Daily            *DailyConversion `json:",omitempty"`
 	Question, Answer string
@@ -163,6 +164,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		}
 	}
 	if reply.allocation != nil {
+		item.LocalAllocation = true
 		item.Question = "生活費の配分"
 		item.Answer = "アプリ内で確認"
 	}

@@ -31,6 +31,13 @@ func (s Snapshot) followAllocation(previous *AllocationRequest, stop *stopView, 
 		q.Start = stop.room.Start
 		q.ExcludeEstimatedIncome = stop.exclude
 	}
+	if raw == compareAllocation || raw == "この配分で予算を比較して" {
+		if previous == nil {
+			return Reply{Version: s.Version, LocalPreview: true, Text: "先に日用品と交際費の配分を試算してください。"}, true, nil
+		}
+		r, e := s.previewAllocation(q, stop)
+		return r, true, e
+	}
 	input := narrowNumbers(raw)
 	reserve := reserveQuestion.FindStringSubmatch(input)
 	allocation := allocationQuestion.FindStringSubmatch(input)
@@ -220,6 +227,20 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		d := plan.DebitRisks[0]
 		r.Text += fmt.Sprintf("%sに出金が先だと%d円不足します。", d.Date, d.Additional)
 	}
+	// 使用済み分を含む予算総額を保存候補にする。超過済みの予算は、残額ゼロなら変更しない。
+	for _, i := range indexes[1:] {
+		b := s.Budgets[i]
+		limit := trial.Budgets[i].Limit
+		if limit == max(b.Limit, b.Spent) {
+			continue
+		}
+		if limit > 999999999 {
+			r.allocationChanges = nil
+			r.Text += "変更後の予算総額が入力上限を超えるため、予算案にはできません。"
+			break
+		}
+		r.allocationChanges = append(r.allocationChanges, Change{ID: b.ID, Limit: &limit})
+	}
 	// 比較側でも指定額を維持する。元の予算残に戻すのはもう一方だけ。
 	comparison := "両方の予算残を使い切ると"
 	trial.Budgets[indexes[2]] = s.Budgets[indexes[2]]
@@ -246,6 +267,9 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 	r.SpendingChoices = []string{second + "を優先して配分"}
 	if q.Reserve != nil {
 		r.SpendingChoices = []string{releaseReserve}
+	}
+	if len(r.allocationChanges) > 0 {
+		r.SpendingChoices = append(r.SpendingChoices, compareAllocation)
 	}
 	if len(income) > 0 {
 		choice := stopExclude

@@ -16,10 +16,11 @@ type dailyBasis struct {
 }
 
 type expiredProposal struct {
-	daily        *dailyBasis
-	revision     uint64
-	alternatives [][]Difference
-	coverage     []Coverage
+	localAllocation bool
+	daily           *dailyBasis
+	revision        uint64
+	alternatives    [][]Difference
+	coverage        []Coverage
 }
 type previousBook struct {
 	expires      time.Time
@@ -112,7 +113,7 @@ func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 		if t.version == b.state.Version && len(t.previous) > 0 && len(t.coverages) > 0 {
 			var item historyItem
 			if json.Unmarshal([]byte(t.previous[len(t.previous)-1]), &item) == nil && len(item.Alternatives) == len(t.coverages) {
-				old := expiredProposal{revision: t.revision, alternatives: item.Alternatives, coverage: t.coverages}
+				old := expiredProposal{localAllocation: item.LocalAllocation, revision: t.revision, alternatives: item.Alternatives, coverage: t.coverages}
 				if d := item.Daily; d != nil && len(item.Alternatives) == 1 {
 					old.daily = &dailyBasis{budgetID: d.BudgetID, yen: d.Yen}
 					if d.Offset != nil {
@@ -237,7 +238,7 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	if e != nil {
 		return refreshedProposal{}, e
 	}
-	data, e := json.Marshal(historyItem{Daily: daily, Question: "選択した案を最新の家計で再試算", Answer: "未反映の予算案です。", Alternatives: [][]Difference{rows}})
+	data, e := json.Marshal(historyItem{LocalAllocation: old.localAllocation, Daily: daily, Question: "選択した案を最新の家計で再試算", Answer: "未反映の予算案です。", Alternatives: [][]Difference{rows}})
 	if e != nil {
 		return refreshedProposal{}, e
 	}
