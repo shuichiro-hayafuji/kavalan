@@ -22,7 +22,15 @@ enum Monthly {
     wallet,見本ウォレット,w1,2032-01-21,通信C,1080
     wallet,見本ウォレット,w2,2032-02-21,通信C,1080
     """
+  struct Origin: Decodable {
+    let File, Line: Int
+    func label(_ files: [FileAudit]) -> String {
+      let name = File > 0 && File <= files.count ? "　" + files[File - 1].name : ""
+      return "ファイル" + String(File) + name + " ・ " + String(Line) + "行目"
+    }
+  }
   struct Evidence: Decodable {
+    let Origins: [Origin]?
     let Date: String
     let Amount: Int
   }

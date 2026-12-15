@@ -13,8 +13,12 @@ import (
 	"golang.org/x/text/encoding/japanese"
 )
 
+// Location は選択順と元の明細の開始行。どちらも1から数える。
+type Location struct{ File, Line int }
+
 // MonthlyCSV は照合用の個別利用だけを返す。請求確認・入出金の登録には使わない。
 type MonthlyCSV struct {
+	Origins            map[string][]Location `json:"-"`
 	CSV                string
 	Excluded, Overlaps int
 	Files              []FileAudit
@@ -48,6 +52,7 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 	if !alias.MatchString(source) || len(files) == 0 || len(files) > 12 || service != "myjcb" && service != "amex" {
 		return MonthlyCSV{}, errInvoice
 	}
+	result.Origins = make(map[string][]Location)
 	var output bytes.Buffer
 	w := csv.NewWriter(&output)
 	w.Write([]string{"kind", "source", "id", "date", "merchant", "amount"})
@@ -91,6 +96,9 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 			base := fmt.Sprintf("%s/%s/%s/%d/%s", service, day, processed, amount, name)
 			occurrences[base]++
 			id := Digest(strconv.Itoa(occurrences[base]) + "/" + base)
+			if day < since {
+				result.Origins[id] = append(result.Origins[id], Location{index + 1, line})
+			}
 			if prior := seen[id]; prior != 0 {
 				audit.omit(fmt.Sprintf("ファイル%dと重複", prior), line)
 				result.Overlaps++

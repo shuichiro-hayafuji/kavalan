@@ -30,6 +30,16 @@ func TestMonthlyCharges(t *testing.T) {
 		if err != nil || r.Excluded != 2*tc.excluded || r.Overlaps != tc.count || strings.Count(r.CSV, tc.keep) != tc.count {
 			t.Fatal(tc.service, err, r)
 		}
+		if len(r.Origins) != tc.count {
+			t.Fatal(r.Origins)
+		}
+		if tc.service == "myjcb" {
+			for _, refs := range r.Origins {
+				if len(refs) != 2 || refs[0] != (Location{1, 8}) || refs[1] != (Location{2, 8}) {
+					t.Fatal(refs)
+				}
+			}
+		}
 		for _, x := range tc.omit {
 			if strings.Contains(r.CSV, x) {
 				t.Fatal("unexpected field", x)

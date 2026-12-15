@@ -20,7 +20,7 @@ func (s Snapshot) monthlyCard(q monthlyCardInput) (monthlyCardResult, error) {
 	if e != nil {
 		return monthlyCardResult{}, CSVProblem{0, "カードの種類・識別名と、各CSVの書式・件数・サイズを確認してください。"}
 	}
-	report, e := s.Monthly(MonthlyInput{Version: q.Version, CSV: csv.CSV})
+	report, e := s.monthly(MonthlyInput{Version: q.Version, CSV: csv.CSV}, csv.Origins)
 	if e != nil {
 		return monthlyCardResult{}, e
 	}

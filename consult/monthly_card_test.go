@@ -1,6 +1,8 @@
 package consult
 
 import (
+	"github.com/shuichiro-hayafuji/kavalan/internal/statement"
+
 	"bytes"
 	"encoding/json"
 	"net/http"
@@ -49,6 +51,13 @@ func TestMonthlyCardAPI(t *testing.T) {
 	if c.Source != "demo-card" || len(c.History) != 2 || c.First != "2032-02-14" {
 		t.Fatal(c)
 	}
+	if !reflect.DeepEqual(c.History[0].Origins, []statement.Location{{File: 1, Line: 2}, {File: 2, Line: 2}}) || !reflect.DeepEqual(c.History[1].Origins, []statement.Location{{File: 2, Line: 3}}) {
+		t.Fatal(c.History)
+	}
+	plain, err := s.Monthly(MonthlyInput{s.Version, r.CSV})
+	if err != nil || plain.Candidates[0].History[0].Origins != nil {
+		t.Fatal(plain, err)
+	}
 	rev, e := b.ReviewMonthly(MonthlyReview{MonthlyInput: MonthlyInput{s.Version, r.CSV}, Choices: []MonthlyChoice{{Key: c.Key, Choice: "continue", Amount: 12, Category: "demo", First: c.First, PaymentDay: 15}}})
 	if e != nil || rev.ID == "" || !reflect.DeepEqual(s, b.Snapshot()) {
 		t.Fatal(e)
@@ -59,6 +68,10 @@ func TestMonthlyCardAPI(t *testing.T) {
 	var a monthlyCardResult
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &a) != nil || len(a.Report.NeedsReview) != 1 || len(a.Report.NeedsReview[0].History) != 3 || len(a.Report.Candidates) != 0 {
 		t.Fatal(w.Code, w.Body)
+	}
+	history := a.Report.NeedsReview[0].History
+	if !reflect.DeepEqual(history[1].Origins, []statement.Location{{File: 2, Line: 3}, {File: 3, Line: 2}}) || !reflect.DeepEqual(history[2].Origins, []statement.Location{{File: 3, Line: 3}}) {
+		t.Fatal(history)
 	}
 	q.Version = "stale"
 	if call(q).Code != 409 {

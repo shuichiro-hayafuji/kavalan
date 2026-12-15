@@ -1,6 +1,8 @@
 package consult
 
 import (
+	"github.com/shuichiro-hayafuji/kavalan/internal/statement"
+
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -15,8 +17,9 @@ import (
 // MonthlyInput のCSVは照合専用。明細そのものを入出金に転記しない。
 type MonthlyInput struct{ Version, CSV string }
 type Observation struct {
-	Date   string
-	Amount int64
+	Date    string
+	Amount  int64
+	Origins []statement.Location `json:",omitempty"`
 }
 
 // RelatedDecision は請求回数が違う履歴での判断。Amount が0なら月1回としてまとめた履歴。
@@ -51,6 +54,10 @@ type merchant struct{ Kind, Source, Name string }
 
 func norm(v string) string { return strings.ToLower(strings.Join(strings.Fields(v), " ")) }
 func (s Snapshot) Monthly(input MonthlyInput) (MonthlyResult, error) {
+	return s.monthly(input, nil)
+}
+
+func (s Snapshot) monthly(input MonthlyInput, origins map[string][]statement.Location) (MonthlyResult, error) {
 	var out MonthlyResult
 	if s.Version != input.Version {
 		return out, ErrStale
@@ -60,13 +67,14 @@ func (s Snapshot) Monthly(input MonthlyInput) (MonthlyResult, error) {
 		return out, CSVProblem{1, "UTF-8とファイルサイズを確認してください"}
 	}
 	type item struct {
-		Shop  merchant
-		Event Observation
+		Shop   merchant
+		Date   string
+		Amount int64
 	}
 	seen := map[string]item{}
 	groups := map[merchant][]Observation{}
 	add := func(id string, m merchant, o Observation, line int) error {
-		record := item{m, o}
+		record := item{m, o.Date, o.Amount}
 		if prior, ok := seen[id]; ok {
 			if prior != record {
 				return CSVProblem{line, "同じ取引IDの内容が一致しません"}
@@ -88,7 +96,7 @@ func (s Snapshot) Monthly(input MonthlyInput) (MonthlyResult, error) {
 		if !bank || !strings.HasPrefix(f.ID, "csv/") || src == "" || f.Confidence != "confirmed" || f.Yen == nil || *f.Yen >= 0 || f.Date == "" {
 			continue
 		}
-		if err := add(f.ID, merchant{"bank", src, f.Category}, Observation{f.Date, -*f.Yen}, 1); err != nil {
+		if err := add(f.ID, merchant{"bank", src, f.Category}, Observation{Date: f.Date, Amount: -*f.Yen}, 1); err != nil {
 			return out, err
 		}
 	}
@@ -127,13 +135,13 @@ func (s Snapshot) Monthly(input MonthlyInput) (MonthlyResult, error) {
 			if e != nil || n < 1 || n > 999999999 {
 				return out, CSVProblem{line, "利用額を正の円整数で指定してください"}
 			}
-			if err := add(sourceID(kind, src, id), merchant{kind, src, name}, Observation{date, n}, line); err != nil {
+			if err := add(sourceID(kind, src, id), merchant{kind, src, name}, Observation{Date: date, Amount: n, Origins: origins[id]}, line); err != nil {
 				return out, err
 			}
 		}
 	}
 	for m, list := range groups {
-		slices.SortFunc(list, func(a, b Observation) int { return strings.Compare(a.Date, b.Date) })
+		slices.SortStableFunc(list, func(a, b Observation) int { return strings.Compare(a.Date, b.Date) })
 		byAmount := map[int64][]Observation{}
 		unique := true
 		for i, o := range list {

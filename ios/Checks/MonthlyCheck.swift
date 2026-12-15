@@ -18,6 +18,11 @@ import Foundation
     precondition(cards.cardNote.contains("対象外 1件") && cards.cardNote.contains("重複 1件"))
     precondition(cards.cardNote.contains("全4件 ・ 照合2件 ・ 除外2件") && cards.cardNote.contains("基準日以後 0件"))
     precondition(cards.files.map(\.name) == ["jan.csv", "feb.csv", "jan.csv"])
+    let history = cards.drafts[0].candidate.History
+    precondition(history[0].Origins?.map { $0.label(cards.files) } == [
+      "ファイル1　jan.csv ・ 2行目", "ファイル3　jan.csv ・ 2行目"
+    ])
+    precondition(history[1].Origins?.first?.label(cards.files) == "ファイル2　feb.csv ・ 2行目")
     precondition(cards.files[0].Omissions == nil && cards.files[0].Inspected == 1)
     precondition(cards.files[1].summary == "全2件 ・ 照合1件 ・ 除外1件")
     precondition(cards.files[1].Omissions?.first?.lineNumbers == "3")

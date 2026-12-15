@@ -32,10 +32,10 @@ struct MonthlyEditor: View {
       if let groups = report.NeedsReview, !groups.isEmpty {
         Section("要確認　" + String(groups.count) + "件") {
           Text("同じ月に同額の支払いが複数あり、どれが月額か判断できません。契約先の利用履歴と照合してください。予定には追加しません。").font(.footnote)
-          ForEach(groups, id: \.Key) { item in MonthlyUnresolved(item: item) }
+          ForEach(groups, id: \.Key) { item in MonthlyUnresolved(item: item, files: session.files) }
         }
       }
-      ForEach($session.drafts) { $draft in MonthlyRow(draft: $draft) }
+      ForEach($session.drafts) { $draft in MonthlyRow(draft: $draft, files: session.files) }
     } else {
       Section("月額支出を探す") {
         Button("登録済みの銀行出金を調べる") { analyze(nil, "") }
@@ -114,15 +114,32 @@ private struct MonthlyRelated: View {
   }
 }
 
+private struct MonthlyHistory: View {
+  let rows: [Monthly.Evidence]
+  let files: [Monthly.FileAudit]
+  var body: some View {
+    ForEach(rows.indices, id: \.self) { i in
+      let row = rows[i]
+      VStack(alignment: .leading) {
+        LabeledContent(row.Date, value: yen(row.Amount))
+        if let origins = row.Origins {
+          ForEach(origins.indices, id: \.self) { j in
+            Text((j == 0 ? "" : "重複　") + origins[j].label(files))
+              .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+          }
+        }
+      }
+    }
+  }
+}
+
 private struct MonthlyUnresolved: View {
   let item: Monthly.Candidate
+  let files: [Monthly.FileAudit]
   var body: some View {
     let kind = ["bank": "銀行", "card": "カード", "wallet": "電子マネー"][item.Kind] ?? item.Kind
     DisclosureGroup {
-      ForEach(item.History.indices, id: \.self) { i in
-        let row = item.History[i]
-        LabeledContent(row.Date, value: yen(row.Amount))
-      }
+      MonthlyHistory(rows: item.History, files: files)
       if let label = Monthly.labels[item.Previous], !item.Previous.isEmpty {
         Text("前回の判断　" + label)
       }
@@ -139,10 +156,11 @@ private struct MonthlyUnresolved: View {
 
 private struct MonthlyRow: View {
   @Binding var draft: Monthly.Draft
+  let files: [Monthly.FileAudit]
   var body: some View {
     let c = draft.candidate
     Section(c.Source + " ・ " + c.Merchant) {
-      ForEach(c.History, id: \.Date) { item in LabeledContent(item.Date, value: yen(item.Amount)) }
+      MonthlyHistory(rows: c.History, files: files)
       if !c.Previous.isEmpty { Text("前回の判断　" + (Monthly.labels[c.Previous] ?? c.Previous)) }
       MonthlyRelated(item: c)
       if let matches = c.Matches, !matches.isEmpty {

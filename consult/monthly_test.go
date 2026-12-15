@@ -160,7 +160,7 @@ card,C,c,2031-07-01,media,7`}
 		t.Fatal(e, r)
 	}
 	c := r.NeedsReview[0]
-	if c.First != "" || c.Source != "A" || c.Kind != "card" || len(c.History) != 3 || len(c.Matches) != 1 || c.History[1] != c.History[2] {
+	if c.First != "" || c.Source != "A" || c.Kind != "card" || len(c.History) != 3 || len(c.Matches) != 1 || !reflect.DeepEqual(c.History[1], c.History[2]) {
 		t.Fatal(c)
 	}
 	for _, other := range r.Candidates {

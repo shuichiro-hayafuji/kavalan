@@ -17,7 +17,7 @@ type Candidate = {
   First: string;
   Previous: string;
   Related?: { Amount: number; Choice: string }[];
-  History: { Date: string; Amount: number }[];
+  History: { Date: string; Amount: number; Origins?: { File: number; Line: number }[] }[];
   Matches: string[] | null;
 };
 type Result = {
@@ -441,12 +441,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                     <summary>
                       {{ bank: "銀行", card: "カード", wallet: "電子マネー" }[c.Kind]} ・ {c.Source} ・ {c.Merchant}（{c.History.length}回）
                     </summary>
-                    {c.History.map((h,i) => (
-                      <div key={i} className="payment">
-                        <span>{h.Date}</span>
-                        <b>{yen(h.Amount)}</b>
-                      </div>
-                    ))}
+                    <MonthlyHistory rows={c.History} files={audits} />
                     <RelatedDecisions candidate={c} />
                     {c.Previous && <p>前回の判断　{labels[c.Previous]}</p>}
                     {!!c.Matches?.length && <p>登録済みの予定と似ています</p>}
@@ -478,12 +473,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                     ・ {c.Source}
                   </small>
                   <h2>{c.Merchant}</h2>
-                  {c.History.map((h, i) => (
-                    <div key={i} className="payment">
-                      <span>{h.Date}</span>
-                      <b>{yen(h.Amount)}</b>
-                    </div>
-                  ))}
+                  <MonthlyHistory rows={c.History} files={audits} />
                   {!!c.Matches?.length && (
                     <details open>
                       <summary>登録済みの予定と似ています</summary>
@@ -640,4 +630,20 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       </footer>
     </main>
   );
+}
+
+function MonthlyHistory({ rows, files }: { rows: Candidate["History"]; files: { name: string }[] }) {
+  return rows.map((h, i) => (
+    <div key={i}>
+      <div className="payment">
+        <span>{h.Date}</span>
+        <b>{yen(h.Amount)}</b>
+      </div>
+      {h.Origins?.map(({ File, Line }, j) => (
+        <small key={j} style={{ display: "block", overflowWrap: "anywhere" }}>
+          {j > 0 && "重複　"}ファイル{File}　<bdi>{files[File - 1]?.name}</bdi> ・ {Line}行目
+        </small>
+      ))}
+    </div>
+  ));
 }
