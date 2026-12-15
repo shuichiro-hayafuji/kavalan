@@ -290,7 +290,8 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 			result = struct {
 				FundingResult
 				TrialIncome *TrialIncome `json:",omitempty"`
-			}{simulation, s.trialIncome(simulation, "資金繰りで試算した副業の手取り")}
+				DelayIncome *TrialIncome `json:",omitempty"`
+			}{FundingResult: simulation, TrialIncome: s.trialIncome(simulation, "資金繰りで試算した副業の手取り"), DelayIncome: s.delayIncome(simulation)}
 		} else if query {
 			result, err = s.Select(q)
 			if err != nil {

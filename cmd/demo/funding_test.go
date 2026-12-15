@@ -41,6 +41,9 @@ func TestDelayDiscussion(t *testing.T) {
 	s := sample()
 	for _, q := range []string{"4月15日の給与が4月16日に遅れたら副業はいくら必要？", "4月15日の給与が入らなかったら、副業はいくら必要？"} {
 		r, e := s.Discuss(t.Context(), q, simulate)
+		if (r.DelayIncome != nil) != strings.Contains(q, "遅れたら") {
+			t.Fatal(q, r.DelayIncome)
+		}
 		if e != nil || len(r.Sources) != 2 || r.Sources[0].Scope != "給与 ・ 2032-04-15" || len(r.Funding) != 1 || r.Funding[0].Proposed.Total <= r.Funding[0].Current.Total || len(r.Proposals) > 0 {
 			t.Fatal(q, r, e)
 		}

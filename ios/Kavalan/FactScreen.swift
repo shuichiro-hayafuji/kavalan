@@ -86,7 +86,10 @@ struct FactScreen: View {
             } else if !drafts.isEmpty {
               Section("選んだ行だけを反映します") {
                 Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
-                if trialIncome != nil {
+                if let draft = trialIncome, let before = draft.Row.Before {
+                  Text("入金日の訂正案です。ほかの試算条件は反映しません。")
+                  Text(before.Category + "　" + before.Date + " → " + draft.Row.Candidate.Fact.Date)
+                } else if trialIncome != nil {
                   Text("試算で仮置きした入金です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。")
                 } else {
                   Button(editingPending ? "入力に戻る" : "説明に戻る") {

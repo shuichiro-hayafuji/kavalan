@@ -430,6 +430,9 @@ private struct FundingScreen: View {
           Button("条件を変更") { self.result = nil }
           TrialCheck(plan: result) { self.result = $0 }
           if let summary = result.trialSummary { Text(summary) }
+          if let draft = result.DelayIncome, draft.Version == cash.Version {
+            Button("入金日の訂正候補を確認") { trialIncome = draft }
+          }
           if let draft = result.TrialIncome, draft.Version == cash.Version {
             Button("副業の入金候補を確認") { trialIncome = draft }
           }

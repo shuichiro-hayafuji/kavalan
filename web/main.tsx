@@ -74,6 +74,7 @@ type Spending = {
   Due: number; Earlier: number; EstimatedDue: number; DueCount: number;
 };
 type Reply = {
+  DelayIncome?: TrialIncome;
   TrialIncome?: TrialIncome;
   ServiceEnds?: ServiceEnd[];
   Rechecked?: boolean;
@@ -1001,6 +1002,15 @@ function App() {
                 }
               />
             ))}
+            {i === messages.length - 1 && reply?.DelayIncome && (
+              <button
+                className="example"
+                disabled={busy || !!error || !!retry || !!input || reply.DelayIncome.Version !== version}
+                onClick={() => setTrialIncome(reply.DelayIncome)}
+              >
+                入金日の訂正候補を確認
+              </button>
+            )}
             {i === messages.length - 1 && reply?.TrialIncome && (
               <button
                 className="example"

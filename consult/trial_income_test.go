@@ -145,3 +145,97 @@ func TestFundingIncomeEndpoint(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+func TestDelayIncomeReview(t *testing.T) {
+	s := fundingFixture()
+	s.Evidence = map[string]Evidence{"pay": {Source: "通知書"}}
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := App(func(_ *http.Request, write bool) (*Book, error) {
+		if write {
+			t.Fatal("試算時の変更")
+		}
+		return b, nil
+	}, nil)
+	w := request(h, "consult/funding", `{"Version":"v","Delays":[{"FactID":"pay","Date":"2032-02-29"}],"AvailableFrom":"2032-02-16","TrialNet":8}`)
+	var out struct {
+		FundingResult
+		DelayIncome, TrialIncome *TrialIncome
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.DelayIncome == nil || out.TrialIncome == nil {
+		t.Fatal(w.Code, w.Body)
+	}
+	c := out.DelayIncome.Row
+	if c.Status != "updated" || !reflect.DeepEqual(c.Before, &s.Facts[0]) || c.Candidate.Fact.ID != "pay" || c.Candidate.Fact.Date != "2032-02-29" || c.Candidate.Evidence != s.Evidence["pay"] || c.Candidate.Distinct {
+		t.Fatal(c)
+	}
+	in := Intake{Version: out.DelayIncome.Version, Rows: []Candidate{c.Candidate}}
+	d, e := b.ReviewFacts(in)
+	if e != nil || d.ID == "" {
+		t.Fatal(d.ID, e)
+	}
+	b.Discard(d.ID)
+	if !reflect.DeepEqual(s, b.Snapshot()) {
+		t.Fatal("破棄後の変更")
+	}
+	d, e = b.ReviewFacts(in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for range 2 {
+		saved, e := b.Import(ConfirmImport{d.ID, d.Version, "commit"})
+		if e != nil || saved.Count != 1 {
+			t.Fatal(e, saved.Count)
+		}
+	}
+	after := b.Snapshot()
+	s.Facts[0].Date = "2032-02-29"
+	if !reflect.DeepEqual(s.Facts, after.Facts) || !reflect.DeepEqual(s.Budgets, after.Budgets) || !reflect.DeepEqual(s.Evidence, after.Evidence) {
+		t.Fatal(after)
+	}
+	if _, e = b.ReviewFacts(in); !errors.Is(e, ErrStale) {
+		t.Fatal(e)
+	}
+}
+
+func TestDelayIncomeGuards(t *testing.T) {
+	s := fundingFixture()
+	f, e := s.Funding(FundingRequest{Version: s.Version, Delays: []IncomeDelay{{FactID: "pay", Date: "2032-02-20"}}})
+	if e != nil || s.delayIncome(f) == nil {
+		t.Fatal(e)
+	}
+	for _, id := range []string{"series/x", "bill/x", "csv/x", "purchase/x"} {
+		x := clone(s)
+		x.Facts[0].ID = id
+		f.Delays[0].FactID = id
+		if x.delayIncome(f) != nil {
+			t.Fatal(id)
+		}
+	}
+	f.Delays[0].FactID = "pay"
+	for _, change := range []func(*Snapshot){
+		func(x *Snapshot) { x.linked = map[string]string{"pay": "bank"} },
+		func(x *Snapshot) { x.Evidence = map[string]Evidence{"pay": {Included: true}} },
+		func(x *Snapshot) { x.Facts[0].Confidence = "confirmed" },
+		func(x *Snapshot) { x.Facts[0].Date = "2032-02-14" },
+		func(x *Snapshot) { x.Version = "changed" },
+	} {
+		x := clone(s)
+		change(&x)
+		if x.delayIncome(f) != nil {
+			t.Fatal(x)
+		}
+	}
+	x := clone(s)
+	x.Facts = append(x.Facts, Fact{"other", "給与", "2032-02-20", yen(6), "estimated"})
+	candidate := x.delayIncome(f)
+	if candidate == nil || candidate.Row.Status != "review" || candidate.Row.Candidate.Distinct {
+		t.Fatal(candidate)
+	}
+	f.Delays = append(f.Delays, f.Delays[0])
+	if s.delayIncome(f) != nil {
+		t.Fatal("複数の延期")
+	}
+}

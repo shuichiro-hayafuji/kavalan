@@ -488,6 +488,26 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["家計に反映"].exists)
   }
 
+  @MainActor func testDelayIncome() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"].firstMatch
+    waitForAction(field)
+    field.tap()
+    field.typeText("4月15日の給与が4月18日に遅れたら副業はいくら必要？")
+    app.buttons["送信"].tap()
+    let open = app.buttons["入金日の訂正候補を確認"]
+    reach(open, in: app, back: true)
+    XCTAssertTrue(app.staticTexts["給与　2032-04-15 → 2032-04-18"].waitForExistence(timeout: 10))
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    reach(app.buttons["家計に反映"], in: app)
+    XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 10))
+    reach(app.buttons["完了"], in: app)
+    XCTAssertTrue(open.waitForNonExistence(timeout: 10))
+  }
+
   @MainActor func testTrialToIncome() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

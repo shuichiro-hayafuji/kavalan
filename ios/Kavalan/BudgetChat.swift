@@ -190,6 +190,7 @@ struct BudgetChat {
     var id: String { Row.Candidate.Fact.ID }
   }
   struct Reply: Decodable {
+    let DelayIncome: BudgetChat.TrialIncome?
     let TrialIncome: BudgetChat.TrialIncome?
     let ServiceEnds: [ServiceEnd]?
     let Rechecked: Bool?

@@ -1,5 +1,10 @@
 package consult
 
+import (
+	"strings"
+	"time"
+)
+
 // TrialIncome は家計の版と結び付いた入力候補。照会時点では登録用の操作IDを発行しない。
 type TrialIncome struct {
 	Version string
@@ -10,6 +15,7 @@ func (r *Reply) trialIncomeChoice(s Snapshot) {
 	if len(r.Funding) != 1 || r.Version != s.Version {
 		return
 	}
+	r.DelayIncome = s.delayIncome(r.Funding[0])
 	r.TrialIncome = s.trialIncome(r.Funding[0], "予算相談で試算した副業の手取り")
 }
 
@@ -35,4 +41,34 @@ func (s Snapshot) trialIncome(f FundingResult, source string) *TrialIncome {
 		return nil
 	}
 	return &TrialIncome{Version: s.Version, Row: rev.Rows[0]}
+}
+
+// 延期対象が単発の見込み入金一件に絞れる場合だけ、元のIDで変更を照合する。
+func (s Snapshot) delayIncome(f FundingResult) *TrialIncome {
+	if f.Version != s.Version || len(f.Delays) != 1 {
+		return nil
+	}
+	d := f.Delays[0]
+	if d.Exclude || d.Date <= d.Original || d.Date > s.End || managedID(d.FactID) || strings.HasPrefix(d.FactID, "csv/") {
+		return nil
+	}
+	if _, err := time.Parse(time.DateOnly, d.Date); err != nil {
+		return nil
+	}
+	for _, prior := range s.estimatedIncome(d.Original, d.Original, d.Category) {
+		if prior.ID != d.FactID || prior.Category != d.Category {
+			continue
+		}
+		c := Candidate{Fact: prior, Evidence: s.Evidence[prior.ID], Select: true}
+		c.Fact.Date = d.Date
+		if strings.TrimSpace(c.Evidence.Source) == "" {
+			c.Evidence.Source = "入金日の延期試算"
+		}
+		rev, _, _, err := s.inspect(Intake{Version: s.Version, Rows: []Candidate{c}})
+		if err != nil || len(rev.Rows) != 1 || rev.Rows[0].Before == nil {
+			return nil
+		}
+		return &TrialIncome{Version: s.Version, Row: rev.Rows[0]}
+	}
+	return nil
 }

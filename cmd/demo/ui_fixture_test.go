@@ -136,6 +136,23 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			}
 		}
 	}
+	if name == "testDelayIncome" {
+		t.Cleanup(func() {
+			saved := book.Snapshot()
+			if len(saved.Facts) != len(s.Facts) {
+				t.Fatal("入金の件数が変わりました")
+			}
+			changed := 0
+			for _, f := range saved.Facts {
+				if f.ID == "income1" && f.Date == "2032-04-18" && f.Confidence == "estimated" && f.Yen != nil && *f.Yen == 81000 {
+					changed++
+				}
+			}
+			if changed != 1 {
+				t.Error("見込み入金の延期が未反映です")
+			}
+		})
+	}
 	if name == "testTrialOverlap" {
 		t.Cleanup(func() {
 			if book.Snapshot().Version != s.Version {

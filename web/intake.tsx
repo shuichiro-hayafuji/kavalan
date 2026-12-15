@@ -927,7 +927,11 @@ export function Intake({
                   ? "入力候補を確認"
                   : "取り込む行を選択"}
             </h2>
-            {trialIncome && <p>試算で仮置きした入金です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。</p>}
+            {trialIncome?.Row.Before ? (
+              <p>入金日の訂正案です。ほかの試算条件は反映しません。<br />
+                {trialIncome.Row.Before.Category}　{trialIncome.Row.Before.Date} → {trialIncome.Row.Candidate.Fact.Date}
+              </p>
+            ) : trialIncome && <p>試算で仮置きした入金です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。</p>}
             {batch.Manual && (
               <p>
                 {batch.AsOf && (

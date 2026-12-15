@@ -62,6 +62,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	DelayIncome *TrialIncome `json:",omitempty"`
 	TrialIncome *TrialIncome `json:",omitempty"`
 	ServiceEnds []ServiceEnd `json:",omitempty"`
 

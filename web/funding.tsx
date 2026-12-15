@@ -45,6 +45,7 @@ const scopeKey = (charge: Risk["Charges"][number]) =>
   JSON.stringify([charge.Card, charge.Payment.slice(0, 7)]);
 
 export type Funding = UnknownBreakdown & {
+  DelayIncome?: TrialIncome;
   TrialIncome?: TrialIncome;
   CardRelief?: { Start: string; Ends: string; Initial: number; Peak: number; PeakDate: string }[];
   FirstIncrease?: FundingIncrease;
@@ -113,12 +114,14 @@ export function FundingCard({
   data,
   onDistinct,
   openIncome,
+  inEditor = false,
   allowCheck = true,
   sendTrial,
 }: {
   data: Funding;
   onDistinct: (updated: Funding) => void;
   openIncome?: (draft: TrialIncome) => void;
+  inEditor?: boolean;
   allowCheck?: boolean;
   sendTrial?: (message: string) => void;
 }) {
@@ -267,6 +270,11 @@ export function FundingCard({
               : "を一度だけ受け取る仮定です。"}
             入金は登録していません。
           </p>
+        )}
+        {data.DelayIncome && inEditor && allowCheck && openIncome && data.DelayIncome.Version === data.Version && (
+          <button onClick={() => openIncome(data.DelayIncome!)}>
+            入金日の訂正候補を確認
+          </button>
         )}
         {data.TrialIncome && allowCheck && openIncome && data.TrialIncome.Version === data.Version && (
           <button onClick={() => openIncome(data.TrialIncome!)}>
@@ -588,7 +596,7 @@ export function FundingEditor({
       </div>
       <section key={result ? "result" : "edit"}>
         {result ? (
-          <FundingCard data={result} openIncome={openIncome} onDistinct={setResult} />
+          <FundingCard inEditor data={result} openIncome={openIncome} onDistinct={setResult} />
         ) : (
           <>
             <article>

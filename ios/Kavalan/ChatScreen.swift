@@ -353,6 +353,10 @@ struct ChatScreen: View {
         }
       }
     }
+    if current, let draft = r.DelayIncome {
+      Button("入金日の訂正候補を確認") { trialIncome = draft }
+        .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || cash?.Version != draft.Version)
+    }
     if current, let draft = r.TrialIncome {
       Button("副業の入金候補を確認") { trialIncome = draft }
         .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || cash?.Version != draft.Version)
