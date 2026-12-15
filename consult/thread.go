@@ -86,9 +86,14 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if compared, ok := stop.follow(raw, recurring); ok {
+		if room, ok, e := s.followStopRoom(stop, raw); ok {
+			reply, err = room, e
+		} else if compared, ok := stop.follow(raw, recurring); ok {
 			reply = compared
 			reply.Version = s.Version
+			if stop.room.Category != "" {
+				reply, err = s.stopRoom(reply.stopView, stop.room)
+			}
 		} else if stopped, ok, e := s.namedStop(question); ok {
 			reply, err = stopped, e
 		} else if chosen, ok, e := s.applyPeriods(periods, question); ok {
@@ -111,7 +116,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		} else if p, ok := pair.parse(question); ok {
 			reply, follow, err = s.pairPreview(p)
 		} else {
-			reply, err = s.discuss(ctx, question, next, previous, pending, clarify)
+			reply, err = s.discuss(ctx, question, next, previous, pending, clarify, stop)
 			if err == nil && len(reply.BudgetPairs) == 1 && len(reply.Rooms)+len(reply.Proposals)+len(reply.Funding)+len(reply.Advice) == 0 {
 				result := reply.BudgetPairs[0]
 				if result.Current != nil && result.Next != nil {
@@ -127,7 +132,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	s.checkChatBudgets(&reply)
 	reply.spendingChoices(s)
 	reply.recurringChoices(s)
-	reply.stopIncomeChoice()
+	reply.stopIncomeChoice(s)
 	reply.draftChoices(s)
 	if nextOffset != nil {
 		label := adjustOffset
@@ -141,7 +146,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	if reply.LocalPreview && (len(reply.recurring.spans) > 0 || reply.groupStop || reply.stopView != nil) {
 		item.Question = "継続支出の追加照会"
 		item.Answer = "対象の確認待ち"
-		if reply.groupStop && reply.stopCompared {
+		if reply.stopView != nil && reply.stopView.room.Category != "" {
+			item.Answer = "解約後の生活費をアプリ内で確認"
+		} else if reply.groupStop && reply.stopCompared {
 			item.Answer = "複数の継続支出の終了をアプリ内で照会"
 		} else if len(reply.Sources) > 0 && len(reply.recurring.spans) > 0 {
 			span := reply.recurring.spans[0]

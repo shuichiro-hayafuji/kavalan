@@ -23,6 +23,7 @@ var (
 type Next func(context.Context, Turn) (string, error)
 
 type Turn struct {
+	StopAvailable                 bool `json:",omitempty"`
 	Previous                      []string
 	Question, Version, Start, End string
 	History                       []Exchange
@@ -35,6 +36,7 @@ type Exchange struct {
 }
 
 type step struct {
+	StopRoom            *DraftRoomRequest
 	StopTogether        *StopTogether
 	ProposalFunding     *ProposalFunding
 	ChooseBudgetPeriods *ChooseBudgetPeriods
@@ -99,6 +101,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.StopRoom != nil {
+		n++
+	}
 	if op.StopTogether != nil {
 		n++
 	}
@@ -157,7 +162,7 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	}
 	r, local, e := s.namedStop(question)
 	if !local {
-		r, e = s.discuss(ctx, question, next, nil, nil, nil)
+		r, e = s.discuss(ctx, question, next, nil, nil, nil, nil)
 	}
 	if e == nil {
 		s.checkChatBudgets(&r)
@@ -165,11 +170,11 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	return r, e
 }
 
-func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string, pending *fundingSelection, wait *newClarification) (Reply, error) {
+func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string, pending *fundingSelection, wait *newClarification, stop *stopView) (Reply, error) {
 	if next == nil || s.Version == "" || strings.TrimSpace(question) == "" || len(question) > 16384 {
 		return Reply{}, ErrStep
 	}
-	turn := Turn{Question: question, Version: s.Version, Start: s.since(), End: s.End}
+	turn := Turn{StopAvailable: stop != nil, Question: question, Version: s.Version, Start: s.since(), End: s.End}
 	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
 	period := sourcePeriod(turn.Start, turn.End)
 	draftRows := lastNew(previous)
@@ -245,6 +250,17 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		}
 		if card != nil && action.Query == nil && action.CardPreview == nil && action.ReviseCard == nil {
 			return Reply{}, ErrStep
+		}
+		if action.StopRoom != nil {
+			if len(turn.History) == 1 {
+				stop = reply.stopView
+			}
+			if len(turn.History) > 1 || stop == nil {
+				return Reply{}, ErrStep
+			}
+			room, e := s.stopRoom(stop, *action.StopRoom)
+			room.Sources = append(reply.Sources, room.Sources...)
+			return room, e
 		}
 		if action.ChooseBudgetPeriods != nil {
 			return s.choosePeriods(*action.ChooseBudgetPeriods, queried, reply)

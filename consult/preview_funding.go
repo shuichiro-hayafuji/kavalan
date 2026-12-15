@@ -15,6 +15,7 @@ var netOnDay = regexp.MustCompile(`^(この案|その案|変更案|[0-9]+案目)
 var netOnly = regexp.MustCompile(`^副業(?:の)?手取り(?:が|は|を)?(` + cardYen + `)円` + cardSuffix)
 
 type fundingSelection struct {
+	stopOmit                map[string]bool
 	roomBasis               string
 	moves                   []Deferral
 	delays                  []IncomeDelay

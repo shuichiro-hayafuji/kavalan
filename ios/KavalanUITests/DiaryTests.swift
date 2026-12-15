@@ -829,6 +829,31 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-08-15 〜 2032-09-14"].exists)
   }
 
+  @MainActor func testStopRoom() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    func shows(_ phrase: String) {
+      let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", phrase)).firstMatch
+      XCTAssertTrue(row.waitForExistence(timeout: 10), phrase)
+    }
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    reach(field, in: app)
+    field.typeText("Videoを今月末で解約したら？")
+    reach(app.buttons["送信"], in: app)
+    reach(app.buttons["解約後の食費の日額は？"].firstMatch, in: app)
+    shows("食費を維持すると、2032-03-15〜2032-04-14は1日1100円")
+    reach(app.buttons["解約後の日用品の上限は？"].firstMatch, in: app)
+    shows("日用品を調整し、食費とほかの予算を維持します。")
+    reach(app.buttons["見込み入金を除くと？"].firstMatch, in: app)
+    shows("Videoを2032-03-31まで利用する試算（見込み入金を除外）")
+    reach(app.buttons["解約後の交際費の上限は？"].firstMatch, in: app)
+    shows("交際費を調整し、食費とほかの予算を維持します。残りを使わなくても")
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    XCTAssertFalse(app.buttons["この上限で試算して"].exists)
+  }
+
   @MainActor func testStopIncome() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

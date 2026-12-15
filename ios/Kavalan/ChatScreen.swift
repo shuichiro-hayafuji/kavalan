@@ -202,12 +202,6 @@ struct ChatScreen: View {
     if let pairs = r.BudgetPairs {
       ForEach(pairs.indices, id: \.self) { i in BudgetPairCard(pair: pairs[i]) }
     }
-    if current && !r.followUpChoices.isEmpty {
-      ForEach(r.followUpChoices, id: \.self) { choice in
-        Button(choice) { Task { await send(choice) } }.buttonStyle(.bordered).disabled(
-          !enabled || !question.isEmpty)
-      }
-    }
     if let rooms = r.Rooms {
       ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i], version: r.Version) }
       if current && rooms.count == 1 && (r.Proposals ?? []).isEmpty {
@@ -215,6 +209,12 @@ struct ChatScreen: View {
           Button(choice) { Task { await send(choice) } }.buttonStyle(.bordered).disabled(
             !enabled || !question.isEmpty)
         }
+      }
+    }
+    if current && !r.followUpChoices.isEmpty {
+      ForEach(r.followUpChoices, id: \.self) { choice in
+        Button(choice) { Task { await send(choice) } }.buttonStyle(.bordered).disabled(
+          !enabled || !question.isEmpty)
       }
     }
     if let options = r.Proposals {

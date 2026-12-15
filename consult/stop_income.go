@@ -11,6 +11,7 @@ type StopIncome struct {
 
 // 家計の版と会話の版を確認した上で、直前の試算結果だけを切り替える。
 type stopView struct {
+	room    DraftRoomRequest
 	names   []string
 	result  *StopResult
 	exclude bool
@@ -19,8 +20,11 @@ type stopView struct {
 const stopExclude = "見込み入金を除くと？"
 const stopInclude = "見込み入金を含めると？"
 
-func (r *Reply) stopIncomeChoice() {
+func (r *Reply) stopIncomeChoice(s Snapshot) {
 	v := r.stopView
+	if v != nil {
+		r.stopBudgetChoices(s)
+	}
 	if v == nil || v.result.WithoutIncome == nil {
 		return
 	}

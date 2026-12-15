@@ -136,7 +136,7 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			}
 		}
 	}
-	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" || name == "testStopIncome" || name == "testServiceEnd" {
+	if name == "testReuseBundle" || name == "testRecurringFollowup" || name == "testNamedStop" || name == "testCombinedStop" || name == "testStopIncome" || name == "testServiceEnd" || name == "testStopRoom" {
 		rule := consult.Series{ID: "existing-video", Category: "Video", Card: "見本カード", First: "2032-03-31", Every: 1, MonthsLater: 1, PaymentDay: 12, Yen: -445}
 		rules := []consult.Series{rule}
 		if name == "testCombinedStop" || name == "testStopIncome" {

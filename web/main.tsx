@@ -892,16 +892,6 @@ function App() {
               </details>
             )}
             {reply?.Spending?.map((row, j) => <SpendingCard key={j} row={row} />)}
-            {i === messages.length - 1 && (reply?.DraftChoices ?? reply?.SpendingChoices)?.map(choice => (
-              <button
-                key={choice}
-                className="example"
-                disabled={busy || !!error || !!retry || !plan.ready || !!input}
-                onClick={() => send(choice)}
-              >
-                {choice}
-              </button>
-            ))}
             {reply?.BudgetPairs?.map((pair, j) => (
               <BudgetPairCard key={j} pair={pair} />
             ))}
@@ -942,6 +932,16 @@ function App() {
                   {choice}
                 </button>
               ))}
+            {i === messages.length - 1 && (reply?.DraftChoices ?? reply?.SpendingChoices)?.map(choice => (
+              <button
+                key={choice}
+                className="example"
+                disabled={busy || !!error || !!retry || !plan.ready || !!input}
+                onClick={() => send(choice)}
+              >
+                {choice}
+              </button>
+            ))}
             {reply?.Funding?.map((r, j) => (
               <FundingCard
                 key={j}

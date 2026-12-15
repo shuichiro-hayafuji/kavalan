@@ -89,6 +89,7 @@ func (c recurringContext) stop(s Snapshot, r Reply, period bool) (Reply, bool, e
 
 // StopResult は会話の再照会用。個々の入出金やサービス名は含めない。
 type StopResult struct {
+	omit                 map[string]bool
 	WithoutIncome        *StopIncome `json:",omitempty"`
 	Cutoff, Through      string
 	FirstByCategory      []string     `json:",omitempty"`
@@ -235,6 +236,7 @@ func (s Snapshot) stopCategories(names []string, cutoff, end string) (Selection,
 		}
 		return b
 	}
+	out.omit = omit
 	out.FirstSaving = first
 	out.Before, out.After = summarize(before), summarize(after)
 	estimates := s.estimatedIncome(s.since(), s.End, "")
