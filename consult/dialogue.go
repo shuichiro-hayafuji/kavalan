@@ -35,6 +35,7 @@ type Exchange struct {
 }
 
 type step struct {
+	ProposalFunding     *ProposalFunding
 	ChooseBudgetPeriods *ChooseBudgetPeriods
 	DraftRoom           *DraftRoomRequest
 	ReviseNewBudget     *NewBudgetRevision
@@ -95,6 +96,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.ProposalFunding != nil {
+		n++
+	}
 	if op.ReviseNewBudget != nil {
 		n++
 	}
@@ -230,9 +234,11 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if action.ChooseBudgetPeriods != nil {
 			return s.choosePeriods(*action.ChooseBudgetPeriods, queried, reply)
 		}
-		if action.CardPreview != nil || action.ReviseCard != nil {
+		if action.CardPreview != nil || action.ReviseCard != nil || action.ProposalFunding != nil {
 			var preview Reply
-			if action.ReviseCard != nil {
+			if action.ProposalFunding != nil {
+				preview, err = s.fundingStep(reply, *action.ProposalFunding, previous, pending)
+			} else if action.ReviseCard != nil {
 				preview, err = s.reviseCardStep(reply, previous, card, *action.ReviseCard)
 			} else {
 				if len(reply.Proposals) != 1 || len(reply.Funding) != 0 {
@@ -395,7 +401,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			switch {
 			case action.DraftRoom != nil:
 				rows = draftRows
-			case action.CardPreview != nil || action.ReviseCard != nil:
+			case action.CardPreview != nil || action.ReviseCard != nil || action.ProposalFunding != nil:
 				if card != nil && len(card.Proposals) == 1 {
 					rows = card.Proposals[0].Result.Differences
 				}

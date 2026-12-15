@@ -21,7 +21,7 @@ func cardAmount(raw string) int64 {
 }
 
 // 予算案の上限だけを複製に適用する。実績と採用候補の差分は変えない。
-func (s Snapshot) shiftPreview(p Proposal, f *FundingResult, shift *cardShift) string {
+func (s Snapshot) shiftPreview(p Proposal, f *FundingResult, shift *cardShift, delays []IncomeDelay) string {
 	trial := s
 	trial.Budgets = append([]Budget(nil), s.Budgets...)
 	for _, d := range p.Result.Differences {
@@ -55,7 +55,7 @@ func (s Snapshot) shiftPreview(p Proposal, f *FundingResult, shift *cardShift) s
 		}
 		moves = append(moves, Deferral{BudgetID: target.ID, Payment: part.payment, Amount: part.amount, Fee: part.fee})
 	}
-	result, err := trial.funding(FundingRequest{TrialNet: f.TrialNet, Version: s.Version, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome, Moves: moves}, f.DistinctTrial)
+	result, err := trial.funding(FundingRequest{Delays: delays, TrialNet: f.TrialNet, Version: s.Version, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome, Moves: moves}, f.DistinctTrial)
 	if err != nil {
 		return "変更案の未使用額の範囲で金額を指定し、元の支払日（日割りは期間末）より後、見通しの最終日までの引落日を年月日で入力してください。"
 	}

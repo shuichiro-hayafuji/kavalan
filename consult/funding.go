@@ -215,39 +215,9 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 			result.PendingAmount = risk.Amount
 		}
 	}
-	var delays []DelayedIncome
-	excluded := 0
-	if q.ExcludeEstimatedIncome {
-		excluded = omitEstimatedIncome(base, s.estimatedIncome(s.since(), s.End, ""))
-	} else if len(q.Delays) > 0 {
-		candidates := map[string]Fact{}
-		for _, f := range s.estimatedIncome(s.since(), s.End, "") {
-			candidates[f.ID] = f
-		}
-		indices := map[string]int{}
-		for i, e := range base {
-			indices[e.ID] = i
-		}
-		for _, delay := range q.Delays {
-			f, ok := candidates[delay.FactID]
-			idx, inBase := indices["fact/"+delay.FactID]
-			if !ok || !inBase {
-				return FundingResult{}, ErrChange
-			}
-			delete(candidates, delay.FactID)
-			if delay.Exclude {
-				if delay.Date != "" {
-					return FundingResult{}, ErrChange
-				}
-				base[idx].Yen = nil
-			} else {
-				if _, err := time.Parse(time.DateOnly, delay.Date); err != nil || delay.Date <= f.Date || delay.Date > s.End {
-					return FundingResult{}, ErrChange
-				}
-				base[idx].Date = delay.Date
-			}
-			delays = append(delays, DelayedIncome{delay, f.Category, f.Date})
-		}
+	delays, excluded, e := s.applyIncomeTiming(base, q)
+	if e != nil {
+		return FundingResult{}, e
 	}
 	base, e = s.applyTrial(base, q, distinct, &result)
 	if e != nil {
@@ -325,4 +295,50 @@ func (s Snapshot) applyTrial(base []forecast.Event, q FundingRequest, distinct b
 		}
 	}
 	return base, nil
+}
+
+// 予算の比較・カードへの振替・手動の試算で同じ入金条件を使う。
+func (s Snapshot) applyIncomeTiming(base []forecast.Event, q FundingRequest) ([]DelayedIncome, int, error) {
+	if q.ExcludeEstimatedIncome && len(q.Delays) > 0 {
+		return nil, 0, ErrChange
+	}
+	if len(q.Delays)+len(q.Moves) > 100 {
+		return nil, 0, ErrLimit
+	}
+	var delays []DelayedIncome
+	excluded := 0
+	if q.ExcludeEstimatedIncome {
+		excluded = omitEstimatedIncome(base, s.estimatedIncome(s.since(), s.End, ""))
+	} else if len(q.Delays) > 0 {
+		candidates := map[string]Fact{}
+		for _, f := range s.estimatedIncome(s.since(), s.End, "") {
+			candidates[f.ID] = f
+		}
+		indices := map[string]int{}
+		for i, e := range base {
+			indices[e.ID] = i
+		}
+		for _, delay := range q.Delays {
+			f, ok := candidates[delay.FactID]
+			idx, inBase := indices["fact/"+delay.FactID]
+			if !ok || !inBase {
+				return nil, 0, ErrChange
+			}
+			delete(candidates, delay.FactID)
+			if delay.Exclude {
+				if delay.Date != "" {
+					return nil, 0, ErrChange
+				}
+				base[idx].Yen = nil
+			} else {
+				if _, err := time.Parse(time.DateOnly, delay.Date); err != nil || delay.Date <= f.Date || delay.Date > s.End {
+					return nil, 0, ErrChange
+				}
+				base[idx].Date = delay.Date
+			}
+			delays = append(delays, DelayedIncome{delay, f.Category, f.Date})
+		}
+	}
+
+	return delays, excluded, nil
 }

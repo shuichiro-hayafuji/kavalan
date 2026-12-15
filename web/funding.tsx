@@ -354,6 +354,9 @@ export function FundingCard({
             最短入金日より前の不足は副業の入金が間に合いません。前後の合計が全期間の必要手取りです。
           </p>
         )}
+        {data.BudgetPreview && sendTrial && !!data.Delays?.length && (
+          <button onClick={() => sendTrial("入金の仮定を解除")}>入金の仮定を解除</button>
+        )}
         {data.Delays?.map((d) => (
           <p key={d.FactID}>
             {d.Category} {d.Original} →{" "}

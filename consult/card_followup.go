@@ -4,8 +4,9 @@ import "encoding/json"
 
 // CardRevision は明示された条件だけを変更する。0円の手数料と見込み入金の再算入も区別する。
 type CardRevision struct {
-	BudgetID               string `json:",omitempty"`
-	TrialNet               *int64 `json:",omitempty"`
+	Delays                 *[]IncomeDelay `json:",omitempty"`
+	BudgetID               string         `json:",omitempty"`
+	TrialNet               *int64         `json:",omitempty"`
 	Version                string
 	Amount, Fee            *int64  `json:",omitempty"`
 	Payment, AvailableFrom *string `json:",omitempty"`
@@ -30,7 +31,7 @@ func (r Reply) cardHistory() *cardHistory {
 	}
 	m := f.Moves[0]
 	return &cardHistory{
-		CardPreview: CardPreview{Additional: append([]Deferral(nil), f.Moves[1:]...), TrialNet: p.trial, Version: r.Version, BudgetID: m.BudgetID, Amount: m.Amount, Fee: m.Fee, Payment: m.Payment, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome},
+		CardPreview: CardPreview{Delays: append([]IncomeDelay(nil), p.delays...), Additional: append([]Deferral(nil), f.Moves[1:]...), TrialNet: p.trial, Version: r.Version, BudgetID: m.BudgetID, Amount: m.Amount, Fee: m.Fee, Payment: m.Payment, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome},
 		Category:    p.shift.category, Month: p.shift.month, KeepFood: p.keepFood,
 	}
 }
@@ -127,6 +128,15 @@ func (s Snapshot) reviseCardStep(reply Reply, previous []string, current *Reply,
 	}
 	if q.ExcludeEstimatedIncome != nil {
 		c.ExcludeEstimatedIncome = *q.ExcludeEstimatedIncome
+		if c.ExcludeEstimatedIncome {
+			c.Delays = nil
+		}
+	}
+	if q.Delays != nil {
+		c.Delays = *q.Delays
+		if len(c.Delays) > 0 && q.ExcludeEstimatedIncome == nil {
+			c.ExcludeEstimatedIncome = false
+		}
 	}
 	return s.previewCardStep(reply, c.CardPreview, c.Month, c.KeepFood)
 }

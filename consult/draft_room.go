@@ -10,7 +10,7 @@ import (
 type DraftRoomRequest struct{ Version, Category, Start string }
 
 func draftAvailable(p *fundingSelection) bool {
-	return p == nil || p.trial == nil && p.shift == nil && !p.waitingDate
+	return p == nil || len(p.delays) == 0 && p.trial == nil && p.shift == nil && !p.waitingDate
 }
 
 func (r *Reply) draftChoices() {

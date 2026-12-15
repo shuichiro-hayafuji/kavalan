@@ -15,6 +15,7 @@ var netOnDay = regexp.MustCompile(`^(この案|その案|変更案|[0-9]+案目)
 var netOnly = regexp.MustCompile(`^副業(?:の)?手取り(?:が|は|を)?(` + cardYen + `)円` + cardSuffix)
 
 type fundingSelection struct {
+	delays                  []IncomeDelay
 	trial                   *int64
 	held, distinct          bool
 	choiceKind, choiceValue string
@@ -28,7 +29,14 @@ var fundingNumber = regexp.MustCompile(`^[0-9]+案目(?:で|を確認)?$`)
 
 func (s Snapshot) previewFunding(question string, previous []string, pending *fundingSelection) (Reply, bool, error) {
 	raw := strings.TrimRight(strings.TrimSpace(narrowNumbers(question)), "？?。")
+	timing, timingPrompt, timingPlan, timingAsked := s.incomeFollow(raw, previous, pending)
+	if timingAsked {
+		raw = timingPlan + "で副業はいくら必要"
+	}
 	group, plan, prompt := s.groupCardInput(raw, pending)
+	if timingAsked {
+		prompt = timingPrompt
+	}
 	var kind, value string
 	if group != nil || prompt != "" {
 		if plan == "" {
@@ -78,6 +86,7 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 	if pending != nil && (raw == "見込み入金を含めると" || raw == "見込み入金を含めて再計算" || raw == "見込み入金を除くと") {
 		updated := *pending
 		updated.exclude = strings.Contains(raw, "除く")
+		updated.delays = nil
 		updated.distinct = false
 		pending = &updated
 		if updated.available != "" {
@@ -114,14 +123,22 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 	opts := fundingSelection{keepFood: m[1] != "", exclude: m[4] != ""}
 	if pending != nil {
 		opts.trial = pending.trial
+		if !opts.exclude {
+			opts.delays = pending.delays
+		}
 		opts.distinct = pending.distinct || confirmTrial
 		opts.keepFood = opts.keepFood || pending.keepFood
 		opts.exclude = opts.exclude || pending.exclude
 		opts.available = pending.available
 		opts.waitingDate = pending.waitingDate
-		if !clearShift && (requested != "" || m[3] != "" || m[2] == "") {
+		if !clearShift && (timingAsked || requested != "" || m[3] != "" || m[2] == "") {
 			opts.shift = pending.shift
 		}
+	}
+	if timingAsked {
+		opts.delays = timing
+		opts.exclude = false
+		opts.distinct = false
 	}
 	if shift != nil {
 		opts.shift = shift
@@ -258,13 +275,19 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 	f := FundingResult{AvailableFrom: opts.available, Version: s.Version, BudgetPreview: true, ExcludeEstimatedIncome: opts.exclude}
 	a, b := c.Current, c.Proposed
 	condition := fmt.Sprintf("見込み入金%d件を含む", c.Impact.EstimatedIncomes)
-	if f.ExcludeEstimatedIncome || opts.trial != nil {
+	if f.ExcludeEstimatedIncome || opts.trial != nil || len(opts.delays) > 0 {
 		base, e := s.base()
 		if e != nil {
 			return Reply{}, true, e
 		}
+		f.Delays, f.ExcludedCount, e = s.applyIncomeTiming(base, FundingRequest{ExcludeEstimatedIncome: opts.exclude, Delays: opts.delays})
+		if e != nil {
+			return Reply{}, true, e
+		}
+		if len(f.Delays) > 0 {
+			condition = fmt.Sprintf("両案で見込み入金%d件だけを除外・延期し、ほかの入金は予定どおりとした", len(f.Delays))
+		}
 		if f.ExcludeEstimatedIncome {
-			f.ExcludedCount = omitEstimatedIncome(base, s.estimatedIncome(s.since(), s.End, ""))
 			condition = fmt.Sprintf("両案から見込み入金%d件を除いた", f.ExcludedCount)
 		}
 		if opts.trial != nil {
@@ -291,7 +314,7 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 	if opts.shift != nil {
 		candidate := opts.shift.clone()
 		opts.shift = &candidate
-		if message := s.shiftPreview(p, &f, opts.shift); message != "" {
+		if message := s.shiftPreview(p, &f, opts.shift, opts.delays); message != "" {
 			r.Text = message + "カード払いの試算は行っていません。"
 			return r, true, nil
 		}
@@ -341,6 +364,16 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 	r.Text += "予算は未反映で、副業の入金は登録していません。"
 	if f.ExcludeEstimatedIncome {
 		r.Text += "見込み入金の除外は入金期限の比較だけに適用し、予算案の残高には登録済みの入金を含めます。"
+	}
+	if len(f.Delays) > 0 {
+		r.Text += "入金の除外・延期は必要手取りの比較にだけ使い、予算案の残高と入金予定は変更しません。"
+		for _, d := range f.Delays {
+			end := d.Date
+			if d.Exclude {
+				end = "期間内の入金なし"
+			}
+			r.Sources = append(r.Sources, source("見込み入金の試算", d.Original, d.Category+" → "+end))
+		}
 	}
 	title := "現行予算と変更案の入金期限"
 	if opts.shift != nil {

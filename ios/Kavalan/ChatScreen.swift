@@ -229,8 +229,11 @@ struct ChatScreen: View {
                   Task { await send(label + "だと副業はいくら必要？") }
                 }.buttonStyle(.bordered).disabled(!enabled || !question.isEmpty)
               }
+              if let changes = r.Funding?.first?.Delays, !changes.isEmpty {
+                Text("入金の除外・延期は試算だけに使います。").font(.footnote)
+              }
               if let plan = r.Funding?.first, plan.BudgetPreview == true,
-                plan.TrialNet != nil || plan.HeldTrial != nil || !(plan.Moves ?? []).isEmpty
+                plan.TrialNet != nil || plan.HeldTrial != nil || !(plan.Moves ?? []).isEmpty || !(plan.Delays ?? []).isEmpty
               {
                 Text("反映するのは予算だけです。仮の副業入金とカードの引落は登録されません。")
                   .font(.footnote).foregroundStyle(.secondary)
@@ -253,6 +256,10 @@ struct ChatScreen: View {
           TrialCheck(plan: result) { distinct[key] = $0 }.disabled(!enabled)
         }
         if result.BudgetPreview == true && current {
+          if !(result.Delays ?? []).isEmpty {
+            Button("入金の仮定を解除") { Task { await send("入金の仮定を解除") } }
+              .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty)
+          }
           FundingDatePicker(result: result) { message in
             Task { await send(message) }
           }.disabled(!enabled || !question.isEmpty)

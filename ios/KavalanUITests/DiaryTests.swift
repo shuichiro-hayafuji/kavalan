@@ -678,6 +678,24 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["必要な手取りは5,200円減ります"].exists)
   }
 
+  @MainActor func testBudgetIncomeTiming() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["食費を1日1,200円にしたい"], in: app)
+    XCTAssertTrue(app.staticTexts["必要な手取りは3,100円増えます"].waitForExistence(timeout: 12))
+    let field = app.descendants(matching: .any)["question"]
+    field.tap()
+    field.typeText("この案で4月15日の給与を除くと副業はいくら必要？")
+    app.buttons["送信"].tap()
+    XCTAssertTrue(app.staticTexts["給与 2032-04-15 → 期間内の入金なし"].waitForExistence(timeout: 12))
+    XCTAssertTrue(app.staticTexts["入金の除外・延期は試算だけに使います。"].exists)
+    reach(app.buttons["入金の仮定を解除"], in: app)
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "見込み入金5件を含む場合")).firstMatch.waitForExistence(timeout: 12))
+    XCTAssertFalse(app.buttons["入金の仮定を解除"].exists)
+  }
+
   @MainActor func testDailyPreview() throws {
     let app = XCUIApplication()
     app.launch()

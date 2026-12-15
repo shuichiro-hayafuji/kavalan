@@ -3,8 +3,9 @@ package consult
 // CardPreview は同じ質問で計算済みの一案に限り、今期の指定費目を振り替える。
 // 予算上限、計算結果、採用操作はモデルから受け取らない。
 type CardPreview struct {
-	Additional                                []Deferral `json:",omitempty"`
-	TrialNet                                  *int64     `json:",omitempty"`
+	Delays                                    []IncomeDelay `json:",omitempty"`
+	Additional                                []Deferral    `json:",omitempty"`
+	TrialNet                                  *int64        `json:",omitempty"`
 	Version, BudgetID, Payment, AvailableFrom string
 	Amount, Fee                               int64
 	ExcludeEstimatedIncome                    bool
@@ -20,7 +21,7 @@ func (s Snapshot) previewCardStep(reply Reply, q CardPreview, month string, keep
 	if q.TrialNet != nil && (*q.TrialNet < 1 || *q.TrialNet > 999999999) {
 		return Reply{}, ErrChange
 	}
-	if len(q.Additional) >= 100 {
+	if len(q.Additional)+len(q.Delays) >= 100 {
 		return Reply{}, ErrLimit
 	}
 	active := make(map[string]string)
@@ -29,7 +30,7 @@ func (s Snapshot) previewCardStep(reply Reply, q CardPreview, month string, keep
 			active[b.ID] = b.Category
 		}
 	}
-	opts := fundingSelection{trial: q.TrialNet, keepFood: keepFood, exclude: q.ExcludeEstimatedIncome, available: q.AvailableFrom}
+	opts := fundingSelection{delays: q.Delays, trial: q.TrialNet, keepFood: keepFood, exclude: q.ExcludeEstimatedIncome, available: q.AvailableFrom}
 	first := Deferral{BudgetID: q.BudgetID, Payment: q.Payment, Amount: q.Amount, Fee: q.Fee}
 	for _, m := range append([]Deferral{first}, q.Additional...) {
 		category := active[m.BudgetID]
