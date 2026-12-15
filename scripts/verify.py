@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from evidence import go_tests
+
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 1000
 
@@ -57,6 +59,16 @@ def audit(rows, main, graph, head):
     return [r["number"] for r in rows if r["headRefName"] not in bases]
 
 
+def git_tips(rows, graph, leaves):
+    # A merged side branch can still be a leaf in the GitHub base/head graph.
+    by_number = {r["number"]: r["headRefOid"] for r in rows}
+    contained = set()
+    for number in leaves:
+        oid = by_number[number]
+        contained.update(ancestors(graph, oid) - {oid})
+    return sorted(n for n in leaves if by_number[n] not in contained)
+
+
 def pull_requests():
     fields = ("number,headRefName,headRefOid,baseRefName,baseRefOid,"
               "isDraft,isCrossRepository,statusCheckRollup")
@@ -69,7 +81,8 @@ def pull_requests():
         graph[oid] = parents
     leaves = audit(rows, main, graph, read("git", "rev-parse", "HEAD"))
     print("Open:", len(rows), "Draft:", sum(r["isDraft"] for r in rows),
-          "PR tips:", sorted(leaves))
+          "PR base graph tips:", sorted(leaves),
+          "Git tips among PRs:", git_tips(rows, graph, leaves))
     print("No GitHub checks reported:", sum(not r["statusCheckRollup"] for r in rows),
           "(ancestry only, check results not evaluated)")
 
@@ -91,7 +104,7 @@ def local(swift):
     yield "Verification tests", lambda: run(sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts")
     yield "Go format", formatted
     yield "Go vet", lambda: run("go", "vet", "./...")
-    yield "Go race tests", lambda: run("go", "test", "-race", "-count=1", "./...")
+    yield "Go race tests", go_tests
     yield "UI fixture vet", lambda: run("go", "vet", "-tags=uichecks", "./cmd/demo", "./internal/plan")
     yield "UI fixtures", lambda: run(
         "go", "test", "-race", "-tags=uichecks", "-count=1", "-run",

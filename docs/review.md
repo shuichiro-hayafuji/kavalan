@@ -1,0 +1,60 @@
+# 初期版のレビュー手順
+
+[受け入れ条件の検証例](acceptance.md)と照合するときの入口。進捗、合意、マージ権限は[Project #4](https://github.com/users/shuichiro-hayafuji/projects/4)を参照する。各行のテストは条件の一部を検証する。テストが通っても本人の承認や実環境での受け入れを意味しない。
+
+## 変更をまとめて読む
+
+2026-12-16 の [main から #198 までの差分](https://github.com/shuichiro-hayafuji/kavalan/compare/d574beacc02522b8a6c6f1f41d4ec622fbdef9f0...6feef00e076848a053eafe440a823aceda3eb77d) は217コミット、381ファイル。GitHubで一部が省略された場合はローカルで次の順に確認する。
+
+```sh
+git diff --stat d574bea...6feef00
+git diff d574bea...6feef00 -- forecast consult
+git diff d574bea...6feef00 -- internal cmd
+git diff d574bea...6feef00 -- ios web
+git diff d574bea...6feef00 -- scripts docs go.mod go.sum
+```
+
+- 家計と画面は #2 から #3 と #4 に分岐し、[7ef4287](https://github.com/shuichiro-hayafuji/kavalan/commit/7ef4287) で合流した。#4 の後は #25 まで順につながる。
+- 予定の #26〜#29 は main から始まり、#25 と [f9c3f3b](https://github.com/shuichiro-hayafuji/kavalan/commit/f9c3f3b) で合流した。#30 は #25 が比較元で、その後は #198 まで順につながる。
+- #198 単体で表示される差分は #197 からの増分。#3 と #29 は他のPRの比較元になっていないが、両方のコミットが #198 に含まれる。親のブランチを変更すると後続の比較範囲も変わる。承認時は対象のコミットを固定して再照合する。
+
+## 検証の読み方
+
+リポジトリ直下で `python3 -B scripts/verify.py --swift --prs` を実行する。[デモの準備](demo.md)とXcode、GitHub CLIの読み取り権限が必要。ローカル検証だけなら `--prs` を省く。履歴だけを確認する `--prs-only` はテストを実行しない。
+
+- PR一覧の比較元から見た末端と、Gitの履歴で別のPRに含まれない先端を別々に表示する。GitHub上のチェック有無とローカル検証は独立している。
+- 下表のテスト名はパッケージ相対パスとGoの関数名を組み合わせたもの。実行結果から一致を調べる。未実行、スキップ、失敗は成功に含めない。対象なしは「—」とし、理由を最終列に記載する。
+- Swift結合とiOSビルドに画面操作や実機試験は含まれない。画面操作は[個別のシミュレータ試験](demo.md)で確認する。外部サービスのテストには模擬応答を使う。
+
+## PBI別の検証範囲
+
+| PBI | 確認する振る舞い | 代表テスト | 別途確認する条件 |
+| --- | --- | --- | --- |
+| E1-01 | 空の日の取得、日付別の保存 | consult.TestDayRecovery consult.TestDayHTTP | 実機とPCで日付を切り替え、撮影を中止して空の記録が残らないこと |
+| E1-02 | 訂正の再取得、アクセス制御の境界 | consult.TestCorrectionAcrossDevices consult.TestCashflowAccess | デモに本人認証はない。再ログインと別端末での本人確認 |
+| E1-03 | 方針の適用期間と復帰 | consult.TestPolicySelection consult.TestPolicyWindowRestore | 自由記述から推定した内容と本人の方針が画面で区別できること |
+| E1-04 | 写真を含む復旧、末尾の記録欠損 | consult.TestRecoveryPointMixedRecords consult.TestRecoveryPointDetectsLostTail | 別リージョン復元、通知済みの最終版と費用 |
+| E1-05 | 接続先探索と読み取り結果の表示 | internal/msgraph.TestDiscovery cmd/graphcheck.TestReadOnlyReport | 指定した予定表とリストで登録し、再取得できること |
+| E2-01 | 基準残高、定期支出、最終給与、単発入金の延期 | consult.TestBasisRollAndHistory consult.TestSeriesDates consult.TestFinalPay consult.TestDelayIncomeReview | 増額月と収入の切替が重なる期間を通しで確認 |
+| E2-02 | 利用と請求の割当、請求変更、解約後の請求保護 | consult.TestAssignCardPurchases consult.TestCycleDraftReview consult.TestStopProtectsBills | 分割・スキップと合算請求を複数月同時に訂正 |
+| E2-03 | 利用日の記帳と買い物後の不足 | consult.TestPurchaseLedger consult.TestAdviceCashflow cmd/demo.TestMonthlyPolicy | チャージ・ATM出金・カード利用が混在する月の予算残 |
+| E2-04 | 月末と補填期限、同日順序、予測期間の更新 | consult.TestCashflowDeadlinesAndMonthEnds forecast.TestOrderAndUnknowns consult.TestRollingBasis | 実機の起動時に半年分の不足理由と未確認分をたどる操作 |
+| E2-05 | 予算込みの比較、日割りと未請求分 | consult.TestCompare consult.TestDailyPreviewBounds consult.TestCardRisk | 指定のない変動費と請求確認後の残額を同時に比較 |
+| E2-06 | 期間重複、曖昧な取引、破棄と再投入 | consult.TestCSVOverlap consult.TestCSVAmbiguous consult.TestAmbiguityCancelAndEdit | 各社の現行形式、確定後の再発行ファイルで差分確認 |
+| E2-07 | 取得停止とCSV受け渡し | cmd/statement.TestStopped cmd/statement.TestHandoff cmd/statement.TestSMBCHandoff | 端末ロック・追加認証を伴う継続取得。保存済みファイルだけでは新規取得を証明できない |
+| E2-08 | P2の決済履歴とカードの突合 | — | 対象期間・取得方法が未合意。銀行とカードが混在するPayPay履歴は未検証 |
+| E2-09 | 残高候補、翌月への移動、月額候補、再送 | consult.TestBalanceQuotes cmd/demo.TestNextMonthOptions consult.TestMonthlyApprovedOnly consult.TestReviewImportAndRepeat | 実モデルで資料の根拠と金額不明の表示を照合 |
+| E2-10 | 会話の続き、採用、旧版の再試算 | consult.TestFollowUp consult.TestAdoptAndReplay consult.TestRecheckAfterIncomeChange | 実モデルで曖昧な追加入力を続けたときの確認と採用範囲 |
+| E2-11 | 連続照会、上限、参照範囲 | consult.TestModelLoop consult.TestModelLimits consult.TestSourcesScopeAndHistory | 接続したモデルの追加照会と未取得時の説明、画面や登録内容が変わらないこと |
+| E2-12 | 不足の繰越、支払変更と副業の仮入金 | forecast.TestCarryAcrossPeriods consult.TestFundingMovesOnlyUnspent consult.TestFundingIncomeEndpoint | 入金が間に合わない場合の対応と次期の引落を実機で比較 |
+| E3-01 | 写真の保存、読めない項目の扱い | consult.TestDayRecovery consult.TestMealsMissingAndCorrection | 実機のカメラと文字認識、送信前の確認 |
+| E3-02 | 分割して食べた量、未入力分の訂正 | consult.TestMealsMissingAndCorrection consult.TestMoveServingIntoSkippedSlot | 複数日の実機入力と一件の購入記録を照合 |
+| E3-03 | 両方の登録順、同額候補、照合訂正 | consult.TestReceiptBothOrders consult.TestReceiptChoiceSameDaySameAmount consult.TestCorrectFoodLink | 照合をやり直した後も実機で元の写真を閲覧できること |
+| E3-04 | 体重と食事の推移、測定履歴 | consult.TestTrendAndHistory consult.TestHealthHTTP | 未測定日と食事未入力の見分けやすさ |
+| E4-01 | 入れ替え案の確認、予定の再送 | internal/dayplan.TestReviewSwap internal/msgraph.TestDayReplay cmd/demo.TestDayOptIn | Outlookで登録結果と編集可否を確認 |
+| E4-02 | 期限あり・なしのタスク登録と再取得 | internal/msgraph.TestCreateAndReadBack | Microsoft To Doで編集・完了し、期限なしの状態を確認 |
+| E4-03 | 応答消失、再試行と期限超過 | internal/msgraph.TestRecoverLostWrite internal/msgraph.TestFailedRetryAndMixedCleanup internal/msgraph.TestDeadlineDuringDiscovery | 接続先で予定とタスクの重複・削除結果を照合 |
+| E5-01 | P2の週別振り返りとメモ再送 | cmd/demo.TestWeeklyIntegration consult.TestWeeklyNoteReplay | 予定・家計・食事・体重を実機で同時に確認 |
+| E5-02 | P2の翌週案の制約と採否 | internal/dayplan.TestWeeklyBounds cmd/demo.TestWeeklyDecision | 見送り後の外部登録がないことを接続先で確認 |
+| E5-03 | P2の希望の適用期間、保存と再取得 | internal/dayplan.TestPreferenceWindow internal/msgraph.TestPreferencePersistence | 今回限りの理由と継続希望の訂正を実機で区別 |
+| E5-04 | P2の条件付き委譲 | — | 条件一致・条件外・解除後の外部登録履歴を通した検証がない。本人確認を省略する権限は付与しない |
