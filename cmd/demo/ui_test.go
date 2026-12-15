@@ -1,0 +1,109 @@
+//go:build uichecks
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/consult"
+)
+
+func uiBuild(t *testing.T, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "xcodebuild", args...)
+	cmd.Dir = "../.."
+	data, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("xcodebuild: %v (%v)\n%s", err, ctx.Err(), data[max(0, len(data)-5000):])
+	}
+	return string(data)
+}
+
+func uiServer(t *testing.T) *atomic.Int64 {
+	t.Helper()
+	listener, err := net.Listen("tcp4", addr)
+	if err != nil {
+		t.Fatalf("テスト専用に %s を確保できません。デモの起動状況を確認してください。%v", addr, err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	book, err := consult.NewBook(sample())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := localHandler(book, nil)
+	var requests atomic.Int64
+	srv := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second}
+	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		handler.ServeHTTP(w, r)
+	})
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(listener) }()
+	t.Cleanup(func() {
+		srv.Close()
+		if err := <-done; err != http.ErrServerClosed {
+			t.Error(err)
+		}
+	})
+	return &requests
+}
+
+func TestIsolatedUI(t *testing.T) {
+	id := os.Getenv("KAVALAN_SIMULATOR")
+	if !regexp.MustCompile("^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$").MatchString(id) {
+		t.Fatal("KAVALAN_SIMULATOR にテスト用 iPhone シミュレータの UDID を指定してください")
+	}
+	source, err := os.ReadFile("../../ios/KavalanUITests/DiaryTests.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := regexp.MustCompile(`(?m)^\s*@MainActor func (test\w+)\(\)`).FindAllSubmatch(source, -1)
+	if len(cases) == 0 || len(cases) != strings.Count(string(source), "func test") {
+		t.Fatal("DiaryTests のテスト一覧を確認してください")
+	}
+	args := []string{
+		"-project", "ios/Kavalan.xcodeproj", "-scheme", "Kavalan",
+		"-destination", "platform=iOS Simulator,id=" + id,
+		"-derivedDataPath", filepath.Join(t.TempDir(), "build"),
+		"-parallel-testing-enabled", "NO",
+	}
+	built := false
+	ready := false
+	count := 0
+	for _, match := range cases {
+		name := string(match[1])
+		t.Run(name, func(t *testing.T) {
+			count++
+			ready = false
+			requests := uiServer(t)
+			ready = true
+			if !built {
+				uiBuild(t, append(args, "build-for-testing")...)
+				built = true
+			}
+			result := uiBuild(t, append(args, "test-without-building", "-only-testing:KavalanUITests/DiaryTests/"+name)...)
+			if !strings.Contains(result, fmt.Sprintf("DiaryTests %s]' passed", name)) || requests.Load() == 0 {
+				t.Fatalf("指定した画面テストの成功とデモへの接続を確認できません（通信 %d 件）\n%s", requests.Load(), result[max(0, len(result)-1400):])
+			}
+		})
+		if count > 0 && (!built || !ready) {
+			return
+		}
+	}
+	if count == 0 {
+		t.Fatal("対象の画面テストがありません")
+	}
+}
