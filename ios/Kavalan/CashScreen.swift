@@ -73,6 +73,8 @@ struct CashScreen: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var cash: Cash
+  @State private var pendingReturn = UUID()
+  @State private var pendingTarget: FactInput.PendingTarget?
   @State private var planned = true
   @State private var selected: String
   @State private var message = ""
@@ -130,7 +132,7 @@ struct CashScreen: View {
             }.accessibilityIdentifier("incomeComparison")
           }
           NavigationLink("期間別の不足と未確認") {
-            CashPeriods(cash: cash, planned: planned) { retry = UUID() }
+            CashPeriods(editPending: editPending, cash: cash, planned: planned) { retry = UUID() }
           }.accessibilityIdentifier("cashPeriods")
           NavigationLink("期末・月末・給与日前を比較") { BalanceDates(cash: cash) }
           Button("副業と支払いを試算") { funding = true }.disabled(loading || !message.isEmpty)
@@ -151,7 +153,7 @@ struct CashScreen: View {
               ForEach(plan.Deadlines ?? [], id: \.Date) { d in
                 if let row = report.Days.first(where: { $0.Date == d.Date }) {
                   NavigationLink {
-                    CashBreakdown(cash: cash, day: row, planned: planned) { retry = UUID() }
+                    CashBreakdown(editPending: editPending, cash: cash, day: row, planned: planned) { retry = UUID() }
                   } label: {
                     VStack(alignment: .leading) {
                       LabeledContent(d.Date + " まで", value: yen(d.Additional))
@@ -173,7 +175,7 @@ struct CashScreen: View {
                 if excluded.isEmpty {
                   Text("対象外の項目はありません。")
                 } else {
-                  CashLines(rows: excluded, dates: true)
+                  CashLines(rows: excluded, dates: true, editPending: editPending)
                 }
               }.navigationTitle("計算対象外")
             }
@@ -203,6 +205,9 @@ struct CashScreen: View {
             Button("再読み込み") { retry = UUID() }.disabled(loading)
           }
         }
+        .sheet(item: $pendingTarget, onDismiss: { pendingReturn = UUID() }) { target in
+          FactScreen(pendingTarget: target)
+        }
         .sheet(isPresented: $funding) { FundingScreen(cash: cash) }
         .task(id: Refresh(active: phase == .active && !funding, token: retry)) {
           guard phase == .active && !funding else { return }
@@ -218,7 +223,11 @@ struct CashScreen: View {
             message = ""
           } catch { if !Task.isCancelled { message = "更新できませんでした。前回取得した値を表示しています。" } }
         }
-    }
+    }.id(pendingReturn)
+  }
+  private var editPending: (String) -> Void {
+    let version = cash.Version
+    return { id in pendingTarget = FactInput.PendingTarget(id: id, version: version) }
   }
   private struct Refresh: Equatable {
     let active: Bool
@@ -226,7 +235,7 @@ struct CashScreen: View {
   }
   func link(_ day: Cash.Row) -> some View {
     NavigationLink {
-      CashBreakdown(cash: cash, day: day, planned: planned) { retry = UUID() }
+      CashBreakdown(editPending: editPending, cash: cash, day: day, planned: planned) { retry = UUID() }
     } label: {
       VStack(alignment: .leading) {
         LabeledContent(day.Date, value: yen(day.Closing))
@@ -237,6 +246,7 @@ struct CashScreen: View {
 }
 
 private struct CashPeriods: View {
+  let editPending: (String) -> Void
   let cash: Cash
   let planned: Bool
   let refresh: () -> Void
@@ -249,7 +259,7 @@ private struct CashPeriods: View {
           .font(.footnote)
         if !undated.isEmpty {
           DisclosureGroup("日付未定 ・ 全期間の計算対象外　" + String(undated.count) + "件") {
-            CashLines(rows: undated, dates: false)
+            CashLines(rows: undated, dates: false, editPending: editPending)
           }.accessibilityIdentifier("periodUndated")
         }
       } header: {
@@ -266,7 +276,7 @@ private struct CashPeriods: View {
             if review.days.isEmpty { Text("反映分では不足なし") }
             ForEach(review.days, id: \.Date) { day in
               NavigationLink {
-                CashBreakdown(cash: cash, day: day, planned: planned, refresh: refresh)
+                CashBreakdown(editPending: editPending, cash: cash, day: day, planned: planned, refresh: refresh)
               } label: {
                 VStack(alignment: .leading, spacing: 4) {
                   LabeledContent(day.Date, value: yen(day.Closing))
@@ -297,6 +307,7 @@ private struct CashPeriods: View {
 }
 
 private struct CashBreakdown: View {
+  let editPending: (String) -> Void
   private struct Target: Identifiable {
     let id: UUID = UUID()
     var key: String?
@@ -346,7 +357,7 @@ private struct CashBreakdown: View {
           Text("出金が先なら" + yen(day.DebitFirstGap) + "不足（補填前）").foregroundStyle(.orange)
         }
         let excluded = cash.excluded(planned).filter { $0.Date == day.Date }
-        if !excluded.isEmpty { Section("当日の計算対象外") { CashLines(rows: excluded, dates: false) } }
+        if !excluded.isEmpty { Section("当日の計算対象外") { CashLines(rows: excluded, dates: false, editPending: editPending) } }
       }
     }.navigationTitle(day.Date)
       .sheet(
@@ -372,6 +383,7 @@ private struct CashLines: View {
   let dates: Bool
   var correct: ((String) -> Void)?
   var editBill: ((Cash.Entry.InvoiceDetail) -> Void)?
+  var editPending: ((String) -> Void)?
   var body: some View {
     ForEach(rows.indices, id: \.self) { i in
       let e = rows[i]
@@ -381,6 +393,10 @@ private struct CashLines: View {
           (dates ? (e.Date.isEmpty ? "日付未定" : e.Date) + "　" : "") + e.status
             + (e.Source.isEmpty ? "" : " ・ " + e.Source)
         ).font(.caption)
+        if let editPending, let id = e.PendingID {
+          Button("この予定を補う") { editPending(id) }.buttonStyle(.bordered)
+            .accessibilityLabel(e.Category + "の予定を補う")
+        }
         if let bill = e.Invoice {
           DisclosureGroup(bill.Card + "の請求内訳") {
             VStack(alignment: .leading, spacing: 10) {

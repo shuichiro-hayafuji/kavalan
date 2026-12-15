@@ -76,6 +76,28 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		})
 		return b
 	}
+	if name == "testCashPending" {
+		s.Facts = append(s.Facts, consult.Fact{ID: "missing", Category: "追加収入", Date: "2032-04-10", Confidence: "unknown"})
+		book, e := consult.NewBook(s)
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() {
+			now := book.Snapshot()
+			if len(now.Facts) != len(s.Facts) {
+				t.Error("新規追加になっています")
+			}
+			for _, f := range now.Facts {
+				if f.ID == "pending" && (f.Date != "" || f.Confidence != "unknown") {
+					t.Error("別の予定を変更しています")
+				}
+				if f.ID == "missing" && (f.Yen == nil || *f.Yen != 7000 || f.Date != "2032-04-10" || f.Confidence != "estimated") {
+					t.Error("選択した予定の更新が不正です")
+				}
+			}
+		})
+		return book
+	}
 	if name == "testCashPeriods" {
 		s.Facts = append(s.Facts, consult.Fact{ID: "missing-final", Category: "更新料", Date: "2032-09-14", Confidence: "unknown"})
 	}

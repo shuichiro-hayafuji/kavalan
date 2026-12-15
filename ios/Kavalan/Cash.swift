@@ -43,6 +43,7 @@ struct Cash: Decodable {
       let Items: [Item]
     }
     let Invoice: InvoiceDetail?
+    let PendingID: String?
     let CorrectionKey: String?
     let Yen: Int?
     var status: String {

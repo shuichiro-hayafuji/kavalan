@@ -5,12 +5,15 @@ import {
   type Risk,
 } from "./income-comparison";
 import { FundingEditor, type Budget, type Income } from "./funding";
-import { useEffect, useState } from "react";
+import { Intake } from "./intake";
+import { createContext, useContext, useEffect, useState } from "react";
 import { date, yen, calendarRange, calendarDate } from "./api";
 import "./cashflow.css";
 import { ScheduleEditor, type Correction } from "./schedule";
 
+const PendingAction = createContext<((id: string) => void) | null>(null);
 type Entry = {
+  PendingID?: string;
   Invoice?: {
     Card: string;
     Payment: string;
@@ -98,6 +101,7 @@ function Entries({
   rows: Entry[];
   correct?: (target: Correction) => void;
 }) {
+  const update = useContext(PendingAction);
   return (
     <>
       {rows.map((e, i) => (
@@ -118,6 +122,14 @@ function Entries({
                     : "見込み"}
               {e.Source && " ・ " + e.Source}
             </small>
+            {e.PendingID && update && (
+              <button
+                aria-label={e.Category + "の予定を補う"}
+                onClick={() => update(e.PendingID!)}
+              >
+                この予定を補う
+              </button>
+            )}
             {e.Invoice && (
               <details className="invoice">
                 <summary>{e.Invoice.Card}の請求内訳</summary>
@@ -372,6 +384,7 @@ export function Cashflow({
   close: () => void;
   initial: string;
 }) {
+  const [pending, editPending] = useState<{ id: string; version: string }>();
   const [target, setTarget] = useState<Correction & { Version: string }>();
   const [funding, setFunding] = useState(false);
   const [data, set] = useState<Overview>();
@@ -379,7 +392,7 @@ export function Cashflow({
   const [planned, toggle] = useState(initialPlanned);
   const [selected, select] = useState(initial);
   useEffect(() => {
-    if (funding || target) return;
+    if (funding || target || pending) return;
     let ctrl: AbortController | undefined;
     const reload = () => {
       ctrl?.abort();
@@ -409,7 +422,7 @@ export function Cashflow({
       ctrl?.abort();
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [funding, target]);
+  }, [funding, target, pending]);
   const report = planned ? data?.Planned : data?.Required;
   const match = selected
     ? report?.Periods.findIndex(
@@ -444,6 +457,21 @@ export function Cashflow({
         planned={planned}
         entries={(byDate.get(day.Date) ?? []).filter((e) => !e.Reason)}
         excluded={(byDate.get(day.Date) ?? []).filter((e) => e.Reason)}
+      />
+    );
+  if (pending && data)
+    return (
+      <Intake
+        pendingTarget={pending}
+        refreshConnection={async () => {}}
+        start={data.Planned.Days[0].Date}
+        end={data.Planned.Days.at(-1)!.Date}
+        close={(changed) => {
+          editPending(undefined);
+          set(undefined);
+          fail(false);
+          if (changed) onIncomeSaved();
+        }}
       />
     );
   if (target)
@@ -496,7 +524,7 @@ export function Cashflow({
           {error ? "資金繰りを取得できませんでした。" : "読み込み中…"}
         </section>
       ) : (
-        <>
+        <PendingAction.Provider value={error ? null : id => editPending({ id, version: data.Version })}>
           <div className="mode">
             {[false, true].map((v) => (
               <button
@@ -649,7 +677,7 @@ export function Cashflow({
               基準日時　{data.Balance.AsOf}　{yen(data.Balance.Yen)}
             </small>
           </section>
-        </>
+        </PendingAction.Provider>
       )}
     </main>
   );

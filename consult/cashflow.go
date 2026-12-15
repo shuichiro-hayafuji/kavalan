@@ -8,6 +8,7 @@ import (
 
 // CashEntry は計算に使った1行、または除外理由を示す。
 type CashEntry struct {
+	PendingID                                  string       `json:",omitempty"`
 	Invoice                                    *CashInvoice `json:",omitempty"`
 	CorrectionKey                              string       `json:",omitempty"`
 	Mode                                       string       `json:",omitempty"`
@@ -111,6 +112,9 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	}
 	for _, f := range s.Facts {
 		entry := CashEntry{Category: f.Category, Date: f.Date, Confidence: f.Confidence, Source: s.Evidence[f.ID].Source, Yen: f.Yen, Reason: required.Excluded["fact/"+f.ID]}
+		if s.editablePending(f) {
+			entry.PendingID = f.ID
+		}
 		if inv := invoices[f.ID]; inv != nil && inv.Payment == f.Date && f.Yen != nil && *f.Yen == -inv.Total && entry.Reason == "" {
 			entry.Invoice = inv
 		}

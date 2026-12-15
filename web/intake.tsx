@@ -124,6 +124,7 @@ const problem = (e: unknown) => {
 };
 
 export function Intake({
+  pendingTarget,
   startPending = false,
   fromFunding = false,
   trialIncome,
@@ -133,6 +134,7 @@ export function Intake({
   start: initialStart,
   end: initialEnd,
 }: {
+  pendingTarget?: { id: string; version: string };
   startPending?: boolean;
   fromFunding?: boolean;
   trialIncome?: TrialIncome;
@@ -198,6 +200,12 @@ export function Intake({
     try {
       await action();
     } catch (e) {
+      if (pendingTarget && e instanceof Error && e.message === "409") {
+        setError("家計が更新されました。資金繰りから選び直してください。");
+        setBatch(undefined);
+        setReview(undefined);
+        return;
+      }
       if (trialIncome && e instanceof Error && e.message === "409") {
         setError("家計が更新されました。相談に戻って最新の予定で試算してください。");
         setStale(true);
@@ -220,7 +228,7 @@ export function Intake({
     }
   }
   useEffect(() => {
-    if (startPending) void openPending();
+    if (startPending || pendingTarget) void openPending();
   }, []);
   function openPending() {
     return run(async () => {
@@ -233,6 +241,16 @@ export function Intake({
         AsOf: string;
         Rows: Row[];
       } = await res.json();
+      if (pendingTarget) {
+        const matches = data.Rows.filter(
+          r => r.Candidate.Fact.ID === pendingTarget.id && r.Before?.ID === pendingTarget.id,
+        );
+        if (data.Version !== pendingTarget.version || matches.length !== 1 || matches[0].Candidate.Select) {
+          setError("予定が変わりました。資金繰りから選び直してください。");
+          return;
+        }
+        data.Rows = matches;
+      }
       if (!data.Rows.length) {
         setError("直接更新できる未確認の予定はありません。");
         return;
@@ -532,7 +550,7 @@ export function Intake({
             })
           }
         >
-          {fromFunding ? (done ? "資金繰りに戻る" : "試算に戻る") : "相談に戻る"}
+          {pendingTarget ? "資金繰りに戻る" : fromFunding ? (done ? "資金繰りに戻る" : "試算に戻る") : "相談に戻る"}
         </button>
       </header>
       <div className="context">
@@ -588,9 +606,11 @@ export function Intake({
             <p>{done.Count}件を反映しました。</p>
             <SavedForecast current={done.Current} />
             <button className="primary" onClick={() => close(true)}>
-              予算を相談する
+              {pendingTarget ? "資金繰りで確認する" : "予算を相談する"}
             </button>
           </article>
+        ) : pendingTarget && !batch ? (
+          <p role="status">{busy ? "予定を確認しています…" : "資金繰りに戻って予定を確認してください。"}</p>
         ) : !batch ? (
           <>
             <article className="manual">
@@ -1178,13 +1198,13 @@ export function Intake({
               <button
                 disabled={busy}
                 onClick={() => {
-                  if (trialIncome) return close(false);
+                  if (trialIncome || pendingTarget) return close(false);
                   match.reset();
                   setBatch(undefined);
                   setError("");
                 }}
               >
-                {trialIncome ? (fromFunding ? "候補を破棄して試算に戻る" : "候補を破棄して相談に戻る") : batch.EditingPending
+                {pendingTarget ? "資金繰りに戻る" : trialIncome ? (fromFunding ? "候補を破棄して試算に戻る" : "候補を破棄して相談に戻る") : batch.EditingPending
                   ? "入力に戻る"
                   : batch.Manual
                     ? "説明を直す"

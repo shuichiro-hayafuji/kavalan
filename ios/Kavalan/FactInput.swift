@@ -59,9 +59,19 @@ enum FactInput {
     let Choices: [Row]?
     let Problem: String
   }
+  struct PendingTarget: Identifiable {
+    let id, version: String
+  }
   struct PendingFacts: Decodable {
     let Version: String
     let Rows: [Row]
+    func selected(_ target: PendingTarget) throws -> Row {
+      let matches = Rows.filter { $0.Candidate.Fact.ID == target.id && $0.Before?.ID == target.id }
+      guard !target.id.isEmpty, Version == target.version, matches.count == 1,
+        let row = matches.first, !row.Candidate.Select
+      else { throw API.Issue("予定が変わりました。資金繰りから選び直してください。") }
+      return row
+    }
   }
   struct Batch: Decodable {
     let Version, AsOf: String

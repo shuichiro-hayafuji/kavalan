@@ -101,3 +101,49 @@ func TestHomePending(t *testing.T) {
 		t.Fatal(e, o.Pending)
 	}
 }
+
+func TestCashPendingIdentity(t *testing.T) {
+	s := fixture()
+	s.Facts = append(s.Facts, Fact{"other", "salary", s.End, nil, "unknown"}, Fact{"csv/row", "salary", s.End, nil, "unknown"}, Fact{"outside", "salary", "2032-02-17", nil, "unknown"})
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	load := func(s Snapshot) map[string]string {
+		t.Helper()
+		o, e := s.Cashflow()
+		if e != nil {
+			t.Fatal(e)
+		}
+		ids := map[string]string{}
+		for _, entry := range o.Entries {
+			if entry.PendingID != "" {
+				if entry.Budget || entry.Reason == "" {
+					t.Fatal(entry)
+				}
+				ids[entry.PendingID] = entry.Date
+			}
+		}
+		return ids
+	}
+	if got := load(s); !reflect.DeepEqual(got, map[string]string{"b": "", "c": s.End, "other": s.End}) {
+		t.Fatal(got)
+	}
+	rows := s.pendingFacts().Rows
+	c := rows[2].Candidate
+	c.Select = true
+	c.Fact.Yen = yen(18)
+	c.Fact.Confidence = "estimated"
+	rev, e := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{c}})
+	if e != nil || rev.ID == "" || !reflect.DeepEqual(s, b.Snapshot()) {
+		t.Fatal(e)
+	}
+	_, e = b.Import(ConfirmImport{rev.ID, s.Version, "confirm"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	after := b.Snapshot()
+	if !reflect.DeepEqual(load(after), map[string]string{"b": "", "c": s.End}) || len(after.Facts) != len(s.Facts) || !reflect.DeepEqual(after.Facts[1], s.Facts[1]) {
+		t.Fatal(after.Facts)
+	}
+}

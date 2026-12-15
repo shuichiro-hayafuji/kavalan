@@ -663,6 +663,34 @@ final class DiaryTests: XCTestCase {
     compare("9,900円")
   }
 
+  @MainActor func testCashPending() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["cashNotice"], in: app)
+    reach(app.buttons["cash-2032-04-10"].firstMatch, in: app)
+    reach(app.buttons["追加収入の予定を補う"], in: app)
+    let include = app.buttons["includeFact"]
+    waitForAction(include)
+    XCTAssertEqual(app.buttons.matching(identifier: "includeFact").count, 1)
+    XCTAssertEqual(include.value as? String, "未選択")
+    include.tap()
+    reach(app.buttons["入金"], in: app)
+    reach(app.buttons["見込み"], in: app)
+    let amount = app.textFields["factAmount"]
+    reach(amount, in: app)
+    amount.typeText("7000")
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    reach(app.buttons["家計に反映"], in: app)
+    reach(app.buttons["完了"], in: app)
+    XCTAssertTrue(app.navigationBars["資金繰り"].waitForExistence(timeout: 12))
+    let day = app.buttons["cash-2032-04-10"].firstMatch
+    reach(day, in: app)
+    XCTAssertTrue(app.descendants(matching: .any)["当日の入金　7,000円"].firstMatch.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.descendants(matching: .any)["日末残高　6,200円"].firstMatch.waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["追加収入の予定を補う"].exists)
+  }
+
   @MainActor func testCashPeriods() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

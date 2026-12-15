@@ -5,6 +5,25 @@ import Foundation
     guard CommandLine.arguments.contains("--demo") else { return }
     let first = try await Cash.load()
     precondition(first.Version == "demo")
+    let pending: FactInput.PendingFacts = try await API.request("facts/pending")
+    let id = first.Entries.compactMap(\.PendingID).first!
+    let target = FactInput.PendingTarget(id: id, version: first.Version)
+    let original = try pending.selected(target)
+    precondition(original.Before?.ID == "pending" && !original.Candidate.Select)
+    for bad in [
+      FactInput.PendingTarget(id: id, version: "stale"),
+      FactInput.PendingTarget(id: "unrelated", version: first.Version)
+    ] {
+      do {
+        _ = try pending.selected(bad)
+        preconditionFailure()
+      } catch is API.Issue {}
+    }
+    do {
+      let duplicate = FactInput.PendingFacts(Version: first.Version, Rows: [original, original])
+      _ = try duplicate.selected(target)
+      preconditionFailure()
+    } catch is API.Issue {}
     let candidate = try await FactInput.balanceCandidate(
       "3月27日 10:20時点の残高は12,345円、取得元：銀行アプリ", version: first.Version)
     precondition(

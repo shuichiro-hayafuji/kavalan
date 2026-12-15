@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FactScreen: View {
   var startPending = false
+  var pendingTarget: FactInput.PendingTarget?
   var trialIncome: BudgetChat.TrialIncome?
   var onIncomeSaved: (() -> Void)?
   @Environment(\.dismiss) private var dismiss
@@ -60,7 +61,7 @@ struct FactScreen: View {
               Text(balanceMode ? "基準残高を更新しました。" : String(saved.Count) + "件の入出金予定を更新しました。")
               BudgetGapNotice(gaps: saved.BudgetGaps)
               SavedForecast(current: saved.Current)
-              if trialIncome == nil { Button("続けて入力") { Task { await load(clear: true) } } }
+              if trialIncome == nil && pendingTarget == nil { Button("続けて入力") { Task { await load(clear: true) } } }
             }
           } else if let review {
             Impact(
@@ -87,7 +88,9 @@ struct FactScreen: View {
             } else if !drafts.isEmpty {
               Section("選んだ行だけを反映します") {
                 Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
-                if let draft = trialIncome, let before = draft.Row.Before {
+                if pendingTarget != nil {
+                  Text("資金繰りで選んだ予定です。内容を確認して反映対象に選んでください。")
+                } else if let draft = trialIncome, let before = draft.Row.Before {
                   Text("入金日の訂正案です。ほかの試算条件は反映しません。")
                   Text(before.Category + "　" + before.Date + " → " + draft.Row.Candidate.Fact.Date)
                 } else if trialIncome != nil {
@@ -117,7 +120,9 @@ struct FactScreen: View {
           if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
           if !busy && saved == nil {
             if stale || basis == nil {
-              if trialIncome != nil && stale {
+              if pendingTarget != nil {
+                Button("資金繰りに戻る") { dismiss() }
+              } else if trialIncome != nil && stale {
                 Button("相談に戻る") { dismiss() }
               } else {
                 Button("最新の記録を取得") { Task { await load(clear: false) } }
@@ -404,7 +409,14 @@ struct FactScreen: View {
       guard let stamp = ISO8601DateFormatter().date(from: b.Balance.AsOf) else {
         throw API.Issue("基準日時を確認してください。")
       }
-      if let trialIncome {
+      if let pendingTarget {
+        guard pendingTarget.version == b.Version else {
+          throw API.Issue("家計が更新されました。資金繰りから選び直してください。")
+        }
+        let list: FactInput.PendingFacts = try await API.request("facts/pending")
+        drafts = [FactInput.Draft(try list.selected(pendingTarget))]
+        editingPending = true
+      } else if let trialIncome {
         guard trialIncome.Version == b.Version else {
           stale = true
           warning = "家計が更新されました。最新の家計で再試算してください。"
