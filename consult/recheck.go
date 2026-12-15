@@ -9,7 +9,14 @@ import (
 )
 
 // 直前の版の最終候補だけを短時間参照する。質問文やAIの回答は引き継がない。
+// 日額の指定だけを残し、古い補填額や期限は再利用しない。
+type dailyBasis struct {
+	budgetID, offsetID string
+	yen                int64
+}
+
 type expiredProposal struct {
+	daily        *dailyBasis
 	revision     uint64
 	alternatives [][]Difference
 	coverage     []Coverage
@@ -105,7 +112,14 @@ func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 		if t.version == b.state.Version && len(t.previous) > 0 && len(t.coverages) > 0 {
 			var item historyItem
 			if json.Unmarshal([]byte(t.previous[len(t.previous)-1]), &item) == nil && len(item.Alternatives) == len(t.coverages) {
-				prev.proposals[id] = expiredProposal{t.revision, item.Alternatives, t.coverages}
+				old := expiredProposal{revision: t.revision, alternatives: item.Alternatives, coverage: t.coverages}
+				if d := item.Daily; d != nil && len(item.Alternatives) == 1 {
+					old.daily = &dailyBasis{budgetID: d.BudgetID, yen: d.Yen}
+					if d.Offset != nil {
+						old.daily.offsetID = d.Offset.BudgetID
+					}
+				}
+				prev.proposals[id] = old
 			}
 		}
 		t.mu.Unlock()
@@ -115,6 +129,47 @@ func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 		b.previous = prev
 	}
 	b.threads = map[string]*Thread{}
+}
+
+// 元の案の総額を固定し、入出金だけを更新して日額の根拠を再計算する。
+func (s Snapshot) recheckDaily(basis *dailyBasis, rows []Difference) (*DailyConversion, string, error) {
+	if basis == nil {
+		return nil, "", nil
+	}
+	proposal, e := s.dailyPreview(DailyPreview{Version: s.Version, BudgetID: basis.budgetID, Yen: &basis.yen, OffsetBudgetID: basis.offsetID})
+	if e != nil {
+		return nil, "", e
+	}
+	daily := proposal.Result.Daily
+	limits := map[string]int64{}
+	for _, b := range s.Budgets {
+		limits[b.ID] = b.Limit
+	}
+	for _, d := range rows {
+		limits[d.ID] = d.After
+	}
+	if daily.Limit != limits[daily.BudgetID] {
+		return nil, "", ErrChange
+	}
+	if daily.Offset == nil {
+		return daily, "", nil
+	}
+	offset := daily.Offset
+	var reduction int64
+	for _, d := range rows {
+		if d.ID == offset.BudgetID {
+			reduction = d.Before - d.After
+		}
+	}
+	if reduction < 0 {
+		return nil, "", ErrChange
+	}
+	var message string
+	if reduction != offset.Reduction {
+		message = fmt.Sprintf("\n%sの減額は元の案の%d円を維持しました。最新の入出金で不足を減らすために有効な減額は%d円です。", offset.Category, reduction, offset.Reduction)
+		offset.Reduction = reduction
+	}
+	return daily, message, nil
 }
 
 func (b *Book) recheck(c Choice) (refreshedProposal, error) {
@@ -148,7 +203,11 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 		r.Text += "\n条件が変わったため、最新の記録で相談し直してください。"
 		return refreshedProposal{Reply: r}, nil
 	}
-	p, e := s.previousProposal(rows, nil)
+	daily, note, e := s.recheckDaily(old.daily, rows)
+	if e != nil {
+		return refreshedProposal{}, e
+	}
+	p, e := s.previousProposal(rows, daily)
 	if e != nil {
 		return refreshedProposal{}, e
 	}
@@ -163,6 +222,7 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 		return v.FirstDeadline
 	}
 	r.Text += fmt.Sprintf("\n同じ予算案を最新の入出金で再試算しました。登録済みの見込み入金を含め、仮の副業入金やカード振替は含めていません。\n必要な追加手取り　%d円 → %d円\n最初の補填期限　%s → %s\n内容を確認してから反映してください。", before.Total, after.Total, deadline(before), deadline(after))
+	r.Text += note
 	r.Revision = 1
 	r.Proposals = []Proposal{p}
 	r.Sources = []Source{source("最新の家計で再試算", sourcePeriod(s.since(), s.End), "本人が選んだ予算額を維持。変更された入出金は外部AIに送信していません。")}
@@ -172,7 +232,7 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	if e != nil {
 		return refreshedProposal{}, e
 	}
-	data, e := json.Marshal(historyItem{Question: "選択した案を最新の家計で再試算", Answer: "未反映の予算案です。", Alternatives: [][]Difference{rows}})
+	data, e := json.Marshal(historyItem{Daily: daily, Question: "選択した案を最新の家計で再試算", Answer: "未反映の予算案です。", Alternatives: [][]Difference{rows}})
 	if e != nil {
 		return refreshedProposal{}, e
 	}

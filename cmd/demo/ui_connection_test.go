@@ -17,12 +17,16 @@ import (
 func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	var expected, answer string
 	switch name {
-	case "testRecheck":
+	case "testRecheck", "testRecheckDaily":
 		h := localHandler(book, nil)
 		var changed atomic.Bool
 		t.Cleanup(func() {
 			s := book.Snapshot()
-			if s.Budgets[5].Limit != 14800 || s.Facts[1].Date != "2032-04-18" || *s.Facts[1].Yen != 78600 {
+			saved := s.Budgets[5].Limit == 14800
+			if name == "testRecheckDaily" {
+				saved = s.Budgets[0].Limit == 37200
+			}
+			if !saved || s.Facts[1].Date != "2032-04-18" || *s.Facts[1].Yen != 78600 {
 				t.Error("最新の入金と再採用した予算が一致しません")
 			}
 		})
