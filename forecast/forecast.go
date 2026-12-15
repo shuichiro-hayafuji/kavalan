@@ -17,6 +17,7 @@ type Event struct {
 type Day struct {
 	Date                               string
 	Closing, DebitFirstGap, Additional int64
+	Cumulative                         int64 // 予測開始日から当日までに必要な追加手取りの合計
 }
 
 type Period struct {
@@ -119,6 +120,7 @@ func Project(start, end string, anchor int, opening int64, events []Event, withB
 				p.Additional += day.Additional
 			}
 		}
+		day.Cumulative = covered
 		r.Days = append(r.Days, day)
 	}
 	return r, nil

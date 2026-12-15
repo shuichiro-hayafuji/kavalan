@@ -93,9 +93,31 @@ export function FactCoverage({
         .map((d) => d.Date),
     ),
   ].sort();
-  function amount(report: Report, date: string) {
-    const d = report.Forecast.Days.find((d) => d.Date === date);
-    return d ? yen(d.Additional) : "期間外";
+  const oldDays = new Map(before.Forecast.Days.map((d) => [d.Date, d]));
+  const newDays = new Map(after.Forecast.Days.map((d) => [d.Date, d]));
+  const sameStart =
+    before.Forecast.Days[0]?.Date === after.Forecast.Days[0]?.Date;
+  function firstIncrease() {
+    if (!sameStart) return;
+    for (const day of after.Forecast.Days) {
+      const old = oldDays.get(day.Date)?.Cumulative;
+      if (old === undefined || day.Cumulative === undefined) return;
+      if (day.Cumulative > old)
+        return { date: day.Date, extra: day.Cumulative - old };
+    }
+  }
+  const increase = firstIncrease();
+  function amount(d?: Report["Forecast"]["Days"][number]) {
+    if (!d) return "期間外";
+    return (
+      <>
+        {yen(d.Additional)}
+        <br />
+        <small>
+          累計　{d.Cumulative === undefined ? "未記録" : yen(d.Cumulative)}
+        </small>
+      </>
+    );
   }
   return (
     <>
@@ -119,6 +141,19 @@ export function FactCoverage({
         <br />
         見込み入金　{a.EstimatedIncomes}件 → {b.EstimatedIncomes}件
       </p>
+      {increase && (
+        <p>
+          <strong>
+            {increase.date} までに反映前より {yen(increase.extra)}{" "}
+            多く必要です。
+          </strong>
+        </p>
+      )}
+      {!sameStart && (
+        <p>
+          予測開始日が異なるため、累計額はそれぞれの開始日から集計しています。
+        </p>
+      )}
       <FactExclusions before={before} after={after} />
       <small>予算を含む日末残高で計算し、同じ不足は一度だけ数えます。</small>
       {!!(
@@ -140,8 +175,8 @@ export function FactCoverage({
               {dates.map((d) => (
                 <tr key={d}>
                   <th>{d}</th>
-                  <td>{amount(before, d)}</td>
-                  <td>{amount(after, d)}</td>
+                  <td>{amount(oldDays.get(d))}</td>
+                  <td>{amount(newDays.get(d))}</td>
                 </tr>
               ))}
             </tbody>

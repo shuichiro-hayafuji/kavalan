@@ -53,6 +53,7 @@ struct Cash: Decodable {
   struct Row: Decodable {
     let Date: String
     let Closing, DebitFirstGap, Additional: Int
+    let Cumulative: Int?
     var warning: String? {
       var lines = [String]()
       if Closing < 0 { lines.append("日末に" + yen(-Closing) + "不足") }

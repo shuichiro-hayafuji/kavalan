@@ -19,6 +19,15 @@ func TestCarryAcrossPeriods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i, d := range r.Days {
+		wantTotal := int64(50)
+		if i >= 3 {
+			wantTotal = 90
+		}
+		if d.Cumulative != wantTotal {
+			t.Fatal(d)
+		}
+	}
 	want := []Period{
 		{"2032-02-13", "2032-02-14", "2032-02-13", "2032-02-13", 50, 50},
 		{"2032-02-15", "2032-03-14", "2032-02-15", "2032-02-16", 90, 40},
@@ -36,7 +45,7 @@ func TestOrderAndUnknowns(t *testing.T) {
 	for _, items := range [][]Event{{a, b}, {b, a}} {
 		items = append(items, Event{"c", "", yen(200), false}, Event{"d", date, nil, false}, Event{"e", "2030-01-02", yen(-300), false})
 		r, err := Project(date, date, 1, 20, items, true)
-		if err != nil || r.Days[0] != (Day{date, 40, 60, 0}) || r.Periods[0].FirstGap != "" || len(r.Excluded) != 3 {
+		if err != nil || r.Days[0] != (Day{Date: date, Closing: 40, DebitFirstGap: 60}) || r.Periods[0].FirstGap != "" || len(r.Excluded) != 3 {
 			t.Fatalf("%+v %v", r, err)
 		}
 	}

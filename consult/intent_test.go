@@ -215,3 +215,47 @@ func TestSuggestMissingDebitOnlyOnSameDate(t *testing.T) {
 		t.Fatal(out, e)
 	}
 }
+
+func TestImportEarlierDeadlineSameTotal(t *testing.T) {
+	s := fundingFixture()
+	// 当初は翌期に必要だった追加手取りを当期中に用意する。
+	s.Facts[0].Confidence = "unknown"
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c := Candidate{Fact: s.Facts[1], Evidence: Evidence{Source: "見本"}, Select: true}
+	c.Fact.Date = "2032-02-14"
+	r, e := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{c}})
+	if e != nil || r.ID == "" {
+		t.Fatal(e)
+	}
+	if *r.Before.Funding != *r.After.Funding || r.After.Funding.Total != 15 || r.After.Funding.FirstDeadline != s.Start {
+		t.Fatal(r.Before.Funding, r.After.Funding)
+	}
+	for i, old := range r.Before.Forecast.Days {
+		next := r.After.Forecast.Days[i]
+		want := int64(0)
+		if old.Date >= c.Fact.Date && old.Date < s.Facts[1].Date {
+			want = 5
+		}
+		if next.Cumulative-old.Cumulative != want || next.Date != old.Date {
+			t.Fatal(old, next)
+		}
+	}
+	if r.After.Forecast.Days[1].Additional != 5 || r.After.Forecast.Days[1].Cumulative != 15 {
+		t.Fatal(r.After.Forecast.Days[1])
+	}
+	if !reflect.DeepEqual(s, b.Snapshot()) {
+		t.Fatal("確認前に変更")
+	}
+	op := ConfirmImport{r.ID, s.Version, "advance"}
+	saved, e := b.Import(op)
+	if e != nil || !reflect.DeepEqual(saved.Current, r.After) {
+		t.Fatal(e)
+	}
+	again, e := b.Import(op)
+	if e != nil || !reflect.DeepEqual(saved, again) {
+		t.Fatal(e)
+	}
+}

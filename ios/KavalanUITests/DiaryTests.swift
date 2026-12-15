@@ -1026,11 +1026,13 @@ final class DiaryTests: XCTestCase {
     }
     XCTAssertTrue(app.staticTexts["2032-09-14 まで　5,200円 → 36,537円"].exists)
     XCTAssertTrue(app.staticTexts["見込み入金　5件 → 4件"].exists)
+    XCTAssertTrue(app.staticTexts["2032-04-15 までに反映前より 31,337円 多く必要です。"].exists)
     XCTAssertLessThan(deadlines.frame.maxY, app.buttons["訂正する"].frame.minY)
     deadlines.tap()
     let extra = app.staticTexts["2032-04-15　0円 → 31,337円"]
     if !extra.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
     XCTAssertTrue(extra.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["累計　5,200円 → 36,537円"].exists)
     let alternative = app.staticTexts["必要な追加手取り　395,700円 → 313,700円"]
     if !alternative.exists { app.swipeUp(velocity: .slow) }
     XCTAssertTrue(alternative.waitForExistence(timeout: 5))

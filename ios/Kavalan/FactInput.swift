@@ -149,6 +149,16 @@ enum FactInput {
       let Periods: [BudgetChat.Period]?
     }
     let Forecast: ForecastView
+    func firstIncrease(from before: Scenario) -> (date: String, extra: Int)? {
+      guard let a = before.Forecast.Days, let b = Forecast.Days, a.first?.Date == b.first?.Date
+      else { return nil }
+      for (old, next) in zip(a, b) {
+        guard old.Date == next.Date, let x = old.Cumulative, let y = next.Cumulative
+        else { return nil }
+        if y > x { return (next.Date, y - x) }
+      }
+      return nil
+    }
     func closing(_ day: String) -> String {
       Forecast.Days?.first { $0.Date == day }.map { yen($0.Closing) } ?? "期間外"
     }

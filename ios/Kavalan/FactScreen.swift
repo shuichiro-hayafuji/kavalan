@@ -655,8 +655,10 @@ struct ForecastImpact: View {
         \.Date)
     ).sorted()
   }
-  private func amount(_ scenario: FactInput.Scenario, _ day: String) -> String {
-    scenario.Forecast.Days?.first { $0.Date == day }.map { yen($0.Additional) } ?? "期間外"
+  private func amount(_ scenario: FactInput.Scenario, _ day: String, cumulative: Bool = false) -> String {
+    guard let row = scenario.Forecast.Days?.first(where: { $0.Date == day }) else { return "期間外" }
+    if cumulative { return row.Cumulative.map(yen) ?? "未記録" }
+    return yen(row.Additional)
   }
   var body: some View {
     Section("日末残高 ・ 反映前 → 反映後") {
@@ -674,6 +676,11 @@ struct ForecastImpact: View {
           Text(last.End + " まで　" + yen(a.Total) + " → " + yen(b.Total)).bold()
         }
         Text("最初の補填期限　" + a.deadline + " → " + b.deadline)
+        if let increase = after.firstIncrease(from: before) {
+          Text(increase.date + " までに反映前より " + yen(increase.extra) + " 多く必要です。").bold()
+        } else if before.Forecast.Days?.first?.Date != after.Forecast.Days?.first?.Date {
+          Text("予測開始日が異なるため、累計額はそれぞれの開始日から集計しています。").font(.caption)
+        }
         Text("見込み入金　" + String(a.EstimatedIncomes) + "件 → " + String(b.EstimatedIncomes) + "件")
         if let old = before.Unknown, let next = after.Unknown {
           Text("残高に含めていない入出金　" + String(old.count) + "件 → " + String(next.count) + "件")
@@ -696,7 +703,10 @@ struct ForecastImpact: View {
           }.accessibilityValue(showDates ? "展開中" : "折りたたみ中")
           if showDates {
             ForEach(dueDates, id: \.self) { d in
-              Text(d + "　" + amount(before, d) + " → " + amount(after, d))
+              VStack(alignment: .leading, spacing: 4) {
+                Text(d + "　" + amount(before, d) + " → " + amount(after, d))
+                Text("累計　" + amount(before, d, cumulative: true) + " → " + amount(after, d, cumulative: true)).font(.caption)
+              }
             }
           }
         }
@@ -754,7 +764,10 @@ struct SavedForecast: View {
           .accessibilityValue(expanded ? "展開中" : "折りたたみ中")
         if expanded {
           ForEach(deadlines, id: \.Date) { d in
-            Text(d.Date + " までに追加 " + yen(d.Additional))
+            VStack(alignment: .leading) {
+              Text(d.Date + " までに追加 " + yen(d.Additional))
+              if let total = d.Cumulative { Text("累計　" + yen(total)).font(.caption) }
+            }
           }
         }
       }
