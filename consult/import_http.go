@@ -10,7 +10,11 @@ import (
 type discardRequest struct{ ID string }
 
 func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512*1024))
+	limit := int64(512 * 1024)
+	if _, ok := input.(*monthlyCardInput); ok {
+		limit = 3 << 20
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	d.DisallowUnknownFields()
 	if d.Decode(input) != nil || d.Decode(new(any)) != io.EOF {
 		w.WriteHeader(400)
@@ -25,6 +29,8 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 		result, err = b.Snapshot().evidenceRows(*req)
 	case *MatchChange:
 		result, err = b.ReviewMatch(*req)
+	case *monthlyCardInput:
+		result, err = b.Snapshot().monthlyCard(*req)
 	case *MonthlyInput:
 		result, err = b.Snapshot().Monthly(*req)
 	case *MonthlyReview:

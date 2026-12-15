@@ -3,6 +3,7 @@ import Foundation
 enum Monthly {
   static let labels = ["continue": "継続", "once": "単発", "cancelled": "解約済み", "": "保留"]
   struct Session {
+    var cardNote = ""
     var csv = ""
     var report: Report?
     var drafts = [Draft]()
@@ -101,6 +102,33 @@ enum Monthly {
       guard body.count <= 512 * 1024 else { throw API.Issue("対象ファイルを小さくしてください。") }
       return try await API.request("facts/monthly/review", body: body)
     }
+  }
+  struct CardFiles: Encodable {
+    let Version, Service, Source: String
+    let Files: [Data]
+  }
+  struct CardReport: Decodable {
+    let CSV: String
+    let Report: Monthly.Report
+    let Excluded, Overlaps: Int
+  }
+  static func analyzeCards(_ version: String, _ service: String, _ source: String, _ urls: [URL]) async throws -> Session {
+    guard (1...12).contains(urls.count) else { throw API.Issue("12ファイルまで選べます。") }
+    var files = [Data]()
+    var remaining = 2 * 1024 * 1024
+    for url in urls {
+      let data = try await Statement.readBytes(url, maximum: 1024 * 1024)
+      remaining -= data.count
+      guard remaining >= 0 else { throw API.Issue("合計2 MiB以内の明細を選んでください。") }
+      files.append(data)
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    let body = try encoder.encode(CardFiles(Version: version, Service: service, Source: source, Files: files))
+    let result: CardReport = try await API.request("facts/monthly/card", body: body)
+    let note = source + " ・ 対象外 " + String(result.Excluded) + "件 ・ ファイル間の重複 " + String(result.Overlaps) + "件。請求額の照合や登録は行っていません。"
+    return Session(cardNote: note, csv: result.CSV, report: result.Report,
+                   drafts: (result.Report.Candidates ?? []).map(Draft.init))
   }
   static func analyze(_ version: String, _ csv: String) async throws -> Report {
     try await API.request(

@@ -90,9 +90,10 @@ extension API {
     case 409: throw Issue("記録が更新されました。最新の内容を確認してください。", conflict: true)
     case 422:
       if path == "facts/statement" || path == "facts/csv" || path == "facts/monthly"
-        || path == "facts/monthly/review"
+        || path == "facts/monthly/card" || path == "facts/monthly/review"
       {
         if let problem = try? JSONDecoder().decode(Problem.self, from: data) {
+          if path == "facts/monthly/card" { throw Issue(problem.Reason) }
           throw Issue(String(problem.Line) + "行目　" + problem.Reason)
         }
         if path == "facts/monthly/review" { throw Issue("次の利用日、金額、カードの引落日と重複を確認してください。") }

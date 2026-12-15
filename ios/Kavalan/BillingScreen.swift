@@ -63,7 +63,7 @@ struct BillingScreen: View {
           assignments
         } else if let desk {
           if finding {
-            MonthlyEditor(session: $monthly, analyze: analyze) {
+            MonthlyEditor(session: $monthly, analyze: analyze, analyzeCards: analyzeCards) {
               monthly = Monthly.Session()
               finding = false
               reset()
@@ -326,6 +326,9 @@ struct BillingScreen: View {
       sourceText = text
       series = draft
     }
+  }
+  private func analyzeCards(_ urls: [URL], _ service: String, _ source: String) {
+    run { monthly = try await Monthly.analyzeCards(basis.Version, service, source, urls) }
   }
   private func analyze(_ url: URL?, _ sample: String) {
     run {

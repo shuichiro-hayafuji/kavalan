@@ -67,11 +67,9 @@ func (r Run) Amex(raw, screen []byte) (string, error) {
 	if err != nil || bytes.ContainsRune(data, '\uFFFD') || bytes.IndexByte(data, 0) >= 0 {
 		return "", errInvoice
 	}
-	reader := csv.NewReader(bytes.NewReader(data))
-	reader.FieldsPerRecord = 6
-	header, err := reader.Read()
-	if err != nil || !slices.Equal(header, []string{"利用日", "データ処理日", "利用内容", "金額", "海外通貨利用金額", "換算レート"}) {
-		return "", errInvoice
+	reader, err := amexRows(data)
+	if err != nil {
+		return "", err
 	}
 	for range v.Count {
 		row, err := reader.Read()
@@ -89,4 +87,14 @@ func (r Run) Amex(raw, screen []byte) (string, error) {
 		return "", errInvoice
 	}
 	return v.csv(r.Service), nil
+}
+
+func amexRows(data []byte) (*csv.Reader, error) {
+	reader := csv.NewReader(bytes.NewReader(data))
+	reader.FieldsPerRecord = 6
+	header, err := reader.Read()
+	if err != nil || !slices.Equal(header, []string{"利用日", "データ処理日", "利用内容", "金額", "海外通貨利用金額", "換算レート"}) {
+		return nil, errInvoice
+	}
+	return reader, nil
 }

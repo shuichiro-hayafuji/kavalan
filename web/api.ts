@@ -48,10 +48,13 @@ export async function post<T>(
     if (
       (path === "facts/csv" ||
         path === "facts/statement" ||
-        path === "facts/monthly") &&
+        path === "facts/monthly" ||
+        path === "facts/monthly/card") &&
       res.status === 422
     ) {
       const problem = await res.json();
+      if (path === "facts/monthly/card" && problem.Reason)
+        throw new Error("CSV:" + problem.Reason);
       if (problem.Line)
         throw new Error("CSV:" + problem.Line + "行目　" + problem.Reason);
     }

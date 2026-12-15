@@ -25,6 +25,8 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			intake = &EvidenceRequest{}
 		case "/v1/facts/rematch":
 			intake = &MatchChange{}
+		case "/v1/facts/monthly/card":
+			intake = &monthlyCardInput{}
 		case "/v1/facts/monthly":
 			intake = &MonthlyInput{}
 		case "/v1/facts/monthly/review":

@@ -4,6 +4,10 @@ import UniformTypeIdentifiers
 struct MonthlyEditor: View {
   @Binding var session: Monthly.Session
   let analyze: (URL?, String) -> Void
+  let analyzeCards: ([URL], String, String) -> Void
+  @State private var service = "myjcb"
+  @State private var source = ""
+  @State private var pickingCards = false
   let leave: () -> Void
   @State private var picking = false
   @State private var error = ""
@@ -13,6 +17,7 @@ struct MonthlyEditor: View {
         Text(
           "確認 " + String(report.Inspected) + "件 ・ 除外 " + String(report.Ignored) + "件 ・ 候補 "
             + String(session.drafts.count) + "件")
+        if !session.cardNote.isEmpty { Text(session.cardNote).font(.footnote) }
         Text("継続だけを見込みに加えます。単発・解約済みは判断を記録します。契約の解約や既存予定の停止は行いません。").font(.footnote)
         if session.drafts.isEmpty && (report.NeedsReview ?? []).isEmpty { Text("条件に合う月額支出は見つかりませんでした。") }
         Button("選択を破棄して明細を選び直す") { session = Monthly.Session() }
@@ -37,6 +42,24 @@ struct MonthlyEditor: View {
           error = ""
           analyze(url, "")
         case .failure: error = "ファイルを読み込めませんでした。"
+        }
+      }
+      Section("公式カード明細から探す") {
+        Picker("明細の種類", selection: $service) {
+          Text("MyJCB").tag("myjcb")
+          Text("アメックス").tag("amex")
+        }
+        TextField("カードの識別名", text: $source).textInputAutocapitalization(.never).autocorrectionDisabled()
+        Text("登録済みのカードと同じ識別名を半角英数字・ハイフン・下線で入力してください。カード番号は不要です。").font(.caption)
+        Button("同じカードの公式CSVを選択") { pickingCards = true }
+          .disabled(source.range(of: "^[A-Za-z0-9_-]{1,48}$", options: .regularExpression) == nil)
+        Text("複数月分を選べます。Macで照合し、外部AIに送りません。返金やMyJCBのスキップ払いは対象外です。").font(.footnote)
+      }.fileImporter(isPresented: $pickingCards, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: true) { result in
+        switch result {
+        case .success(let urls):
+          error = ""
+          analyzeCards(urls, service, source)
+        case .failure: error = "明細を読み込めませんでした。"
         }
       }
       Section("分析用CSVの例") {

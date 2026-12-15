@@ -34,6 +34,13 @@ struct Statement: Decodable {
     """
   static let limit = 256 * 1024
   static func read(_ url: URL, maximum: Int = limit) async throws -> String {
+    let data = try await readBytes(url, maximum: maximum)
+    guard let text = String(data: data, encoding: .utf8) else {
+      throw API.Issue("UTF-8のファイルを指定してください。")
+    }
+    return text
+  }
+  static func readBytes(_ url: URL, maximum: Int) async throws -> Data {
     guard url.isFileURL else { throw API.Issue("ファイルを選んでください。") }
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -49,10 +56,7 @@ struct Statement: Decodable {
         throw API.Issue(String(maximum / 1024) + " KiBを超えています。ファイルを分けてください。")
       }
     }
-    guard let text = String(data: data, encoding: .utf8) else {
-      throw API.Issue("UTF-8のファイルを指定してください。")
-    }
-    return text
+    return data
   }
   static func parse(_ version: String, _ csv: String) async throws -> Statement {
     let result: Statement = try await API.request(

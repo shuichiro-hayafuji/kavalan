@@ -97,6 +97,9 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
   const [error, warn] = useState("");
   const [review, setReview] = useState<Review>();
   const [op, setOp] = useState("");
+  const [service, setService] = useState("myjcb");
+  const [sourceName, setSourceName] = useState("");
+  const [cardNote, setCardNote] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const match = useMatching();
   const list = data?.Candidates ?? [];
@@ -143,6 +146,30 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       lock(false);
     }
   }
+  function analyzeCards(files: File[]) {
+    return run(async () => {
+      if (files.length > 12 || files.some(f => !f.size || f.size > 1048576) ||
+          files.reduce((n, f) => n + f.size, 0) > 2097152)
+        throw Error("CSV:各1 MiB以内、合計2 MiB以内で12ファイルまで選べます。");
+      const Files = await Promise.all(files.map(async f => {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        let data = "";
+        for (let i = 0; i < bytes.length; i += 8192)
+          data += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        return btoa(data);
+      }));
+      const res = await fetch("/v1/basis");
+      if (!res.ok) throw Error();
+      const { Version } = await res.json();
+      const result = await post<{ Report: Result; CSV: string; Excluded: number; Overlaps: number }>(
+        "facts/monthly/card", { Version, Service: service, Source: sourceName, Files });
+      setCardNote(sourceName + " ・ 対象外 " + result.Excluded + "件 ・ ファイル間の重複 " + result.Overlaps + "件。請求額の照合や登録は行っていません。");
+      setCSV(result.CSV);
+      setData(result.Report);
+      setChoices({});
+      match.reset();
+    });
+  }
   function analyze(source?: File | string) {
     return run(async () => {
       if (typeof source === "object" && source.size > 262144)
@@ -157,6 +184,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       if (!res.ok) throw Error();
       const { Version } = await res.json();
       const result = await post<Result>("facts/monthly", { Version, CSV });
+      setCardNote("");
       setData(result);
       setCSV(CSV);
       setChoices({});
@@ -265,6 +293,30 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
               架空の明細で試す
             </button>
             <details>
+              <summary>公式カード明細から探す</summary>
+              <label>明細の種類
+                <select disabled={busy} value={service} onChange={e => setService(e.target.value)}>
+                  <option value="myjcb">MyJCB</option>
+                  <option value="amex">アメックス</option>
+                </select>
+              </label>
+              <label>カードの識別名
+                <input disabled={busy} value={sourceName} maxLength={48} placeholder="例 main-card"
+                  onChange={e => setSourceName(e.target.value)} />
+              </label>
+              <small>登録済みのカードと同じ識別名を半角英数字・ハイフン・下線で入力してください。カード番号は不要です。</small>
+              <p>同じカードのCSVを複数月分選べます。Macで照合し、外部AIに送りません。返金やMyJCBのスキップ払いは対象外です。</p>
+              <label>公式CSVを選択
+                <input type="file" accept=".csv" multiple
+                  disabled={busy || !/^[A-Za-z0-9_-]{1,48}$/.test(sourceName)}
+                  onChange={e => {
+                    const files = Array.from(e.target.files ?? []);
+                    e.target.value = "";
+                    if (files.length) void analyzeCards(files);
+                  }}/>
+              </label>
+            </details>
+            <details>
               <summary>CSVの書き方</summary>
               <p>
                 架空の明細専用です。UTF-8、正の円整数で、カードの請求総額は除いてください。種類はbank、card、walletです。
@@ -331,6 +383,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
         ) : (
           <>
             <h2>{list.length}件の月額候補</h2>
+            {cardNote && <p>{cardNote}</p>}
             <p>
               {data.Start}より前の{data.Inspected}件を照合。重複・基準日以後の
               {data.Ignored}件を除外しました。

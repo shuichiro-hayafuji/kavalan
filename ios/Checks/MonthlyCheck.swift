@@ -5,6 +5,24 @@ import Foundation
     guard CommandLine.arguments.contains("--demo") else { return }
     let initial = try await Cash.load()
     precondition(initial.Version == "demo")
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let jan = dir.appendingPathComponent("jan.csv")
+    let feb = dir.appendingPathComponent("feb.csv")
+    let header = "利用日,データ処理日,利用内容,金額,海外通貨利用金額,換算レート\n"
+    try Data((header + "2032/1/22,2032/1/23,見本動画,320,,\n").utf8).write(to: jan)
+    try Data((header + "2032/2/22,2032/2/23,見本動画,320,,\n2032/2/24,2032/2/24,見本返金,-5,,").utf8).write(to: feb)
+    let cards = try await Monthly.analyzeCards(initial.Version, "amex", "demo", [jan, feb, jan])
+    precondition(cards.drafts.count == 1 && cards.drafts[0].candidate.History.count == 2)
+    precondition(cards.cardNote.contains("対象外 1件") && cards.cardNote.contains("重複 1件"))
+    precondition(!cards.csv.contains("見本返金"))
+    var cardDraft = cards.drafts[0]
+    cardDraft.selection = "continue"
+    cardDraft.day = "12"
+    let cardReview = try await Monthly.request(cards.report!, cards.csv, [cardDraft]).preview()
+    precondition(cardReview.Schedule.Lines?.first?.Payment == "2032-04-12")
+    try await FactInput.discard(id: cardReview.ID)
     let empty = try await Monthly.analyze(initial.Version, "")
     precondition((empty.Candidates ?? []).isEmpty)
     do {
