@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"golang.org/x/text/encoding/japanese"
 )
 
 func runCheckCommand(t *testing.T, port string, name string, args ...string) string {
@@ -47,6 +48,48 @@ func weeklySamples(t *testing.T) []string {
 			}
 		}
 		runCheckCommand(t, "", cli, "finish", dir, outcome)
+		files = append(files, filepath.Join(dir, "result.statement"))
+	}
+	return files
+}
+
+// 同じ別名と引落日を使い、サービス間で請求が混ざらないことも確認する。
+func weeklyCardSamples(t *testing.T) []string {
+	t.Helper()
+	root := t.TempDir()
+	cli := filepath.Join(root, "statement")
+	runCheckCommand(t, "", "go", "build", "-o", cli, "../statement")
+	var files []string
+	for _, sample := range []struct {
+		service    string
+		withScreen bool
+	}{{"myjcb", false}, {"myjcb", true}, {"amex", true}, {"smbc", false}} {
+		service := sample.service
+		dir := runCheckCommand(t, "", cli, "begin", root, service, "shared", "2032-04-01", "2032-04-30")
+		for _, ext := range []string{".csv", ".json"} {
+			if ext == ".json" && !sample.withScreen {
+				continue
+			}
+			name := service + ext
+			raw, err := os.ReadFile(filepath.Join("../statement/testdata", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 共通の架空明細の引落日をデモの予測期間内に移す。
+			data := []byte(strings.NewReplacer("2032/02/15", "2032/04/10", "2032-02-15", "2032-04-10").Replace(string(raw)))
+			if ext == ".csv" {
+				data, err = japanese.ShiftJIS.NewEncoder().Bytes(data)
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				name = "bill.json"
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runCheckCommand(t, "", cli, "finish", dir, service+"_csv")
 		files = append(files, filepath.Join(dir, "result.statement"))
 	}
 	return files
@@ -85,7 +128,7 @@ func TestSwiftChecks(t *testing.T) {
 	const billing = statement + " Billing"
 	for _, check := range []struct{ name, sources string }{
 		{"Cash", "LocalAPI Cash"}, {"Budget", budget}, {"Fact", fact},
-		{"FinanceJourney", statement}, {"Statement", statement}, {"WeeklyStatement", statement}, {"Billing", billing},
+		{"FinanceJourney", statement}, {"Statement", statement}, {"WeeklyStatement", statement}, {"Billing", billing}, {"WeeklyCard", billing},
 		{"Recurrence", fact + " Billing"}, {"Monthly", billing + " Monthly"},
 		{"Purchase", statement + " Receipt Meals PurchaseBook"}, {"Receipt", "LocalAPI Meals Receipt"},
 	} {
@@ -96,6 +139,10 @@ func TestSwiftChecks(t *testing.T) {
 				args = append(args, "../../ios/Kavalan/"+name+".swift")
 			}
 			runCheckCommand(t, "", "xcrun", append(args, "../../ios/Checks/"+check.name+"Check.swift")...)
+			if check.name == "WeeklyCard" {
+				runSwiftCheck(t, binary, weeklyCardSamples(t)...)
+				return
+			}
 			if check.name == "WeeklyStatement" {
 				runSwiftCheck(t, binary, weeklySamples(t)...)
 				return

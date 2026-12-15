@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	_ "embed"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,18 +14,11 @@ import (
 	"golang.org/x/text/encoding/japanese"
 )
 
-const jcbCSV = `,,今回のお支払日,2032/02/15
-,,今回のお支払金額合計(￥),144
-,,国内ご利用金額合計(￥),230
-,,海外ご利用金額合計(￥),0
-架空の識別情報
-ご利用者,カテゴリ,ご利用日,ご利用先など,ご利用金額(￥),支払区分,今回回数,訂正サイン,お支払い金額(￥),国内／海外,摘要,備考
-見本,見本, 2031/12/19,架空店,130,スキップ,,,40,国内,見本,
-見本,見本,2032/01/15,架空店,100,１回,,,100,国内,,
-,見本,,手数料,,その他,,,4,国内,,
-見本,見本,2032/01/10,変更先,80,その他,,支払方法変更,,国内,,
-`
-const jcbScreen = `{"Confirmed":true,"Payment":"2032-02-15","Amount":144,"Items":[{"Kind":"payment","Yen":4},{"Kind":"payment","Yen":100},{"Kind":"skip","Yen":40}]}`
+//go:embed testdata/myjcb.csv
+var jcbCSV string
+
+//go:embed testdata/myjcb.json
+var jcbScreen string
 
 func jcbFiles(t *testing.T, csv, proof string) string {
 	t.Helper()

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	_ "embed"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,17 +14,11 @@ import (
 	"golang.org/x/text/encoding/japanese"
 )
 
-const amexRows = `利用日,データ処理日,利用内容,金額,海外通貨利用金額,換算レート
-2032/1/13,2032/1/14,見本入金,-100,,
-2032/1/15,2032/1/16,架空店,70,0.5,140
-2032/1/15,2032/1/17,架空店,70,,
-2032/1/18,2032/1/19,架空返品,-13,,
-`
-const screen = `{"Confirmed":true,"Payment":"2032-02-15","Amount":127,"Items":[
-{"Use":"2032-01-15","Kind":"charge","Yen":70},
-{"Use":"2032-01-18","Kind":"refund","Yen":-13},
-{"Use":"2032-01-13","Kind":"prior_payment","Yen":-100},
-{"Use":"2032-01-15","Kind":"charge","Yen":70}]}`
+//go:embed testdata/amex.csv
+var amexRows string
+
+//go:embed testdata/amex.json
+var screen string
 
 func amexFiles(t *testing.T, rows, bill string) string {
 	t.Helper()
