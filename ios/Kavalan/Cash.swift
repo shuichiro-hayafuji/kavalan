@@ -196,6 +196,7 @@ struct CardMonth: Codable, Hashable {
 }
 
 struct FundingPreview: Decodable {
+  let BudgetPreview: Bool?
   struct Delay: Codable {
     let FactID, Date: String
     let Exclude: Bool

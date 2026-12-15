@@ -64,6 +64,22 @@ import Foundation
     precondition(final.Version == receipt.Version && receipt.Differences == change.Differences)
     precondition(final.Planned.Days.map(\.Closing) == change.Proposed.Forecast.Days.map(\.Closing))
     precondition(final.Required.Days.map(\.Closing) == after.Required.Days.map(\.Closing))
+    let keepFood = try await BudgetChat().ask("食費は維持して、交際費を14800円に")
+    let deadlines = try await keepFood.ask("食費を維持したまま、この案だと副業はいくら必要？")
+    let plans = deadlines.last!.Funding!.first!
+    let impact = keepFood.last!.Proposals!.first!.Result.Impact
+    precondition(
+      plans.BudgetPreview == true && plans.Current.Total == impact.Current.Total
+        && plans.Proposed.Total == impact.Proposed.Total)
+    precondition(deadlines.choose(0) != nil && deadlines.last?.LocalPreview == true)
+    let stress = try await deadlines.ask("この案で見込み入金を除くと副業はいつまでにいくら必要？")
+    let stressPlans = stress.last!.Funding!.first!
+    precondition(
+      stressPlans.ExcludeEstimatedIncome
+        && stressPlans.Current.Total == impact.WithoutIncome?.Current.Total
+        && stressPlans.Proposed.Total == impact.WithoutIncome?.Proposed.Total)
+    let reloaded = try await Cash.load()
+    precondition(reloaded.Version == final.Version)
     print("budget OK")
   }
 }

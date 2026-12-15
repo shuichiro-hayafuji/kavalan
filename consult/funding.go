@@ -60,6 +60,7 @@ type FundingPlan struct {
 	Total, BeforeAvailable int64
 }
 type FundingResult struct {
+	BudgetPreview          bool       `json:",omitempty"`
 	HeldTrial              *int64     `json:",omitempty"`
 	DistinctTrial          bool       `json:",omitempty"`
 	TrialNet               *int64     `json:",omitempty"`

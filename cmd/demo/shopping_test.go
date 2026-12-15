@@ -128,3 +128,28 @@ func TestCompareBudgetPair(t *testing.T) {
 		}
 	}
 }
+
+func TestFundingAfterBudgetPreview(t *testing.T) {
+	s := sample()
+	var th consult.Thread
+	p, e := th.Discuss(t.Context(), s, 0, "食費は維持して、交際費を14800円に", simulate)
+	if e != nil || len(p.Proposals) != 1 {
+		t.Fatal(p.Text, e)
+	}
+	r, e := th.Discuss(t.Context(), s, 1, "食費を維持したまま、この案だと副業はいくら必要？", nil)
+	if e != nil || len(r.Funding) != 1 || !strings.Contains(r.Text, "食費は維持") || !strings.Contains(r.Text, "一時的に") || len(r.Funding[0].Proposed.DebitRisks) == 0 || r.Funding[0].Proposed.Total != 0 || r.Funding[0].Current.Total != 5200 {
+		t.Fatal(r.Text, e)
+	}
+	if len(r.Proposals) != 1 || len(r.Proposals[0].Result.Differences) != 1 || r.Proposals[0].Result.Differences[0].Category != "交際費" {
+		t.Fatal("wrong scope")
+	}
+	var daily consult.Thread
+	d, e := daily.Discuss(t.Context(), s, 0, "食費を1日1,200円にして交際費で調整", simulate)
+	if e != nil || len(d.Proposals) != 1 || d.Proposals[0].Result.Daily.Offset == nil {
+		t.Fatal(d.Text, e)
+	}
+	f, e := daily.Discuss(t.Context(), s, 1, "副業はいつまでにいくら必要？", nil)
+	if e != nil || len(f.Funding) != 1 || len(f.Proposals) != 1 || f.Proposals[0].Result.Daily.Offset == nil || f.Funding[0].Proposed.Total != d.Proposals[0].Result.Impact.Proposed.Total {
+		t.Fatal(f.Text, e)
+	}
+}

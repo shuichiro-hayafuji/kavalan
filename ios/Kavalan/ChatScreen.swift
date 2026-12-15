@@ -171,6 +171,12 @@ struct ChatScreen: View {
         if !diff.Differences.isEmpty {
           BudgetCard(diff: diff) {
             if current && session.last?.Version == r.Version && session.revision == r.Revision {
+              if (r.Funding ?? []).isEmpty {
+                let label = options.count == 1 ? "この案" : String(i + 1) + "案目"
+                Button(label + "の入金期限を確認") {
+                  Task { await send(label + "だと副業はいくら必要？") }
+                }.buttonStyle(.bordered).disabled(!enabled || !question.isEmpty)
+              }
               Button("予算に反映") {
                 if let selection = session.choose(i) { Task { await apply(selection) } }
               }.buttonStyle(.borderedProminent).disabled(!enabled)
@@ -187,7 +193,8 @@ struct ChatScreen: View {
           TrialCheck(plan: result) { distinct[key] = $0 }.disabled(!enabled)
         }
         funding(result.Current, "現在の予算")
-        if result.TrialNet != nil || result.cardSummary != nil || result.ExcludeEstimatedIncome
+        if result.BudgetPreview == true || result.TrialNet != nil || result.cardSummary != nil
+          || result.ExcludeEstimatedIncome
           || !(result.Delays ?? []).isEmpty
           || !(result.Moves ?? []).isEmpty
         {
@@ -207,7 +214,7 @@ struct ChatScreen: View {
           ForEach(moves, id: \.BudgetID) { m in
             Text(m.Payment + " 引落　" + yen(m.Amount) + " ＋ 手数料" + yen(m.Fee))
           }
-          funding(result.Proposed, "変更後")
+          funding(result.Proposed, result.BudgetPreview == true ? "変更案" : "変更後")
         }
       }
     }

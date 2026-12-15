@@ -555,6 +555,24 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.buttons["予算に反映"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testProposalDeadlines() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    let example = app.buttons["食費は維持して、交際費を14800円に"]
+    waitForAction(example)
+    example.tap()
+    let deadlines = app.buttons["この案の入金期限を確認"]
+    waitForAction(deadlines)
+    deadlines.tap()
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "副業の入金は登録していません"))
+        .firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["予算に反映"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testBudgetPolicy() throws {
     let app = XCUIApplication()
     app.launch()

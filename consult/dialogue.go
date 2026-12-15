@@ -49,19 +49,20 @@ type Proposal struct {
 }
 
 type Reply struct {
-	PairPrompt    string       `json:",omitempty"`
-	BudgetPairs   []BudgetPair `json:",omitempty"`
-	roomID        string
-	LocalPreview  bool           `json:",omitempty"`
-	Rooms         []SpendingRoom `json:",omitempty"`
-	PreviousCount int
-	Sources       []Source
-	Funding       []FundingResult
-	Advice        []Advice
-	Revision      uint64
-	Text          string
-	Version       string
-	Proposals     []Proposal
+	pendingFunding *fundingSelection
+	PairPrompt     string       `json:",omitempty"`
+	BudgetPairs    []BudgetPair `json:",omitempty"`
+	roomID         string
+	LocalPreview   bool           `json:",omitempty"`
+	Rooms          []SpendingRoom `json:",omitempty"`
+	PreviousCount  int
+	Sources        []Source
+	Funding        []FundingResult
+	Advice         []Advice
+	Revision       uint64
+	Text           string
+	Version        string
+	Proposals      []Proposal
 }
 
 func parseStep(raw string) (step, error) {

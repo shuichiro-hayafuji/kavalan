@@ -30,12 +30,13 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
-	mu       sync.Mutex
-	version  string
-	revision uint64
-	previous []string
-	lastRoom string
-	pair     pairContext
+	pendingFunding *fundingSelection
+	mu             sync.Mutex
+	version        string
+	revision       uint64
+	previous       []string
+	lastRoom       string
+	pair           pairContext
 }
 
 type historyItem struct {
@@ -52,6 +53,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	lastRoom := t.lastRoom
 	pair := t.pair
+	pending := t.pendingFunding
 	previous := append([]string(nil), t.previous...)
 	t.mu.Unlock()
 	var reply Reply
@@ -65,7 +67,12 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = s.previewRoom(lastRoom, "exclude")
 	default:
-		if p, ok := pair.parse(question); ok {
+		if funding, ok, e := s.previewFunding(question, previous, pending); ok {
+			reply, err = funding, e
+			if len(reply.Proposals) == 1 {
+				follow = pair
+			}
+		} else if p, ok := pair.parse(question); ok {
 			reply, follow, err = s.pairPreview(p)
 		} else {
 			reply, err = s.discuss(ctx, question, next, previous)
@@ -107,6 +114,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	t.previous = append(t.previous, string(b))
 	t.lastRoom = ""
 	t.pair = follow
+	t.pendingFunding = reply.pendingFunding
 	if len(reply.Rooms) == 1 && len(reply.Proposals) == 0 && reply.Rooms[0].Feasible {
 		t.lastRoom = reply.roomID
 	}

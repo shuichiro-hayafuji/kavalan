@@ -101,10 +101,12 @@ type Token = {
 };
 function Card({
   proposal,
+  funding,
   apply,
   disabled,
 }: {
   proposal: Proposal;
+  funding?: { label: string; ask: () => void; disabled: boolean };
   apply: () => void;
   disabled: boolean;
 }) {
@@ -184,6 +186,13 @@ function Card({
         </p>
       ))}
       <BudgetImpact impact={proposal.Result.Impact} current={a} proposed={b} />
+      {funding && (
+        <p>
+          <button disabled={disabled || funding.disabled} onClick={funding.ask}>
+            {funding.label}
+          </button>
+        </p>
+      )}
       <button className="primary" disabled={disabled} onClick={apply}>
         予算に反映
       </button>
@@ -805,6 +814,23 @@ function App() {
               <Card
                 key={j}
                 proposal={p}
+                funding={
+                  i === messages.length - 1 && !reply.Funding?.length
+                    ? {
+                        label:
+                          (reply.Proposals!.length === 1
+                            ? "この案"
+                            : j + 1 + "案目") + "の入金期限を確認",
+                        ask: () =>
+                          send(
+                            (reply.Proposals!.length === 1
+                              ? "この案"
+                              : j + 1 + "案目") + "だと副業はいくら必要？",
+                          ),
+                        disabled: !!retry || !plan.ready || !!input,
+                      }
+                    : undefined
+                }
                 disabled={busy || !!error || i !== messages.length - 1}
                 apply={() =>
                   adopt({

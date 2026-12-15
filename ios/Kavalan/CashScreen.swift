@@ -133,7 +133,7 @@ struct CashScreen: View {
           }
           Section("補填期限 ・ 全期間") {
             DisclosureGroup("必要な手取り　" + yen(plan.Total)) {
-              if plan.Total == 0 { Text("追加の入金は不要です。") }
+              if plan.Total == 0 { Text("日末残高を基準にすると、追加の入金は不要です。") }
               ForEach(plan.Deadlines ?? [], id: \.Date) { d in
                 if let row = report.Days.first(where: { $0.Date == d.Date }) {
                   NavigationLink {
@@ -342,7 +342,7 @@ private struct CashLines: View {
 struct Deadlines: View {
   let plan: Cash.Plan
   var body: some View {
-    if plan.Total == 0 { Text("追加の入金は不要です。") }
+    if plan.Total == 0 { Text("日末残高を基準にすると、追加の入金は不要です。") }
     ForEach(plan.Deadlines ?? [], id: \.Date) { d in
       VStack(alignment: .leading) {
         LabeledContent(d.Date + " まで", value: yen(d.Additional))

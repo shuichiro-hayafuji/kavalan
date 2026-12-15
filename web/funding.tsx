@@ -43,6 +43,7 @@ const scopeKey = (charge: Risk["Charges"][number]) =>
   JSON.stringify([charge.Card, charge.Payment.slice(0, 7)]);
 
 export type Funding = {
+  BudgetPreview?: boolean;
   PendingScope?: CardMonth;
   TrialNet?: number;
   HeldTrial?: number;
@@ -64,7 +65,7 @@ function Schedule({ plan, title }: { plan: Plan; title: string }) {
     <article>
       <h2>{title}の入金期限</h2>
       {!plan.Deadlines?.length ? (
-        <p>追加の入金は不要です。</p>
+        <p>日末残高を基準にすると、追加の入金は不要です。</p>
       ) : (
         <table>
           <thead>
@@ -156,7 +157,9 @@ export function FundingCard({
   }
   const a = data.Current,
     b = data.Proposed;
+  const changed = data.BudgetPreview ? "変更案" : "変更後";
   const compare =
+    data.BudgetPreview ||
     !!data.TrialNet ||
     data.SeparatePendingCards ||
     data.ExcludeEstimatedIncome ||
@@ -165,7 +168,11 @@ export function FundingCard({
   return (
     <>
       <article>
-        <h2>追加で必要な手取り</h2>
+        <h2>
+          {data.BudgetPreview
+            ? "現行予算と変更案の必要手取り"
+            : "追加で必要な手取り"}
+        </h2>
         {data.HeldTrial != null && (
           <>
             <p role="alert">
@@ -219,7 +226,7 @@ export function FundingCard({
             <tr>
               <th>対象</th>
               <th>現行</th>
-              {compare && <th>変更後</th>}
+              {compare && <th>{changed}</th>}
             </tr>
           </thead>
           <tbody>
@@ -268,7 +275,7 @@ export function FundingCard({
         ))}
       </article>
       <Schedule plan={a} title="現行" />
-      {compare && <Schedule plan={b} title="変更後" />}
+      {compare && <Schedule plan={b} title={changed} />}
       <article>
         <h2>期間ごとの見通し</h2>
         <small>
@@ -299,7 +306,7 @@ export function FundingCard({
                   <tr>
                     <th>項目</th>
                     <th>現行</th>
-                    {compare && <th>変更後</th>}
+                    {compare && <th>{changed}</th>}
                   </tr>
                 </thead>
                 <tbody>
