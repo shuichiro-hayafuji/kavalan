@@ -3,6 +3,7 @@ import Foundation
 enum Monthly {
   static let labels = ["continue": "継続", "once": "単発", "cancelled": "解約済み", "": "保留"]
   struct Session {
+    var pending = [CardFile]()
     var cardNote = ""
     var files = [FileAudit]()
     var csv = ""
@@ -136,15 +137,36 @@ enum Monthly {
     let Report: Monthly.Report
     let Excluded, Overlaps: Int
   }
-  static func analyzeCards(_ version: String, _ service: String, _ source: String, _ urls: [URL]) async throws -> Session {
+  struct CardFile {
+    let name: String
+    let bytes: Data?
+  }
+  static func selectedFiles(_ urls: [URL], replacing index: Int?, in previous: [CardFile]) async throws -> [CardFile] {
     guard (1...12).contains(urls.count) else { throw API.Issue("12ファイルまで選べます。") }
-    var files = [Data]()
-    var remaining = 2 * 1024 * 1024
+    var selected = [CardFile]()
     for url in urls {
-      let data = try await Statement.readBytes(url, maximum: 1024 * 1024)
-      remaining -= data.count
-      guard remaining >= 0 else { throw API.Issue("合計2 MiB以内の明細を選んでください。") }
+      let bytes = try? await Statement.readBytes(url, maximum: 1024 * 1024)
+      selected.append(CardFile(name: url.lastPathComponent, bytes: bytes))
+    }
+    guard let index else { return selected }
+    guard previous.indices.contains(index), selected.count == 1 else {
+      throw API.Issue("差し替える明細を1つ選んでください。")
+    }
+    var result = previous
+    result[index] = selected[0]
+    return result
+  }
+  static func analyzeCards(_ version: String, _ service: String, _ source: String, _ selection: [CardFile]) async throws -> Session {
+    guard (1...12).contains(selection.count) else { throw API.Issue("12ファイルまで選べます。") }
+    var files = [Data]()
+    for (i, file) in selection.enumerated() {
+      guard let data = file.bytes, !data.isEmpty, data.count <= 1024 * 1024 else {
+        throw API.Issue("ファイル" + String(i + 1) + "　読み込めません。空でない1 MiB以内の明細を選んでください。")
+      }
       files.append(data)
+    }
+    guard files.reduce(0, { $0 + $1.count }) <= 2 * 1024 * 1024 else {
+      throw API.Issue("合計2 MiB以内の明細を選んでください。")
     }
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
@@ -156,8 +178,8 @@ enum Monthly {
     let later = excluded - result.Excluded - result.Overlaps
     let note = "\(source)　全\(rows)件 ・ 照合\(inspected)件 ・ 除外\(excluded)件"
       + "（対象外 \(result.Excluded)件 ・ ファイル間の重複 \(result.Overlaps)件 ・ 基準日以後 \(later)件）。請求額の照合や登録は行っていません。"
-    guard result.Files.count == urls.count else { throw API.Issue("明細の件数を確認できませんでした。") }
-    for i in urls.indices { result.Files[i].name = urls[i].lastPathComponent }
+    guard result.Files.count == selection.count else { throw API.Issue("明細の件数を確認できませんでした。") }
+    for i in selection.indices { result.Files[i].name = selection[i].name }
     return Session(cardNote: note, files: result.Files, csv: result.CSV, report: result.Report,
                    drafts: (result.Report.Candidates ?? []).map(Draft.init))
   }

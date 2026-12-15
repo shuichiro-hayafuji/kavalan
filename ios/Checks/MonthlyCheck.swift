@@ -13,7 +13,19 @@ import Foundation
     let header = "利用日,データ処理日,利用内容,金額,海外通貨利用金額,換算レート\n"
     try Data((header + "2032/1/22,2032/1/23,見本動画,320,,\n").utf8).write(to: jan)
     try Data((header + "2032/2/22,2032/2/23,見本動画,320,,\n2032/2/24,2032/2/24,見本返金,-5,,").utf8).write(to: feb)
-    let cards = try await Monthly.analyzeCards(initial.Version, "amex", "demo", [jan, feb, jan])
+    let broken = dir.appendingPathComponent("broken.csv")
+    try Data("private-test".utf8).write(to: broken)
+    let first = try await Monthly.selectedFiles([jan, broken, jan], replacing: nil, in: [])
+    do {
+      _ = try await Monthly.analyzeCards(initial.Version, "amex", "demo", first)
+      preconditionFailure("accepted invalid CSV")
+    } catch let issue as API.Issue {
+      precondition(issue.localizedDescription.hasPrefix("ファイル2　") && !issue.localizedDescription.contains("private-test"))
+    }
+    try FileManager.default.removeItem(at: jan)
+    let retry = try await Monthly.selectedFiles([feb], replacing: 1, in: first)
+    let cards = try await Monthly.analyzeCards(initial.Version, "amex", "demo", retry)
+    precondition(cards.pending.isEmpty)
     precondition(cards.drafts.count == 1 && cards.drafts[0].candidate.History.count == 2)
     precondition(cards.cardNote.contains("対象外 1件") && cards.cardNote.contains("重複 1件"))
     precondition(cards.cardNote.contains("全4件 ・ 照合2件 ・ 除外2件") && cards.cardNote.contains("基準日以後 0件"))

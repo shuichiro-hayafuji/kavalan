@@ -47,7 +47,7 @@ func TestMonthlyCharges(t *testing.T) {
 		}
 		invalid := append([]byte(nil), raw...)
 		invalid = append(invalid, []byte("\nwrong\n")...)
-		if bad, err := MonthlyCharges(tc.service, "abc", [][]byte{raw, invalid}, "2032-03-15"); err == nil || bad.CSV != "" {
+		if bad, err := MonthlyCharges(tc.service, "abc", [][]byte{raw, invalid}, "2032-03-15"); err == nil || !strings.HasPrefix(err.Error(), "ファイル2　") || bad.CSV != "" {
 			t.Fatal("partial import")
 		}
 	}

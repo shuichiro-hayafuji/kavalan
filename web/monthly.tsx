@@ -104,6 +104,8 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
   const [op, setOp] = useState("");
   const [service, setService] = useState("myjcb");
   const [sourceName, setSourceName] = useState("");
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const invalidSource = !/^[A-Za-z0-9_-]{1,48}$/.test(sourceName);
   const [audits, setAudits] = useState<(FileAudit & { name: string })[]>([]);
   const [cardNote, setCardNote] = useState("");
   const file = useRef<HTMLInputElement>(null);
@@ -154,11 +156,16 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
   }
   function analyzeCards(files: File[]) {
     return run(async () => {
-      if (files.length > 12 || files.some(f => !f.size || f.size > 1048576) ||
-          files.reduce((n, f) => n + f.size, 0) > 2097152)
-        throw Error("CSV:各1 MiB以内、合計2 MiB以内で12ファイルまで選べます。");
-      const Files = await Promise.all(files.map(async f => {
-        const bytes = new Uint8Array(await f.arrayBuffer());
+      if (files.length > 12) throw Error("CSV:12ファイルまで選べます。");
+      setPendingFiles(files);
+      const bad = files.findIndex(f => !f.size || f.size > 1048576);
+      if (bad >= 0) throw Error("CSV:ファイル" + (bad + 1) + "　空でない1 MiB以内の明細を選んでください。");
+      if (files.reduce((n, f) => n + f.size, 0) > 2097152)
+        throw Error("CSV:合計2 MiB以内の明細を選んでください。");
+      const Files = await Promise.all(files.map(async (f, index) => {
+        const bytes = new Uint8Array(await f.arrayBuffer().catch(() => {
+          throw Error("CSV:ファイル" + (index + 1) + "　読み込めません。明細を選び直してください。");
+        }));
         let data = "";
         for (let i = 0; i < bytes.length; i += 8192)
           data += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -169,6 +176,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       const { Version } = await res.json();
       const result = await post<{ Report: Result; CSV: string; Excluded: number; Overlaps: number; Files: FileAudit[] }>(
         "facts/monthly/card", { Version, Service: service, Source: sourceName, Files });
+      setPendingFiles([]);
       setAudits(result.Files.map((audit, i) => ({ ...audit, name: files[i].name })));
       const rows = result.Files.reduce((total, file) => total + file.Rows, 0);
       const inspected = result.Files.reduce((total, file) => total + file.Inspected, 0);
@@ -200,6 +208,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
       const { Version } = await res.json();
       const result = await post<Result>("facts/monthly", { Version, CSV });
       setCardNote("");
+      setPendingFiles([]);
       setAudits([]);
       setData(result);
       setCSV(CSV);
@@ -324,13 +333,31 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
               <p>同じカードのCSVを複数月分選べます。Macで照合し、外部AIに送りません。返金やMyJCBのスキップ払いは対象外です。</p>
               <label>公式CSVを選択
                 <input type="file" accept=".csv" multiple
-                  disabled={busy || !/^[A-Za-z0-9_-]{1,48}$/.test(sourceName)}
+                  disabled={busy || invalidSource}
                   onChange={e => {
                     const files = Array.from(e.target.files ?? []);
                     e.target.value = "";
                     if (files.length) void analyzeCards(files);
                   }}/>
               </label>
+              {!!pendingFiles.length && (
+                <div>
+                  <p>照合は完了していません。差し替えると全件を再照合します。</p>
+                  {pendingFiles.map((f, i) => (
+                    <label key={i} style={{ overflowWrap: "anywhere" }}>
+                      ファイル{i + 1}を差し替える　<bdi>{f.name}</bdi>
+                      <input type="file" accept=".csv" disabled={busy || invalidSource}
+                        onChange={e => {
+                          const replacement = e.target.files?.[0];
+                          e.target.value = "";
+                          if (replacement) void analyzeCards(pendingFiles.map((item, j) => j === i ? replacement : item));
+                        }} />
+                    </label>
+                  ))}
+                  <button disabled={busy || invalidSource} onClick={() => analyzeCards(pendingFiles)}>選択中の明細で再照合</button>
+                  <button disabled={busy} onClick={() => { setPendingFiles([]); warn(""); }}>明細の選択を解除</button>
+                </div>
+              )}
             </details>
             <details>
               <summary>CSVの書き方</summary>

@@ -78,6 +78,13 @@ func TestMonthlyCardAPI(t *testing.T) {
 		t.Fatal("stale")
 	}
 	q.Version = s.Version
+	for _, badFile := range [][]byte{nil, {0}, []byte("非公開のテスト文字列"), []byte(cardHeader + "2032/1/12,2032/1/13,非公開のテスト文字列,xxx,,")} {
+		failed := call(monthlyCardInput{s.Version, "amex", "abc", [][]byte{raw1, badFile, raw2}})
+		var problem CSVProblem
+		if failed.Code != 422 || json.Unmarshal(failed.Body.Bytes(), &problem) != nil || !strings.HasPrefix(problem.Reason, "ファイル2　") || strings.Contains(failed.Body.String(), "非公開") || strings.Contains(failed.Body.String(), "見本動画") || strings.Contains(failed.Body.String(), "Report") || !reflect.DeepEqual(s, b.Snapshot()) {
+			t.Fatal(failed.Code, failed.Body)
+		}
+	}
 	for _, bad := range []monthlyCardInput{{s.Version, "amex", "bad alias", q.Files}, {s.Version, "myjcb", "abc", q.Files}, {s.Version, "amex", "abc", nil}, {s.Version, "amex", "abc", make([][]byte, 13)}, {s.Version, "amex", "abc", [][]byte{raw1, []byte("bad")}}} {
 		if w := call(bad); w.Code != 422 || strings.Contains(w.Body.String(), "見本動画") {
 			t.Fatal(w.Code, w.Body)

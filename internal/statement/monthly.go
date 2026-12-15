@@ -16,6 +16,20 @@ import (
 // Location は選択順と元の明細の開始行。どちらも1から数える。
 type Location struct{ File, Line int }
 
+// MonthlyError はファイルの選択順と定型文だけを返す。全体の上限では File を0にする。
+type MonthlyError struct {
+	File   int
+	Reason string
+}
+
+func (e MonthlyError) Error() string {
+	if e.File == 0 {
+		return e.Reason
+	}
+	return fmt.Sprintf("ファイル%d　%s", e.File, e.Reason)
+}
+func (e MonthlyError) Unwrap() error { return errInvoice }
+
 // MonthlyCSV は照合用の個別利用だけを返す。請求確認・入出金の登録には使わない。
 type MonthlyCSV struct {
 	Origins            map[string][]Location `json:"-"`
@@ -65,19 +79,22 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 			audit.omit(reason, line)
 		}
 		total += len(raw)
-		if len(raw) == 0 || len(raw) > 1<<20 || total > 2<<20 {
-			return MonthlyCSV{}, errInvoice
+		if total > 2<<20 && len(raw) <= 1<<20 {
+			return MonthlyCSV{}, MonthlyError{0, "合計2 MiB以内で選んでください。"}
+		}
+		if len(raw) == 0 || len(raw) > 1<<20 {
+			return MonthlyCSV{}, MonthlyError{index + 1, "空でない1 MiB以内の明細を選んでください。"}
 		}
 		data := bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
 		if !utf8.Valid(data) {
 			var err error
 			data, err = japanese.ShiftJIS.NewDecoder().Bytes(raw)
 			if err != nil {
-				return MonthlyCSV{}, errInvoice
+				return MonthlyCSV{}, MonthlyError{index + 1, "文字コードをUTF-8またはCP932にしてください。"}
 			}
 		}
 		if bytes.IndexByte(data, 0) >= 0 || bytes.ContainsRune(data, '\uFFFD') {
-			return MonthlyCSV{}, errInvoice
+			return MonthlyCSV{}, MonthlyError{index + 1, "文字コードをUTF-8またはCP932にしてください。"}
 		}
 		occurrences := map[string]int{}
 		add := func(day, processed, name string, amount int64, line int) {
@@ -137,28 +154,28 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 				}
 			})
 			if err != nil {
-				return MonthlyCSV{}, errInvoice
+				return MonthlyCSV{}, MonthlyError{index + 1, "MyJCBの書式と支払合計を確認してください。"}
 			}
 		} else {
 			rd, err := amexRows(data)
 			if err != nil {
-				return MonthlyCSV{}, errInvoice
+				return MonthlyCSV{}, MonthlyError{index + 1, "アメックスの列名と並び順を確認してください。"}
 			}
 			for i := 0; ; i++ {
 				row, e := rd.Read()
 				if e == io.EOF {
 					if i == 0 {
-						return MonthlyCSV{}, errInvoice
+						return MonthlyCSV{}, MonthlyError{index + 1, "明細行がありません。"}
 					}
 					break
 				}
 				if e != nil || i >= 1000 {
-					return MonthlyCSV{}, errInvoice
+					return MonthlyCSV{}, MonthlyError{index + 1, "列数、引用符、件数（1,000件以内）を確認してください。"}
 				}
 				day, processed := statementDate(row[0]), statementDate(row[1])
 				amount, e := bankYen(strings.TrimSpace(row[3]), false)
 				if day == "" || processed < day || e != nil || amount > 999999999 || amount < -999999999 {
-					return MonthlyCSV{}, errInvoice
+					return MonthlyCSV{}, MonthlyError{index + 1, "利用日、処理日、金額を確認してください。"}
 				}
 				line, _ := rd.FieldPos(0)
 				audit.Rows++
@@ -167,12 +184,12 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 		}
 		result.Files = append(result.Files, audit)
 		if lines > 1000 {
-			return MonthlyCSV{}, errInvoice
+			return MonthlyCSV{}, MonthlyError{0, "照合用の明細が合計1,000件を超えました。選ぶ月を減らしてください。"}
 		}
 	}
 	w.Flush()
 	if w.Error() != nil || output.Len() > 256*1024 {
-		return MonthlyCSV{}, errInvoice
+		return MonthlyCSV{}, MonthlyError{0, "照合用のデータが上限を超えました。選ぶ月を減らしてください。"}
 	}
 	result.CSV = output.String()
 	return result, nil

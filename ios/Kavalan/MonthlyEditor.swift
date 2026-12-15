@@ -4,9 +4,11 @@ import UniformTypeIdentifiers
 struct MonthlyEditor: View {
   @Binding var session: Monthly.Session
   let analyze: (URL?, String) -> Void
-  let analyzeCards: ([URL], String, String) -> Void
+  let analyzeCards: ([URL], String, String, Int?) -> Void
   @State private var service = "myjcb"
   @State private var source = ""
+  @State private var replacing: Int?
+  private var invalidSource: Bool { source.range(of: "^[A-Za-z0-9_-]{1,48}$", options: .regularExpression) == nil }
   @State private var pickingCards = false
   let leave: () -> Void
   @State private var picking = false
@@ -58,14 +60,25 @@ struct MonthlyEditor: View {
         }
         TextField("カードの識別名", text: $source).textInputAutocapitalization(.never).autocorrectionDisabled()
         Text("登録済みのカードと同じ識別名を半角英数字・ハイフン・下線で入力してください。カード番号は不要です。").font(.caption)
-        Button("同じカードの公式CSVを選択") { pickingCards = true }
-          .disabled(source.range(of: "^[A-Za-z0-9_-]{1,48}$", options: .regularExpression) == nil)
+        Button("同じカードの公式CSVを選択") { replacing = nil; pickingCards = true }
+          .disabled(invalidSource)
+        if !session.pending.isEmpty {
+          Text("照合は完了していません。差し替えると全件を再照合します。").font(.footnote)
+          ForEach(session.pending.indices, id: \.self) { i in
+            Button("ファイル" + String(i + 1) + "を差し替える　" + session.pending[i].name) {
+              replacing = i
+              pickingCards = true
+            }.disabled(invalidSource)
+          }
+          Button("選択中の明細で再照合") { analyzeCards([], service, source, nil) }.disabled(invalidSource)
+          Button("明細の選択を解除") { session.pending = [] }
+        }
         Text("複数月分を選べます。Macで照合し、外部AIに送りません。返金やMyJCBのスキップ払いは対象外です。").font(.footnote)
-      }.fileImporter(isPresented: $pickingCards, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: true) { result in
+      }.fileImporter(isPresented: $pickingCards, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: replacing == nil) { result in
         switch result {
         case .success(let urls):
           error = ""
-          analyzeCards(urls, service, source)
+          if !urls.isEmpty { analyzeCards(urls, service, source, replacing) }
         case .failure: error = "明細を読み込めませんでした。"
         }
       }

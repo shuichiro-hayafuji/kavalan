@@ -327,8 +327,13 @@ struct BillingScreen: View {
       series = draft
     }
   }
-  private func analyzeCards(_ urls: [URL], _ service: String, _ source: String) {
-    run { monthly = try await Monthly.analyzeCards(basis.Version, service, source, urls) }
+  private func analyzeCards(_ urls: [URL], _ service: String, _ source: String, _ index: Int?) {
+    run {
+      if !urls.isEmpty {
+        monthly.pending = try await Monthly.selectedFiles(urls, replacing: index, in: monthly.pending)
+      }
+      monthly = try await Monthly.analyzeCards(basis.Version, service, source, monthly.pending)
+    }
   }
   private func analyze(_ url: URL?, _ sample: String) {
     run {
