@@ -26,6 +26,7 @@ type MonthlyCandidate struct {
 type MonthlyResult struct {
 	Version, Start, End string
 	Candidates          []MonthlyCandidate
+	NeedsReview         []MonthlyCandidate
 	Inspected, Ignored  int
 }
 type MonthlyChoice struct {
@@ -139,16 +140,60 @@ func (s Snapshot) Monthly(input MonthlyInput) (MonthlyResult, error) {
 			byAmount = map[int64][]Observation{0: list}
 		}
 		for value, events := range byAmount {
+			if value != 0 && ambiguousMonthly(events, s.since()) {
+				out.NeedsReview = append(out.NeedsReview, s.monthlyEvidence(m, value, events, ""))
+				continue
+			}
 			c, ok := s.detect(m, value, events)
 			if ok {
 				out.Candidates = append(out.Candidates, c)
 			}
 		}
 	}
-	slices.SortFunc(out.Candidates, func(a, b MonthlyCandidate) int {
+	order := func(a, b MonthlyCandidate) int {
 		return strings.Compare(a.Kind+"\x00"+a.Source+"\x00"+a.Merchant+"\x00"+a.Key, b.Kind+"\x00"+b.Source+"\x00"+b.Merchant+"\x00"+b.Key)
-	})
+	}
+	slices.SortFunc(out.Candidates, order)
+	slices.SortFunc(out.NeedsReview, order)
 	return out, nil
+}
+
+// 同額の利用が重なる月があり、直近の月とその前月に月額らしい間隔があれば本人の確認用に残す。
+func ambiguousMonthly(events []Observation, since string) bool {
+	if len(events) < 3 {
+		return false
+	}
+	last, _ := time.Parse(time.DateOnly, events[len(events)-1].Date)
+	start, _ := time.Parse(time.DateOnly, since)
+	if last.Before(month(start).AddDate(0, -3, 0)) {
+		return false
+	}
+	recent := last.Format("2006-01")
+	previous := month(last).AddDate(0, -1, 0).Format("2006-01")
+	duplicate, possible := false, false
+	var prior []time.Time
+	i := 0
+	for j, o := range events {
+		key := o.Date[:7]
+		if j > 0 && key == events[j-1].Date[:7] {
+			duplicate = true
+		}
+		if key != previous && key != recent {
+			continue
+		}
+		date, _ := time.Parse(time.DateOnly, o.Date)
+		if key == previous {
+			prior = append(prior, date)
+			continue
+		}
+		for i < len(prior) && date.Sub(prior[i]) > 38*24*time.Hour {
+			i++
+		}
+		if i < len(prior) && date.Sub(prior[i]) >= 24*24*time.Hour {
+			possible = true
+		}
+	}
+	return duplicate && possible
 }
 
 func (s Snapshot) detect(m merchant, value int64, events []Observation) (MonthlyCandidate, bool) {
@@ -180,9 +225,6 @@ func (s Snapshot) detect(m merchant, value int64, events []Observation) (Monthly
 		return c, false
 	}
 	history := events[i:]
-	latest := history[len(history)-1].Amount
-	key, _ := json.Marshal([]any{m.Kind, m.Source, m.Name, value})
-	id := sum(key)
 	day := last.Day()
 	// 月末の短い月から次の月に移る際は、直前の月末も確認する。
 	prev, _ := time.Parse(time.DateOnly, history[len(history)-2].Date)
@@ -193,7 +235,14 @@ func (s Snapshot) detect(m merchant, value int64, events []Observation) (Monthly
 	for clamped(first, day).Before(start) {
 		first = first.AddDate(0, 1, 0)
 	}
-	c = MonthlyCandidate{Key: id, Kind: m.Kind, Source: m.Source, Merchant: m.Name, History: history, First: clamped(first, day).Format(time.DateOnly), Previous: s.Schedule.Monthly[id]}
+	return s.monthlyEvidence(m, value, history, clamped(first, day).Format(time.DateOnly)), true
+}
+
+func (s Snapshot) monthlyEvidence(m merchant, value int64, history []Observation, first string) MonthlyCandidate {
+	latest := history[len(history)-1].Amount
+	key, _ := json.Marshal([]any{m.Kind, m.Source, m.Name, value})
+	id := sum(key)
+	c := MonthlyCandidate{Key: id, Kind: m.Kind, Source: m.Source, Merchant: m.Name, History: history, First: first, Previous: s.Schedule.Monthly[id]}
 	for _, r := range s.Schedule.Rules {
 		if r.Yen >= 0 || r.Last != "" && r.Last < s.since() {
 			continue
@@ -208,7 +257,7 @@ func (s Snapshot) detect(m merchant, value int64, events []Observation) (Monthly
 		}
 		c.Matches = append(c.Matches, "予定　"+f.Date+"　"+f.Category+"　"+strconv.FormatInt(-*f.Yen, 10)+"円")
 	}
-	return c, true
+	return c
 }
 
 // ReviewMonthly は同じ版の根拠を再評価し、継続を明示した項目だけを予定にする。

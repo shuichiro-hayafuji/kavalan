@@ -141,3 +141,57 @@ func TestMonthlyEndAndAmbiguous(t *testing.T) {
 		t.Fatal("ambiguous charges")
 	}
 }
+
+func TestMonthlyAmbiguousEvidence(t *testing.T) {
+	s := fixture()
+	s.Schedule.Rules = []Series{{ID: "existing", Category: "other", Card: "A", Yen: -7, First: "2032-02-14", Every: 1, PaymentDay: 15}}
+	in := MonthlyInput{s.Version, monthlyHistory + `card,A,c,2032-01-14,media,7
+card,A,c,2032-01-14,media,7
+card,A,d,2031-12-13,media,11
+card,A,e,2032-01-13,media,11
+card,B,a,2031-12-01,media,7
+card,B,b,2032-01-25,media,7
+card,B,c,2032-01-26,media,7
+card,C,a,2031-06-01,media,7
+card,C,b,2031-07-01,media,7
+card,C,c,2031-07-01,media,7`}
+	r, e := s.Monthly(in)
+	if e != nil || len(r.NeedsReview) != 1 || len(r.Candidates) != 3 || r.Ignored != 1 {
+		t.Fatal(e, r)
+	}
+	c := r.NeedsReview[0]
+	if c.First != "" || c.Source != "A" || c.Kind != "card" || len(c.History) != 3 || len(c.Matches) != 1 || c.History[1] != c.History[2] {
+		t.Fatal(c)
+	}
+	for _, other := range r.Candidates {
+		if other.Key == c.Key {
+			t.Fatal("ambiguous candidate selectable")
+		}
+	}
+	s.Schedule.Monthly = map[string]string{c.Key: "cancelled"}
+	again, e := s.Monthly(in)
+	if e != nil || again.NeedsReview[0].Previous != "cancelled" {
+		t.Fatal(e)
+	}
+}
+func TestMonthlyAmbiguousCannotSave(t *testing.T) {
+	b, e := NewBook(fixture())
+	if e != nil {
+		t.Fatal(e)
+	}
+	s := b.Snapshot()
+	in := MonthlyInput{s.Version, historyHeader + "card,A,a,2031-12-14,media,7\ncard,A,b,2032-01-14,media,7\ncard,A,c,2032-01-15,media,7"}
+	r, e := s.Monthly(in)
+	if e != nil || len(r.NeedsReview) != 1 || len(r.Candidates) != 0 {
+		t.Fatal(e, r)
+	}
+	key := r.NeedsReview[0].Key
+	for _, d := range []MonthlyChoice{{Key: key, Choice: "once"}, {Key: key, Choice: "cancelled"}, {Key: key, Choice: "continue", Amount: 7, Category: "media", First: "2032-02-14", PaymentDay: 15, Distinct: true}} {
+		if _, e = b.ReviewMonthly(MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{d}}); !errors.Is(e, ErrSchedule) {
+			t.Fatal(e)
+		}
+	}
+	if !reflect.DeepEqual(s, b.Snapshot()) {
+		t.Fatal("changed snapshot")
+	}
+}

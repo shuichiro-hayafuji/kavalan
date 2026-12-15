@@ -14,8 +14,14 @@ struct MonthlyEditor: View {
           "確認 " + String(report.Inspected) + "件 ・ 除外 " + String(report.Ignored) + "件 ・ 候補 "
             + String(session.drafts.count) + "件")
         Text("継続だけを見込みに加えます。単発・解約済みは判断を記録します。契約の解約や既存予定の停止は行いません。").font(.footnote)
-        if session.drafts.isEmpty { Text("条件に合う月額支出は見つかりませんでした。") }
+        if session.drafts.isEmpty && (report.NeedsReview ?? []).isEmpty { Text("条件に合う月額支出は見つかりませんでした。") }
         Button("選択を破棄して明細を選び直す") { session = Monthly.Session() }
+      }
+      if let groups = report.NeedsReview, !groups.isEmpty {
+        Section("要確認　" + String(groups.count) + "件") {
+          Text("同じ月に同額の支払いが複数あり、どれが月額か判断できません。契約先の利用履歴と照合してください。予定には追加しません。").font(.footnote)
+          ForEach(groups, id: \.Key) { item in MonthlyUnresolved(item: item) }
+        }
       }
       ForEach($session.drafts) { $draft in MonthlyRow(draft: $draft) }
     } else {
@@ -43,6 +49,28 @@ struct MonthlyEditor: View {
     Button("継続予定の一覧に戻る", action: leave)
   }
 }
+private struct MonthlyUnresolved: View {
+  let item: Monthly.Candidate
+  var body: some View {
+    let kind = ["bank": "銀行", "card": "カード", "wallet": "電子マネー"][item.Kind] ?? item.Kind
+    DisclosureGroup {
+      ForEach(item.History.indices, id: \.self) { i in
+        let row = item.History[i]
+        LabeledContent(row.Date, value: yen(row.Amount))
+      }
+      if let label = Monthly.labels[item.Previous], !item.Previous.isEmpty {
+        Text("前回の判断　" + label)
+      }
+      if let matches = item.Matches, !matches.isEmpty {
+        Text("登録済みの予定と似ています")
+        ForEach(matches.indices, id: \.self) { i in Text(matches[i]).font(.caption) }
+      }
+    } label: {
+      Text(kind + " ・ " + item.Source + " ・ " + item.Merchant + "（" + String(item.History.count) + "回）")
+    }.accessibilityIdentifier("monthly-review-" + item.Merchant)
+  }
+}
+
 private struct MonthlyRow: View {
   @Binding var draft: Monthly.Draft
   var body: some View {

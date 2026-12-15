@@ -21,6 +21,7 @@ type Result = {
   Inspected: number;
   Ignored: number;
   Candidates: Candidate[] | null;
+  NeedsReview?: Candidate[] | null;
 };
 type Choice = {
   Key: string;
@@ -52,6 +53,9 @@ const labels: Record<string, string> = {
 const sample = `kind,source,id,date,merchant,amount
 card,カードA,a1,2032-01-22,動画配信,860
 card,カードA,a2,2032-02-22,動画配信,860
+card,カードA,d1,2032-01-10,まとめ請求,420
+card,カードA,d2,2032-02-10,まとめ請求,420
+card,カードA,d3,2032-02-10,まとめ請求,420
 bank,銀行B,b1,2032-01-18,固定費,930
 bank,銀行B,b2,2032-02-18,固定費,970
 wallet,電子マネーC,c1,2032-01-25,学習サービス,620
@@ -318,7 +322,31 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
             <small>
               直近の利用が2か月以上連続し、間隔が24〜38日の支払いです。継続を選ぶと最新の利用額を仮置きします。同じ月に同じ利用先で同額を複数回支払った場合は、明細を個別に確認してください。
             </small>
-            {!list.length && (
+            {!!data.NeedsReview?.length && (
+              <article>
+                <h2>要確認　{data.NeedsReview.length}件</h2>
+                <p>
+                  同じ月に同額の支払いが複数あり、どれが月額か判断できません。契約先の利用履歴と照合してください。予定には追加しません。
+                </p>
+                {data.NeedsReview.map((c) => (
+                  <details key={c.Key}>
+                    <summary>
+                      {{ bank: "銀行", card: "カード", wallet: "電子マネー" }[c.Kind]} ・ {c.Source} ・ {c.Merchant}（{c.History.length}回）
+                    </summary>
+                    {c.History.map((h,i) => (
+                      <div key={i} className="payment">
+                        <span>{h.Date}</span>
+                        <b>{yen(h.Amount)}</b>
+                      </div>
+                    ))}
+                    {c.Previous && <p>前回の判断　{labels[c.Previous]}</p>}
+                    {!!c.Matches?.length && <p>登録済みの予定と似ています</p>}
+                    {c.Matches?.map((m,i) => <p key={i}>{m}</p>)}
+                  </details>
+                ))}
+              </article>
+            )}
+            {!list.length && !data.NeedsReview?.length && (
               <p>
                 候補はありません。明細の対象期間と支払元を確認してください。
               </p>

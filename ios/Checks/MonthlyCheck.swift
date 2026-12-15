@@ -13,7 +13,11 @@ import Foundation
     } catch let issue as API.Issue { precondition(issue.localizedDescription.contains("1行目")) }
     let csv = Monthly.sample + "\ncard,見本カード,c2,2032-02-29,配信A,945\nbank,見本銀行,b3,2032-03-22,会費B,990"
     let analysis = try await Monthly.analyze(initial.Version, csv)
-    precondition(analysis.Inspected == 6 && analysis.Ignored == 2)
+    precondition(analysis.Inspected == 9 && analysis.Ignored == 2)
+    precondition(analysis.NeedsReview?.count == 1)
+    let ambiguous = analysis.NeedsReview!.first!
+    precondition(ambiguous.First.isEmpty && ambiguous.History.count == 3)
+    precondition(ambiguous.History[1].Date == ambiguous.History[2].Date)
     var rows = analysis.Candidates!.map(Monthly.Draft.init)
     precondition(rows.map { $0.candidate.Kind } == ["bank", "card", "wallet"])
     precondition(rows[0].amount == "915" && rows[1].first == "2032-03-31")

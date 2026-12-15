@@ -12,6 +12,9 @@ enum Monthly {
     kind,source,id,date,merchant,amount
     card,見本カード,c1,2032-01-31,配信A,945
     card,見本カード,c2,2032-02-29,配信A,945
+    card,見本カード,d1,2032-01-10,まとめ請求,420
+    card,見本カード,d2,2032-02-10,まとめ請求,420
+    card,見本カード,d3,2032-02-10,まとめ請求,420
     bank,見本銀行,b1,2032-01-22,会費B,805
     bank,見本銀行,b2,2032-02-22,会費B,915
     wallet,見本ウォレット,w1,2032-01-21,通信C,1080
@@ -29,6 +32,7 @@ enum Monthly {
   struct Report: Decodable {
     let Version, Start, End: String
     let Candidates: [Candidate]?
+    let NeedsReview: [Candidate]?
     let Inspected, Ignored: Int
   }
   struct Choice: Encodable {

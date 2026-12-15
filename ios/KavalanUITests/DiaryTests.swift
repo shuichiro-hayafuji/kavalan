@@ -1070,6 +1070,12 @@ final class DiaryTests: XCTestCase {
     press("継続予定を管理")
     press("月額支出を探す")
     press("架空の月額明細で試す")
+    let unresolved = app.buttons["monthly-review-まとめ請求"]
+    waitForAction(unresolved)
+    unresolved.tap()
+    XCTAssertTrue(app.staticTexts.matching(identifier: "2032-02-10").firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.segmentedControls["monthly-まとめ請求"].exists)
+    unresolved.tap()
     let choice = app.segmentedControls["monthly-会費B"].buttons["継続"]
     waitForAction(choice)
     XCTAssertFalse(app.buttons["判断と残高を確認"].isEnabled)
