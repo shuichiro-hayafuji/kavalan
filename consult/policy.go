@@ -2,6 +2,7 @@ package consult
 
 import (
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -16,23 +17,39 @@ type PolicyWindow struct {
 	Pause                      bool
 }
 
+type PolicySpan struct {
+	Start, End string
+	Text       string `json:",omitempty"`
+	Pause      bool
+}
+
 func (s Snapshot) policyAt(b Budget, day string) (string, string) {
+	span, scope := s.effectivePolicy(b, day)
+	return span.Text, scope
+}
+
+func (s Snapshot) effectivePolicy(b Budget, day string) (PolicySpan, string) {
+	result := PolicySpan{Start: day, End: day}
 	for _, w := range s.PolicyWindows {
 		if w.Category == b.Category && w.Start <= day && day <= w.End {
 			span := w.Start + "〜" + w.End
 			if w.Pause {
-				return "", span + "は方針を休止"
+				result.Pause = true
+				return result, span + "は方針を休止"
 			}
-			return w.Text, span
+			result.Text = w.Text
+			return result, span
 		}
 	}
 	if text := s.Policies[b.ID]; text != "" {
-		return text, "この予算期間"
+		result.Text = text
+		return result, "この予算期間"
 	}
 	if text := s.DefaultPolicies[b.Category]; text != "" {
-		return text, "全期間共通"
+		result.Text = text
+		return result, "全期間共通"
 	}
-	return "", ""
+	return result, ""
 }
 
 func (s *Snapshot) policy(c PolicyChange) (before, after string, count int, err error) {
@@ -106,4 +123,40 @@ func (w PolicyWindow) description() string {
 		return "方針を休止"
 	}
 	return w.Text
+}
+
+// policyPeriod は検索日に該当する一つの予算に限定し、基準日より前の方針は含めない。
+func (s Snapshot) policyPeriod(q Query) (Selection, error) {
+	r := Selection{Version: s.Version, Start: q.Start, End: q.End}
+	if q.Start != q.End || q.Start < s.since() || strings.TrimSpace(q.Category) == "" {
+		return Selection{}, ErrCandidate
+	}
+	for _, b := range s.Budgets {
+		if b.Category != q.Category || b.Start > q.Start || b.End < q.Start {
+			continue
+		}
+		if len(r.Budgets) > 0 {
+			return Selection{}, ErrCandidate
+		}
+		r.Budgets = []Budget{b}
+		r.Remaining = map[string]int64{b.ID: b.Limit - b.Spent}
+		r.Start = max(s.since(), b.Start)
+		r.End = min(s.End, b.End)
+		start, end, e := dates(r.Start, r.End)
+		if e != nil {
+			return Selection{}, ErrCandidate
+		}
+		for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
+			span, _ := s.effectivePolicy(b, d.Format(time.DateOnly))
+			if n := len(r.PolicySpans); n > 0 {
+				last := &r.PolicySpans[n-1]
+				if span.Text == last.Text && span.Pause == last.Pause {
+					last.End = span.End
+					continue
+				}
+			}
+			r.PolicySpans = append(r.PolicySpans, span)
+		}
+	}
+	return r, nil
 }

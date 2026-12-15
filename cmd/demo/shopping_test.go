@@ -70,3 +70,37 @@ func TestPolicyPauseAcrossAnchor(t *testing.T) {
 		}
 	}
 }
+
+func TestMonthlyChangesAndFollowup(t *testing.T) {
+	s := sample()
+	s.DefaultPolicies = map[string]string{"食費": "通常", "日用品": "まとめ買い"}
+	s.PolicyWindows = []consult.PolicyWindow{
+		{Category: "食費", Start: "2032-04-14", End: "2032-04-15", Pause: true},
+		{Category: "食費", Start: "2032-04-20", End: "2032-04-22", Text: "旅行中"},
+		{Category: "食費", Start: "2032-05-15", End: "2032-05-22", Text: "範囲外"},
+	}
+	var chat consult.Thread
+	for i, tc := range []struct{ q, expect, exclude, scope string }{
+		{"翌月の食費の方針は？", "翌月の方針「旅行中」（2032-04-20〜2032-04-22）", "範囲外", "食費 ・ 2032-04-15〜2032-05-14"},
+		{"では、4月15日は？", "対象日の方針は休止", "通常", "食費 ・ 2032-04-15"},
+		{"４月１６日は？", "対象日の方針「通常」", "旅行中", "食費 ・ 2032-04-16"},
+		{"4月20日の食費の方針は？", "対象日の方針「旅行中」", "通常", "食費 ・ 2032-04-20"},
+		{"2032/04/20の日用品の予算は？", "まとめ買い", "旅行中", "日用品 ・ 2032-04-20"},
+		{"4月14日と4月15日の食費の方針は？", "一つ指定", "通常", ""},
+	} {
+		r, e := chat.Discuss(t.Context(), s, uint64(i), tc.q, simulate)
+		if e != nil || len(r.Proposals) != 0 || !strings.Contains(r.Text, tc.expect) || strings.Contains(r.Text, tc.exclude) {
+			t.Fatal(i, r.Text, e)
+		}
+		if tc.scope == "" {
+			if len(r.Sources) > 0 {
+				t.Fatal(r.Sources)
+			}
+		} else if len(r.Sources) < 2 || r.Sources[len(r.Sources)-1].Scope != tc.scope {
+			t.Fatal(r.Sources)
+		}
+		if i == 0 && (!strings.Contains(r.Text, "今月の方針は休止（2032-04-14）") || !strings.Contains(r.Text, "翌月の方針は休止（2032-04-15）") || !strings.Contains(r.Text, "2032-04-23〜2032-05-14")) {
+			t.Fatal(r.Text)
+		}
+	}
+}

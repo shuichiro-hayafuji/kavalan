@@ -593,3 +593,66 @@ func TestInvoiceLookupByModel(t *testing.T) {
 		t.Fatal(w.Code, calls, w.Body.String())
 	}
 }
+
+func TestPolicyProviderScope(t *testing.T) {
+	const day = "2031-03-20"
+	s := consult.Snapshot{Version: "one", Start: "2031-03-15", End: "2031-05-14", Anchor: 15,
+		Budgets: []consult.Budget{
+			{ID: "a", Category: "food", Start: "2031-03-15", End: "2031-04-14", Mode: "daily", Limit: 10},
+			{ID: "b", Category: "food", Start: "2031-04-15", End: "2031-05-14", Mode: "daily", Limit: 20},
+			{ID: "c", Category: "social", Start: "2031-03-15", End: "2031-04-14", Mode: "daily", Limit: 30}},
+		Policies:      map[string]string{"a": "normal-note", "b": "next-note", "c": "other-note"},
+		PolicyWindows: []consult.PolicyWindow{{Category: "food", Start: day, End: day, Pause: true}}}
+	for _, kind := range []string{"policies", "policy_period"} {
+		t.Run(kind, func(t *testing.T) {
+			c := fresh(t)
+			c.Welcomed = true
+			c.active = &session{browser: "local", token: "mock-access", model: "test", expires: time.Now().Add(time.Hour)}
+			calls := 0
+			c.http.Transport = transport(func(r *http.Request) *http.Response {
+				calls++
+				var body struct{ Input []struct{ Content string } }
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 {
+					t.Fatal(err)
+				}
+				var turn consult.Turn
+				raw := body.Input[0].Content
+				if err := json.Unmarshal([]byte(raw), &turn); err != nil || len(turn.History) != calls-1 {
+					t.Fatal(err)
+				}
+				if strings.Contains(raw, "other-note") || strings.Contains(raw, "next-note") || strings.Contains(raw, "normal-note") != (calls == 2 && kind == "policy_period") {
+					t.Fatal("policy scope")
+				}
+				if calls == 1 {
+					return response(200, delta(fmt.Sprintf(`{"Query":{"Kind":"%s","Category":"food","Start":"%s","End":"%s"}}`, kind, day, day))+done)
+				}
+				var data consult.Selection
+				if err := json.Unmarshal([]byte(turn.History[0].Result), &data); err != nil {
+					t.Fatal(err)
+				}
+				if kind == "policies" {
+					if len(data.PolicySpans) != 0 || len(data.Policies) != 0 || !strings.Contains(data.PolicyScopes["a"], "休止") {
+						t.Fatal("pause")
+					}
+				} else if len(data.PolicySpans) != 3 || !data.PolicySpans[1].Pause || data.PolicySpans[1].Text != "" {
+					t.Fatal("period")
+				}
+				return response(200, delta(`{"Answer":"ok"}`)+done)
+			})
+			b, err := consult.NewBook(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, c.Next))
+			w := visit(h, "/v1/consult/chat", "local", `{"Question":"food"}`)
+			if w.Code != 200 {
+				t.Fatal(w.Code, calls)
+			}
+			var reply consult.Reply
+			e := json.Unmarshal(w.Body.Bytes(), &reply)
+			if e != nil || calls != 2 || len(reply.Sources) != 1 || len(reply.Proposals) != 0 {
+				t.Fatal(calls, e)
+			}
+		})
+	}
+}

@@ -143,6 +143,12 @@ import Foundation
         && during.last?.Advice?.first?.Policy == "")
     let normal = try await during.ask("4月16日に食費で外食に1200円使っていい？")
     precondition(normal.last?.Advice?.first?.Policy == "外食は控える")
+    let overview = try await BudgetChat().ask("翌月の食費の予算と方針は？")
+    precondition(overview.last?.Text.contains("翌月の方針は休止（2032-04-15）") == true)
+    precondition(overview.last?.Text.contains("2032-04-16〜2032-05-14") == true)
+    let oneDay = try await overview.ask("では4月15日は？")
+    precondition(
+      oneDay.last?.Text.contains("対象日の方針は休止") == true && oneDay.last?.Text.contains("外食") == false)
     print("Purchase checks passed")
   }
 }

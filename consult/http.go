@@ -24,6 +24,7 @@ type BudgetRef struct{ ID, Category string }
 // FactLink は今回の照会に含まれるIDだけを返す。範囲外の側は空にする。
 type FactLink struct{ Scheduled, CSV string }
 type Selection struct {
+	PolicySpans         []PolicySpan     `json:",omitempty"`
 	Invoices            []InvoiceSummary `json:",omitempty"`
 	Links               []FactLink       `json:",omitempty"`
 	Refs                []BudgetRef      `json:",omitempty"`
@@ -92,6 +93,8 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 			}
 			r.Links = append(r.Links, link)
 		}
+	case "policy_period":
+		return s.policyPeriod(q)
 	case "budget_refs":
 		if q.Start != q.End {
 			return Selection{}, errors.New("予算の検索日を一つ指定してください")
@@ -103,7 +106,7 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 		}
 	case "budgets", "policies":
 		if q.Kind == "policies" {
-			if strings.TrimSpace(q.Category) == "" || q.Start != q.End {
+			if strings.TrimSpace(q.Category) == "" || q.Start != q.End || q.Start < s.since() {
 				return Selection{}, errors.New("方針は費目と対象日を一つずつ指定してください")
 			}
 			r.Policies = map[string]string{}

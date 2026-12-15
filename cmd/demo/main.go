@@ -90,7 +90,7 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 	if strings.Contains(t.Question, "副業") {
 		return fundingStep(t)
 	}
-	if policyQuestion(t.Question) {
+	if policyQuestion(t.Question) || policyFollowup(t) != "" {
 		return policyStep(t)
 	}
 	if followup(t.Question) {

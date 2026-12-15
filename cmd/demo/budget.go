@@ -54,7 +54,62 @@ func protected(q, category string) bool {
 }
 
 func policyQuestion(q string) bool {
-	return !amount.MatchString(q) && (strings.Contains(q, "方針") || strings.Contains(q, "予算") || strings.Contains(q, "いくら使える"))
+	return !amount.MatchString(calendar.ReplaceAllString(q, "")) && (strings.Contains(q, "方針") || strings.Contains(q, "予算") || strings.Contains(q, "いくら使える"))
+}
+
+func dateOnlyFollowup(q string) bool {
+	if len(calendar.FindAllString(q, -1)) != 1 {
+		return false
+	}
+	q = strings.TrimSpace(q)
+	for _, prefix := range []string{"じゃあ", "では", "それなら"} {
+		q = strings.TrimLeft(strings.TrimPrefix(q, prefix), "、 ")
+	}
+	if calendar.FindStringIndex(q)[0] != 0 {
+		return false
+	}
+	switch strings.Trim(calendar.ReplaceAllString(q, ""), "？?。 ") {
+	case "は", "なら", "だと", "では", "はどう", "はどうなる":
+		return true
+	}
+	return false
+}
+
+// 連続する日付だけの追質問では、その直前の方針照会から費目を引き継ぐ。
+func policyFollowup(t consult.Turn) string {
+	if !dateOnlyFollowup(t.Question) {
+		return ""
+	}
+	for i := len(t.Previous) - 1; i >= 0; i-- {
+		var last struct{ Question string }
+		if json.Unmarshal([]byte(t.Previous[i]), &last) != nil {
+			return ""
+		}
+		q := narrow(last.Question)
+		if dateOnlyFollowup(q) {
+			continue
+		}
+		if policyQuestion(q) {
+			return q
+		}
+		break
+	}
+	return ""
+}
+
+func policyLine(label string, span consult.PolicySpan) string {
+	day := span.Start
+	if span.Start != span.End {
+		day += "〜" + span.End
+	}
+	if span.Pause {
+		return label + "の方針は休止（" + day + "）"
+	}
+	text := span.Text
+	if text == "" {
+		text = "未設定"
+	}
+	return label + "の方針「" + text + "」（" + day + "）"
 }
 
 func policyStep(t consult.Turn) (string, error) {
@@ -63,12 +118,30 @@ func policyStep(t consult.Turn) (string, error) {
 		return operation("Query", consult.Query{Kind: kind, Start: day, End: day, Category: category})
 	}
 	q := t.Question
-	next := strings.Contains(q, "翌月") || strings.Contains(q, "来月")
-	if strings.Count(q, "月") > 1 || strings.Contains(q, "再来月") || strings.ContainsAny(q, "年月") && !next && !strings.Contains(q, "今月") {
+	day, kind := t.Start, "policy_period"
+	dates := calendar.FindAllString(q, -1)
+	rest := calendar.ReplaceAllString(q, "")
+	if len(dates) > 1 || len(dates) == 1 && (strings.ContainsAny(rest, "年月") || strings.Contains(rest, "今日") || strings.Contains(rest, "明日") || strings.Contains(rest, "昨日") || strings.Contains(rest, "から") || strings.Contains(rest, "まで") || strings.ContainsAny(rest, "〜～")) {
+		return ask("照会したい日を一つ指定してください。月全体なら「今月」か「翌月」と指定してください。")
+	}
+	if len(dates) == 1 {
+		day = consultationDate(t, dates[0])
+		kind = "policies"
+		q = rest
+		if prior := policyFollowup(t); prior != "" {
+			q = prior
+		}
+	} else if strings.Contains(q, "今日") {
+		kind = "policies"
+	} else if strings.Contains(q, "明日") || strings.Contains(q, "昨日") || strings.Contains(q, "今週") || strings.Contains(q, "来週") {
+		return ask("照会したい日を月日で指定してください。")
+	}
+	next := kind == "policy_period" && (strings.Contains(q, "翌月") || strings.Contains(q, "来月"))
+	if kind == "policy_period" && (strings.Count(q, "月") > 1 || strings.Contains(q, "再来月") || strings.ContainsAny(q, "年月") && !next && !strings.Contains(q, "今月")) {
 		return ask("今月か翌月のどちらかを指定してください。")
 	}
 	if len(t.History) == 0 {
-		return query("budget_refs", t.Start, "")
+		return query("budget_refs", day, "")
 	}
 	var first consult.Selection
 	if err := json.Unmarshal([]byte(t.History[0].Result), &first); err != nil {
@@ -84,10 +157,10 @@ func policyStep(t consult.Turn) (string, error) {
 		}
 	}
 	if category == "" {
-		return ask("今月の予算に登録された費目を一つ指定してください。")
+		return ask("対象日の予算に登録された費目を一つ指定してください。")
 	}
 	if len(t.History) == 1 {
-		return query("policies", t.Start, category)
+		return query(kind, day, category)
 	}
 	var notes []string
 	for i, x := range t.History[1:] {
@@ -103,14 +176,13 @@ func policyStep(t consult.Turn) (string, error) {
 		if i == 1 {
 			label = "翌月"
 		}
-		note := s.Policies[b.ID]
-		if note == "" {
-			note = "未設定"
-		}
-		if scope := s.PolicyScopes[b.ID]; strings.HasSuffix(scope, "は方針を休止") {
-			notes = append(notes, label+"の照会日（"+s.Start+"）　"+scope)
+		if kind == "policies" {
+			span := consult.PolicySpan{Start: day, End: day, Text: s.Policies[b.ID], Pause: strings.HasSuffix(s.PolicyScopes[b.ID], "は方針を休止")}
+			notes = append(notes, policyLine("対象日", span))
 		} else {
-			notes = append(notes, label+"の方針「"+note+"」（"+s.Start+"時点）")
+			for _, span := range s.PolicySpans {
+				notes = append(notes, policyLine(label, span))
+			}
 		}
 		if next && i == 0 {
 			if b.End >= t.End {
@@ -121,7 +193,7 @@ func policyStep(t consult.Turn) (string, error) {
 				if err != nil {
 					return "", err
 				}
-				return query("policies", end.AddDate(0, 0, 1).Format(time.DateOnly), category)
+				return query(kind, end.AddDate(0, 0, 1).Format(time.DateOnly), category)
 			}
 			continue
 		}

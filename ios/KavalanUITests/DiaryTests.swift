@@ -527,7 +527,7 @@ final class DiaryTests: XCTestCase {
     let sources = app.buttons["照会と試算（3件）"]
     XCTAssertTrue(sources.waitForExistence(timeout: 5))
     sources.tap()
-    XCTAssertTrue(app.staticTexts["交際費 ・ 2032-04-15"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["交際費 ・ 2032-04-15〜2032-05-14"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["予算に反映"].exists)
   }
 

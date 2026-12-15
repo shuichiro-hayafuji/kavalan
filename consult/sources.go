@@ -63,6 +63,8 @@ func selectionSource(q Query, r Selection) Source {
 		return Source{Title: "入出金予定", Scope: scope, Detail: detail, FactQuery: &q}
 	case "budget_refs":
 		return source("予算の検索", scope, fmt.Sprintf("該当%d件。費目名と予算IDのみ。", len(r.Refs)))
+	case "policy_period":
+		return source("予算残と支出方針", category+" ・ "+sourcePeriod(r.Start, r.End), fmt.Sprintf("該当予算%d件。休止や未設定を含め、適用期間を%d区間に分けて確認。", len(r.Budgets), len(r.PolicySpans)))
 	case "policies":
 		return source("予算残と支出方針", scope, fmt.Sprintf("該当予算%d件、記入済みの方針%d件。", len(r.Budgets), len(r.Policies)))
 	default:
