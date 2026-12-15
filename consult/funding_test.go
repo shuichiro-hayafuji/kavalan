@@ -217,3 +217,35 @@ func TestNoEstimatedIncome(t *testing.T) {
 		t.Fatal(r, e)
 	}
 }
+
+func TestPendingCardsAndAvailableDay(t *testing.T) {
+	s := fundingFixture()
+	s.Schedule.Rules = []Series{cardSeries("pending")}
+	s.Schedule.Bills = []Bill{{Card: "A", Payment: "2032-02-15", Amount: 4}}
+	plan, err := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range plan.Rows {
+		s.Facts = append(s.Facts, r.Fact)
+	}
+	before := clone(s)
+	q := FundingRequest{Version: s.Version, ExcludeEstimatedIncome: true, SeparatePendingCards: true, Moves: []Deferral{{"home", "2032-02-16", 12, 2}}}
+	for _, tc := range []struct {
+		day               string
+		current, proposed int64
+	}{
+		{"2032-02-15", 10, 0}, {"2032-02-16", 10, 22}, {"2032-02-17", 10, 36}, {"2032-03-16", 13, 41},
+	} {
+		q.AvailableFrom = tc.day
+		r, err := s.Funding(q)
+		if err != nil || r.Current.Total != 13 || r.Proposed.Total != 41 || r.Current.BeforeAvailable != tc.current || r.Proposed.BeforeAvailable != tc.proposed || r.ExcludedCount != 1 || r.PendingAmount != 20 || r.PendingCount != 1 {
+			t.Fatal(tc, r, err)
+		}
+	}
+	q.SeparatePendingCards = false
+	r, err := s.Funding(q)
+	if err != nil || r.Proposed.Total != 21 || r.PendingCount != 0 || r.PendingAmount != 0 || !reflect.DeepEqual(before, s) {
+		t.Fatal(r, err)
+	}
+}

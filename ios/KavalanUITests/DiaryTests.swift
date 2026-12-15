@@ -169,6 +169,35 @@ final class DiaryTests: XCTestCase {
       app.descendants(matching: .any)["この日までの追加手取り　1,100円"].firstMatch.waitForExistence(timeout: 5))
   }
 
+  @MainActor func testCardRiskFunding() throws {
+    let app = XCUIApplication()
+    app.launch()
+    func press(_ label: String) {
+      let b = app.buttons[label].firstMatch
+      waitForAction(b)
+      if !b.isHittable { app.swipeUp(velocity: .slow) }
+      b.tap()
+    }
+    press("cashNotice")
+    press("副業と支払いを試算")
+    for title in ["未確認分を別払いにする", "見込み入金をすべて除く"] {
+      let toggle = app.switches[title].firstMatch
+      XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+      XCTAssertEqual(toggle.value as? String, "0")
+      if !toggle.isHittable { app.swipeUp(velocity: .slow) }
+      toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    }
+    press("追加手取りを試算")
+    XCTAssertTrue(app.staticTexts["必要な手取り　9,500円 → 409,000円"].waitForExistence(timeout: 10))
+    press("条件を変更")
+    let toggle = app.switches["未確認分を別払いにする"].firstMatch
+    XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+    XCTAssertEqual(toggle.value as? String, "1")
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    press("追加手取りを試算")
+    XCTAssertTrue(app.staticTexts["必要な手取り　9,500円 → 402,900円"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testCardRiskConsultation() throws {
     let app = XCUIApplication()
     app.launch()

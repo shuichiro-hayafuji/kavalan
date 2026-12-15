@@ -333,6 +333,7 @@ export function Cashflow({
         version={data.Version}
         budgets={data.Budgets ?? []}
         incomes={data.EstimatedIncome ?? []}
+        risk={data.CardRisk}
         start={data.Planned.Days[0].Date}
         end={data.Planned.Days.at(-1)!.Date}
         close={() => setFunding(false)}

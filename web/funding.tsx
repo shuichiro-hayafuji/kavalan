@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Risk } from "./income-comparison";
 import { calendarDate, calendarRange, yen, post } from "./api";
 
 export type Budget = {
@@ -144,6 +145,13 @@ export function FundingCard({ data }: { data: Funding }) {
                 {compare && <td>{yen(b.BeforeAvailable)}</td>}
               </tr>
             )}
+            {data.AvailableFrom && (
+              <tr>
+                <th>最短入金日以降に追加で必要</th>
+                <td>{yen(a.Total - a.BeforeAvailable)}</td>
+                {compare && <td>{yen(b.Total - b.BeforeAvailable)}</td>}
+              </tr>
+            )}
             <tr>
               <th>全期間の累計</th>
               <td>{yen(a.Total)}</td>
@@ -152,7 +160,9 @@ export function FundingCard({ data }: { data: Funding }) {
           </tbody>
         </table>
         {data.AvailableFrom && (
-          <p>最短入金日の前に必要な額は、全期間の累計に含みます。</p>
+          <p>
+            最短入金日より前の不足は副業の入金が間に合いません。前後の合計が全期間の必要手取りです。
+          </p>
         )}
         {data.Delays?.map((d) => (
           <p key={d.FactID}>
@@ -227,6 +237,7 @@ export function FundingEditor({
   version,
   budgets,
   incomes,
+  risk,
   start,
   end,
   close,
@@ -234,10 +245,12 @@ export function FundingEditor({
   version: string;
   budgets: Budget[];
   incomes: Income[];
+  risk?: Risk;
   start: string;
   end: string;
   close: () => void;
 }) {
+  const [separateCards, setSeparateCards] = useState(false);
   const [excludeAll, setExcludeAll] = useState(false);
   const [delays, setDelays] = useState<Delay[]>([]);
   const remaining = incomes.filter(
@@ -302,6 +315,7 @@ export function FundingEditor({
         Moves: moves,
         Delays: excludeAll ? [] : delays,
         ExcludeEstimatedIncome: excludeAll,
+        SeparatePendingCards: separateCards,
       });
       setResult(r);
     } catch (e) {
@@ -335,7 +349,7 @@ export function FundingEditor({
             <article>
               <h2>副業の入金時期</h2>
               <p>
-                空欄でも必要な手取りと期限を確認できます。副業収入は残高に加算しません。
+                最短入金日当日は支払いより先に着金する想定です。空欄でも必要な手取りと期限を確認できます。副業収入は残高に加算しません。
               </p>
               <fieldset disabled={busy}>
                 <label>
@@ -348,6 +362,41 @@ export function FundingEditor({
                 </label>
               </fieldset>
             </article>
+            {risk && (
+              <article>
+                <h2>カード請求への反映が未確認の利用分</h2>
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={separateCards}
+                    onChange={(e) => {
+                      setSeparateCards(e.target.checked);
+                      setError("");
+                    }}
+                  />
+                  未確認分を別払いにする
+                </label>
+                <details>
+                  <summary>
+                    {risk.Count}件 ・ 計{yen(risk.Amount)}
+                  </summary>
+                  {risk.Charges.map((c, i) => (
+                    <div className="entry" key={i}>
+                      <span>
+                        {c.Card} ・ {c.Category}
+                        <small>
+                          {calendarDate(c.Use)} 利用 → {calendarDate(c.Payment)}{" "}
+                          引落予定
+                        </small>
+                      </span>
+                      <b>{yen(c.Amount)}</b>
+                    </div>
+                  ))}
+                </details>
+                <p>オンにすると各引落予定日に残額を一度ずつ加算します。</p>
+              </article>
+            )}
             {!!incomes.length && (
               <article>
                 <h2>見込み入金の扱い</h2>
@@ -570,7 +619,7 @@ export function FundingEditor({
           <button onClick={() => setResult(undefined)}>条件を変える</button>
         ) : (
           <button className="primary" disabled={busy} onClick={calculate}>
-            {excludeAll || moves.length || delays.length
+            {separateCards || excludeAll || moves.length || delays.length
               ? "現行と比較する"
               : "必要な手取りを確認"}
           </button>

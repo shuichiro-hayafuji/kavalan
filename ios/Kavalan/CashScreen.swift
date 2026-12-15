@@ -358,6 +358,7 @@ private struct FundingScreen: View {
   @State private var drafts = [TransferDraft]()
   @State private var income = [IncomeDraft]()
   @State private var excludeAll = false
+  @State private var separateCards = false
   @State private var available: Date?
   @State private var busy = false
   @State private var message = ""
@@ -368,11 +369,22 @@ private struct FundingScreen: View {
         if let result {
           Text("試算のみです。入金の登録やカードの手続きは行いません。")
           Button("条件を変更") { self.result = nil }
-          if result.ExcludeEstimatedIncome {
-            Text(result.exclusionSummary)
-            Text(result.comparisonSummary).bold()
+          if let summary = result.cardSummary { Text(summary) }
+          if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }
+          Text(result.comparisonSummary).bold()
+          if !result.AvailableFrom.isEmpty {
+            Section("入金できる初日　" + result.AvailableFrom) {
+              LabeledContent(
+                "初日より前に必要",
+                value: yen(result.Current.BeforeAvailable) + " → "
+                  + yen(result.Proposed.BeforeAvailable))
+              LabeledContent(
+                "初日以降に追加で必要",
+                value: yen(result.Current.Total - result.Current.BeforeAvailable) + " → "
+                  + yen(result.Proposed.Total - result.Proposed.BeforeAvailable))
+              Text("初日より前の不足は副業の入金が間に合いません。前後の合計が全期間の必要手取りです。").font(.footnote)
+            }
           }
-          if !result.AvailableFrom.isEmpty { Text("入金できる初日　" + result.AvailableFrom) }
           ForEach((result.Delays ?? []).indices, id: \.self) { i in
             if let delay = result.Delays?[i] { Text(delay.description) }
           }
@@ -392,6 +404,21 @@ private struct FundingScreen: View {
               Button("日付を外す") { self.available = nil }
             } else {
               Button("入金できる初日を指定") { available = TransferDraft.date(cash.start) }
+            }
+          }
+          if let risk = cash.CardRisk {
+            Section("カード請求への反映が未確認の利用分") {
+              Toggle("未確認分を別払いにする", isOn: $separateCards)
+              DisclosureGroup(String(risk.Charges.count) + "件 ・ 計" + yen(risk.Amount)) {
+                ForEach(risk.Charges.indices, id: \.self) { i in
+                  let c = risk.Charges[i]
+                  VStack(alignment: .leading) {
+                    LabeledContent(c.Card + " ・ " + c.Category, value: yen(c.Amount))
+                    Text(c.Use + " 利用 → " + c.Payment + " 引落予定").font(.caption)
+                  }
+                }
+              }
+              Text("オンにすると各引落予定日に残額を一度ずつ加算します。").font(.footnote)
             }
           }
           IncomeConditions(cash: cash, income: $income, excludeAll: $excludeAll)
@@ -428,12 +455,18 @@ private struct FundingScreen: View {
             }
           }
           Text("試算は保存されません。支払方法、引落日、予算、収入は変更しません。").font(.footnote)
-          if !message.isEmpty { Text(message).foregroundStyle(.red) }
-          Button("追加手取りを試算") { Task { await compare() } }
         }
-      }.disabled(busy).scrollDismissesKeyboard(.interactively)
-        .navigationTitle("副業と支払い").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("閉じる") { dismiss() } }
+      }.safeAreaInset(edge: .bottom) {
+        if result == nil {
+          VStack {
+            if !message.isEmpty { Text(message).font(.footnote).foregroundStyle(.red) }
+            Button("追加手取りを試算") { Task { await compare() } }.buttonStyle(.borderedProminent)
+          }.padding(10).frame(maxWidth: .infinity).background(.regularMaterial)
+        }
+      }
+      .disabled(busy).scrollDismissesKeyboard(.interactively)
+      .navigationTitle("副業と支払い").navigationBarTitleDisplayMode(.inline)
+      .toolbar { Button("閉じる") { dismiss() } }
     }
   }
   @ViewBuilder func comparison(_ plan: Cash.Plan, _ label: String, _ dated: Bool) -> some View {
@@ -465,7 +498,7 @@ private struct FundingScreen: View {
     message = ""
     do {
       result = try await FundingPreview.preview(
-        cash, available, drafts, income, excludeAll: excludeAll)
+        cash, available, drafts, income, excludeAll: excludeAll, separateCards: separateCards)
     } catch {
       message = error.localizedDescription
     }

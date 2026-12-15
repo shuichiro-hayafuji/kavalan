@@ -9,7 +9,7 @@ import Foundation
     let cash = try await Cash.load()
     precondition(cash.PlannedFunding.Periods.first?.label == "2032-03-15 〜 04-14")
     precondition(cash.PlannedFunding.Periods.count == 6 && cash.MonthEnds?.count == 6)
-    precondition(cash.Required.firstRisk == nil && cash.Planned.firstRisk?.Date == "2032-04-10")
+    precondition(cash.RequiredAlerts.firstDate == nil && cash.PlannedAlerts.firstDate == "2032-04-10")
     precondition(cash.excluded(true).contains { $0.Date.isEmpty && $0.Reason == "日付未確認" })
     for planned in [false, true] {
       let report = planned ? cash.Planned : cash.Required

@@ -225,13 +225,14 @@ struct FundingPreview: Decodable {
     let ExcludeEstimatedIncome: Bool
     let Delays: [Delay]
     let Moves: [Move]
+    var SeparatePendingCards = false
   }
   let Version, AvailableFrom: String
   let Current, Proposed: Cash.Plan
   let Moves: [Move]?
   static func preview(
     _ cash: Cash, _ available: Date?, _ drafts: [TransferDraft], _ income: [IncomeDraft],
-    excludeAll: Bool = false
+    excludeAll: Bool = false, separateCards: Bool = false
   ) async throws
     -> FundingPreview
   {
@@ -256,7 +257,8 @@ struct FundingPreview: Decodable {
     }
     let req = Input(
       Version: cash.Version, AvailableFrom: available.map(stamp) ?? "",
-      ExcludeEstimatedIncome: excludeAll, Delays: delays, Moves: moves
+      ExcludeEstimatedIncome: excludeAll, Delays: delays, Moves: moves,
+      SeparatePendingCards: separateCards
     )
     let result: FundingPreview = try await API.request(
       "consult/funding", body: JSONEncoder().encode(req))

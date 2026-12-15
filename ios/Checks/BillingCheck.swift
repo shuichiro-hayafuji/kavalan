@@ -49,6 +49,16 @@ import Foundation
       precondition(risk.Charges[0].Payment == "2032-04-17")
       precondition(risk.Planned.Total == current.PlannedFunding.Total + 6100)
       precondition(risk.Planned.First == risk.Planned.Deadlines?.first?.Date)
+      let move = TransferDraft(
+        budgetID: "home", amount: "8500", fee: "120", payment: TransferDraft.date("2032-04-20")!)
+      let result = try await FundingPreview.preview(
+        current, TransferDraft.date("2032-04-15"), [move], [], excludeAll: true, separateCards: true
+      )
+      precondition(
+        result.PendingCount == 1 && result.PendingAmount == 6100 && result.ExcludedCount == 5)
+      precondition(
+        result.Proposed.Total == 409120 && result.Current.BeforeAvailable == 5200
+          && result.Proposed.BeforeAvailable == 0)
       let fresh = try await Cash.load()
       precondition(
         fresh.Version == saved.Version && current.PlannedFunding.Total == fresh.PlannedFunding.Total
