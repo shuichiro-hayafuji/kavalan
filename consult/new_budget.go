@@ -102,7 +102,7 @@ func (s Snapshot) prepareProposal(diffs []Difference) (Snapshot, error) {
 				if b.ID != d.ID {
 					continue
 				}
-				expected, e := s.holdDifference(b, d.Hold.Mode, d.Hold.Payment)
+				expected, e := s.holdDifference(b, HoldPreview{Scheduled: d.Hold.PreviousMode != "", Mode: d.Hold.Mode, Payment: d.Hold.Payment})
 				if e != nil || !reflect.DeepEqual(d, expected) {
 					return Snapshot{}, ErrStale
 				}

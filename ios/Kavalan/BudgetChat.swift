@@ -25,9 +25,15 @@ struct BudgetChat {
       }
     }
     struct HoldAmount: Decodable, Equatable {
-      let Mode, Payment: String?
+      let Mode, Payment, PreviousMode, PreviousPayment: String?
+      var previous: String {
+        if PreviousMode == "daily" { return "日割り" }
+        if let date = PreviousPayment { return date + " に一括" }
+        return "確保済み"
+      }
       var allocation: String? {
         switch Mode {
+        case "hold": return "残額を確保"
         case "daily": return "日割り"
         case "dated": return (Payment ?? "") + " に一括"
         case "unknown": return "未配分（計算外）"
@@ -46,6 +52,7 @@ struct BudgetChat {
     let Start, End, FirstGap, WorstDate: String
     let MaxGap, Additional: Int
     func overlaps(_ d: Difference) -> Bool {
+      if let day = d.Hold?.PreviousPayment, Start <= day && day <= End { return true }
       if let day = d.Hold?.Payment, Start <= day && day <= End { return true }
       return Start <= d.End && d.Start <= End
     }

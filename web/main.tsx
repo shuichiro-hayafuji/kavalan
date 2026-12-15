@@ -36,7 +36,7 @@ import {
   yen,
 } from "./api";
 type Diff = {
-  Hold?: { Date: string; Remaining: number; Mode?: string; Payment?: string };
+  Hold?: { Date: string; Remaining: number; Mode?: string; Payment?: string; PreviousMode?: string; PreviousPayment?: string };
   New?: { Mode: string; Yen: number };
   ID: string;
   Start: string;
@@ -47,13 +47,21 @@ type Diff = {
   Delta: number;
 };
 function affectedPeriod(p: { Start: string; End: string }, d: Diff) {
-  const payment = d.Hold?.Payment;
+  const payment = d.Hold?.Payment, before = d.Hold?.PreviousPayment;
   return (p.Start <= d.End && d.Start <= p.End) ||
+    (!!before && p.Start <= before && before <= p.End) ||
     (!!payment && p.Start <= payment && payment <= p.End);
+}
+
+function previousAllocation(h: NonNullable<Diff["Hold"]>) {
+  if (h.PreviousPayment) return h.PreviousPayment + " に一括";
+  if (h.PreviousMode === "daily") return "日割り";
+  return h.Mode ? "確保済み" : "未配分";
 }
 
 function allocation(h: NonNullable<Diff["Hold"]>) {
   switch (h.Mode) {
+    case "hold": return "残額を確保";
     case "daily": return "日割り";
     case "dated": return (h.Payment ?? "") + " に一括";
     case "unknown": return "未配分（計算外）";
@@ -216,7 +224,7 @@ function Card({
   const grouped = periods.length > 1 && diffs.every(d => !!d.New);
   const rows = (grouped ? [] : diffs).map((d) => [
     d.Category + "（" + calendarRange(d.Start, d.End) + "）",
-    d.Hold?.Mode ? "確保済み" : d.Hold ? "未配分" : d.New ? "未設定" : yen(d.Before),
+    d.Hold ? previousAllocation(d.Hold) : d.New ? "未設定" : yen(d.Before),
     d.Hold ? allocation(d.Hold) : yen(d.After),
   ]);
   for (const [i, p] of a.Forecast.Periods.entries()) {
@@ -564,7 +572,7 @@ function App() {
           text:
             result.Differences.map(
               (d) =>
-                d.Hold?.Mode ? d.Category + "の残り" + yen(d.Hold.Remaining) + "の配分を変更しました。変更後は" + allocation(d.Hold) + "です。" :
+                d.Hold?.Mode ? calendarDate(d.Start) + " からの" + d.Category + "の残り" + yen(d.Hold.Remaining) + "の配分を変更しました。変更後は" + allocation(d.Hold) + "です。" :
                 d.Hold ? calendarDate(d.Hold.Date) + " に" + d.Category + "の残り" + yen(d.Hold.Remaining) + "を確保しました。" :
                 calendarDate(d.Start) +
                 "からの" +
@@ -850,6 +858,15 @@ function App() {
             onClick={() => send("確保済みの予算を変更")}
           >
             確保済みの予算を変更 ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("日割り・一括の予算を変更")}
+          >
+            日割り・一括の予算を変更 ↗
           </button>
         )}
         {!messages.length && groupExample && (

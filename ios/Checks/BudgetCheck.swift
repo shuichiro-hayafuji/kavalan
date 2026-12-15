@@ -172,6 +172,15 @@ import Foundation
     let changed = try await Cash.load()
     precondition(changed.Required.Days.map(\.Closing) == readBack.Required.Days.map(\.Closing))
     precondition(changed.Planned.Days.map(\.Closing) == shiftedBudget.Proposed.Forecast.Days.map(\.Closing))
+    let revisePayment = try await BudgetChat().ask("2032-03-15からの交通費の予算を2032-05-20に一括")
+    let revisedSchedule = revisePayment.last!.Proposals![0].Result
+    precondition(revisedSchedule.affected.map(\.Start) == ["2032-03-15", "2032-04-15", "2032-05-15"])
+    precondition(revisedSchedule.Differences.first?.Hold?.PreviousPayment == "2032-04-18")
+    _ = try await BudgetChat.apply(revisePayment.choose(0)!)
+    let finalSchedule = try await Cash.load()
+    precondition(finalSchedule.Required.Days.map(\.Closing) == changed.Required.Days.map(\.Closing))
+    precondition(finalSchedule.Planned.Days.map(\.Closing) == revisedSchedule.Proposed.Forecast.Days.map(\.Closing))
+    precondition(finalSchedule.Budgets?.first { $0.Category == "交通費" }?.Payment == "2032-05-20")
     print("budget OK")
   }
 }

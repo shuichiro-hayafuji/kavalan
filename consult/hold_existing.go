@@ -6,13 +6,18 @@ import (
 	"strings"
 )
 
-// HoldPreview は未配分のまま残した予算と、すでに確保した予算を扱う。金額は登録内容から決める。
-type HoldPreview struct{ Version, Category, Start, Mode, Payment string }
+// HoldPreview は登録済みの予算の配分だけを扱う。金額は登録内容から決める。
+type HoldPreview struct {
+	Version, Category, Start, Mode, Payment string
+	Scheduled                               bool
+}
 type BudgetHold struct {
-	Mode      string `json:",omitempty"`
-	Payment   string `json:",omitempty"`
-	Date      string
-	Remaining int64
+	PreviousMode    string `json:",omitempty"`
+	PreviousPayment string `json:",omitempty"`
+	Mode            string `json:",omitempty"`
+	Payment         string `json:",omitempty"`
+	Date            string
+	Remaining       int64
 }
 
 var holdChoice = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})からの(.+)の未配分予算を確保$`)
@@ -34,30 +39,38 @@ func (s Snapshot) holdQuestion(raw string, pending *HoldPreview) (Reply, bool, e
 	return r, true, e
 }
 
-func (s Snapshot) holdDifference(b Budget, mode, payment string) (Difference, error) {
-	source := "unknown"
-	switch mode {
-	case "":
-	case "choose", "daily", "dated", "unknown":
-		source = "hold"
+func (s Snapshot) holdDifference(b Budget, q HoldPreview) (Difference, error) {
+	if b.Start > s.End || b.End < s.since() || b.Spent < 0 || b.Spent >= b.Limit {
+		return Difference{}, ErrChange
+	}
+	h := &BudgetHold{Mode: q.Mode, Payment: q.Payment, Date: max(b.Start, s.since()), Remaining: b.Limit - b.Spent}
+	switch {
+	case q.Scheduled:
+		if (b.Mode != "daily" && b.Mode != "dated") || q.Mode == "" {
+			return Difference{}, ErrChange
+		}
+		h.PreviousMode, h.PreviousPayment = b.Mode, b.Payment
+	case q.Mode == "":
+		if b.Mode != "unknown" || b.Payment != "" {
+			return Difference{}, ErrChange
+		}
 	default:
-		return Difference{}, ErrChange
+		if b.Mode != "hold" || b.Payment != "" || q.Mode == "hold" {
+			return Difference{}, ErrChange
+		}
 	}
-	if mode != "dated" && payment != "" {
-		return Difference{}, ErrChange
-	}
-	if b.Mode != source || b.Payment != "" || b.Start > s.End || b.End < s.since() || b.Spent < 0 || b.Spent >= b.Limit {
-		return Difference{}, ErrChange
-	}
-	return Difference{ID: b.ID, Category: b.Category, Start: b.Start, End: b.End, Before: b.Limit, After: b.Limit, Hold: &BudgetHold{Mode: mode, Payment: payment, Date: max(b.Start, s.since()), Remaining: b.Limit - b.Spent}}, nil
+	return Difference{ID: b.ID, Category: b.Category, Start: b.Start, End: b.End, Before: b.Limit, After: b.Limit, Hold: h}, nil
 }
 
 func (s Snapshot) previewHold(q HoldPreview) (Reply, error) {
 	if q.Version != s.Version {
 		return Reply{}, ErrStale
 	}
+	if q.Scheduled && q.Mode == "" || !q.Scheduled && q.Mode == "hold" {
+		return Reply{}, ErrChange
+	}
 	switch q.Mode {
-	case "", "choose", "daily", "unknown":
+	case "", "choose", "daily", "unknown", "hold":
 		if q.Payment != "" {
 			return Reply{}, ErrChange
 		}
@@ -85,7 +98,7 @@ func (s Snapshot) previewHold(q HoldPreview) (Reply, error) {
 		if q.Category != "" && q.Category != b.Category || q.Start != "" && q.Start != b.Start {
 			continue
 		}
-		d, e := s.holdDifference(b, q.Mode, q.Payment)
+		d, e := s.holdDifference(b, q)
 		if e != nil {
 			continue
 		}
@@ -94,14 +107,29 @@ func (s Snapshot) previewHold(q HoldPreview) (Reply, error) {
 	}
 	if len(rows) == 0 {
 		r.Text = "対象期間に残額のある未配分予算はありません。"
-		if q.Mode != "" {
+		if q.Scheduled {
+			r.Text = "日割りまたは一括で配分した予算に、変更できる残額がありません。"
+		} else if q.Mode != "" {
 			r.Text = "対象期間に配分を変更できる確保済みの予算はありません。"
+		}
+		return r, nil
+	}
+	if q.Scheduled && q.Category == "" && q.Mode == "choose" {
+		r.Text = "変更する費目を選んでください。日割りと一括の予算が対象です。"
+		seen := map[string]bool{}
+		for _, d := range rows {
+			if !seen[d.Category] {
+				seen[d.Category] = true
+				r.DraftChoices = append(r.DraftChoices, d.Category+"の予算配分を変更")
+			}
 		}
 		return r, nil
 	}
 	if len(rows) != 1 || q.Category == "" {
 		r.Text = "確保したい未配分予算を選んでください。まだ残高には反映していません。"
-		if q.Mode != "" {
+		if q.Scheduled {
+			r.Text = "変更する予算の開始日を選んでください。選んだ期間だけを変更します。"
+		} else if q.Mode != "" {
 			r.Text = "配分を変更したい確保済みの予算を選んでください。"
 		}
 		ambiguous := false

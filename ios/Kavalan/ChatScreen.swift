@@ -194,7 +194,7 @@ struct ChatScreen: View {
       [
         "食費を維持して日用品と交際費にいくら使える？",
         "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "食費を1日1,200円にしたい", "翌月の交際費の予算と方針は？",
-        "未設定の食費を1日1,200円で試算", "未設定の交通費を4,800円で試算", "未配分の予算を確認", "確保済みの予算を変更", "今月と翌月の食費を比べて", "今月と翌月の購入実績とカード引落を比べて",
+        "未設定の食費を1日1,200円で試算", "未設定の交通費を4,800円で試算", "未配分の予算を確認", "確保済みの予算を変更", "日割り・一括の予算を変更", "今月と翌月の食費を比べて", "今月と翌月の購入実績とカード引落を比べて",
         "今月の購入実績と資金移動を比べて", "今月と翌月の購入実績と資金移動を比べて",
         "今月と翌月の継続支出を比べて",
         "食費を1日1,200円にして交際費で調整",
@@ -459,7 +459,7 @@ struct ChatScreen: View {
       let changes = result.Differences.map {
         if let hold = $0.Hold {
           if let allocation = hold.allocation {
-            return $0.Category + "の残り" + yen(hold.Remaining) + "の配分を変更しました。変更後は" + allocation + "です。"
+            return $0.Start + " からの" + $0.Category + "の残り" + yen(hold.Remaining) + "の配分を変更しました。変更後は" + allocation + "です。"
           }
           return hold.Date + " に" + $0.Category + "の残り" + yen(hold.Remaining) + "を確保しました。"
         }
@@ -521,7 +521,7 @@ private struct BudgetCard<Actions: View>: View {
           ForEach(diff.Differences, id: \.ID) { d in
             Text(d.Start + " 〜 " + d.End).font(.caption)
             if let hold = d.Hold, let allocation = hold.allocation {
-              Text(d.Category + "　確保済み → " + allocation).font(.headline)
+              Text(d.Category + "　" + hold.previous + " → " + allocation).font(.headline)
               Text("配分する残額　" + yen(hold.Remaining))
               Text("予算額 " + yen(d.Before) + " と購入・引落の記録は変わりません。").font(.caption)
             } else if let hold = d.Hold {
