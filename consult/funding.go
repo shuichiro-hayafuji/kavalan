@@ -82,8 +82,9 @@ func firstFundingIncrease(current, proposed FundingPlan) *FundingIncrease {
 }
 
 type FundingResult struct {
-	CardRelief                      []ReliefWindow   `json:",omitempty"`
-	FirstIncrease                   *FundingIncrease `json:",omitempty"`
+	MoveCategories                  map[string]string `json:",omitempty"`
+	CardRelief                      []ReliefWindow    `json:",omitempty"`
+	FirstIncrease                   *FundingIncrease  `json:",omitempty"`
 	UnknownFacts                    int
 	Unknown                         RoomUnknown
 	CurrentUndated, ProposedUndated int
@@ -254,6 +255,7 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	}
 	var withoutMoves FundingPlan
 	if len(q.Moves) > 0 {
+		result.MoveCategories = make(map[string]string)
 		unchanged, err := s.scenario(base, nil, nil)
 		if err != nil {
 			return FundingResult{}, err
@@ -270,6 +272,7 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 		if !ok || b.End < s.since() || b.Start > s.End || m.Amount <= 0 || m.Amount > b.Limit-b.Spent || m.Fee < 0 || m.Fee > math.MaxInt64-m.Amount {
 			return FundingResult{}, ErrChange
 		}
+		result.MoveCategories[m.BudgetID] = b.Category
 		delete(budgets, m.BudgetID)
 		last := b.End
 		if b.Mode == "dated" {

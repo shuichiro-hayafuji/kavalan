@@ -28,7 +28,16 @@ var fundingNumber = regexp.MustCompile(`^[0-9]+案目(?:で|を確認)?$`)
 
 func (s Snapshot) previewFunding(question string, previous []string, pending *fundingSelection) (Reply, bool, error) {
 	raw := strings.TrimRight(strings.TrimSpace(narrowNumbers(question)), "？?。")
-	raw, kind, value := pending.revisionInput(raw)
+	group, plan, prompt := s.groupCardInput(raw, pending)
+	var kind, value string
+	if group != nil || prompt != "" {
+		if plan == "" {
+			plan = "この案"
+		}
+		raw = plan + "で副業はいくら必要"
+	} else {
+		raw, kind, value = pending.revisionInput(raw)
+	}
 	var requested string
 	var net *int64
 	clearTrial, confirmTrial := false, false
@@ -50,7 +59,7 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 			raw = "副業はいくら必要"
 		}
 	}
-	var shift *cardShift
+	shift := group
 	clearShift := pending != nil && pending.shift != nil && (raw == "カード払いをやめると" || raw == "カード払いを解除")
 	if clearShift {
 		raw = "この案で副業はいくら必要"
@@ -189,6 +198,11 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 		}
 		r.Proposals = append(r.Proposals, proposal)
 	}
+	if prompt != "" {
+		r.Text = prompt
+		r.pendingFunding = pending
+		return r, true, nil
+	}
 	if net != nil && *net <= 0 {
 		r.Text = "副業の手取りは1円以上で指定してください。"
 		r.pendingFunding = pending
@@ -275,7 +289,7 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 	f.Current = summarizeFunding(a.Forecast, opts.available)
 	f.Proposed = summarizeFunding(b.Forecast, opts.available)
 	if opts.shift != nil {
-		candidate := *opts.shift
+		candidate := opts.shift.clone()
 		opts.shift = &candidate
 		if message := s.shiftPreview(p, &f, opts.shift); message != "" {
 			r.Text = message + "カード払いの試算は行っていません。"

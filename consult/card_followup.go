@@ -4,6 +4,7 @@ import "encoding/json"
 
 // CardRevision は明示された条件だけを変更する。0円の手数料と見込み入金の再算入も区別する。
 type CardRevision struct {
+	BudgetID               string `json:",omitempty"`
 	TrialNet               *int64 `json:",omitempty"`
 	Version                string
 	Amount, Fee            *int64  `json:",omitempty"`
@@ -24,12 +25,12 @@ func (r Reply) cardHistory() *cardHistory {
 		return nil
 	}
 	f := r.Funding[0]
-	if !f.BudgetPreview || len(f.Moves) != 1 {
+	if !f.BudgetPreview || len(f.Moves) != 1+len(p.shift.others) {
 		return nil
 	}
 	m := f.Moves[0]
 	return &cardHistory{
-		CardPreview: CardPreview{TrialNet: p.trial, Version: r.Version, BudgetID: m.BudgetID, Amount: m.Amount, Fee: m.Fee, Payment: m.Payment, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome},
+		CardPreview: CardPreview{Additional: append([]Deferral(nil), f.Moves[1:]...), TrialNet: p.trial, Version: r.Version, BudgetID: m.BudgetID, Amount: m.Amount, Fee: m.Fee, Payment: m.Payment, AvailableFrom: f.AvailableFrom, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome},
 		Category:    p.shift.category, Month: p.shift.month, KeepFood: p.keepFood,
 	}
 }
@@ -85,16 +86,40 @@ func (s Snapshot) reviseCardStep(reply Reply, previous []string, current *Reply,
 			c.TrialNet = nil
 		}
 	}
-	if q.Amount != nil {
-		c.Amount = *q.Amount
+	if q.BudgetID == "" && len(c.Additional) > 0 && (q.Amount != nil || q.Fee != nil || q.Payment != nil) {
+		return Reply{}, ErrChange
 	}
-	if q.Fee != nil {
-		c.Fee = *q.Fee
-	}
-	if q.Payment != nil {
-		c.Payment = *q.Payment
-		if c.Payment != "" && s.availableDay(c.Payment) == c.Payment {
-			c.Month = ""
+	if q.BudgetID != "" && q.BudgetID != c.BudgetID {
+		var target *Deferral
+		for i := range c.Additional {
+			if c.Additional[i].BudgetID == q.BudgetID {
+				target = &c.Additional[i]
+			}
+		}
+		if target == nil {
+			return Reply{}, ErrStep
+		}
+		if q.Amount != nil {
+			target.Amount = *q.Amount
+		}
+		if q.Fee != nil {
+			target.Fee = *q.Fee
+		}
+		if q.Payment != nil {
+			target.Payment = *q.Payment
+		}
+	} else {
+		if q.Amount != nil {
+			c.Amount = *q.Amount
+		}
+		if q.Fee != nil {
+			c.Fee = *q.Fee
+		}
+		if q.Payment != nil {
+			c.Payment = *q.Payment
+			if c.Payment != "" && s.availableDay(c.Payment) == c.Payment {
+				c.Month = ""
+			}
 		}
 	}
 	if q.AvailableFrom != nil {

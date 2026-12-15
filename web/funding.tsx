@@ -61,6 +61,7 @@ export type Funding = UnknownBreakdown & {
   Delays: (Delay & { Original: string; Category: string })[] | null;
   Version: string;
   AvailableFrom: string;
+  MoveCategories?: Record<string, string>;
   Moves: Move[] | null;
   Current: Plan;
   Proposed: Plan;
@@ -361,6 +362,7 @@ export function FundingCard({
         ))}
         {data.Moves?.map((m) => (
           <p key={m.BudgetID}>
+            {data.MoveCategories?.[m.BudgetID] && <strong>{data.MoveCategories[m.BudgetID]}　</strong>}
             {calendarDate(m.Payment)}に{yen(m.Amount + m.Fee)}引落（うち手数料
             {yen(m.Fee)}）
           </p>

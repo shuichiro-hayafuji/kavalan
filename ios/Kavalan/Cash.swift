@@ -303,6 +303,7 @@ struct FundingPreview: Decodable {
   }
   let Version, AvailableFrom: String
   let Current, Proposed: Cash.Plan
+  let MoveCategories: [String: String]?
   let Moves: [Move]?
   func confirmDistinct() async throws -> FundingPreview {
     guard let net = HeldTrial else { throw API.Issue("確認待ちの入金がありません。") }

@@ -864,6 +864,38 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.buttons["予算に反映"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testGroupCard() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let chat = app.buttons["予算を相談"]
+    waitForAction(chat)
+    chat.tap()
+    func ask(_ question: String) {
+      let field = app.descendants(matching: .any)["question"]
+      waitForAction(field)
+      field.tap()
+      field.typeText(question)
+      let send = app.buttons["送信"]
+      waitForAction(send)
+      send.tap()
+    }
+    func contains(_ phrase: String) -> Bool {
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", phrase)).firstMatch
+        .waitForExistence(timeout: 10)
+    }
+    ask("食費は維持して、交際費を22000円に")
+    XCTAssertTrue(contains("2032-04-10 までに現行より 300円 多く必要です。"))
+    ask("この案で日用品のうち500円を4月17日のカード引落に回すと、交際費のうち200円を4月18日のカード引落に回すと")
+    XCTAssertTrue(contains("今期の2費目"))
+    XCTAssertTrue(contains("2032-04-17 引落　500円"))
+    XCTAssertTrue(contains("2032-04-18 引落　200円"))
+    ask("300円")
+    XCTAssertTrue(contains("どの費目の条件を変更しますか"))
+    ask("交際費の金額は300円")
+    XCTAssertTrue(contains("2032-04-18 引落　300円"))
+    XCTAssertTrue(contains("予算案を採用しても引落は登録されません"))
+  }
+
   @MainActor func testTrialAdoption() throws {
     let app = XCUIApplication()
     app.launch()

@@ -290,6 +290,7 @@ struct ChatScreen: View {
           }
           let moves = result.Moves ?? []
           ForEach(moves, id: \.BudgetID) { m in
+            if let category = result.MoveCategories?[m.BudgetID] { Text(category).bold() }
             Text(m.Payment + " 引落　" + yen(m.Amount) + " ＋ 手数料" + yen(m.Fee))
           }
           funding(result.Proposed, result.BudgetPreview == true ? after : "変更後")
