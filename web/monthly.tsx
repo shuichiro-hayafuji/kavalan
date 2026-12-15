@@ -10,6 +10,7 @@ type FileAudit = {
   Omissions: { Reason: string; Lines: number[] }[] | null;
 };
 type Candidate = {
+  Hint?: { Month: number; Count: number; Regular: number; Total: number };
   Key: string;
   Kind: "card" | "bank" | "wallet";
   Source: string;
@@ -31,6 +32,9 @@ type Result = {
 };
 type Part = { Category: string; Amount: number };
 type Choice = {
+  Pattern: string;
+  HighMonth?: number;
+  HighTotal?: number;
   Parts?: Part[];
   Key: string;
   Choice: string;
@@ -52,7 +56,7 @@ type Review = {
   Pairs: Pair[] | null;
   Schedule: {
     Lines:
-      | { Key: string; Category: string; Use: string; Payment: string; Review: boolean }[]
+      | { Key: string; Category: string; Yen: number; Use: string; Payment: string; Review: boolean }[]
       | null;
   };
 };
@@ -90,6 +94,7 @@ function initial(c: Candidate): Choice {
   return {
     Key: c.Key,
     Choice: "",
+    Pattern: c.Hint ? "" : "fixed",
     Category: c.Merchant,
     Amount: c.History.at(-1)!.Amount,
     First: c.First,
@@ -123,7 +128,10 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
     const d = choices[c.Key];
     return (
       d.Choice === "continue" &&
-      (!d.Category.trim() || !!partError(d) ||
+      (!d.Category.trim() || !d.Pattern ||
+        (d.Pattern === "semiannual" && (!Number.isSafeInteger(d.HighTotal) ||
+          !d.HighTotal || d.HighTotal <= d.Amount || d.HighTotal > 999999999)) ||
+        !!partError(d) ||
         !Number.isSafeInteger(d.Amount) ||
         d.Amount < 1 ||
         !d.First ||
@@ -426,12 +434,13 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                   {d.Choice === "continue" ? (
                     <>
                       <p>
-                        {d.Category}　毎月 {yen(d.Amount)}
+                        {d.Category}　{d.Pattern === "semiannual" ? "通常月" : "毎月"} {yen(d.Amount)}
+                        {d.HighMonth && d.HighTotal ? " ・ " + d.HighMonth + "月と" + (d.HighMonth + 6) + "月は総額 " + yen(d.HighTotal) : ""}
                       </p>
                       {d.Parts?.map(p => <p key={p.Category}>{p.Category}　{yen(p.Amount)}</p>)}
                       {lines?.map((l) => (
                         <div key={l.Key}>
-                          {d.Parts?.length ? l.Category + "　" : ""}{l.Use} 利用 → {l.Payment} 引落
+                          {d.Parts?.length ? l.Category + "　" : ""}{l.Use} 利用 → {l.Payment} 引落　{yen(-l.Yen)}
                           {l.Review && (
                             <p role="alert">
                               請求内訳の確認まで残高に含めません。
@@ -585,8 +594,22 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                               }
                             />
                           </label>
+                          {c.Hint && <p>通常月 {yen(c.Hint.Regular)}、{c.Hint.Month}月と{c.Hint.Month + 6}月は総額 {yen(c.Hint.Total)} とする候補です。増額の記録は{c.Hint.Count}回です。周期は未確認です。</p>}
+                          <label>支払いパターン
+                            <select value={d.Pattern} onChange={e => {
+                              const Pattern = e.target.value;
+                              const seasonal = Pattern === "semiannual";
+                              update({ Pattern, HighMonth: seasonal ? c.Hint?.Month ?? 1 : undefined,
+                                HighTotal: seasonal ? c.Hint?.Total : undefined,
+                                Amount: seasonal && c.Hint ? c.Hint.Regular : d.Amount, Distinct: false });
+                            }}>
+                              {c.Hint && <option value="">履歴を確認して選択</option>}
+                              <option value="fixed">毎月同額</option>
+                              <option disabled={!!d.Parts?.length} value="semiannual">半年ごとに増額</option>
+                            </select>
+                          </label>
                           <label>
-                            月額（円）
+                            {d.Pattern === "semiannual" ? "通常月（円）" : "月額（円）"}
                             <input
                               type="number"
                               min="1"
@@ -596,7 +619,18 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                               }
                             />
                           </label>
-                          <PartsEditor choice={d} change={Parts => update({ Parts, Distinct: false })} />
+                          {d.Pattern === "semiannual" ? <>
+                            <label>増額する利用月
+                              <select value={d.HighMonth} onChange={e => update({ HighMonth: Number(e.target.value) })}>
+                                {[1,2,3,4,5,6].map(m => <option key={m} value={m}>{m}月と{m + 6}月</option>)}
+                              </select>
+                            </label>
+                            <label>増額月の総額（円）
+                              <input type="number" min={d.Amount + 1} max={999999999} value={d.HighTotal || ""}
+                                onChange={e => update({ HighTotal: Number(e.target.value) })} />
+                            </label>
+                            <small>通常月より大きい金額を入力します。通常月の金額は加算しません。</small>
+                          </> : <PartsEditor choice={d} change={Parts => update({ Parts, Distinct: false })} />}
                           <label>
                             初回利用日
                             <input

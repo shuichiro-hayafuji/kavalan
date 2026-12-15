@@ -2247,6 +2247,33 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["2032-05-12 決済予定 445円"].waitForExistence(timeout: 8))
   }
 
+  @MainActor func testMonthlySeasonal() throws {
+    let app = XCUIApplication()
+    app.launch()
+    for label in ["入出金を入力", "継続予定を管理", "月額支出を探す", "登録済みの銀行出金を調べる"] {
+      reach(app.buttons[label], in: app)
+    }
+    reach(app.segmentedControls["monthly-見本会費"].buttons["継続"], in: app)
+    let hint = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "周期は未確認です")).firstMatch
+    XCTAssertTrue(hint.waitForExistence(timeout: 10))
+    reach(app.buttons["payment-pattern"].firstMatch, in: app)
+    reach(app.buttons["半年ごとに増額"].firstMatch, in: app)
+    let distinct = app.switches["bank-distinct"].firstMatch
+    for _ in 0..<3 {
+      if distinct.waitForExistence(timeout: 2) && distinct.isHittable { break }
+      app.swipeUp(velocity: .slow)
+    }
+    waitForAction(distinct)
+    distinct.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    reach(app.buttons["判断と残高を確認"], in: app)
+    let summary = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1月と7月は総額 700円")).firstMatch
+    XCTAssertTrue(summary.waitForExistence(timeout: 10))
+    reach(app.buttons["判断を保存"], in: app)
+    reach(app.buttons["完了"], in: app)
+    reach(app.buttons["継続予定を管理"], in: app)
+    XCTAssertTrue(app.buttons["見本会費　-310円 ・ 1か月ごと"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testReviewMonthly() throws {
     let app = XCUIApplication()
     app.launch()

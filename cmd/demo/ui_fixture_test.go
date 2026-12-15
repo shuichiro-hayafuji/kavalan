@@ -42,6 +42,15 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		return b
 	}
 	s := sample()
+	if name == "testMonthlySeasonal" {
+		s.Evidence = map[string]consult.Evidence{}
+		for i, date := range []string{"2031-12-22", "2032-01-22", "2032-02-22"} {
+			id := "csv/" + date
+			n := []int64{-310, -700, -310}[i]
+			s.Facts = append(s.Facts, consult.Fact{ID: id, Date: date, Category: "見本会費", Yen: &n, Confidence: "confirmed"})
+			s.Evidence[id] = consult.Evidence{Source: "bank/main", Included: true}
+		}
+	}
 	if name == "testRedistribute" || name == "testHoldAmount" {
 		s.Budgets = append(s.Budgets, consult.Budget{ID: "travel", Category: "交通費", Start: s.Start, End: "2032-04-14", Mode: "hold", Limit: 5300, Spent: 400})
 	}

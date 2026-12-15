@@ -43,7 +43,11 @@ enum Monthly {
       return scope + "　" + (Monthly.labels[Choice] ?? Choice)
     }
   }
+  struct Hint: Decodable {
+    let Month, Count, Regular, Total: Int
+  }
   struct Candidate: Decodable {
+    let Hint: Monthly.Hint?
     let Related: [RelatedDecision]?
     let Key, Kind, Source, Merchant, First, Previous: String
     let History: [Evidence]
@@ -68,6 +72,8 @@ enum Monthly {
     }
   }
   struct Choice: Encodable {
+    var Pattern = ""
+    var HighMonth = 0, HighTotal = 0
     var Parts: [Part] = []
     let Key, Choice: String
     var First = "", Category = ""
@@ -77,6 +83,9 @@ enum Monthly {
   struct Draft: Identifiable {
     let candidate: Candidate
     var id: String { candidate.Key }
+    var pattern: String
+    var highMonth = 1
+    var highTotal = ""
     var selection = ""
     var category, first, amount: String
     var day = ""
@@ -86,6 +95,11 @@ enum Monthly {
     var total: Int { parts.reduce(0) { $0 + $1.value } }
     init(_ c: Candidate) {
       candidate = c
+      pattern = c.Hint == nil ? "fixed" : ""
+      if let hint = c.Hint {
+        highMonth = hint.Month
+        highTotal = String(hint.Total)
+      }
       category = c.Merchant
       first = c.First
       amount = c.History.last.map { String($0.Amount) } ?? ""
@@ -100,6 +114,14 @@ enum Monthly {
         first.count == 10, first >= report.Start, first <= report.End
       else {
         throw API.Issue(candidate.Merchant + "の初回日、費目、金額を確認してください。")
+      }
+      guard !pattern.isEmpty else { throw API.Issue("支払いパターンを選んでください。") }
+      choice.Pattern = pattern
+      if pattern == "semiannual" {
+        guard parts.isEmpty, (1...6).contains(highMonth), let total = Int(highTotal),
+          total > n, total <= 999_999_999 else { throw API.Issue("増額月の総額は通常月より大きくしてください。") }
+        choice.HighMonth = highMonth
+        choice.HighTotal = total
       }
       if !parts.isEmpty {
         let names = parts.map { $0.name.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") }

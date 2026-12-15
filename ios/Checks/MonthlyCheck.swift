@@ -31,6 +31,26 @@ import Foundation
     let bankPreview = try await Monthly.request(bank.report!, bank.csv, [water]).preview()
     precondition(bankPreview.Schedule.Lines?.first?.Yen == -330)
     try await FactInput.discard(id: bankPreview.ID)
+    let varying = """
+      kind,source,id,date,merchant,amount
+      bank,main,f1,2031-12-22,会費,310
+      bank,main,f2,2032-01-22,会費,700
+      bank,main,f3,2032-02-22,会費,310
+      """
+    let variable = try await Monthly.analyze(initial.Version, varying)
+    var fee = Monthly.Draft(variable.Candidates![0])
+    precondition(fee.pattern.isEmpty && fee.highMonth == 1 && fee.highTotal == "700")
+    fee.selection = "continue"
+    fee.distinct = true
+    do {
+      _ = try Monthly.request(variable, varying, [fee])
+      preconditionFailure()
+    } catch is API.Issue {}
+    fee.pattern = "semiannual"
+    fee.highTotal = "820"
+    let schedule = try await Monthly.request(variable, varying, [fee]).preview()
+    precondition(schedule.Schedule.Lines!.map(\.Yen) == [-310, -310, -310, -310, -820, -310])
+    try await FactInput.discard(id: schedule.ID)
     let jan = dir.appendingPathComponent("jan.csv")
     let feb = dir.appendingPathComponent("feb.csv")
     let header = "利用日,データ処理日,利用内容,金額,海外通貨利用金額,換算レート\n"

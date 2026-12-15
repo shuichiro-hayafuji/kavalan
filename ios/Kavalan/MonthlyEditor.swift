@@ -168,6 +168,32 @@ private struct MonthlyUnresolved: View {
   }
 }
 
+private struct MonthlyPattern: View {
+  @Binding var draft: Monthly.Draft
+  var body: some View {
+    if let h = draft.candidate.Hint {
+      Text("通常月は\(yen(h.Regular))、\(h.Month)月と\(h.Month + 6)月は総額\(yen(h.Total))とする候補です。増額の記録は\(h.Count)回です。周期は未確認です。")
+    }
+    Picker("支払いパターン", selection: $draft.pattern) {
+      if draft.candidate.Hint != nil { Text("履歴を確認して選択").tag("") }
+      Text("毎月同額").tag("fixed")
+      if draft.parts.isEmpty { Text("半年ごとに増額").tag("semiannual") }
+    }.accessibilityIdentifier("payment-pattern").onChange(of: draft.pattern) {
+      draft.distinct = false
+      if draft.pattern == "semiannual", let h = draft.candidate.Hint { draft.amount = String(h.Regular) }
+    }
+    if draft.pattern == "semiannual" {
+      Picker("増額する利用月", selection: $draft.highMonth) {
+        ForEach(1...6, id: \.self) { m in Text("\(m)月と\(m + 6)月").tag(m) }
+      }
+      LabeledContent("増額月の総額") {
+        TextField("円", text: $draft.highTotal).keyboardType(.numberPad)
+      }
+      Text("通常月の金額は加算しません。").font(.caption)
+    }
+  }
+}
+
 private struct MonthlyRow: View {
   @Binding var draft: Monthly.Draft
   let files: [Monthly.FileAudit]
@@ -194,7 +220,8 @@ private struct MonthlyRow: View {
           LabeledContent("次の利用日") {
             TextField("YYYY-MM-DD", text: $draft.first).keyboardType(.numbersAndPunctuation)
           }
-          LabeledContent("月額") { TextField("円", text: $draft.amount).keyboardType(.numberPad) }
+          MonthlyPattern(draft: $draft)
+          LabeledContent(draft.pattern == "semiannual" ? "通常月" : "月額") { TextField("円", text: $draft.amount).keyboardType(.numberPad) }
           Text("次の利用日と直近の金額は仮置きです。").font(.caption)
           if c.Kind == "card" {
             Stepper(
@@ -202,7 +229,7 @@ private struct MonthlyRow: View {
               in: 0...12)
             LabeledContent("引落日") { TextField("1〜31", text: $draft.day).keyboardType(.numberPad) }
           }
-          MonthlyParts(draft: $draft)
+          if draft.pattern != "semiannual" { MonthlyParts(draft: $draft) }
           if c.Kind == "bank" {
             Toggle("カード代金の引落や登録済みの予定とは別の支払いです", isOn: $draft.distinct).accessibilityIdentifier("bank-distinct")
           } else if draft.parts.isEmpty && !(c.Matches ?? []).isEmpty { Toggle("既存の予定とは別に計上する", isOn: $draft.distinct) }
@@ -223,7 +250,11 @@ struct MonthlyImpact: View {
           d.candidate.Source + " ・ " + d.candidate.Merchant + "　"
             + (Monthly.labels[d.selection] ?? ""))
         if d.selection == "continue" {
-          Text(d.category + "　月額 " + d.amount + "円（見込み）").font(.footnote)
+          if d.pattern == "semiannual" {
+            Text("\(d.category)　通常月 \(d.amount)円 ・ \(d.highMonth)月と\(d.highMonth + 6)月は総額 \(d.highTotal)円（見込み）")
+          } else {
+            Text(d.category + "　月額 " + d.amount + "円（見込み）").font(.footnote)
+          }
           ForEach(d.parts) { p in Text(p.name + "　" + yen(p.value)) }
           let key = "monthly-" + d.id + (d.parts.isEmpty ? "/" : "-part-")
           ForEach((review.Schedule.Lines ?? []).filter { $0.Key.hasPrefix(key) }, id: \.Key) {
@@ -231,6 +262,7 @@ struct MonthlyImpact: View {
             if !d.parts.isEmpty { Text(line.Category) }
             if line.Review { Text("請求内訳の確認まで残高に含めません。").foregroundStyle(.orange) }
             Text("利用 " + line.Use + " → 決済 " + line.Payment).font(.caption)
+            Text("支払額 " + yen(-line.Yen)).font(.caption)
           }
         }
       }

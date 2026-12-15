@@ -28,6 +28,7 @@ type RelatedDecision struct {
 	Choice string
 }
 type MonthlyCandidate struct {
+	Hint                                         *SemiannualHint   `json:",omitempty"`
 	Related                                      []RelatedDecision `json:",omitempty"`
 	Key, Kind, Source, Merchant, First, Previous string
 	History                                      []Observation
@@ -44,6 +45,9 @@ type MonthlyPart struct {
 	Amount   int64
 }
 type MonthlyChoice struct {
+	Pattern                      string
+	HighMonth                    int
+	HighTotal                    int64
 	Parts                        []MonthlyPart `json:",omitempty"`
 	Key, Choice, First, Category string
 	Amount                       int64
@@ -301,6 +305,9 @@ func (s Snapshot) monthlyEvidence(m merchant, value int64, history []Observation
 	latest := history[len(history)-1].Amount
 	id := monthlyKey(m, value)
 	c := MonthlyCandidate{Key: id, Kind: m.Kind, Source: m.Source, Merchant: m.Name, History: history, First: first, Previous: s.Schedule.Monthly[id]}
+	if first != "" {
+		c.Hint = semiannualHint(history)
+	}
 	related, linked := s.relatedMonthly(m, value, history)
 	c.Related = related
 	reused := map[string]bool{}
@@ -351,14 +358,18 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 		req.monthly[d.Key] = d.Choice
 		switch d.Choice {
 		case "once", "cancelled":
-			if len(d.Parts) > 0 || d.Category != "" || d.Amount != 0 || d.First != "" || d.MonthsLater != 0 || d.PaymentDay != 0 || d.Distinct {
+			if d.Pattern != "" || d.HighMonth != 0 || d.HighTotal != 0 || len(d.Parts) > 0 || d.Category != "" || d.Amount != 0 || d.First != "" || d.MonthsLater != 0 || d.PaymentDay != 0 || d.Distinct {
 				return ScheduleReview{}, ErrSchedule
 			}
 		case "continue":
 			if (c.Kind == "bank" || len(c.Matches) > 0) && !d.Distinct || d.Amount <= 0 || d.Amount > 999999999 || strings.TrimSpace(d.Category) == "" || d.First < analysis.Start || d.First > analysis.End {
 				return ScheduleReview{}, ErrSchedule
 			}
-			rule := Series{ID: "monthly-" + c.Key, First: d.First, Yen: -d.Amount, Category: d.Category, Every: 1, MonthsLater: d.MonthsLater, PaymentDay: d.PaymentDay}
+			byMonth, err := d.seasonalAmounts(c)
+			if err != nil {
+				return ScheduleReview{}, err
+			}
+			rule := Series{ByMonth: byMonth, ID: "monthly-" + c.Key, First: d.First, Yen: -d.Amount, Category: d.Category, Every: 1, MonthsLater: d.MonthsLater, PaymentDay: d.PaymentDay}
 			if c.Kind == "card" {
 				rule.Card = c.Source
 			}
