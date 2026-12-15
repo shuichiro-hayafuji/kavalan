@@ -108,9 +108,14 @@ func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 	prev := &previousBook{version: b.state.Version, expires: time.Now().Add(15 * time.Minute), proposals: map[string]expiredProposal{}}
 	for id, t := range b.threads {
 		if t == adopted {
+			// Adopt がこの相談のロックを保持している。
+			t.retired = true
+			t.forgetReply()
 			continue
 		}
 		t.mu.Lock()
+		t.retired = true
+		t.forgetReply()
 		if t.version == b.state.Version && len(t.previous) > 0 && len(t.coverages) > 0 {
 			var item historyItem
 			if json.Unmarshal([]byte(t.previous[len(t.previous)-1]), &item) == nil && len(item.Alternatives) == len(t.coverages) {

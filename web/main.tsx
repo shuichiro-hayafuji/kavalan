@@ -427,6 +427,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const plan = usePlan(busy);
   const [error, setError] = useState("");
+  const [lookup, setLookup] = useState<{ ThreadID: string; RequestID: string; Revision: number; Version: string; external: boolean }>();
   const [recoverQuestion, setRecoverQuestion] = useState(false);
   const [retry, setRetry] = useState<Token | null>(null);
   const [thread, setThread] = useState({ ThreadID: "", Revision: 0 });
@@ -501,6 +502,7 @@ function App() {
     bottom.current?.scrollIntoView({ block: "end" });
   }, [messages, busy, error]);
   function reset(keepQuestion = false) {
+    setLookup(undefined);
     setVersion("");
     setThread({ ThreadID: "", Revision: 0 });
     setMessages([]);
@@ -523,6 +525,8 @@ function App() {
       const id =
         thread.ThreadID ||
         (await post<{ ThreadID: string }>("threads", {})).ThreadID;
+      const RequestID = crypto.randomUUID();
+      if (version) setLookup({ ThreadID: id, RequestID, Revision: thread.Revision + 1, Version: version, external: !!plan.enabled });
       attempted = true;
       const reply = await post<Reply>(
         "consult/chat",
@@ -530,9 +534,11 @@ function App() {
           ThreadID: id,
           Revision: thread.Revision,
           Question: q,
+          RequestID,
         },
         plan.enabled,
       );
+      setLookup(undefined);
       setThread({ ThreadID: id, Revision: reply.Revision });
       setMessages((m) => [
         ...m,
@@ -555,6 +561,26 @@ function App() {
         : "この質問は外部AIに送信していません。";
       setError(reason + delivery + "今回の質問で家計は変更されていません。自動で再送しません。");
       if (plan.enabled && ["401", "429", "409"].includes(status)) await plan.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function retrieve() {
+    if (!lookup || busy || retry || !recoverQuestion) return;
+    setBusy(true);
+    try {
+      const { external, ...key } = lookup;
+      const reply = await post<Reply>("consult/reply", key, external);
+      if (reply.Version !== key.Version || reply.Version !== version || reply.Revision !== key.Revision)
+        throw new Error("409");
+      setThread({ ThreadID: key.ThreadID, Revision: reply.Revision });
+      setLookup(undefined);
+      setInput("");
+      setError("");
+      setRecoverQuestion(false);
+      setMessages(m => [...m, { text: reply.Text, reply }]);
+    } catch {
+      setError("回答を確認できませんでした。質問は再送していません。");
     } finally {
       setBusy(false);
     }
@@ -1203,6 +1229,10 @@ function App() {
         {error && (
           <div role="alert">
             {error}
+            {recoverQuestion && lookup && <>
+              <button disabled={busy} onClick={retrieve}>作成済みの回答を確認</button>
+              <p>質問は再送しません。回答は作成後15分間、家計の更新前まで確認できます。</p>
+            </>}
             {recoverQuestion && <p>新しい相談には質問だけを引き継ぎます。前の会話に依存する条件は送信前に補ってください。</p>}
             <button
               onClick={() => (retry ? adopt(retry) : reset(recoverQuestion))}

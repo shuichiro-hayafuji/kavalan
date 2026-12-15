@@ -17,16 +17,23 @@ import (
 func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	var expected, answer string
 	switch name {
-	case "testQuestionRecovery":
+	case "testQuestionRecovery", "testRetrieveAnswer":
 		h := localHandler(book, nil)
-		var calls, threads atomic.Int64
+		var calls, threads, lookups atomic.Int64
 		before := book.Snapshot().Version
 		t.Cleanup(func() {
-			if calls.Load() != 2 || threads.Load() != 2 || book.Snapshot().Version != before {
+			var want, wantLookup int64 = 2, 0
+			if name == "testRetrieveAnswer" {
+				want, wantLookup = 1, 1
+			}
+			if calls.Load() != want || threads.Load() != want || lookups.Load() != wantLookup || book.Snapshot().Version != before {
 				t.Errorf("相談%d件、質問%d件。家計の版と手動再送を確認してください", threads.Load(), calls.Load())
 			}
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/consult/reply" {
+				lookups.Add(1)
+			}
 			if r.URL.Path == "/v1/threads" {
 				threads.Add(1)
 			}

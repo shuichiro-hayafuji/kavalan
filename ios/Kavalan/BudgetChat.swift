@@ -4,7 +4,7 @@ struct BudgetChat {
   struct Connection: Decodable { let Enabled: Bool }
   struct Start: Decodable { let ThreadID: String }
   struct Message: Encodable {
-    let ThreadID, Question: String
+    let ThreadID, Question, RequestID: String
     let Revision: Int
   }
   struct Selection: Encodable {
@@ -303,7 +303,11 @@ struct BudgetChat {
     let status: Connection = try await API.request("plan")
     return status.Enabled
   }
-  func ask(_ question: String, grant: Grant? = nil) async throws -> BudgetChat {
+  struct Lookup: Encodable {
+    let ThreadID, RequestID, Version: String
+    let Revision: Int
+  }
+  func prepare(_ question: String, grant: Grant? = nil) async throws -> BudgetChat {
     guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       question.utf8.count <= 16384
     else { throw API.Issue("質問が空か長すぎます。") }
@@ -315,9 +319,26 @@ struct BudgetChat {
       let start: Start = try await API.request("threads", body: Data("{}".utf8))
       next.id = start.ThreadID
     }
-    let input = Message(ThreadID: next.id, Question: question, Revision: revision)
+    return next
+  }
+  func ask(_ question: String, grant: Grant? = nil, requestID: String = UUID().uuidString) async throws -> BudgetChat {
+    let next = try await prepare(question, grant: grant)
+    let input = Message(ThreadID: next.id, Question: question, RequestID: requestID, Revision: revision)
     let answer: Reply = try await API.request(
       "consult/chat", body: JSONEncoder().encode(input), simulatorKey: grant?.Key)
+    return try next.received(answer)
+  }
+  func retrieve(_ lookup: Lookup, grant: Grant?) async throws -> BudgetChat {
+    guard lookup.ThreadID == id, lookup.Revision == revision + 1 else {
+      throw API.Issue("相談が変わりました。")
+    }
+    let answer: Reply = try await API.request(
+      "consult/reply", body: JSONEncoder().encode(lookup), simulatorKey: grant?.Key)
+    guard answer.Version == lookup.Version else { throw API.Issue("家計が更新されました。") }
+    return try received(answer)
+  }
+  private func received(_ answer: Reply) throws -> BudgetChat {
+    var next = self
     guard !next.id.isEmpty, answer.Revision == revision + 1, !answer.Version.isEmpty,
       last == nil || last?.Version == answer.Version
     else { throw API.Issue("最新の予算から相談し直してください。") }

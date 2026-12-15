@@ -11,6 +11,14 @@ import (
 )
 
 func TestDemoFlow(t *testing.T) {
+	demoBudgetFollowup(t, []string{"交際費を14,800円にしたら？", "15000円"}, false)
+}
+
+func TestRetrieveFollowup(t *testing.T) {
+	demoBudgetFollowup(t, []string{"食費は維持して、交際費を14800円に", "では15000円なら？"}, true)
+}
+
+func demoBudgetFollowup(t *testing.T, questions []string, restore bool) {
 	h := server()
 	send := func(path string, body any, result any) {
 		t.Helper()
@@ -30,8 +38,17 @@ func TestDemoFlow(t *testing.T) {
 	var thread struct{ ThreadID string }
 	send("threads", struct{}{}, &thread)
 	var reply consult.Reply
-	for i, q := range []string{"交際費を14,800円にしたら？", "15000円"} {
-		send("consult/chat", map[string]any{"Question": q, "ThreadID": thread.ThreadID, "Revision": i}, &reply)
+	for i, q := range questions {
+		id := ""
+		if restore && i == 0 {
+			id = "fixture-0000000000000001"
+		}
+		send("consult/chat", map[string]any{"Question": q, "ThreadID": thread.ThreadID, "Revision": i, "RequestID": id}, &reply)
+		if restore && i == 0 {
+			key := map[string]any{"ThreadID": thread.ThreadID, "Version": reply.Version, "Revision": reply.Revision, "RequestID": id}
+			reply = consult.Reply{}
+			send("consult/reply", key, &reply)
+		}
 		if len(reply.Proposals) != 1 || reply.Proposals[0].Result.Current.Forecast.Periods[0].MaxGap != 5200 {
 			t.Fatal(reply)
 		}

@@ -30,6 +30,12 @@ func budgetContext(t consult.Turn) (day, question, prior string, ok bool) {
 				Daily        *consult.DailyConversion
 			}
 			cleaned := strings.Trim(strings.TrimSpace(q), "。？?")
+			for _, prefix := range []string{"では", "じゃあ", "それなら"} {
+				if strings.HasPrefix(cleaned, prefix) {
+					cleaned = strings.TrimLeft(strings.TrimPrefix(cleaned, prefix), "、 　")
+					break
+				}
+			}
 			cleaned = strings.TrimSuffix(strings.TrimSuffix(cleaned, "なら"), "円")
 			if cleaned != "" && amount.FindString(cleaned) == cleaned && json.Unmarshal([]byte(t.Previous[len(t.Previous)-1]), &prev) == nil && prev.Daily == nil && len(prev.Alternatives) == 1 && len(prev.Alternatives[0]) == 1 {
 				diff := prev.Alternatives[0][0]

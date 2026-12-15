@@ -70,6 +70,9 @@ func TestSimulatorChat(t *testing.T) {
 		}
 		return response(200, delta(`{"Answer":"ok"}`)+done)
 	})
+	if send("consult/reply") != 400 || calls != 0 {
+		t.Fatal("復元の照合に質問本文は使えない")
+	}
 	if send("consult/chat") != 200 || calls != 1 {
 		t.Fatal("chat")
 	}
@@ -149,7 +152,7 @@ func TestSimulatorFactScope(t *testing.T) {
 	for _, path := range []string{"facts/extract", "facts/recurring-extract", "facts/balance-extract"} {
 		check(path, 204)
 	}
-	for _, path := range []string{"consult/chat", "day/extract", "facts/confirm", "facts/review", "plan/ack", "plan/stop"} {
+	for _, path := range []string{"consult/chat", "consult/reply", "day/extract", "facts/confirm", "facts/review", "plan/ack", "plan/stop"} {
 		check(path, 401)
 	}
 	visit(h, root+"issue", "owner", "{}")

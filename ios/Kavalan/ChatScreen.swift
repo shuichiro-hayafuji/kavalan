@@ -15,6 +15,7 @@ struct ChatScreen: View {
   @State private var busy = false
   @State private var error = ""
   @State private var recoverQuestion = false
+  @State private var lookup: BudgetChat.Lookup?
   @State private var pending: BudgetChat.Selection?
   @State private var cash: Cash?
   @State private var flow = false
@@ -79,6 +80,10 @@ struct ChatScreen: View {
                 if let pending {
                   Button("反映結果を確認") { Task { await apply(pending) } }.disabled(busy)
                 } else {
+                  if let lookup {
+                    Button("作成済みの回答を確認") { Task { await retrieve(lookup) } }.disabled(busy)
+                    Text("質問は再送しません。回答は作成後15分間、家計の更新前まで確認できます。").font(.caption)
+                  }
                   if recoverQuestion {
                     Text("新しい相談には質問だけを引き継ぎます。前の会話に依存する条件は送信前に補ってください。")
                   }
@@ -420,6 +425,7 @@ struct ChatScreen: View {
     busy = true
     defer { busy = false }
     ready = false
+    lookup = nil
     let errorBeforeRestart = error
     usesPlan = false
     code = ""
@@ -444,19 +450,44 @@ struct ChatScreen: View {
     question = ""
     lines.append(Line(text: text, user: true))
     do {
-      let next = try await session.ask(text, grant: grant)
+      session = try await session.prepare(text, grant: grant)
+      let id = UUID().uuidString
+      if let cash {
+        lookup = BudgetChat.Lookup(ThreadID: session.id, RequestID: id, Version: cash.Version, Revision: session.revision + 1)
+      }
+      let next = try await session.ask(text, grant: grant, requestID: id)
       guard let answer = next.last, answer.Version == cash?.Version else {
         throw API.Issue("予算が更新されました。最新の記録でやり直してください。")
       }
+      lookup = nil
       session = next
       lines.append(Line(text: answer.Text, reply: answer))
     } catch {
       question = text
       recoverQuestion = true
-      let delivery = usesPlan
+      let delivery = usesPlan && lookup != nil
         ? "外部AIが質問を受け取ったか確認できません。" : "この質問は外部AIに送信していません。"
       let reason = (error as? API.Issue)?.errorDescription ?? "回答を取得できませんでした。"
       self.error = reason + delivery + "今回の質問で家計は変更されていません。自動で再送しません。"
+    }
+  }
+  private func retrieve(_ key: BudgetChat.Lookup) async {
+    guard !busy, pending == nil, recoverQuestion else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      let next = try await session.retrieve(key, grant: grant)
+      guard let answer = next.last, answer.Version == cash?.Version else {
+        throw API.Issue("家計が更新されました。")
+      }
+      session = next
+      lookup = nil
+      question = ""
+      recoverQuestion = false
+      error = ""
+      lines.append(Line(text: answer.Text, reply: answer))
+    } catch {
+      self.error = "回答を確認できませんでした。質問は再送していません。"
     }
   }
   private func apply(_ selection: BudgetChat.Selection) async {

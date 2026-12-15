@@ -20,7 +20,7 @@ const (
 
 func scopeOf(path string) simulatorScope {
 	switch path {
-	case "/v1/consult/chat":
+	case "/v1/consult/chat", "/v1/consult/reply":
 		return chatScope
 	case "/v1/facts/extract", "/v1/facts/recurring-extract", "/v1/facts/balance-extract":
 		return factsScope

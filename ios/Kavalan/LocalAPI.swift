@@ -113,7 +113,7 @@ extension API {
     }
     if let simulatorKey {
       guard
-        ["consult/chat", "facts/extract", "facts/recurring-extract", "facts/balance-extract"]
+        ["consult/chat", "consult/reply", "facts/extract", "facts/recurring-extract", "facts/balance-extract"]
           .contains(path),
         body != nil, !simulatorKey.isEmpty
       else {

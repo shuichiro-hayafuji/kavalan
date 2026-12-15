@@ -178,7 +178,8 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 		funding := r.URL.Path == "/v1/consult/funding"
 		query := r.URL.Path == "/v1/consult/query"
 		chat := next != nil && r.URL.Path == "/v1/consult/chat"
-		if !funding && !chat && !query && r.URL.Path != "/v1/consult/preview" {
+		retrieve := resolve != nil && r.URL.Path == "/v1/consult/reply"
+		if !retrieve && !funding && !chat && !query && r.URL.Path != "/v1/consult/preview" {
 			http.NotFound(w, r)
 			return
 		}
@@ -210,9 +211,10 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
 		dec.DisallowUnknownFields()
+		var lookup replyLookup
 		var message struct {
-			Question, ThreadID string
-			Revision           uint64
+			Question, ThreadID, RequestID string
+			Revision                      uint64
 		}
 		// 別の収入と確認する操作は本人用の画面だけに公開する。
 		var f struct {
@@ -222,7 +224,9 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 		var q Query
 		var p Preview
 		var input any = &p
-		if funding {
+		if retrieve {
+			input = &lookup
+		} else if funding {
 			input = &f
 		} else if chat {
 			input = &message
@@ -234,7 +238,32 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 			return
 		}
 		var result any
-		if chat {
+		if retrieve {
+			if lookup.ThreadID == "" || len(lookup.ThreadID) > 128 || !validRequestID.MatchString(lookup.RequestID) || lookup.Revision == 0 || lookup.Version == "" {
+				w.WriteHeader(400)
+				return
+			}
+			if lookup.Version != s.Version {
+				w.WriteHeader(409)
+				return
+			}
+			thread, e := resolve(r, lookup.ThreadID)
+			if e != nil || thread == nil {
+				w.WriteHeader(404)
+				return
+			}
+			data := thread.retrieve(lookup)
+			if data == nil {
+				w.WriteHeader(404)
+				return
+			}
+			result = data
+		} else if chat {
+			var target *Thread
+			if message.RequestID != "" && (message.ThreadID == "" || !validRequestID.MatchString(message.RequestID)) {
+				w.WriteHeader(400)
+				return
+			}
 			if strings.TrimSpace(message.Question) == "" || len(message.Question) > 16384 {
 				w.WriteHeader(400)
 				return
@@ -260,6 +289,7 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 					w.WriteHeader(404)
 					return
 				}
+				target = thread
 				reply, err = thread.Discuss(ctx, s, message.Revision, message.Question, observed)
 			}
 			switch {
@@ -284,6 +314,9 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 			reply.Disclosure = &disclosure
 			if reply.Sources == nil {
 				reply.Sources = []Source{}
+			}
+			if target != nil && message.RequestID != "" {
+				target.rememberReply(message.RequestID, reply)
 			}
 			result = reply
 		} else if funding {

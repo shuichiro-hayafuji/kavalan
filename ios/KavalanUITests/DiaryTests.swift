@@ -2441,6 +2441,21 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(field.waitForNonExistence(timeout: 8))
   }
 
+  @MainActor func testRetrieveAnswer() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["食費は維持して、交際費を14800円に"], in: app)
+    let check = app.buttons["作成済みの回答を確認"]
+    XCTAssertTrue(check.waitForExistence(timeout: 12))
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    reach(check, in: app)
+    XCTAssertTrue(app.buttons["予算に反映"].firstMatch.waitForExistence(timeout: 12))
+    XCTAssertFalse(check.exists)
+    XCTAssertFalse(app.buttons["送信"].isEnabled)
+  }
+
   @MainActor func testQuestionRecovery() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
