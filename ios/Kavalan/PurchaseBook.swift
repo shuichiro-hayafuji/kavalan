@@ -17,6 +17,18 @@ struct PurchaseBook: Decodable {
   let BillDates: [String]?
   let Payments: [FactInput.Event]?
   let Automatic: [String: FactInput.Event]?
+  struct Window: Decodable {
+    let Category, Start, End, Text: String
+    let Pause: Bool
+    var label: String { Start + "〜" + End + "　" + (Pause ? "方針を休止" : Text) }
+  }
+  let DefaultPolicies: [String: String]?
+  let PolicyWindows: [Window]?
+  func windows(_ b: Budget) -> [Window] {
+    (PolicyWindows ?? []).filter {
+      $0.Category == b.Category && $0.Start <= b.End && $0.End >= b.Start
+    }
+  }
   let Policies: [String: String]?
   static let methods = ["debit": "即時払い", "card": "カード", "charge": "チャージ残高", "atm": "現金（ATM）"]
   func budgets(_ period: Period) -> [Budget] {
@@ -36,6 +48,11 @@ struct PurchaseBook: Decodable {
   }
   struct Policy: Encodable {
     let BudgetID, Text: String
+    var Scope = "", Start = "", End = ""
+    var Pause = false
+    var label: String {
+      Scope == "window" ? Start + "〜" + End : Scope == "default" ? "全期間共通" : "この予算期間"
+    }
   }
   struct Intake: Encodable {
     let Version: String

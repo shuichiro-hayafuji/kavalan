@@ -47,7 +47,7 @@ func TestPolicyRestoreScope(t *testing.T) {
 	set := func(text string) {
 		t.Helper()
 		v := b.Snapshot().Version
-		r, e := b.ReviewFacts(Intake{Version: v, Policy: &PolicyChange{"s", text}})
+		r, e := b.ReviewFacts(Intake{Version: v, Policy: &PolicyChange{BudgetID: "s", Text: text}})
 		if e != nil || r.AfterPolicy != text || r.BeforePolicy != b.Snapshot().Policies["s"] || r.ID == "" {
 			t.Fatal("review", e)
 		}
@@ -74,7 +74,7 @@ func TestPolicyRestoreScope(t *testing.T) {
 	if len(b.Snapshot().Policies) != 0 {
 		t.Fatal("clear")
 	}
-	if _, e = b.ReviewFacts(Intake{Version: b.Snapshot().Version, Policy: &PolicyChange{"s", strings.Repeat("本", 501)}}); !errors.Is(e, ErrCandidate) {
+	if _, e = b.ReviewFacts(Intake{Version: b.Snapshot().Version, Policy: &PolicyChange{BudgetID: "s", Text: strings.Repeat("本", 501)}}); !errors.Is(e, ErrCandidate) {
 		t.Fatal(e)
 	}
 }
@@ -171,4 +171,55 @@ func TestDelayProtectsPriorDailyBudget(t *testing.T) {
 			t.Fatal(a.Later)
 		}
 	}
+}
+
+func TestPolicyWindowRestore(t *testing.T) {
+	dir := privateDir(t)
+	b := openTest(t, privateDir(t), dir)
+	set := func(c PolicyChange) { t.Helper(); mealCommit(t, b, Intake{Policy: &c}) }
+	set(PolicyChange{BudgetID: "f", Scope: "default", Text: "食事を優先"})
+	set(PolicyChange{BudgetID: "f", Text: "外食は控える"})
+	w := PolicyChange{BudgetID: "f", Scope: "window", Start: "2032-02-14", End: "2032-02-15", Pause: true}
+	set(w)
+	b = openTest(t, privateDir(t), dir)
+	before := b.Snapshot()
+	check := func(day, note string, paused bool) {
+		t.Helper()
+		s := b.Snapshot()
+		result, e := s.Select(Query{"policies", day, day, "food"})
+		if e != nil || result.Policies["f"] != note || strings.Contains(result.PolicyScopes["f"], "休止") != paused {
+			t.Fatal(day, result, e)
+		}
+		a, e := s.Assess(Shopping{s.Version, "f", day, s.End, 1})
+		if e != nil || a.Policy != note || a.PolicyScope != result.PolicyScopes["f"] {
+			t.Fatal(day, a, e)
+		}
+	}
+	check(before.Start, "外食は控える", false)
+	check(w.Start, "", true)
+	check(w.End, "", true)
+	check(before.End, "外食は控える", false)
+	for _, bad := range []PolicyChange{
+		{BudgetID: "f", Scope: "window", Start: w.End, End: before.End, Text: "重複"},
+		{BudgetID: "f", Scope: "window", Start: w.Start, End: w.End, Text: "同時", Pause: true},
+		{BudgetID: "s", Scope: "window", Start: w.End, End: before.End, Pause: true},
+		{BudgetID: "f", Scope: "window", Start: w.End, End: w.Start, Pause: true},
+		{BudgetID: "f", Scope: "default", Pause: true},
+		{BudgetID: "f", Scope: "other", Text: "invalid"},
+	} {
+		if _, e := b.ReviewFacts(Intake{Version: before.Version, Policy: &bad}); !errors.Is(e, ErrCandidate) || !reflect.DeepEqual(before, b.Snapshot()) {
+			t.Fatal(bad, e)
+		}
+	}
+	w.Pause = false
+	w.Text = "旅行中"
+	set(w)
+	check(w.End, "旅行中", false)
+	w.Text = ""
+	set(w)
+	check(w.End, "外食は控える", false)
+	set(PolicyChange{BudgetID: "f"})
+	check(w.End, "食事を優先", false)
+	set(PolicyChange{BudgetID: "f", Scope: "default"})
+	check(w.End, "", false)
 }

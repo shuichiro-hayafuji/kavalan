@@ -100,13 +100,16 @@ func shoppingStep(t consult.Turn) (string, error) {
 	if a.After < 0 {
 		response = "予算を超えるため、金額を見直してください。"
 	}
+	if strings.HasSuffix(a.PolicyScope, "は方針を休止") {
+		response = a.PolicyScope + "しています。" + response
+	}
 	if a.Policy != "" {
 		if strings.HasPrefix(q, "今回だけ例外。") || strings.HasPrefix(q, "今回だけ例外で、") || strings.HasSuffix(q, "今回だけ例外") {
 			response = "今回だけ方針を適用せずに試算しました。" + response
 		} else if avoid(a.Policy, q) {
-			response = "今期の方針に沿って、今回は見送りをおすすめします。" + response
+			response = "購入日の方針に沿って、今回は見送りをおすすめします。" + response
 		} else {
-			response += "今期の方針も確認してください。"
+			response += "購入日の方針も確認してください。"
 		}
 	}
 	if a.PaymentBalance < 0 {

@@ -31,6 +31,7 @@ type Selection struct {
 	Excluded            map[string]string `json:",omitempty"`
 	Facts               []Fact
 	Budgets             []Budget
+	PolicyScopes        map[string]string `json:",omitempty"`
 	Policies            map[string]string `json:",omitempty"`
 	Remaining           map[string]int64  `json:",omitempty"`
 }
@@ -106,6 +107,7 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 				return Selection{}, errors.New("方針は費目と対象日を一つずつ指定してください")
 			}
 			r.Policies = map[string]string{}
+			r.PolicyScopes = map[string]string{}
 			r.Remaining = map[string]int64{}
 		}
 		r.Budgets = []Budget{}
@@ -114,7 +116,11 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 				r.Budgets = append(r.Budgets, b)
 				if q.Kind == "policies" {
 					r.Remaining[b.ID] = b.Limit - b.Spent
-					if note := s.Policies[b.ID]; note != "" {
+					note, scope := s.policyAt(b, q.Start)
+					if scope != "" {
+						r.PolicyScopes[b.ID] = scope
+					}
+					if note != "" {
 						r.Policies[b.ID] = note
 					}
 				}

@@ -126,6 +126,23 @@ import Foundation
     let corrected = try await ledger()
     precondition(result.Applied && corrected.Periods[0].Purchases == 2060)
     precondition(corrected.Automatic!.isEmpty)
+    let common = PurchaseBook.Intake(
+      Version: corrected.Version, Policy: .init(BudgetID: "food", Text: "外食は控える", Scope: "default"))
+    let baseline = try await save(common.preview())
+    precondition(baseline.DefaultPolicies?["食費"] == "外食は控える")
+    let pause = PurchaseBook.Intake(
+      Version: baseline.Version,
+      Policy: .init(
+        BudgetID: "food", Text: "", Scope: "window", Start: "2032-04-14", End: "2032-04-15",
+        Pause: true))
+    let paused = try await save(pause.preview())
+    precondition(paused.windows(paused.budget("food1")!).first?.Pause == true)
+    let during = try await BudgetChat().ask("4月15日に食費で外食に1200円使っていい？")
+    precondition(
+      during.last?.Advice?.first?.PolicyScope?.contains("休止") == true
+        && during.last?.Advice?.first?.Policy == "")
+    let normal = try await during.ask("4月16日に食費で外食に1200円使っていい？")
+    precondition(normal.last?.Advice?.first?.Policy == "外食は控える")
     print("Purchase checks passed")
   }
 }

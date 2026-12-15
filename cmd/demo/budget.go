@@ -107,7 +107,11 @@ func policyStep(t consult.Turn) (string, error) {
 		if note == "" {
 			note = "未設定"
 		}
-		notes = append(notes, label+"の方針「"+note+"」")
+		if scope := s.PolicyScopes[b.ID]; strings.HasSuffix(scope, "は方針を休止") {
+			notes = append(notes, label+"の照会日（"+s.Start+"）　"+scope)
+		} else {
+			notes = append(notes, label+"の方針「"+note+"」（"+s.Start+"時点）")
+		}
 		if next && i == 0 {
 			if b.End >= t.End {
 				return ask("翌月は見通しの対象外です。")

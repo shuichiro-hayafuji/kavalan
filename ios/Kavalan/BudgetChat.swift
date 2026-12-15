@@ -76,9 +76,11 @@ struct BudgetChat {
   struct Proposal: Decodable { let Result: Comparison }
   struct Advice: Decodable {
     struct Other: Decodable {
+      let PolicyScope: String?
       let Date, SalaryDate, Confidence, Policy: String
       let PaymentBalance, Remaining: Int
     }
+    let PolicyScope: String?
     let Category, Use, Payment, Policy, FirstGap: String
     let DailyBeforeUse: Int?
     let Amount, Remaining, After, BeforePaymentBalance, PaymentBalance, DebitFirstGap, Gap,

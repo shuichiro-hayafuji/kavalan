@@ -1,5 +1,5 @@
 import { FactCoverage } from "./fact-coverage";
-import { PolicyEditor } from "./policy";
+import { PolicyEditor, type PolicyWindow } from "./policy";
 import { useMatching, type Pair } from "./reconcile";
 import { useEffect, useState } from "react";
 import { date, final, post, yen, type Report } from "./api";
@@ -36,6 +36,8 @@ type Purchase = {
   PaymentID: string;
 };
 type Ledger = {
+  PolicyWindows?: PolicyWindow[];
+  DefaultPolicies?: Record<string, string>;
   Policies: Record<string, string> | null;
   BillDates: string[] | null;
   Automatic: Record<string, Fact>;
@@ -231,6 +233,10 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
       <PolicyEditor
         version={ledger.Version}
         target={policy}
+        common={ledger.DefaultPolicies?.[policy.Category] ?? ""}
+        windows={ledger.PolicyWindows ?? []}
+        min={ledger.Periods[0].Start}
+        max={ledger.Periods[ledger.Periods.length - 1].End}
         initial={ledger.Policies?.[policy.ID] ?? ""}
         close={(saved) => (saved ? close(true) : setPolicy(undefined))}
       />
@@ -472,7 +478,21 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
                   <button onClick={() => setPolicy(b)}>
                     {b.Category}の方針を編集
                   </button>
-                  　{ledger.Policies?.[b.ID] || "未設定"}
+                  　
+                  {ledger.Policies?.[b.ID] ||
+                    ledger.DefaultPolicies?.[b.Category] ||
+                    "未設定"}
+                  {ledger.PolicyWindows?.filter(
+                    (w) =>
+                      w.Category === b.Category &&
+                      w.Start <= b.End &&
+                      w.End >= b.Start,
+                  ).map((w) => (
+                    <small key={w.Start}>
+                      <br />
+                      {w.Start}〜{w.End}　{w.Pause ? "方針を休止" : w.Text}
+                    </small>
+                  ))}
                 </p>
               ))}
             </article>

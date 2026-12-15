@@ -26,16 +26,18 @@ type SpendingPeriod struct {
 	Income, Purchases, Net int64
 }
 type Ledger struct {
-	ForecastStart string
-	Linked        map[string]string `json:",omitempty"`
-	Policies      map[string]string
-	BillDates     []string
-	Automatic     map[string]Fact
-	Version       string
-	Purchases     []Purchase
-	Payments      []Fact
-	Budgets       []Budget
-	Periods       []SpendingPeriod
+	ForecastStart   string
+	Linked          map[string]string `json:",omitempty"`
+	DefaultPolicies map[string]string `json:",omitempty"`
+	PolicyWindows   []PolicyWindow    `json:",omitempty"`
+	Policies        map[string]string
+	BillDates       []string
+	Automatic       map[string]Fact
+	Version         string
+	Purchases       []Purchase
+	Payments        []Fact
+	Budgets         []Budget
+	Periods         []SpendingPeriod
 }
 
 func (s Snapshot) paymentID(id string) string {
@@ -175,7 +177,7 @@ func (s Snapshot) Ledger() (Ledger, error) {
 	if err != nil {
 		return Ledger{}, err
 	}
-	out := Ledger{ForecastStart: s.since(), Policies: s.Policies, Automatic: map[string]Fact{}, Version: s.Version, Purchases: s.Purchases, Budgets: append([]Budget{}, s.Budgets...)}
+	out := Ledger{ForecastStart: s.since(), Policies: s.Policies, DefaultPolicies: s.DefaultPolicies, PolicyWindows: s.PolicyWindows, Automatic: map[string]Fact{}, Version: s.Version, Purchases: s.Purchases, Budgets: append([]Budget{}, s.Budgets...)}
 	// 照合済みの支払元は、実際に残高へ計上した明細を参照する。
 	for _, purchase := range s.Purchases {
 		if id := s.linked[purchase.PaymentID]; id != "" {

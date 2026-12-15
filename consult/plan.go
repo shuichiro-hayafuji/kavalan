@@ -12,6 +12,8 @@ import (
 type Snapshot struct {
 	Food                Pantry
 	ForecastStart       string
+	DefaultPolicies     map[string]string `json:",omitempty"`
+	PolicyWindows       []PolicyWindow    `json:",omitempty"`
 	Policies            map[string]string
 	Purchases           []Purchase
 	decisions           map[string]bool

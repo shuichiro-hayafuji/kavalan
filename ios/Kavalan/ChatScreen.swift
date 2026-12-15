@@ -214,8 +214,10 @@ struct ChatScreen: View {
             if a.PriorGap > 0 { Text("購入前の不足は最大 " + yen(a.PriorGap)) }
             if !a.FirstGap.isEmpty { Text("購入日以降の最初の不足 " + a.FirstGap + " ・ " + yen(a.Gap)) }
             if a.DebitFirstGap > 0 { Text("出金が先なら " + yen(a.DebitFirstGap) + "不足") }
+            if let scope = a.PolicyScope { Text(scope) }
             if !a.Policy.isEmpty { Text("方針　" + a.Policy) }
             if let later = a.Later {
+              if let scope = later.PolicyScope { Text("延期後　" + scope + "　" + later.Policy) }
               Text(
                 later.Date + " に延期すると支払日残高 " + yen(later.PaymentBalance) + "（給与"
                   + (later.Confidence == "confirmed" ? "確定" : "見込み") + "）")

@@ -1,19 +1,82 @@
 import { useState } from "react";
 import { post, date, yen } from "./api";
 
+export type PolicyWindow = {
+  Category: string;
+  Start: string;
+  End: string;
+  Pause: boolean;
+  Text: string;
+};
 type Target = { ID: string; Category: string; Start: string; End: string };
 export function PolicyEditor({
   target,
   version,
   initial,
+  common,
+  windows,
+  min,
+  max,
   close,
 }: {
   target: Target;
   version: string;
   initial: string;
+  common: string;
+  windows: PolicyWindow[];
+  min: string;
+  max: string;
   close: (saved: boolean) => void;
 }) {
   const [text, setText] = useState(initial);
+  const [scope, setScope] = useState("");
+  const [start, setStart] = useState(target.Start < min ? min : target.Start);
+  const [end, setEnd] = useState(target.End > max ? max : target.End);
+  const [pause, setPause] = useState(false);
+  const limited = scope === "window";
+  const relevant = windows.filter(
+    (w) =>
+      w.Category === target.Category &&
+      w.Start <= target.End &&
+      w.End >= target.Start,
+  );
+  const [current, setCurrent] = useState<PolicyWindow>();
+  const original = limited
+    ? (current?.Text ?? "")
+    : scope === "default"
+      ? common
+      : initial;
+  const invalid =
+    limited &&
+    (!start ||
+      !end ||
+      start > end ||
+      start < min ||
+      end > max ||
+      start > target.End ||
+      end < target.Start ||
+      windows.some(
+        (w) =>
+          w.Category === target.Category &&
+          w !== current &&
+          w.Start <= end &&
+          w.End >= start,
+      ));
+  function choose(mode: string, w?: PolicyWindow) {
+    setCurrent(w);
+    setScope(mode);
+    setPause(!!w?.Pause);
+    setError("");
+    setStart(w?.Start ?? (target.Start < min ? min : target.Start));
+    setEnd(w?.End ?? (target.End > max ? max : target.End));
+    setText(
+      mode === "window"
+        ? (w?.Text ?? "")
+        : mode === "default"
+          ? common
+          : initial,
+    );
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<{
@@ -34,9 +97,18 @@ export function PolicyEditor({
           AfterPolicy: string;
         }>("facts/review", {
           Version: version,
-          Policy: { BudgetID: target.ID, Text: text.trim() },
+          Policy: {
+            BudgetID: target.ID,
+            Text: pause ? "" : text.trim(),
+            Scope: scope,
+            ...(limited ? { Start: start, End: end, Pause: pause } : {}),
+          },
         });
-        if (!r.ID || r.AfterPolicy !== text.trim() || r.Version !== version)
+        if (
+          !r.ID ||
+          r.AfterPolicy !== (pause ? "方針を休止" : text.trim()) ||
+          r.Version !== version
+        )
           throw Error("409");
         token = {
           ID: r.ID,
@@ -72,15 +144,84 @@ export function PolicyEditor({
       </div>
       <section>
         <article className="manual">
-          <h2>この期間の{target.Category}</h2>
-          <p>現在の方針　{initial || "未設定"}</p>
+          <h2>{target.Category}の方針</h2>
+          <p>
+            日付指定、この予算期間、全期間共通の順で優先します。休止が終わると元の方針に戻ります。
+          </p>
+          <fieldset disabled={busy || !!pending}>
+            <label>
+              適用範囲
+              <select value={scope} onChange={(e) => choose(e.target.value)}>
+                <option value="">この予算期間</option>
+                <option value="default">全期間共通</option>
+                <option value="window">日付を指定</option>
+              </select>
+            </label>
+            {relevant.map((w) => (
+              <button key={w.Start} onClick={() => choose("window", w)}>
+                {w.Start}〜{w.End}　{w.Pause ? "休止" : w.Text}を編集
+              </button>
+            ))}
+            {limited && (
+              <>
+                {current && (
+                  <button onClick={() => choose("window")}>
+                    別の期間を追加
+                  </button>
+                )}
+                <label>
+                  開始日
+                  <input
+                    type="date"
+                    disabled={!!current}
+                    min={min}
+                    max={max}
+                    value={start}
+                    onChange={(e) => {
+                      setStart(e.target.value);
+                    }}
+                  />
+                </label>
+                <label>
+                  終了日
+                  <input
+                    type="date"
+                    disabled={!!current}
+                    min={min}
+                    max={max}
+                    value={end}
+                    onChange={(e) => {
+                      setEnd(e.target.value);
+                    }}
+                  />
+                </label>
+                {invalid && (
+                  <p role="alert">
+                    選んだ予算期間と重なる日付を指定してください。登録済みの期間は一覧から編集できます。
+                  </p>
+                )}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={pause}
+                    onChange={(e) => setPause(e.target.checked)}
+                  />
+                  この間は方針を休止
+                </label>
+              </>
+            )}
+          </fieldset>
+          <p>
+            現在の設定　
+            {limited && current?.Pause ? "休止" : original || "未設定"}
+          </p>
           <label>
             新しい方針
             <textarea
               maxLength={500}
               rows={5}
-              disabled={busy || !!pending}
-              value={text}
+              disabled={busy || !!pending || pause}
+              value={pause ? "" : text}
               placeholder="例　外食は控える"
               onChange={(e) => setText(e.target.value)}
             />
@@ -97,14 +238,22 @@ export function PolicyEditor({
         {error && <p role="alert">{error}</p>}
         <button
           className="primary"
-          disabled={busy || text.trim() === initial}
+          disabled={
+            busy ||
+            invalid ||
+            (pause
+              ? !!current?.Pause
+              : !(limited && current?.Pause) && text.trim() === original)
+          }
           onClick={save}
         >
           {pending
             ? "保存結果を確認"
-            : text.trim()
-              ? "この方針を保存"
-              : "方針を解除"}
+            : pause
+              ? "休止を保存"
+              : text.trim()
+                ? "この方針を保存"
+                : "方針を解除"}
         </button>
       </footer>
     </main>
@@ -121,6 +270,7 @@ export type Advice = {
   Remaining: number;
   After: number;
   Policy: string;
+  PolicyScope?: string;
   FirstGap: string;
   Gap: number;
   BeforePaymentBalance: number;
@@ -132,6 +282,7 @@ export type Advice = {
     SalaryDate: string;
     Confidence: string;
     Policy: string;
+    PolicyScope?: string;
     Remaining: number;
     PaymentBalance: number;
   };
@@ -144,9 +295,16 @@ export function ShoppingCard({ a }: { a: Advice }) {
         {date(a.Use)}　{a.Category}から{yen(a.Amount)}
       </h2>
       {a.DailyBeforeUse > 0 && (
-        <p>購入前日までの日割り分{yen(a.DailyBeforeUse)}を確保した場合の予算残です。</p>
+        <p>
+          購入前日までの日割り分{yen(a.DailyBeforeUse)}
+          を確保した場合の予算残です。
+        </p>
       )}
-      {a.Policy && <p>今期の方針　{a.Policy}</p>}
+      {(a.PolicyScope || a.Policy) && (
+        <p>
+          {a.PolicyScope ?? "方針"}　{a.Policy}
+        </p>
+      )}
       <table>
         <thead>
           <tr>
@@ -189,7 +347,7 @@ export function ShoppingCard({ a }: { a: Advice }) {
             "購入を延期しても、それまでに最大" +
               yen(later.PriorGap) +
               "の不足が残ります。"}
-          {later.Policy && "その期間の方針　" + later.Policy}
+          {later.PolicyScope}　{later.Policy}
         </p>
       )}
       <small>予算込みの試算です。購入は登録されません。</small>

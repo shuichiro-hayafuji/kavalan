@@ -7,6 +7,11 @@ struct PurchaseScreen: View {
   @State private var draft: PurchaseBook.Draft?
   @State private var policy: Basket.Budget?
   @State private var note = ""
+  @State private var scope = ""
+  @State private var start = Date()
+  @State private var end = Date()
+  @State private var pause = false
+  @State private var selectedWindow: PurchaseBook.Window?
   @State private var intake: PurchaseBook.Intake?
   @State private var review: PurchaseBook.Review?
   @State private var pairs = [FactInput.Pair]()
@@ -33,10 +38,7 @@ struct PurchaseScreen: View {
                 set: { if draft?.id == value.id { draft = $0 } }
               ))
           } else if let policy {
-            Section(policy.Category + " ・ " + policy.Start + " 〜 " + policy.End) {
-              TextField("今期の支出方針", text: $note, axis: .vertical).lineLimit(3...8)
-              Text("この期間と費目の相談に使います。500文字まで。空欄で解除します。").font(.footnote)
-            }
+            policyEditor(book, policy)
           } else {
             overview(book)
           }
@@ -59,6 +61,45 @@ struct PurchaseScreen: View {
         .interactiveDismissDisabled(busy || pending != nil || review != nil)
         .safeAreaInset(edge: .bottom) { actions }
         .task { if book == nil { load() } }
+    }
+  }
+  private func choose(
+    _ book: PurchaseBook, _ b: Basket.Budget, _ mode: String, _ w: PurchaseBook.Window? = nil
+  ) {
+    message = ""
+    scope = mode
+    selectedWindow = w
+    pause = w?.Pause ?? false
+    start =
+      TransferDraft.date(w?.Start ?? max(book.Periods.first?.Start ?? b.Start, b.Start)) ?? Date()
+    end = TransferDraft.date(w?.End ?? min(book.Periods.last?.End ?? b.End, b.End)) ?? Date()
+    note =
+      mode == "window"
+      ? (w?.Text ?? "")
+      : mode == "default" ? (book.DefaultPolicies?[b.Category] ?? "") : (book.Policies?[b.ID] ?? "")
+  }
+  @ViewBuilder private func policyEditor(_ book: PurchaseBook, _ b: Basket.Budget) -> some View {
+    Section(b.Category + " ・ " + b.Start + " 〜 " + b.End) {
+      Picker("適用範囲", selection: Binding(get: { scope }, set: { choose(book, b, $0) })) {
+        Text("この予算期間").tag("")
+        Text("全期間共通").tag("default")
+        Text("日付を指定").tag("window")
+      }
+      ForEach(book.windows(b), id: \.Start) { w in
+        Button(w.label + "を編集") { choose(book, b, "window", w) }
+      }
+      if scope == "window" {
+        if let selectedWindow {
+          Text(selectedWindow.Start + "〜" + selectedWindow.End)
+          Button("別の期間を追加") { choose(book, b, "window") }
+        } else {
+          DatePicker("開始日", selection: $start, displayedComponents: .date)
+          DatePicker("終了日", selection: $end, displayedComponents: .date)
+        }
+        Toggle("この間は方針を休止", isOn: $pause)
+      }
+      if !pause { TextField("支出方針", text: $note, axis: .vertical).lineLimit(3...8) }
+      Text("日付指定、この予算期間、全期間共通の順で優先します。休止が終わると元の方針に戻ります。500文字まで。空欄で解除します。").font(.footnote)
     }
   }
   @ViewBuilder private func overview(_ book: PurchaseBook) -> some View {
@@ -84,11 +125,14 @@ struct PurchaseScreen: View {
             LabeledContent(b.Category, value: yen(b.Limit - b.Spent)).foregroundStyle(
               b.Spent > b.Limit ? Color.red : .primary)
             Text("利用 " + yen(b.Spent) + " ／ 予算 " + yen(b.Limit)).font(.footnote)
-            if let text = book.Policies?[b.ID] { Text(text).font(.callout) }
+            if let text = book.Policies?[b.ID] ?? book.DefaultPolicies?[b.Category] {
+              Text(text).font(.callout)
+            }
+            ForEach(book.windows(b), id: \.Start) { w in Text(w.label).font(.footnote) }
             Button(b.Category + "の方針を編集") {
               message = ""
               policy = b
-              note = book.Policies?[b.ID] ?? ""
+              choose(book, b, "")
             }.buttonStyle(.borderless)
           }
         }
@@ -188,9 +232,26 @@ struct PurchaseScreen: View {
       if let intake, !pairs.isEmpty {
         request = intake
       } else if let policy {
+        if scope == "window" && selectedWindow == nil {
+          let a = stamp(start)
+          let z = stamp(end)
+          guard a <= z, a <= policy.End, z >= policy.Start, a >= (book.Periods.first?.Start ?? ""),
+            z <= (book.Periods.last?.End ?? ""),
+            !(book.PolicyWindows ?? []).contains(where: {
+              $0.Category == policy.Category && $0.Start <= z && $0.End >= a
+            })
+          else { throw API.Issue("予算期間と重なる日付を選んでください。登録済みの期間は一覧から編集できます。") }
+          if !pause && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw API.Issue("期間中の方針を入力してください。")
+          }
+        }
         guard note.unicodeScalars.count <= 500 else { throw API.Issue("方針は500文字以内で入力してください。") }
         request = PurchaseBook.Intake(
-          Version: book.Version, Policy: .init(BudgetID: policy.ID, Text: note))
+          Version: book.Version,
+          Policy: .init(
+            BudgetID: policy.ID, Text: pause ? "" : note, Scope: scope,
+            Start: scope == "window" ? stamp(start) : "", End: scope == "window" ? stamp(end) : "",
+            Pause: pause))
       } else if let draft {
         request = try draft.request(book, remove: remove)
       } else {
@@ -318,6 +379,7 @@ private struct PurchaseImpact: View {
   var body: some View {
     if let policy = intake.Policy {
       Section((book.budget(policy.BudgetID)?.Category ?? "") + "の方針") {
+        Text(policy.label)
         Text("変更前　" + (review.BeforePolicy.isEmpty ? "未設定" : review.BeforePolicy))
         Text("変更後　" + (review.AfterPolicy.isEmpty ? "解除" : review.AfterPolicy))
       }

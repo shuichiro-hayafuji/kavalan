@@ -137,13 +137,13 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	blocked := false
 	count := 0
 	if in.Policy != nil {
-		n, e := out.policy(*in.Policy)
+		prior, next, n, e := out.policy(*in.Policy)
 		if e != nil {
 			return Review{}, Snapshot{}, 0, e
 		}
 		count += n
-		rev.BeforePolicy = s.Policies[in.Policy.BudgetID]
-		rev.AfterPolicy = out.Policies[in.Policy.BudgetID]
+		rev.BeforePolicy = prior
+		rev.AfterPolicy = next
 	}
 	for _, row := range in.Rows {
 		f := row.Fact

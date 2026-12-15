@@ -56,3 +56,17 @@ func TestCardUsePeriodScope(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyPauseAcrossAnchor(t *testing.T) {
+	s := sample()
+	s.DefaultPolicies = map[string]string{"食費": "外食を控える"}
+	s.Policies = map[string]string{"food": "外食は控える"}
+	s.PolicyWindows = []consult.PolicyWindow{{Category: "食費", Start: "2032-04-14", End: "2032-04-15", Pause: true}}
+	for i, day := range []string{"4月13日", "4月14日", "4月15日", "4月16日"} {
+		r, e := s.Discuss(t.Context(), day+"に食費で外食に1200円使っていい？カード引落は5月10日", simulate)
+		paused := i == 1 || i == 2
+		if e != nil || len(r.Advice) != 1 || strings.Contains(r.Text, "見送り") == paused || strings.Contains(r.Text, "休止") != paused || (r.Advice[0].Policy == "") != paused {
+			t.Fatal(day, r.Text, e)
+		}
+	}
+}

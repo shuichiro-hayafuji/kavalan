@@ -2,40 +2,10 @@ package consult
 
 import (
 	"math"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
 )
-
-// PolicyChange は特定の予算期間・費目にだけ適用する本人の方針。空文字で解除する。
-type PolicyChange struct{ BudgetID, Text string }
-
-func (s *Snapshot) policy(c PolicyChange) (int, error) {
-	c.Text = strings.TrimSpace(c.Text)
-	if utf8.RuneCountInString(c.Text) > 500 {
-		return 0, ErrCandidate
-	}
-	for _, b := range s.Budgets {
-		if b.ID != c.BudgetID {
-			continue
-		}
-		if s.Policies[b.ID] == c.Text {
-			return 0, nil
-		}
-		if s.Policies == nil {
-			s.Policies = map[string]string{}
-		}
-		if c.Text == "" {
-			delete(s.Policies, b.ID)
-		} else {
-			s.Policies[b.ID] = c.Text
-		}
-		return 1, nil
-	}
-	return 0, ErrCandidate
-}
 
 // Shopping は購入の仮定。保存や本人の方針の上書きは行わない。
 type Shopping struct {
@@ -43,6 +13,7 @@ type Shopping struct {
 	Amount                          int64
 }
 type Advice struct {
+	PolicyScope                                                                   string `json:",omitempty"`
 	DailyBeforeUse                                                                int64
 	PriorGap                                                                      int64
 	Category, Use, Payment, Policy                                                string
@@ -52,6 +23,7 @@ type Advice struct {
 	Later                                                                         *LaterPurchase
 }
 type LaterPurchase struct {
+	PolicyScope                          string `json:",omitempty"`
 	PriorGap                             int64
 	Date, SalaryDate, Confidence, Policy string
 	Remaining, PaymentBalance            int64
@@ -94,7 +66,8 @@ func (s Snapshot) trial(q Shopping) (Advice, error) {
 			updated.Budgets[i].Limit -= reserved
 		}
 		updated.Budgets[i].Spent += q.Amount
-		out = Advice{Category: b.Category, Use: q.Use, Payment: q.Payment, Policy: s.Policies[b.ID], Amount: q.Amount, DailyBeforeUse: reserved, Remaining: b.Limit - b.Spent - reserved, After: b.Limit - b.Spent - reserved - q.Amount}
+		policy, scope := s.policyAt(b, q.Use)
+		out = Advice{PolicyScope: scope, Category: b.Category, Use: q.Use, Payment: q.Payment, Policy: policy, Amount: q.Amount, DailyBeforeUse: reserved, Remaining: b.Limit - b.Spent - reserved, After: b.Limit - b.Spent - reserved - q.Amount}
 		break
 	}
 	if out.Category == "" {
@@ -148,7 +121,7 @@ func (s Snapshot) Assess(q Shopping) (Advice, error) {
 			if err != nil || test.After < 0 || test.FirstGap != "" || test.DebitFirstGap > 0 {
 				continue
 			}
-			out.Later = &LaterPurchase{Date: later, SalaryDate: salary.Date, Confidence: salary.Confidence, Policy: test.Policy, Remaining: test.After, PaymentBalance: test.PaymentBalance, PriorGap: test.PriorGap}
+			out.Later = &LaterPurchase{Date: later, SalaryDate: salary.Date, Confidence: salary.Confidence, Policy: test.Policy, PolicyScope: test.PolicyScope, Remaining: test.After, PaymentBalance: test.PaymentBalance, PriorGap: test.PriorGap}
 			break
 		}
 	}
