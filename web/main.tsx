@@ -65,7 +65,13 @@ type Proposal = {
     Differences: Diff[];
   };
 };
+type Spending = {
+  Start: string; End: string; Category: string;
+  Purchases: number; Count: number; Used: number; Later: number;
+  Due: number; Earlier: number; EstimatedDue: number; DueCount: number;
+};
 type Reply = {
+  Spending?: Spending[];
   LocalPreview?: boolean;
   PairPrompt?: string;
   CardPrompt?: "date" | "yen";
@@ -100,6 +106,30 @@ type Token = {
   OperationID: string;
   Number: number;
 };
+function SpendingCard({ row }: { row: Spending }) {
+  return (
+    <article>
+      <h2>{row.Category || "全費目"}</h2>
+      <p>{calendarRange(row.Start, row.End)}</p>
+      {!row.Count && !row.DueCount ? (
+        <p>該当する購入・引落の記録はありません。</p>
+      ) : (
+        <>
+          <p><b>購入実績（{row.Count}件）　{yen(row.Purchases)}</b><br />
+            うちカード利用　{yen(row.Used)}<br />
+            <small>そのうち期間後に引落　{yen(row.Later)}</small>
+          </p>
+          <p><b>カード引落　{yen(row.Due)}</b><br />
+            うち期間前の利用　{yen(row.Earlier)}<br />
+            うち見込み　{yen(row.EstimatedDue)}
+          </p>
+          <small>引落は登録した購入分のみです。期間前の利用と見込みは重なる場合があります。</small>
+        </>
+      )}
+    </article>
+  );
+}
+
 function Card({
   proposal,
   simulation,
@@ -671,6 +701,12 @@ function App() {
           </button>
         )}
         {!messages.length && (
+          <button className="example" disabled={busy || !plan.ready}
+            onClick={() => send("今月と翌月の購入実績とカード引落を比べて")}>
+            今月と翌月の購入実績とカード引落を比べて ↗
+          </button>
+        )}
+        {!messages.length && (
           <button
             className="example"
             disabled={busy || !plan.ready}
@@ -766,6 +802,7 @@ function App() {
                 </ol>
               </details>
             )}
+            {reply?.Spending?.map((row, j) => <SpendingCard key={j} row={row} />)}
             {reply?.BudgetPairs?.map((pair, j) => (
               <BudgetPairCard key={j} pair={pair} />
             ))}

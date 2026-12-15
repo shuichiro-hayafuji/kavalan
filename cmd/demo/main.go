@@ -69,6 +69,9 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 			return operation("Answer", "日付と費目を確認してください。予測期間内で日付が一つに決まるよう、西暦を含む年月日で指定してください。")
 		}
 	}
+	if m := spendingQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
+		return spendingStep(t, m)
+	}
 	if m := revisePreviousCard.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
 		return revisePreviousStep(t, m)
 	}

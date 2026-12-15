@@ -26,6 +26,8 @@ func selectionSource(q Query, r Selection) Source {
 	}
 	scope := category + " ・ " + sourcePeriod(q.Start, q.End)
 	switch q.Kind {
+	case "spending", "spending_period":
+		return source("購入実績とカード引落", category+" ・ "+sourcePeriod(r.Start, r.End), "登録した購入を利用日で集計。カード引落は購入分だけを別に集計し、見込み分を区別。品名と明細IDは含めません。")
 	case "invoices":
 		detail := fmt.Sprintf("残高計算に反映する請求%d件。", len(r.Invoices))
 		for _, v := range r.Invoices {

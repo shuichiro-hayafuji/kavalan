@@ -51,6 +51,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	Spending       []SpendingSummary `json:",omitempty"`
 	pendingFunding *fundingSelection
 	CardPrompt     string       `json:",omitempty"`
 	PairPrompt     string       `json:",omitempty"`
@@ -152,6 +153,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
 			if card != nil {
 				card.Sources = append(reply.Sources, card.Sources...)
+				card.Spending = reply.Spending
 				card.Text += "\n" + action.Answer
 				return *card, nil
 			}
@@ -245,6 +247,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if err != nil {
 				return Reply{}, ErrStep
 			}
+			reply.Spending = append(reply.Spending, selected.Spending...)
 			if pair := selected.BudgetPair; pair != nil {
 				reply.BudgetPairs = append(reply.BudgetPairs, *pair)
 			}

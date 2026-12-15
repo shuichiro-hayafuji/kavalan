@@ -143,7 +143,12 @@ struct BudgetChat {
     let Current, Next: Period?
     let Delta: Totals?
   }
+  struct Spending: Decodable {
+    let Start, End, Category: String
+    let Purchases, Count, Used, Later, Due, Earlier, EstimatedDue, DueCount: Int
+  }
   struct Reply: Decodable {
+    let Spending: [Spending]?
     let BudgetPairs: [BudgetPair]?
     let LocalPreview: Bool?
     let PairPrompt: String?

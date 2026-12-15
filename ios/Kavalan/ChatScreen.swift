@@ -113,7 +113,7 @@ struct ChatScreen: View {
     ForEach(
       [
         "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "食費を1日1,200円にしたい", "翌月の交際費の予算と方針は？",
-        "今月と翌月の食費を比べて",
+        "今月と翌月の食費を比べて", "今月と翌月の購入実績とカード引落を比べて",
         "食費を1日1,200円にして交際費で調整",
         "食費は維持して、交際費を14800円に",
         "4月15日からの交際費を14800円に",
@@ -146,6 +146,9 @@ struct ChatScreen: View {
           }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
       }.font(.footnote)
+    }
+    if let rows = r.Spending {
+      ForEach(rows.indices, id: \.self) { i in SpendingCard(row: rows[i]) }
     }
     if let pairs = r.BudgetPairs {
       ForEach(pairs.indices, id: \.self) { i in BudgetPairCard(pair: pairs[i]) }
@@ -687,6 +690,29 @@ private struct FundingDatePicker: View {
         }
         Text("当日の支払いに間に合うと仮定します。入金は登録しません。").font(.caption)
       }
+    }
+  }
+}
+
+private struct SpendingCard: View {
+  let row: BudgetChat.Spending
+  var body: some View {
+    GroupBox(row.Category.isEmpty ? "全費目" : row.Category) {
+      VStack(alignment: .leading, spacing: 8) {
+        Text(row.Start + " 〜 " + row.End).font(.footnote)
+        if row.Count == 0 && row.DueCount == 0 {
+          Text("該当する購入・引落の記録はありません。")
+        } else {
+          LabeledContent("購入実績（" + String(row.Count) + "件）", value: yen(row.Purchases)).bold()
+          LabeledContent("うちカード利用", value: yen(row.Used))
+          LabeledContent("そのうち期間後に引落", value: yen(row.Later)).font(.footnote)
+          Divider()
+          LabeledContent("カード引落", value: yen(row.Due)).bold()
+          LabeledContent("うち期間前の利用", value: yen(row.Earlier))
+          LabeledContent("うち見込み", value: yen(row.EstimatedDue))
+          Text("引落は登録した購入分のみです。期間前の利用と見込みは重なる場合があります。").font(.caption)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 }

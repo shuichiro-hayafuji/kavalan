@@ -41,6 +41,11 @@ import Foundation
     precondition(use.Used == 8700 && use.Later == 8700 && use.Due == 0)
     precondition(due.Earlier == 8700 && due.Due == 8700 && due.Used == 0)
     precondition(due.Items.first?.detail == "2032-04-14 利用 → 2032-05-08 引落（見込み）")
+    let spending = try await BudgetChat().ask("今月と翌月の日用品の購入実績とカード引落を比べて")
+    let comparison = spending.last!.Spending!
+    precondition(comparison.count == 2 && spending.choose(0) == nil)
+    precondition(comparison[0].Purchases == 8700 && comparison[0].Later == 8700)
+    precondition(comparison[1].Purchases == 0 && comparison[1].Earlier == 8700 && comparison[1].EstimatedDue == 8700)
     let pairChat = try await BudgetChat().ask("今月と翌月の日用品を比べて")
     let pair = pairChat.last!.BudgetPairs!.first!
     precondition(pair.Current?.Spent == 8700 && pair.Current?.Remaining == -200)
@@ -99,6 +104,9 @@ import Foundation
     let linked = try await ledger()
     precondition(linked.source(record.PaymentID)?.Category == "引落")
     precondition(linked.Periods[1].Cards?.Items.first?.Confidence == "confirmed")
+    let matched = try await BudgetChat().ask("5月8日から5月8日までの日用品のカード利用と引落は？")
+    let dueOnly = matched.last!.Spending!.first!
+    precondition(dueOnly.Due == 3300 && dueOnly.EstimatedDue == 0 && dueOnly.Purchases == 0)
     let cancel = PurchaseBook.Draft(linked, period: linked.Periods[1], record: linked.Purchases![0])
     var current = try await save(cancel.request(linked, remove: true).preview())
     precondition(current.Linked == nil && current.Payments!.contains { $0.Category == "引落" })
