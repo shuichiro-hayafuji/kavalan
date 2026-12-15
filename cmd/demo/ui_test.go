@@ -43,6 +43,24 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 	}
 	t.Cleanup(func() { listener.Close() })
 	book := uiBook(t, name)
+	if name == "testGroupBudget" {
+		t.Cleanup(func() {
+			state := book.Snapshot()
+			want := map[string]int64{"食費": 34100, "日用品": 6100, "交際費": 12800}
+			for _, row := range state.Budgets {
+				if row.Start != "2032-08-15" {
+					continue
+				}
+				if n, ok := want[row.Category]; !ok || row.Limit != n || row.Category != "食費" && row.Payment != row.Start {
+					t.Error("新規予算の金額または一括日が一致しません")
+				}
+				delete(want, row.Category)
+			}
+			if len(want) > 0 || len(state.Facts) != len(sample().Facts) {
+				t.Error("予算または入出金件数を確認してください")
+			}
+		})
+	}
 	if name == "testBalanceCandidate" {
 		t.Cleanup(func() {
 			snapshot := book.Snapshot()

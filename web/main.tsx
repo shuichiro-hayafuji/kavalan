@@ -297,6 +297,7 @@ function App() {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [groupExample, setGroupExample] = useState(false);
   const [pendingCards, setPendingCards] = useState(false);
   const [warnings, setWarnings] = useState<Notice[]>([]);
   const [flow, setFlow] = useState<{
@@ -343,6 +344,11 @@ function App() {
         };
       } = await res.json();
       if (id !== request.current) return;
+      setGroupExample(info.Planned.Periods.some(p =>
+        ["食費", "日用品", "交際費"].every(category =>
+          !(info.Budgets ?? []).some(b => b.Category === category && b.Start <= p.End && b.End >= p.Start)
+        )
+      ));
       setPendingCards(!!info.CardRisk);
       setWarnings([
         ...notices(info.PlannedAlerts, true),
@@ -362,6 +368,7 @@ function App() {
     } catch (e) {
       if (id !== request.current) return;
       setWarnings([]);
+      setGroupExample(false);
       setPendingCards(false);
       setRefreshFailed(true);
       throw e;
@@ -686,6 +693,15 @@ function App() {
             onClick={() => send("未設定の食費を1日1,200円で試算")}
           >
             未設定の食費を1日1,200円で試算 ↗
+          </button>
+        )}
+        {!messages.length && groupExample && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("未設定の食費を1日1,100円、日用品を初日に一括6,500円、交際費を初日に一括17,000円")}
+          >
+            未設定の食費を1日1,100円、日用品を初日に一括6,500円、交際費を初日に一括17,000円 ↗
           </button>
         )}
         {!messages.length && (

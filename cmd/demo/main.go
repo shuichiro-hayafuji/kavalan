@@ -69,8 +69,8 @@ func simulate(_ context.Context, t consult.Turn) (string, error) {
 			return operation("Answer", "日付と費目を確認してください。予測期間内で日付が一つに決まるよう、西暦を含む年月日で指定してください。")
 		}
 	}
-	if m := addBudget.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
-		return addBudgetStep(t, m)
+	if rows := parseBudgetRows(t.Question); len(rows) > 0 {
+		return addBudgetStep(t, rows)
 	}
 	if strings.Contains(t.Question, "未設定の") {
 		return operation("Answer", "未設定の費目と金額を教えてください。例「未設定の食費を1日1200円で試算」")

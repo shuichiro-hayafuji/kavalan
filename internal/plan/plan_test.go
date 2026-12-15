@@ -752,6 +752,13 @@ func TestBudgetSlotAndNewPreview(t *testing.T) {
 				t.Error("未設定期間なし")
 			}
 			return response(200, delta(`{"NewBudgetPreview":{"Version":"v","Rows":[{"Category":"food","Start":"2031-03-15","Mode":"rate","Yen":91}]}}`)+done)
+		case 4:
+			return response(200, delta(`{"ReviseNewBudget":{"Version":"v","Edits":[{"Category":"food","Yen":85}]}}`)+done)
+		case 5:
+			if !strings.Contains(raw, "2635") {
+				t.Error("修正後の期間総額がありません")
+			}
+			return response(200, delta(`{"Answer":"ok"}`)+done)
 		default:
 			if !strings.Contains(raw, "2821") || !strings.Contains(raw, "Differences") {
 				t.Error("変換結果なし")
@@ -760,8 +767,17 @@ func TestBudgetSlotAndNewPreview(t *testing.T) {
 		}
 	})
 	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return book, nil }, c.Next))
-	w := visit(h, "/v1/consult/chat", "local", `{"Question":"food"}`)
+	id, err := book.StartThread()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := visit(h, "/v1/consult/chat", "local", fmt.Sprintf(`{"ThreadID":"%s","Question":"food"}`, id))
 	if w.Code != 200 || calls != 3 || !strings.Contains(w.Body.String(), "2031-03-22") || len(book.Snapshot().Budgets) != 1 {
 		t.Fatal(w.Code, calls)
+	}
+	w = visit(h, "/v1/consult/chat", "local", fmt.Sprintf(`{"ThreadID":"%s","Revision":1,"Question":"もう少し下げると？"}`, id))
+	var reply consult.Reply
+	if w.Code != 200 || calls != 5 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.Proposals) != 1 || len(reply.Funding) != 1 || !strings.Contains(reply.Text, "91円から85円") || len(book.Snapshot().Budgets) != 1 {
+		t.Fatal(w.Code, calls, reply.Text)
 	}
 }

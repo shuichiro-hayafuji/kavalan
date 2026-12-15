@@ -34,6 +34,7 @@ type Exchange struct {
 }
 
 type step struct {
+	ReviseNewBudget  *NewBudgetRevision
 	NewBudgetPreview *NewBudgetPreview
 	ReviseCard       *CardRevision
 	CardPreview      *CardPreview
@@ -53,6 +54,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	newWait         *newClarification
 	spending        spendingContext
 	SpendingChoices []string          `json:",omitempty"`
 	Spending        []SpendingSummary `json:",omitempty"`
@@ -84,6 +86,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.ReviseNewBudget != nil {
+		n++
+	}
 	if op.NewBudgetPreview != nil {
 		n++
 	}
@@ -122,17 +127,17 @@ func parseStep(raw string) (step, error) {
 
 // Discuss は一つの版を使い、最大6回の照会・試算と最後の返答を処理する。
 func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Reply, error) {
-	return s.discuss(ctx, question, next, nil)
+	return s.discuss(ctx, question, next, nil, nil)
 }
 
-func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string) (Reply, error) {
+func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string, pending *fundingSelection) (Reply, error) {
 	if next == nil || s.Version == "" || strings.TrimSpace(question) == "" || len(question) > 16384 {
 		return Reply{}, ErrStep
 	}
 	turn := Turn{Question: question, Version: s.Version, Start: s.since(), End: s.End}
 	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
 	period := sourcePeriod(turn.Start, turn.End)
-	var card *Reply
+	var card, revised *Reply
 	var ranges []Query
 	for {
 		if err := ctx.Err(); err != nil {
@@ -159,6 +164,12 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, err
 		}
 		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
+			if revised != nil {
+				revised.Sources = append(reply.Sources, revised.Sources...)
+				revised.Spending = reply.Spending
+				revised.Text += "\n" + action.Answer
+				return *revised, nil
+			}
 			if card != nil {
 				card.Sources = append(reply.Sources, card.Sources...)
 				card.Spending = reply.Spending
@@ -179,6 +190,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
+		if revised != nil && action.Query == nil {
+			return Reply{}, ErrStep
+		}
 		if card != nil && action.Query == nil && action.CardPreview == nil && action.ReviseCard == nil {
 			return Reply{}, ErrStep
 		}
@@ -201,6 +215,24 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			}
 			card = &preview
 			result = preview.Funding[0]
+		} else if action.ReviseNewBudget != nil {
+			if len(reply.Proposals)+len(reply.Funding) != 0 || pending != nil && (pending.waitingDate || pending.shift != nil || pending.trial != nil) {
+				return Reply{}, ErrStep
+			}
+			q := *action.ReviseNewBudget
+			q.KeepFood = q.KeepFood || keepFoodMention.MatchString(question) || pending != nil && pending.keepFood
+			rows := lastNew(previous)
+			proposal, msg, e := s.editNew(rows, q)
+			if e != nil {
+				return Reply{}, e
+			}
+			calculated, _, e := s.revisionImpact(rows, proposal, msg, q.KeepFood, pending)
+			if e != nil {
+				return Reply{}, e
+			}
+			calculated.LocalPreview = false
+			revised = &calculated
+			result = proposal.Result
 		} else if action.NewBudgetPreview != nil {
 			proposal, e := s.newBudget(*action.NewBudgetPreview)
 			if e != nil {

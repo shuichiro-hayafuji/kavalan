@@ -140,6 +140,16 @@ struct ChatScreen: View {
   }
   @ViewBuilder private var examples: some View {
     Text("何を優先しますか？").font(.title2.bold())
+    if let gaps = cash?.BudgetGaps,
+      gaps.contains(where: { gap in
+        gap.Category.isEmpty || ["食費", "日用品", "交際費"].allSatisfy { name in
+          gaps.contains { $0.Category == name && $0.Start <= gap.Start && gap.Start <= $0.End }
+        }
+      })
+    {
+      let example = "未設定の食費を1日1,100円、日用品を初日に一括6,500円、交際費を初日に一括17,000円"
+      Button(example) { Task { await send(example) } }.buttonStyle(.bordered).disabled(!enabled)
+    }
     if cash?.CardRisk != nil {
       let question = "未確認分を別払いにして見込み入金も除くと副業はいくら必要？"
       Button(question) { Task { await send(question) } }.buttonStyle(.bordered).disabled(!enabled)

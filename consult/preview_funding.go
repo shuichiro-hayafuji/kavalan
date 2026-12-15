@@ -233,7 +233,7 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 	}
 	if opts.keepFood {
 		for _, d := range c.Differences {
-			if d.Category == "食費" {
+			if d.Category == "食費" && d.New == nil {
 				r.Text = "直前の案は食費も変更しています。食費を維持する場合は、代わりに変更する費目と予算額を教えてください。"
 				r.Proposals = nil
 				return r, true, nil
