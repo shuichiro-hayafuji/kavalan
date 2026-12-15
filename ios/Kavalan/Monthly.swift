@@ -24,7 +24,16 @@ enum Monthly {
     let Date: String
     let Amount: Int
   }
+  struct RelatedDecision: Decodable {
+    let Amount: Int
+    let Choice: String
+    var description: String {
+      let scope = Amount == 0 ? "月に1回" : "月に複数回 ・ " + yen(Amount)
+      return scope + "　" + (Monthly.labels[Choice] ?? Choice)
+    }
+  }
   struct Candidate: Decodable {
+    let Related: [RelatedDecision]?
     let Key, Kind, Source, Merchant, First, Previous: String
     let History: [Evidence]
     let Matches: [String]?

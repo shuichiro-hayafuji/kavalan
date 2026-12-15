@@ -11,6 +11,7 @@ type Candidate = {
   Merchant: string;
   First: string;
   Previous: string;
+  Related?: { Amount: number; Choice: string }[];
   History: { Date: string; Amount: number }[];
   Matches: string[] | null;
 };
@@ -50,6 +51,21 @@ const labels: Record<string, string> = {
   cancelled: "解約済み",
   continue: "継続",
 };
+function RelatedDecisions({ candidate }: { candidate: Candidate }) {
+  if (!candidate.Related?.length) return null;
+  return (
+    <div>
+      <strong>同じ請求名での別の判断</strong>
+      {candidate.Related.map((item) => (
+        <p key={item.Amount}>
+          {item.Amount ? "月に複数回 ・ " + yen(item.Amount) : "月に1回"}
+          {"　"}{labels[item.Choice]}
+        </p>
+      ))}
+      <small>請求回数が異なります。同じ契約かどうかを確認してください。</small>
+    </div>
+  );
+}
 const sample = `kind,source,id,date,merchant,amount
 card,カードA,a1,2032-01-22,動画配信,860
 card,カードA,a2,2032-02-22,動画配信,860
@@ -339,6 +355,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                         <b>{yen(h.Amount)}</b>
                       </div>
                     ))}
+                    <RelatedDecisions candidate={c} />
                     {c.Previous && <p>前回の判断　{labels[c.Previous]}</p>}
                     {!!c.Matches?.length && <p>登録済みの予定と似ています</p>}
                     {c.Matches?.map((m,i) => <p key={i}>{m}</p>)}
@@ -384,6 +401,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                     </details>
                   )}
                   {c.Previous && <p>前回の判断　{labels[c.Previous]}</p>}
+                  <RelatedDecisions candidate={c} />
                   {c.Previous === "continue" ? (
                     <p>登録済みです。変更は繰り返し予定から行えます。</p>
                   ) : (

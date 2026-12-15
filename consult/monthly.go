@@ -18,7 +18,14 @@ type Observation struct {
 	Date   string
 	Amount int64
 }
+
+// RelatedDecision は請求回数が違う履歴での判断。Amount が0なら月1回としてまとめた履歴。
+type RelatedDecision struct {
+	Amount int64
+	Choice string
+}
 type MonthlyCandidate struct {
+	Related                                      []RelatedDecision `json:",omitempty"`
 	Key, Kind, Source, Merchant, First, Previous string
 	History                                      []Observation
 	Matches                                      []string
@@ -238,16 +245,50 @@ func (s Snapshot) detect(m merchant, value int64, events []Observation) (Monthly
 	return s.monthlyEvidence(m, value, history, clamped(first, day).Format(time.DateOnly)), true
 }
 
+func monthlyKey(m merchant, value int64) string {
+	key, _ := json.Marshal([]any{m.Kind, m.Source, m.Name, value})
+	return sum(key)
+}
+
+// 月1回は変動額もまとめ、複数回なら金額別に分ける。別のまとめ方での判断は本人の確認用に限る。
+func (s Snapshot) relatedMonthly(m merchant, value int64, history []Observation) ([]RelatedDecision, map[string]bool) {
+	if len(s.Schedule.Monthly) == 0 {
+		return nil, nil
+	}
+	amounts := []int64{0}
+	if value == 0 {
+		amounts = nil
+		for _, o := range history {
+			amounts = append(amounts, o.Amount)
+		}
+		slices.Sort(amounts)
+		amounts = slices.Compact(amounts)
+	}
+	var out []RelatedDecision
+	linked := map[string]bool{}
+	for _, amount := range amounts {
+		key := monthlyKey(m, amount)
+		if choice := s.Schedule.Monthly[key]; choice != "" {
+			out = append(out, RelatedDecision{amount, choice})
+			if choice == "continue" {
+				linked["monthly-"+key] = true
+			}
+		}
+	}
+	return out, linked
+}
+
 func (s Snapshot) monthlyEvidence(m merchant, value int64, history []Observation, first string) MonthlyCandidate {
 	latest := history[len(history)-1].Amount
-	key, _ := json.Marshal([]any{m.Kind, m.Source, m.Name, value})
-	id := sum(key)
+	id := monthlyKey(m, value)
 	c := MonthlyCandidate{Key: id, Kind: m.Kind, Source: m.Source, Merchant: m.Name, History: history, First: first, Previous: s.Schedule.Monthly[id]}
+	related, linked := s.relatedMonthly(m, value, history)
+	c.Related = related
 	for _, r := range s.Schedule.Rules {
 		if r.Yen >= 0 || r.Last != "" && r.Last < s.since() {
 			continue
 		}
-		if r.ID == "monthly-"+id || norm(r.Category) == norm(m.Name) || (-r.Yen == latest && r.Card == m.Source) {
+		if linked[r.ID] || r.ID == "monthly-"+id || norm(r.Category) == norm(m.Name) || (-r.Yen == latest && r.Card == m.Source) {
 			c.Matches = append(c.Matches, "繰り返し　"+r.Category+"　"+r.Card+"　"+strconv.FormatInt(-r.Yen, 10)+"円")
 		}
 	}

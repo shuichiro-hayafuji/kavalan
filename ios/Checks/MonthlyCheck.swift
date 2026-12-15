@@ -73,6 +73,21 @@ import Foundation
     let separate = try await Monthly.request(matched, other, [overlap]).preview()
     precondition(!separate.ID.isEmpty)
     try await FactInput.discard(id: separate.ID)
+    let splitCSV = csv + "\ncard,見本カード,s1,2032-01-19,配信A,790\ncard,見本カード,s2,2032-02-19,配信A,790"
+    let split = try await Monthly.analyze(result.Version, splitCSV)
+    let relatedCards = (split.Candidates ?? []).filter { $0.Merchant == "配信A" }
+    precondition(relatedCards.count == 2)
+    for item in relatedCards {
+      precondition(item.Previous.isEmpty && item.Related?.first?.description == "月に1回　継続")
+      precondition(item.Matches?.count == 1)
+      var duplicate = Monthly.Draft(item)
+      duplicate.day = "12"
+      duplicate.selection = "continue"
+      do {
+        _ = try Monthly.request(split, splitCSV, [duplicate])
+        preconditionFailure()
+      } catch is API.Issue {}
+    }
     print("Monthly checks passed")
   }
 }

@@ -49,6 +49,17 @@ struct MonthlyEditor: View {
     Button("継続予定の一覧に戻る", action: leave)
   }
 }
+private struct MonthlyRelated: View {
+  let item: Monthly.Candidate
+  var body: some View {
+    if let related = item.Related, !related.isEmpty {
+      Text("同じ請求名での別の判断").font(.subheadline.bold())
+      ForEach(related, id: \.Amount) { row in Text(row.description) }
+      Text("請求回数が異なります。同じ契約かどうかを確認してください。").font(.caption)
+    }
+  }
+}
+
 private struct MonthlyUnresolved: View {
   let item: Monthly.Candidate
   var body: some View {
@@ -61,6 +72,7 @@ private struct MonthlyUnresolved: View {
       if let label = Monthly.labels[item.Previous], !item.Previous.isEmpty {
         Text("前回の判断　" + label)
       }
+      MonthlyRelated(item: item)
       if let matches = item.Matches, !matches.isEmpty {
         Text("登録済みの予定と似ています")
         ForEach(matches.indices, id: \.self) { i in Text(matches[i]).font(.caption) }
@@ -78,6 +90,7 @@ private struct MonthlyRow: View {
     Section(c.Source + " ・ " + c.Merchant) {
       ForEach(c.History, id: \.Date) { item in LabeledContent(item.Date, value: yen(item.Amount)) }
       if !c.Previous.isEmpty { Text("前回の判断　" + (Monthly.labels[c.Previous] ?? c.Previous)) }
+      MonthlyRelated(item: c)
       if let matches = c.Matches, !matches.isEmpty {
         Text("登録済みの予定と重なる可能性があります。").foregroundStyle(.orange)
         ForEach(matches.indices, id: \.self) { i in Text(matches[i]).font(.caption) }
