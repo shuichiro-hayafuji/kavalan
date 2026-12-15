@@ -98,7 +98,6 @@ struct RecurrenceEditor: View {
           }
         }
       }
-      BundleHistoryView(items: desk.Bundles)
       ForEach(desk.Rules ?? [], id: \.ID) { rule in
         Section {
           Button(rule.label) { series = Billing.Recurrence(rule, start: start) }
@@ -111,6 +110,7 @@ struct RecurrenceEditor: View {
           }
         }
       }
+      BundleHistoryView(items: desk.Bundles)
       Section("説明から毎月の予定を作る") {
         TextField("毎月の口座入出金を1件入力", text: $explanation, axis: .vertical)
         Button("架空の教材費を入力") { explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }

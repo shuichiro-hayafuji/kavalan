@@ -105,7 +105,7 @@ struct BillingScreen: View {
         }
       }
       // 入力中のスクロール位置を引き継がず、確認内容を先頭から表示する。
-      .id(overlap?.Token ?? review?.ID)
+      .id(overlap?.Token ?? review?.ID ?? series?.id)
       .scrollDismissesKeyboard(.interactively).disabled(busy || pending != nil || stale)
         .navigationTitle(finding ? "月額支出" : recurring ? "継続予定" : "カード請求")
         .navigationBarTitleDisplayMode(.inline)

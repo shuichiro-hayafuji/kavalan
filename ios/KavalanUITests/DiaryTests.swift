@@ -1134,6 +1134,10 @@ final class DiaryTests: XCTestCase {
     func press(_ label: String) {
       let b = app.buttons[label]
       if label == "合算請求を分ける" { reveal(b) }
+      if label.hasPrefix("合算の内訳") || label.hasPrefix("2032-04　") {
+        reveal(b)
+        if b.frame.maxY > app.frame.maxY - 110 { app.swipeUp(velocity: .slow) }
+      }
       waitForAction(b)
       b.tap()
     }
@@ -1188,6 +1192,7 @@ final class DiaryTests: XCTestCase {
     press("完了")
     press("継続予定を管理")
     press("Music　-500円 ・ 1か月ごと")
+    XCTAssertTrue(app.textFields["費目"].waitForExistence(timeout: 8))
     enter("空欄で継続", "2032-03-31")
     press("予定と残高を確認")
     XCTAssertTrue(app.staticTexts["2032-03-31 → 2032-04-12　-500円"].waitForExistence(timeout: 8))
