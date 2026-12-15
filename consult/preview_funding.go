@@ -226,6 +226,11 @@ func (s Snapshot) previewFunding(question string, previous []string, pending *fu
 func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, count int) (Reply, bool, error) {
 	p := r.Proposals[0]
 	c := p.Result
+	var prepareErr error
+	s, prepareErr = s.prepareNew(c.Differences)
+	if prepareErr != nil {
+		return Reply{}, true, prepareErr
+	}
 	if opts.keepFood {
 		for _, d := range c.Differences {
 			if d.Category == "食費" {

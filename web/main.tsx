@@ -34,6 +34,7 @@ import {
   yen,
 } from "./api";
 type Diff = {
+  New?: { Mode: string; Yen: number };
   ID: string;
   Start: string;
   End: string;
@@ -150,7 +151,7 @@ function Card({
   const delta = impact.Proposed.Total - impact.Current.Total;
   const rows = diffs.map((d) => [
     d.Category + "（" + calendarRange(d.Start, d.End) + "）",
-    yen(d.Before),
+    d.New ? "未設定" : yen(d.Before),
     yen(d.After),
   ]);
   for (const [i, p] of a.Forecast.Periods.entries()) {
@@ -165,6 +166,19 @@ function Card({
   return (
     <article>
       <h2>予算案の比較</h2>
+      {diffs.map(
+        (d) =>
+          d.New && (
+            <p key={d.ID}>
+              {d.Category}を追加 ・{" "}
+              {d.New.Mode === "rate"
+                ? "1日" + yen(d.New.Yen)
+                : d.New.Mode === "dated"
+                  ? "一括"
+                  : "総額を日割り"}
+            </p>
+          ),
+      )}
       {daily && (
         <>
           <p>
@@ -452,7 +466,7 @@ function App() {
                 d.Category +
                 "を" +
                 yen(d.After) +
-                "に変更しました。",
+                (d.New ? "で追加しました。" : "に変更しました。"),
             ).join("") +
             result.Current.Forecast.Periods.filter((p) =>
               result.Differences.some(
@@ -663,6 +677,15 @@ function App() {
             onClick={() => send("食費を1日1,200円にしたい")}
           >
             食費を1日1,200円にしたい ↗
+          </button>
+        )}
+        {!messages.length && (
+          <button
+            className="example"
+            disabled={busy || !plan.ready}
+            onClick={() => send("未設定の食費を1日1,200円で試算")}
+          >
+            未設定の食費を1日1,200円で試算 ↗
           </button>
         )}
         {!messages.length && (

@@ -148,7 +148,7 @@ struct ChatScreen: View {
     ForEach(
       [
         "食費を維持して、交際費は副業なしでいくら使える？", "食費は1日いくら使える？", "食費を1日1,200円にしたい", "翌月の交際費の予算と方針は？",
-        "今月と翌月の食費を比べて", "今月と翌月の購入実績とカード引落を比べて",
+        "未設定の食費を1日1,200円で試算", "今月と翌月の食費を比べて", "今月と翌月の購入実績とカード引落を比べて",
         "食費を1日1,200円にして交際費で調整",
         "食費は維持して、交際費を14800円に",
         "4月15日からの交際費を14800円に",
@@ -372,7 +372,8 @@ struct ChatScreen: View {
       pending = nil
       session = BudgetChat()
       let changes = result.Differences.map {
-        $0.Start + " からの" + $0.Category + "を" + yen($0.After) + "に反映しました。"
+        let action = $0.New == nil ? "に反映しました。" : "で追加しました。"
+        return $0.Start + " からの" + $0.Category + "を" + yen($0.After) + action
       }.joined(separator: "\n")
       lines.append(Line(text: changes + "\n続けて入力すると新しい相談になります。", saved: result))
       cash = nil
@@ -401,7 +402,12 @@ private struct BudgetCard<Actions: View>: View {
         }
         ForEach(diff.Differences, id: \.ID) { d in
           Text(d.Start + " 〜 " + d.End).font(.caption)
-          Text(d.Category + "　" + yen(d.Before) + " → " + yen(d.After)).font(.headline)
+          if let row = d.New {
+            Text(d.Category + "を追加 ・ " + row.label)
+            Text("未設定 → " + yen(d.After)).font(.headline)
+          } else {
+            Text(d.Category + "　" + yen(d.Before) + " → " + yen(d.After)).font(.headline)
+          }
           Text("差額 " + (d.Delta > 0 ? "+" : "") + yen(d.Delta))
           if let p = diff.Impact.Payments?.first(where: { $0.ID == d.ID }) {
             Text("一括支払日　" + p.Date + (p.Outside ? "（予測期間外のため対象外）" : ""))
@@ -625,6 +631,7 @@ private struct BudgetReceipt: View {
     let timeline = saved.Current.Forecast
     GroupBox("予算反映時点の見通し") {
       VStack(alignment: .leading, spacing: 8) {
+        BudgetGapNotice(gaps: saved.BudgetGaps)
         if let version, version != saved.Version {
           Text("反映後に家計が更新されています。最新の残高は資金繰りで確認してください。").foregroundStyle(.orange)
         }

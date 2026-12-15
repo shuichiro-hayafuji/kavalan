@@ -12,6 +12,18 @@ struct BudgetChat {
     let Revision, Number: Int
   }
   struct Difference: Decodable, Equatable {
+    struct Creation: Decodable, Equatable {
+      let Mode: String
+      let Yen: Int
+      var label: String {
+        switch Mode {
+        case "rate": return "1日" + yen(Yen)
+        case "dated": return "一括"
+        default: return "総額を日割り"
+        }
+      }
+    }
+    let New: Creation?
     let ID, Category, Start, End: String
     let Before, After, Delta: Int
   }
@@ -170,6 +182,7 @@ struct BudgetChat {
     let Advice: [Advice]?
   }
   struct Saved: Decodable {
+    let BudgetGaps: [Cash.BudgetGap]?
     let Coverage: Impact.Coverage
     let EstimatedIncomes: Int?
     let Payments: [Impact.Payment]?

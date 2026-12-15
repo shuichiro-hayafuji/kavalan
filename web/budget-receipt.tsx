@@ -1,7 +1,9 @@
+import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import { type Report, final, yen } from "./api";
 import { type Impact } from "./impact";
 
 export type Receipt = {
+  BudgetGaps?: BudgetGap[];
   Version: string;
   Coverage: Impact["Current"];
   EstimatedIncomes: number | null;
@@ -20,6 +22,7 @@ export function BudgetReceipt({
   return (
     <article>
       <h3>予算反映時点の見通し</h3>
+      <BudgetGaps gaps={saved.BudgetGaps} />
       {version && saved.Version !== version && (
         <p>
           反映後に家計が更新されています。最新の残高は資金繰りで確認してください。

@@ -32,6 +32,7 @@ type Choice struct {
 }
 
 type Adoption struct {
+	BudgetGaps       []BudgetGap `json:",omitempty"`
 	Coverage         Coverage
 	EstimatedIncomes *int
 	Payments         []BudgetPayment
@@ -156,7 +157,10 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 	if len(diffs) == 0 {
 		return Adoption{}, ErrChange
 	}
-	updated := clone(b.state)
+	updated, err := clone(b.state).prepareNew(diffs)
+	if err != nil {
+		return Adoption{}, err
+	}
 	byID := make(map[string]int, len(updated.Budgets))
 	for i, budget := range updated.Budgets {
 		byID[budget.ID] = i
@@ -177,7 +181,8 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 		return Adoption{}, err
 	}
 	a := Adoption{
-		Version: updated.Version, Differences: diffs, Current: report.Current,
+		BudgetGaps: updated.budgetGaps(),
+		Version:    updated.Version, Differences: diffs, Current: report.Current,
 		Coverage: report.Impact.Current, EstimatedIncomes: &report.Impact.EstimatedIncomes,
 		Payments: updated.changedPayments(diffs),
 	}

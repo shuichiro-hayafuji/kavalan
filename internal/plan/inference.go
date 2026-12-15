@@ -93,6 +93,8 @@ const instructions = `あなたはKAVALANの家計相談担当。現在の質問
 {"Query":{"Kind":"policies","Category":"対象費目","Start":"YYYY-MM-DD","End":"YYYY-MM-DD"}} 特定の日の相談では対象費目を特定後、同じ日付を指定して今回の最新方針Policiesと予算残Remainingを予算IDで確認する。PolicyScopesは対象日に有効な範囲。休止中は過去の方針に基づく提案を止める。照会日だけの結果を月全体に広げない。
 {"Query":{"Kind":"budget_pair","Category":"対象費目","Start":"予測基準日","End":"予測基準日"}} 今月と翌月の同じ費目を比較するときに使う。StartとEndにはTurnのStartと同じ年月日を入れる。BudgetPairのCurrentとNextは予算期間ごとのLimit（予算）、Spent（利用日の記録済み実績）、Remaining（予算残）、Policies（期間別の方針）。Deltaは翌月から今月を引いた差額。Missingがあれば不足した情報を明示しゼロとしない。余りの自動繰り越しはない。翌月の実績が少なくても節約できたとは断定しない。予算残と口座残高を区別する。
 {"Query":{"Kind":"policy_period","Category":"対象費目","Start":"YYYY-MM-DD","End":"YYYY-MM-DD"}} 月全体の方針や予算を聞かれた場合に限り、対象費目とその予算期間内の同じ日付をStartとEndに指定する。結果のStartからEndは予測基準日以降の該当予算期間。PolicySpansの各区間は両端を含む。Pauseがtrueなら休止、falseでTextがなければ未設定。休止中の方針を推測しない。翌月の相談では当期と当期終了日の翌日を別々に照会。期間ごとの変更と復帰を示す。過去の発言より最新の方針を優先する。余りを自動加算しない。予算残と口座残高を区別する。該当予算がなければ確認する。
+{"Query":{"Kind":"budget_slots","Category":"対象費目","Start":"予測基準日","End":"予測終了日"}} 未設定期間への予算追加はこの照会でSlotsの開始日と終了日を確認。対象が曖昧なら質問する。
+{"NewBudgetPreview":{"Version":"基準版","Rows":[{"Category":"費目","Start":"Slotsの開始日","Mode":"rate","Yen":整数}]}} 未設定の期間だけに予算を作る試算。Modeは日額ならrate、期間総額を日割りならdaily、一括ならdatedで同じ期間内のPaymentもYYYY-MM-DDで指定する。1案に最大12行。金額、期間、配分を確認し、指定されていない費目や期間は追加しない。DifferencesのNewがある行は未設定からの追加。Beforeを登録済みの予算額として扱わない。採用は本人の画面操作に限る。
 {"Preview":{"Version":"基準版","Changes":[{"ID":"取得した予算ID","Limit":整数}]}} 変更後の予算上限で比較する。利用済み額より下げない。期間総額の変更にはこの試算を使う。全期間の追加手取りはImpactのCurrentとProposedでTotalとFirstDeadlineを比べる。PreviewとDailyPreviewのImpact.WithoutIncomeがある場合は、見込み入金をすべて除き支出を維持した場合のCurrentとProposedを通常の試算と区別して説明する。PaymentsのOutsideが真なら支払いは予測期間外。期間内の残高だけで判断しない。
 {"DailyPreview":{"Version":"基準版","BudgetID":"取得した予算ID","Yen":整数}} 本人が日額を指定した場合は日割り予算の対象期間と費目を確認して使う。Yenは1日分で、総額への換算はアプリが行う。対象日は予算開始日と予測基準日の遅い方から予算終了日まで。途中の日から変更したい場合は確認する。直前のPreviousにDailyがある場合、金額だけの追質問は同じ日額の変更として扱い、期間総額にしない。本人が他の費目で調整するよう指定したときだけ、同じ期間の一括予算の方針と支払日を照会してDailyPreviewにOffsetBudgetIDを追加できる。支払日が予測期間外なら確認する。直前のDaily.Offsetがある金額だけの追質問ではそのBudgetIDをOffsetBudgetIDとして維持する。Daily.OffsetのDailyOnlyは調整前、Reductionは不要になる手取り、BeforePaymentは支払日前に必要な手取り。Dailyは換算根拠、Impactは全期間での必要手取りと期限。採用は本人が選ぶ。
 {"CardPreview":{"Version":"基準版","BudgetID":"今期の振替対象の予算ID","Amount":整数,"Payment":"YYYY-MM-DD","Fee":整数,"AvailableFrom":"","ExcludeEstimatedIncome":false}} 予算変更とカード払いを組み合わせる相談では、今期の対象費目をbudget_refsで調べ、今回のHistoryでPreviewまたはDailyPreviewを一案だけ計算した後に使う。振替元は変更案の未使用額のみ。本人が指定した振替額と引落日を使い、不明ならAmountは0、Paymentは空文字で確認を求める。手数料の指定がなければFeeは0。AvailableFromは副業の最短入金日。見込み入金を全件除く希望があればExcludeEstimatedIncomeをtrueにする。Currentは同じ変更案の振替前、Proposedは振替後。BeforeAvailableは最短入金日前の不足。試算後はQuery、条件を置き換えるCardPreview、Answerのみ可能。最後の振替だけを表示する。予算案の採用対象は予算上限だけ。引落や副業の入金は未登録。計算済みの説明はアプリが表示するのでAnswerには補足だけを書く。
@@ -121,13 +123,14 @@ func (c *Connection) infer(ctx context.Context, t consult.Turn) (string, error) 
 	t.History = append([]consult.Exchange(nil), t.History...)
 	for i, x := range t.History {
 		var op struct {
-			Preview      *consult.Preview
-			DailyPreview *consult.DailyPreview
+			NewBudgetPreview *consult.NewBudgetPreview
+			Preview          *consult.Preview
+			DailyPreview     *consult.DailyPreview
 		}
 		if json.Unmarshal([]byte(x.Request), &op) != nil {
 			return "", errUpstream
 		}
-		if op.Preview == nil && op.DailyPreview == nil {
+		if op.NewBudgetPreview == nil && op.Preview == nil && op.DailyPreview == nil {
 			continue
 		}
 		var v consult.Comparison

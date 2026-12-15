@@ -10,6 +10,9 @@ import (
 func uiBook(t *testing.T, name string) *consult.Book {
 	t.Helper()
 	s := sample()
+	if name == "testNewBudget" {
+		s.Budgets = s.Budgets[:len(s.Budgets)-3]
+	}
 	if name == "testRollingBalance" {
 		s.End = "2032-04-14"
 		s.Budgets = s.Budgets[:3]

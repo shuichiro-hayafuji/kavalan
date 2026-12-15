@@ -726,3 +726,42 @@ func TestModelCardPreview(t *testing.T) {
 		t.Fatal(w.Code, calls, next.Text)
 	}
 }
+
+func TestBudgetSlotAndNewPreview(t *testing.T) {
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	s := consult.Snapshot{Version: "v", Start: "2031-03-15", End: "2031-04-14", Anchor: 15, Opening: 100, Budgets: []consult.Budget{{ID: "other", Category: "unrelated", Mode: "daily", Start: "2031-03-15", End: "2031-04-14", Limit: 50}}}
+	book, e := consult.NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		buf, _ := io.ReadAll(r.Body)
+		raw := string(buf)
+		if strings.Contains(raw, "unrelated") || strings.Contains(raw, "2031-03-22") {
+			t.Error("照会対象外の費目または日別残高")
+		}
+		switch calls {
+		case 1:
+			return response(200, delta(`{"Query":{"Kind":"budget_slots","Start":"2031-03-15","End":"2031-04-14","Category":"food"}}`)+done)
+		case 2:
+			if !strings.Contains(raw, "Slots") {
+				t.Error("未設定期間なし")
+			}
+			return response(200, delta(`{"NewBudgetPreview":{"Version":"v","Rows":[{"Category":"food","Start":"2031-03-15","Mode":"rate","Yen":91}]}}`)+done)
+		default:
+			if !strings.Contains(raw, "2821") || !strings.Contains(raw, "Differences") {
+				t.Error("変換結果なし")
+			}
+			return response(200, delta(`{"Answer":"ok"}`)+done)
+		}
+	})
+	h := c.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return book, nil }, c.Next))
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"food"}`)
+	if w.Code != 200 || calls != 3 || !strings.Contains(w.Body.String(), "2031-03-22") || len(book.Snapshot().Budgets) != 1 {
+		t.Fatal(w.Code, calls)
+	}
+}

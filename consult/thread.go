@@ -9,6 +9,7 @@ import (
 
 // Difference は本人の予算からアプリが算出した費目ごとの差分。
 type Difference struct {
+	New                      *NewBudgetRow `json:",omitempty"`
 	ID, Category, Start, End string
 	Before, After, Delta     int64
 }
@@ -21,7 +22,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 	diffs := []Difference{}
 	for _, b := range s.Budgets {
 		if n, ok := limits[b.ID]; ok && n != b.Limit {
-			diffs = append(diffs, Difference{b.ID, b.Category, b.Start, b.End, b.Limit, n, n - b.Limit})
+			diffs = append(diffs, Difference{nil, b.ID, b.Category, b.Start, b.End, b.Limit, n, n - b.Limit})
 		}
 	}
 	return diffs
@@ -77,6 +78,8 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 			if len(reply.Proposals) == 1 {
 				follow = pair
 			}
+		} else if created, ok, e := s.reviseNew(question, previous, pending); ok {
+			reply, err = created, e
 		} else if p, ok := pair.parse(question); ok {
 			reply, follow, err = s.pairPreview(p)
 		} else {

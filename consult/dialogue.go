@@ -34,15 +34,16 @@ type Exchange struct {
 }
 
 type step struct {
-	ReviseCard   *CardRevision
-	CardPreview  *CardPreview
-	DailyPreview *DailyPreview
-	Room         *RoomRequest
-	Funding      *FundingRequest
-	Shopping     *Shopping
-	Query        *Query
-	Preview      *Preview
-	Answer       string
+	NewBudgetPreview *NewBudgetPreview
+	ReviseCard       *CardRevision
+	CardPreview      *CardPreview
+	DailyPreview     *DailyPreview
+	Room             *RoomRequest
+	Funding          *FundingRequest
+	Shopping         *Shopping
+	Query            *Query
+	Preview          *Preview
+	Answer           string
 }
 
 // Proposal の計算値はアプリが生成し、モデルの返答からは受け取らない。
@@ -83,6 +84,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.NewBudgetPreview != nil {
+		n++
+	}
 	if op.ReviseCard != nil {
 		n++
 	}
@@ -197,6 +201,14 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			}
 			card = &preview
 			result = preview.Funding[0]
+		} else if action.NewBudgetPreview != nil {
+			proposal, e := s.newBudget(*action.NewBudgetPreview)
+			if e != nil {
+				return Reply{}, e
+			}
+			reply.Proposals = append(reply.Proposals, proposal)
+			reply.Sources = append(reply.Sources, newBudgetSource(proposal))
+			result = proposal.Result
 		} else if action.DailyPreview != nil {
 			proposal, err := s.dailyPreview(*action.DailyPreview)
 			if err != nil {
