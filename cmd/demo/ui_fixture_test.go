@@ -10,6 +10,11 @@ import (
 // BillingCheck --demo --risk と同じ利用と確定請求を、テスト専用の家計に順に登録する。
 func uiBook(t *testing.T, name string) *consult.Book {
 	t.Helper()
+	if name == "testRecurringNetPay" {
+		b := payrollBook(t)
+		t.Cleanup(func() { checkPayroll(t, b) })
+		return b
+	}
 	s := sample()
 	if name == "testPendingAmountChoice" {
 		s.Facts = append(s.Facts, consult.Fact{ID: "missing-amount", Category: "追加収入", Date: "2032-04-05", Confidence: "unknown"})

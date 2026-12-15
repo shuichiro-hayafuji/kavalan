@@ -6,6 +6,8 @@ struct FactScreen: View {
   @State private var editingPending = false
   @State private var billing = false
   @State private var recurring = false
+  @State private var correction: FactInput.PayCorrection?
+  @State private var correctionLine = 0
   @State private var showMatches = false
   @State private var showCSV = false
   @State private var balanceMode = false
@@ -120,7 +122,7 @@ struct FactScreen: View {
             } else if let batch {
               Button("候補を編集") { open(batch) }.buttonStyle(.borderedProminent).disabled(
                 !choices.values.contains { $0 >= 0 } || batch.Groups.contains {
-                  ($0.Choices?.count ?? 0) > 1 && (choices[$0.Line] ?? -2) == -2
+                  $0.needsChoice && (choices[$0.Line] ?? -2) == -2
                 })
             } else {
               Button("候補を作る") { Task { await extract() } }.buttonStyle(.borderedProminent)
@@ -138,6 +140,18 @@ struct FactScreen: View {
         }
       }
       .interactiveDismissDisabled(busy || pending != nil || review != nil)
+      .sheet(item: $correction, onDismiss: { Task { await load(clear: false) } }) { item in
+        if let basis {
+          BillingScreen(basis: basis, recurring: true, correctionKey: item.Key, payCorrection: item,
+            onPaySaved: {
+              var lines = text.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
+              if lines.indices.contains(correctionLine - 1) {
+                lines.remove(at: correctionLine - 1)
+                text = lines.joined(separator: "\n")
+              }
+            })
+        }
+      }
       .sheet(isPresented: $recurring, onDismiss: { Task { await load(clear: false) } }) {
         if let basis { BillingScreen(basis: basis, recurring: true, inputGrant: grant) }
       }
@@ -201,17 +215,30 @@ struct FactScreen: View {
           separatedBy: "\n")
         if lines.indices.contains(g.Line - 1) { Text(lines[g.Line - 1]) }
         if let options = g.Choices, !options.isEmpty {
-          if options.count > 1 && options.contains(where: { $0.Before == nil }) {
+          if let pay = g.Recurring, !pay.isEmpty {
+            Text("同じ日の継続入金があります。訂正するときはこの回だけを開いてください。ほかの行は反映されません。")
+            ForEach(pay) { item in
+              Text("対象日 " + item.Use + " ・ 入金日 " + item.Payment)
+              if item.Amount == item.Before {
+                Text("同額の見込みがあります　" + yen(item.Before))
+              } else {
+                Button("この回だけ訂正　" + yen(item.Before) + " → " + yen(item.Amount)) {
+                  correctionLine = g.Line
+                  correction = item
+                }.buttonStyle(.borderless)
+              }
+            }
+          } else if options.count > 1 && options.contains(where: { $0.Before == nil }) {
             Text("同じ費目の予定があります。更新しますか、別の予定として追加しますか？")
           }
           Picker(
             "登録方法",
             selection: Binding(get: { choices[g.Line] ?? -2 }, set: { choices[g.Line] = $0 })
           ) {
-            if options.count > 1 { Text("選択してください").tag(-2) }
+            if g.needsChoice { Text("選択してください").tag(-2) }
             Text("今回は除外").tag(-1)
             ForEach(options.indices, id: \.self) { i in
-              Text(options.count == 1 ? options[i].Candidate.Fact.label : options[i].choiceLabel).tag(i)
+              Text(g.needsChoice ? options[i].choiceLabel : options[i].Candidate.Fact.label).tag(i)
             }
           }.pickerStyle(.inline)
         } else {
@@ -407,7 +434,7 @@ struct FactScreen: View {
         stale = true
         throw API.Issue("記録が更新されました。再取得してください。")
       }
-      for g in b.Groups where g.Choices?.count == 1 { choices[g.Line] = 0 }
+      for g in b.Groups where !g.needsChoice && g.Choices?.count == 1 { choices[g.Line] = 0 }
       if choices.count == b.Groups.count { open(b) } else { batch = b }
     } catch { warning = error.localizedDescription }
   }

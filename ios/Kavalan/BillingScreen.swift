@@ -5,6 +5,8 @@ struct BillingScreen: View {
   var recurring = false
   var inputGrant: BudgetChat.Grant? = nil
   var correctionKey: String?
+  var payCorrection: FactInput.PayCorrection?
+  var onPaySaved: (() -> Void)?
   var directBill: Cash.Entry.InvoiceDetail?
   var invoice: WeeklyStatement.CardInvoice? = nil
   @State private var finding = false
@@ -307,6 +309,13 @@ struct BillingScreen: View {
         draft.singleKey = key
         draft.singlePayment = line.Payment
         draft.singleAmount = String(line.Yen.magnitude)
+        if let pay = payCorrection {
+          guard pay.Before == line.Yen, pay.Payment == line.Payment, pay.Use == line.Use, line.Yen > 0 else {
+            throw API.Issue("入金予定を確認できません。説明から候補を作り直してください。", conflict: true)
+          }
+          draft.singleAmount = String(pay.Amount)
+          sourceText += "\n入力した手取り　" + yen(pay.Amount)
+        }
         series = draft
       }
       if let invoice, !invoice.Preferred.isEmpty {
@@ -441,6 +450,7 @@ struct BillingScreen: View {
         pending ?? FactInput.Token(ID: r.ID, Version: r.Version, OperationID: UUID().uuidString)
       pending = token
       saved = try await FactInput.confirm(token)
+      onPaySaved?()
       pending = nil
       reset()
     }

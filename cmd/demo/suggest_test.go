@@ -88,7 +88,7 @@ func TestConfirmExistingEstimate(t *testing.T) {
 		if err != nil {
 			t.Fatal(tc, err)
 		}
-		rows := choices(before, intent)
+		rows := suggestions(before, intent).Rows
 		if len(rows) != 1 || rows[0].Status != "updated" || rows[0].Candidate.Select || rows[0].AmountDelta == nil || *rows[0].AmountDelta != tc.delta {
 			t.Fatal(tc, rows)
 		}
@@ -130,7 +130,7 @@ func TestConfirmExistingEstimate(t *testing.T) {
 			}
 		}
 		after := b.Snapshot()
-		if len(after.Facts) != len(before.Facts) || len(choices(after, intent)) != 0 {
+		if len(after.Facts) != len(before.Facts) || len(suggestions(after, intent).Rows) != 0 {
 			t.Fatal("duplicate")
 		}
 		overview, e := after.Cashflow()
@@ -141,7 +141,7 @@ func TestConfirmExistingEstimate(t *testing.T) {
 }
 func TestRejectUnclearConfirmation(t *testing.T) {
 	for _, line := range []string{"4月15日の給与は未確定", "4月15日の給与は確定？", "4月15日の給与は80000円出金で確定", "3月27日の固定費を確定", "給与を確定", "4月15日の給与は4月31日に確定", "4月15日の給与は0円入金で確定"} {
-		if v, e := parse(line, sample().Window()); e == nil && len(choices(sample(), v)) > 0 {
+		if v, e := parse(line, sample().Window()); e == nil && len(suggestions(sample(), v).Rows) > 0 {
 			t.Fatal(line)
 		}
 	}

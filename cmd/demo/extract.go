@@ -20,9 +20,10 @@ import (
 type extractFunc func(context.Context, []string) (string, error)
 type fields struct{ Action, Category, Direction, Date, OriginalDate, Amount string }
 type group struct {
-	Line    int
-	Choices []consult.RowReview
-	Problem string
+	Recurring []consult.PayCorrection `json:",omitempty"`
+	Line      int
+	Choices   []consult.RowReview
+	Problem   string
 }
 type groups struct {
 	consult.ForecastWindow
@@ -138,20 +139,20 @@ func anchored(line string, f *fields, window consult.ForecastWindow) (consult.Fa
 	return v, nil
 }
 
-func choices(s consult.Snapshot, v consult.FactIntent) []consult.RowReview {
+func suggestions(s consult.Snapshot, v consult.FactIntent) consult.Suggested {
 	out, e := s.Suggest(v, "")
 	if e != nil {
-		return nil
+		return consult.Suggested{}
 	}
 	if len(out.Options) > 40 {
-		return nil
+		return consult.Suggested{}
 	}
 	for _, f := range out.Options {
 		if choice, e := s.Suggest(v, f.ID); e == nil {
 			out.Rows = append(out.Rows, choice.Rows...)
 		}
 	}
-	return out.Rows
+	return out
 }
 
 func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
@@ -215,7 +216,8 @@ func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
 			}
 			g := group{Line: i + 1}
 			if e == nil {
-				g.Choices = choices(s, v)
+				options := suggestions(s, v)
+				g.Choices, g.Recurring = options.Rows, options.Recurring
 			}
 			if errors.Is(e, errNetPay) || errors.Is(e, errSpecifyYear) || errors.Is(e, errInvalidDate) {
 				g.Problem = e.Error()

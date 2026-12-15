@@ -428,8 +428,9 @@ function BillForm({
   );
 }
 
+export type PayCorrection = { Key: string; Use: string; Payment: string; Before: number; Amount: number };
 export type Correction =
-  | { Key: string }
+  | { Key: string; pay?: PayCorrection }
   | { Bill: { Card: string; Payment: string; Total: number } };
 export function ScheduleEditor({
   direct,
@@ -544,13 +545,18 @@ export function ScheduleEditor({
             line.Covered !== 0
           ) {
             setError(
-              "記録が変わりました。資金繰りに戻り、予定を確認してください。",
+              "記録が変わりました。元の画面で予定を確認してください。",
             );
+            return;
+          }
+          const pay = direct.pay;
+          if (pay && (line.Yen <= 0 || pay.Before !== line.Yen || pay.Payment !== line.Payment || pay.Use !== line.Use)) {
+            setError("入金予定を確認できません。説明から候補を作り直してください。");
             return;
           }
           setChange({ Before: line, After: line, Text: line.Category });
           setSinglePayment(line.Payment);
-          setSingleAmount(String(Math.abs(line.Yen)));
+          setSingleAmount(String(pay?.Amount ?? Math.abs(line.Yen)));
           setDraft(rule);
         }
         if (invoice) {
@@ -565,7 +571,7 @@ export function ScheduleEditor({
       .catch(() =>
         setError(
           direct
-            ? "予定を取得できませんでした。資金繰りに戻って再試行してください。"
+            ? "予定を取得できませんでした。元の画面から再試行してください。"
             : "登録済みの予定を取得できませんでした。入力画面から開き直してください。",
         ),
       );
@@ -600,7 +606,7 @@ export function ScheduleEditor({
       setError(
         status === "409"
           ? direct
-            ? "記録が更新されました。資金繰りに戻り、予定を確認してください。"
+            ? "記録が更新されました。元の画面で予定を確認してください。"
             : "データが更新されました。入力画面から開き直してください。"
           : status === "422"
             ? change
@@ -810,7 +816,7 @@ export function ScheduleEditor({
     return (
       <FactComplete
         title="予定・請求を反映しました"
-        returnLabel={direct ? "資金繰りに戻る" : undefined}
+        returnLabel={direct ? ("pay" in direct ? "入力に戻る" : "資金繰りに戻る") : undefined}
         saved={saved}
         close={close}
       />
@@ -831,7 +837,7 @@ export function ScheduleEditor({
             })
           }
         >
-          {direct ? "資金繰りに戻る" : "入力に戻る"}
+          {direct && !("pay" in direct) ? "資金繰りに戻る" : "入力に戻る"}
         </button>
       </header>
       <div className="context">
@@ -1059,6 +1065,7 @@ export function ScheduleEditor({
                 <p>
                   変更前　{change.Before.Payment}　{yen(change.Before.Yen)}
                   <br />
+                  {direct && "pay" in direct && direct.pay && <>入力した手取り　{yen(direct.pay.Amount)}</>}
                   {!direct && (
                     <>
                       当初の候補　{change.After.Payment}　

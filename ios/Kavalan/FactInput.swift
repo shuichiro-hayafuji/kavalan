@@ -38,7 +38,14 @@ enum FactInput {
     let Candidate: Candidate
     let Matches: [String]?
   }
+  struct PayCorrection: Decodable, Identifiable {
+    let Key, Use, Payment: String
+    let Before, Amount: Int
+    var id: String { Key }
+  }
   struct Group: Decodable {
+    let Recurring: [PayCorrection]?
+    var needsChoice: Bool { (Choices?.count ?? 0) > 1 || !(Recurring ?? []).isEmpty }
     let Line: Int
     let Choices: [Row]?
     let Problem: String

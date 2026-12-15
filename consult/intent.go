@@ -13,9 +13,10 @@ type FactIntent struct {
 	Update, Confirm              bool
 }
 type Suggested struct {
-	Version string
-	Options []Fact
-	Rows    []RowReview
+	Recurring []PayCorrection `json:",omitempty"`
+	Version   string
+	Options   []Fact
+	Rows      []RowReview
 }
 
 // Suggest は検証可能な候補だけを返し、確認用のIDや保存権限を渡さない。
@@ -135,6 +136,10 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 		}
 	}
 	review, _, _, err := s.inspect(Intake{Version: s.Version, Rows: rows})
+	if err != nil {
+		return Suggested{}, err
+	}
+	answer.Recurring, err = s.payCorrections(intent)
 	if err != nil {
 		return Suggested{}, err
 	}

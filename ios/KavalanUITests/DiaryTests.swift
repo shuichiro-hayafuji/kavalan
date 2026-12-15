@@ -1083,6 +1083,31 @@ final class DiaryTests: XCTestCase {
     app.buttons["完了"].tap()
   }
 
+  @MainActor func testRecurringNetPay() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["入出金を入力"], in: app)
+    reach(app.buttons["4月15日の給与は額面10万円、手取り82000円"], in: app)
+    reach(app.buttons["副業で8000円入金"], in: app)
+    reach(app.buttons["候補を作る"], in: app)
+    let correction = app.buttons["この回だけ訂正　81,000円 → 82,000円"]
+    XCTAssertTrue(correction.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["候補を編集"].isEnabled)
+    correction.tap()
+    let amount = app.textFields["singleAmount"].firstMatch
+    XCTAssertTrue(amount.waitForExistence(timeout: 10))
+    XCTAssertEqual(amount.value as? String, "82000")
+    reach(app.buttons["予定と残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["変更後　2032-04-15　82,000円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["2032-05-15 → 2032-05-15　81,000円"].exists)
+    reach(app.buttons["予定を反映"], in: app)
+    reach(app.buttons["完了"], in: app)
+    let input = app.descendants(matching: .any)["explanation"]
+    XCTAssertTrue(input.waitForExistence(timeout: 10))
+    XCTAssertEqual(input.value as? String, "副業で8000円入金")
+  }
+
   @MainActor func testNetIncome() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

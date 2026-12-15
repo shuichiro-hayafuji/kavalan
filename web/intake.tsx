@@ -8,6 +8,7 @@ import {
   PreviousImport,
   type Trace,
   type Invoice,
+  type PayCorrection,
 } from "./schedule";
 import { MatchedPayments, useMatching, type Pair } from "./reconcile";
 import { useState, useRef } from "react";
@@ -36,7 +37,8 @@ type Row = {
   AmountDelta?: number;
   Matches: string[] | null;
 };
-type Group = { Line: number; Choices: Row[] | null; Problem: string };
+type Group = { Recurring?: PayCorrection[]; Line: number; Choices: Row[] | null; Problem: string };
+const needsChoice = (g: Group) => (g.Choices?.length ?? 0) > 1 || !!g.Recurring?.length;
 type Extraction = {
   Start: string;
   End: string;
@@ -135,6 +137,8 @@ export function Intake({
   const [monthly, setMonthly] = useState(false);
   const [basis, setBasis] = useState(false);
   const [invoice, setInvoice] = useState<Invoice>();
+  const [corrected, setCorrected] = useState(false);
+  const [correction, setCorrection] = useState<{ Key: string; Version: string; pay: PayCorrection; sourceLine: number }>();
   const [schedule, setSchedule] = useState(false);
   const match = useMatching();
   const [text, setText] = useState("");
@@ -232,7 +236,7 @@ export function Intake({
     const rows: Row[] = [],
       numbers: number[] = [];
     for (const g of data.Groups) {
-      const row = g.Choices?.[g.Choices.length === 1 ? 0 : selected[g.Line]];
+      const row = g.Choices?.[needsChoice(g) ? selected[g.Line] : 0];
       if (!row) continue;
       rows.push(row);
       numbers.push(g.Line);
@@ -264,7 +268,7 @@ export function Intake({
         );
         setStart(data.Start);
         setEnd(data.End);
-        if (data.Groups.some((g) => g.Choices?.length !== 1)) {
+        if (data.Groups.some((g) => g.Choices?.length !== 1 || needsChoice(g))) {
           setExtracted(data);
           return;
         }
@@ -454,6 +458,16 @@ export function Intake({
         close={(saved) => (saved ? close(true) : setBasis(false))}
       />
     );
+  if (correction)
+    return <ScheduleEditor direct={correction} close={changed => {
+      setCorrection(undefined);
+      if (changed) {
+        setExtracted(undefined);
+        setTargets({});
+        setCorrected(true);
+        setText(lines.filter((_, i) => i !== correction.sourceLine - 1).join("\n"));
+      }
+    }} />;
   if (schedule)
     return (
       <ScheduleEditor
@@ -479,7 +493,7 @@ export function Intake({
           onClick={() =>
             run(async () => {
               await discard();
-              close(!!done);
+              close(!!done || corrected);
             })
           }
         >
@@ -575,6 +589,7 @@ export function Intake({
                   {q}
                 </button>
               ))}
+              {corrected && <p role="status">継続入金を1回分更新しました。ほかの行は未反映です。</p>}
               <textarea
                 aria-label="予定の説明"
                 rows={4}
@@ -618,14 +633,28 @@ export function Intake({
                       <p>
                         {g.Line}行目　{lines[g.Line - 1]}
                       </p>
+                      {!!g.Recurring?.length && (
+                        <>
+                          <p>同じ日の継続入金があります。訂正するときはこの回だけを開いてください。ほかの行は反映されません。</p>
+                          {g.Recurring.map(pay => (
+                            <div key={pay.Key}>
+                              <small>対象日 {pay.Use} ・ 入金日 {pay.Payment}</small>
+                              {pay.Amount === pay.Before ? <p>同額の見込みがあります　{yen(pay.Before)}</p> :
+                                <button disabled={busy} onClick={() => setCorrection({Key: pay.Key, Version: extracted.Version, pay, sourceLine: g.Line})}>
+                                  この回だけ訂正　{yen(pay.Before)} → {yen(pay.Amount)}
+                                </button>}
+                            </div>
+                          ))}
+                        </>
+                      )}
                       {!g.Choices?.length ? (
                         <strong>{g.Problem} この行は除外します。</strong>
-                      ) : g.Choices.length === 1 ? (
+                      ) : !needsChoice(g) ? (
                         <small>候補を作成しました</small>
                       ) : (
                         <>
                           <h2>
-                            {g.Choices.some((r) => !r.Before)
+                            {g.Recurring?.length ? "別の予定にする場合" : g.Choices.some((r) => !r.Before)
                               ? "同じ費目の予定があります。更新しますか、別の予定として追加しますか？"
                               : "どの予定を変更しますか？"}
                           </h2>
@@ -685,7 +714,7 @@ export function Intake({
                         busy ||
                         extracted.Groups.some(
                           (g) =>
-                            (g.Choices?.length ?? 0) > 1 &&
+                            needsChoice(g) &&
                             targets[g.Line] === undefined,
                         )
                       }

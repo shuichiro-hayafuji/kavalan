@@ -37,7 +37,7 @@ func TestNetIncomeInputs(t *testing.T) {
 		if e != nil || !v.NetIncome || v.Category != tc.category || v.Date != tc.date || v.Yen == nil || *v.Yen != tc.want {
 			t.Fatal(tc, v, e)
 		}
-		rows := choices(s, v)
+		rows := suggestions(s, v).Rows
 		if len(rows) == 0 || rows[0].Candidate.Select || rows[0].Candidate.Evidence.Source != "本人の説明（手取り額）" || (rows[0].Candidate.Fact.Confidence == "unknown") != (tc.date == "") {
 			t.Fatal(rows)
 		}
@@ -107,7 +107,7 @@ func TestConfirmNetPay(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		rows := choices(s, v)
+		rows := suggestions(s, v).Rows
 		if len(rows) != 1 || rows[0].Candidate.Fact.ID != "income1" || rows[0].Candidate.Fact.Date != tc.want || rows[0].Candidate.Fact.Confidence != "confirmed" || *rows[0].AmountDelta != 1000 {
 			t.Fatal(v, rows)
 		}
