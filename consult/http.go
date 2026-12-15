@@ -24,6 +24,7 @@ type BudgetRef struct{ ID, Category string }
 // FactLink は今回の照会に含まれるIDだけを返す。範囲外の側は空にする。
 type FactLink struct{ Scheduled, CSV string }
 type Selection struct {
+	BudgetGaps          []BudgetGap       `json:",omitempty"`
 	Slots               []BudgetSlot      `json:",omitempty"`
 	Spending            []SpendingSummary `json:",omitempty"`
 	BudgetPair          *BudgetPair       `json:",omitempty"`
@@ -100,6 +101,9 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 		}
 	case "budget_slots":
 		slots, e := s.slots(q)
+		if e == nil {
+			r.BudgetGaps = s.categoryGaps(q)
+		}
 		r.Slots = slots
 		return r, e
 	case "budget_pair":

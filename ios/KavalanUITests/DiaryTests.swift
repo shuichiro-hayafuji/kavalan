@@ -1338,6 +1338,11 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["未設定の食費を1日1,200円で試算"], in: app)
     XCTAssertTrue(app.staticTexts["未設定 → 37,200円"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["食費を追加 ・ 1日1,200円"].exists)
+    let remaining = app.buttons["変更案の未設定区間（2件）"]
+    reach(remaining, in: app, back: true)
+    XCTAssertTrue(app.staticTexts["日用品　2032-08-15 〜 2032-09-14"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["食費　2032-08-15 〜 2032-09-14"].exists)
+    reach(remaining, in: app, back: true)
     reach(app.buttons["予算に反映"], in: app)
     let message = app.staticTexts.matching(
       NSPredicate(format: "label CONTAINS %@", "食費を37,200円で追加しました")).firstMatch

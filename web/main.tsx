@@ -1,3 +1,4 @@
+import { ChatBudgetChecks, type BudgetCheck } from "./budget-gaps";
 import {
   incomeNotices,
   type Comparison as IncomeComparison,
@@ -72,6 +73,7 @@ type Spending = {
   Due: number; Earlier: number; EstimatedDue: number; DueCount: number;
 };
 type Reply = {
+  BudgetChecks?: BudgetCheck[];
   Spending?: Spending[];
   DraftChoices?: string[];
   SpendingChoices?: string[];
@@ -807,6 +809,7 @@ function App() {
         )}
         {messages.map(({ user, text, reply, connected, saved }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
+            {!!reply?.BudgetChecks?.length && <ChatBudgetChecks checks={reply.BudgetChecks} />}
             <p>{text}</p>
             {saved && <BudgetReceipt saved={saved} version={version} />}
             {reply?.Sources && (

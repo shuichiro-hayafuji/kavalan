@@ -103,6 +103,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	if err != nil {
 		return Reply{}, err
 	}
+	s.checkChatBudgets(&reply)
 	reply.spendingChoices(s)
 	reply.draftChoices()
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}

@@ -731,7 +731,7 @@ func TestBudgetSlotAndNewPreview(t *testing.T) {
 	c := fresh(t)
 	c.Welcomed = true
 	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
-	s := consult.Snapshot{Version: "v", Start: "2031-03-15", End: "2031-04-14", Anchor: 15, Opening: 100, Budgets: []consult.Budget{{ID: "other", Category: "unrelated", Mode: "daily", Start: "2031-03-15", End: "2031-04-14", Limit: 50}}}
+	s := consult.Snapshot{Version: "v", Start: "2031-03-15", End: "2031-04-14", Anchor: 15, Opening: 100, Budgets: []consult.Budget{{ID: "other", Category: "unrelated", Mode: "daily", Start: "2031-03-15", End: "2031-03-21", Limit: 50}}}
 	book, e := consult.NewBook(s)
 	if e != nil {
 		t.Fatal(e)
@@ -743,6 +743,17 @@ func TestBudgetSlotAndNewPreview(t *testing.T) {
 		raw := string(buf)
 		if strings.Contains(raw, "unrelated") || strings.Contains(raw, "2031-03-22") {
 			t.Error("照会対象外の費目または日別残高")
+		}
+		if calls == 3 || calls == 5 {
+			var body struct{ Input []struct{ Content string } }
+			var turn consult.Turn
+			if json.Unmarshal(buf, &body) != nil || len(body.Input) != 1 || json.Unmarshal([]byte(body.Input[0].Content), &turn) != nil || len(turn.History) == 0 {
+				t.Fatal("送信内容を確認できません")
+			}
+			counts := turn.History[len(turn.History)-1].BudgetGapCounts
+			if counts == nil || counts.Current != 1 || counts.Proposed == nil || *counts.Proposed != 1 {
+				t.Error("未設定区間数が一致しません", counts)
+			}
 		}
 		switch calls {
 		case 1:
@@ -777,7 +788,7 @@ func TestBudgetSlotAndNewPreview(t *testing.T) {
 	}
 	w = visit(h, "/v1/consult/chat", "local", fmt.Sprintf(`{"ThreadID":"%s","Revision":1,"Question":"もう少し下げると？"}`, id))
 	var reply consult.Reply
-	if w.Code != 200 || calls != 5 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.Proposals) != 1 || len(reply.Funding) != 1 || !strings.Contains(reply.Text, "91円から85円") || len(book.Snapshot().Budgets) != 1 {
+	if w.Code != 200 || calls != 5 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.BudgetChecks) != 2 || len(reply.BudgetChecks[1].Gaps) != 1 || reply.BudgetChecks[1].Gaps[0].Category != "unrelated" || len(reply.Proposals) != 1 || len(reply.Funding) != 1 || !strings.Contains(reply.Text, "91円から85円") || len(book.Snapshot().Budgets) != 1 {
 		t.Fatal(w.Code, calls, reply.Text)
 	}
 }

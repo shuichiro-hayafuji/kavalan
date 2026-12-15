@@ -29,8 +29,9 @@ type Turn struct {
 }
 
 type Exchange struct {
-	Request string
-	Result  string
+	BudgetGapCounts *GapCounts `json:",omitempty"`
+	Request         string
+	Result          string
 }
 
 type step struct {
@@ -55,7 +56,8 @@ type Proposal struct {
 }
 
 type Reply struct {
-	DraftChoices    []string `json:",omitempty"`
+	BudgetChecks    []BudgetCheck `json:",omitempty"`
+	DraftChoices    []string      `json:",omitempty"`
 	newWait         *newClarification
 	spending        spendingContext
 	SpendingChoices []string          `json:",omitempty"`
@@ -132,7 +134,11 @@ func parseStep(raw string) (step, error) {
 
 // Discuss は一つの版を使い、最大6回の照会・試算と最後の返答を処理する。
 func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Reply, error) {
-	return s.discuss(ctx, question, next, nil, nil, nil)
+	r, e := s.discuss(ctx, question, next, nil, nil, nil)
+	if e == nil {
+		s.checkChatBudgets(&r)
+	}
+	return r, e
 }
 
 func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string, pending *fundingSelection, wait *newClarification) (Reply, error) {
@@ -353,6 +359,23 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if err != nil || len(data) > 256*1024 {
 			return Reply{}, ErrLimit
 		}
-		turn.History = append(turn.History, Exchange{raw, string(data)})
+		x := Exchange{Request: raw, Result: string(data)}
+		if action.Query == nil {
+			var rows []Difference
+			switch {
+			case action.DraftRoom != nil:
+				rows = draftRows
+			case action.CardPreview != nil || action.ReviseCard != nil:
+				if card != nil && len(card.Proposals) == 1 {
+					rows = card.Proposals[0].Result.Differences
+				}
+			default:
+				if c, ok := result.(Comparison); ok {
+					rows = c.Differences
+				}
+			}
+			x.BudgetGapCounts = s.gapCounts(rows)
+		}
+		turn.History = append(turn.History, x)
 	}
 }

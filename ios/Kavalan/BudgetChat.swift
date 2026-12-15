@@ -160,7 +160,15 @@ struct BudgetChat {
     let Start, End, Category: String
     let Purchases, Count, Used, Later, Due, Earlier, EstimatedDue, DueCount: Int
   }
+  struct BudgetCheck: Decodable {
+    let Scope: String
+    let Gaps: [Cash.BudgetGap]?
+    var label: String {
+      Scope + "の未設定区間（" + String(Gaps?.count ?? 0) + "件）"
+    }
+  }
   struct Reply: Decodable {
+    let BudgetChecks: [BudgetCheck]?
     let Spending: [Spending]?
     let DraftChoices: [String]?
     let SpendingChoices: [String]?

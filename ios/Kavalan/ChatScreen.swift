@@ -59,6 +59,9 @@ struct ChatScreen: View {
                       Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
                   }
                 } else {
+                  if let checks = line.reply?.BudgetChecks, !checks.isEmpty {
+                    ChatBudgetChecks(checks: checks)
+                  }
                   Text(verbatim: line.text).textSelection(.enabled)
                   if let saved = line.saved { BudgetReceipt(saved: saved, version: cash?.Version) }
                   if let reply = line.reply {
@@ -770,6 +773,32 @@ private struct SpendingCard: View {
           LabeledContent("うち期間前の利用", value: yen(row.Earlier))
           LabeledContent("うち見込み", value: yen(row.EstimatedDue))
           Text("引落は登録した購入分のみです。期間前の利用と見込みは重なる場合があります。").font(.caption)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+
+private struct ChatBudgetChecks: View {
+  let checks: [BudgetChat.BudgetCheck]
+  var body: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 8) {
+        Label("予算の設定状況", systemImage: "calendar").font(.headline)
+        Text("未設定分の支出は計算に含みません。未設定区間が残る場合、使える額と必要な手取りは暫定です。")
+          .font(.footnote)
+        ForEach(checks.indices, id: \.self) { index in
+          let check = checks[index]
+          if let gaps = check.Gaps, !gaps.isEmpty {
+            DisclosureGroup(check.label) {
+              ForEach(gaps, id: \.self) { gap in
+                Text((gap.Category.isEmpty ? "全費目" : gap.Category) + "　" + gap.Start + " 〜 " + gap.End)
+                  .font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+              }
+            }
+          } else {
+            Text(check.label).font(.subheadline)
+          }
         }
       }.frame(maxWidth: .infinity, alignment: .leading)
     }
