@@ -9,6 +9,7 @@ import (
 
 type recurringInput struct{ Version, Text string }
 type recurringDraft struct {
+	Options                        []recurringOption `json:",omitempty"`
 	ExistingID, Last               string
 	Category, First, Card          string
 	Every, MonthsLater, PaymentDay int
@@ -87,6 +88,9 @@ func (s Snapshot) recurring(q recurringInput) (recurringDraft, error) {
 		return ask("日付や金額の数字の間に空白があります。数字を確認してください。")
 	}
 	line = strings.NewReplacer(" ", "", "　", "").Replace(line)
+	if halfYearMention.MatchString(line) {
+		return s.seasonalInput(name, line)
+	}
 	m := recurringLine.FindStringSubmatch(line)
 	if m == nil || !validMonthlyName(name) {
 		return ask("口座の予定を1件ずつ、費目・毎月の日付・通常額・支払いか入金かの順で入力してください。指定月は「4月と8月は6000円」のように続けます。")

@@ -2101,6 +2101,29 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["破棄"], in: app)
   }
 
+  @MainActor func testSeasonalInput() throws {
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["入出金を入力"], in: app)
+    reach(app.buttons["継続予定を管理"], in: app)
+    let field = app.descendants(matching: .any)["monthlyExplanation"]
+    reach(field, in: app)
+    let text = "会費は毎月22日に310円を支払い、半年ごとに700円"
+    field.typeText(text)
+    XCTAssertEqual(field.value as? String, text)
+    reach(app.buttons["説明から候補を作る"], in: app)
+    guard app.buttons["1月と7月"].waitForExistence(timeout: 8) else {
+      XCTFail(app.staticTexts.allElementsBoundByIndex.map { $0.label }.suffix(12).joined(separator: " / "))
+      return
+    }
+    reach(app.buttons["1月と7月"], in: app)
+    reach(app.buttons["700円を加算（総額1010円）"], in: app)
+    reach(app.buttons["予定と残高を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["毎年7月　-1,010円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["毎年1月　-1,010円"].exists)
+    reach(app.buttons["破棄"], in: app)
+  }
+
   @MainActor func testRecurringInput() throws {
     let app = XCUIApplication()
     app.launch()

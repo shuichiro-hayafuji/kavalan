@@ -561,6 +561,8 @@ export function ScheduleEditor({
   const [saved, setSaved] = useState<FactResult>();
   const [data, setData] = useState<Data>();
   const [explanation, setExplanation] = useState("");
+  type Answer = { Label: string; Text: string };
+  const [clarify, setClarify] = useState<{text: string; question: string; options: Answer[]}>();
   const [singlePayment, setSinglePayment] = useState("");
   const [singleAmount, setSingleAmount] = useState("");
   const [selectedLine, selectLine] = useState("");
@@ -769,18 +771,20 @@ export function ScheduleEditor({
       setChange({ Before: c.Before, After: c.After, Text: instruction });
       edit(c.Rule);
     });
-  const suggest = (external = false) =>
+  const suggest = (external = false, text = explanation) =>
     run(async () => {
       if (!data) return;
+      setClarify(undefined);
       const c = await post<
         Pick<Rule, "Category" | "First" | "Yen" | "ByMonth" | "Every" | "Card" | "MonthsLater" | "PaymentDay"> & {
           Question: string;
+          Options?: Answer[];
           Last: string;
           ExistingID: string;
         }
       >(
         external ? "facts/recurring-extract" : "facts/recurring-input",
-        { Version: data.Version, Text: explanation },
+        { Version: data.Version, Text: text },
         external,
       ).catch(async (e) => {
         if (!external) throw e;
@@ -799,7 +803,8 @@ export function ScheduleEditor({
       });
       if (!c) return;
       if (c.Question) {
-        setError(c.Question);
+        if (c.Options?.length) setClarify({text, question: c.Question, options: c.Options});
+        else setError(c.Question);
         return;
       }
       if (c.ExistingID) {
@@ -809,12 +814,12 @@ export function ScheduleEditor({
           return;
         }
         setUsedAI(external);
-        setSource(explanation);
+        setSource(text);
         edit({ ...previous, Last: c.Last });
         return;
       }
       setUsedAI(external);
-      setSource(explanation);
+      setSource(text);
       edit({
         ...blankRule(c.First),
         Last: c.Last,
@@ -1517,11 +1522,19 @@ export function ScheduleEditor({
                   <textarea
                     value={explanation}
                     onChange={(e) => {
+                      setClarify(undefined);
                       setExplanation(e.target.value);
                       setError("");
                     }}
                   />
                 </label>
+                {clarify && clarify.text === explanation && <div aria-live="polite">
+                  <p>{clarify.question}</p>
+                  {clarify.options.map(o => <button key={o.Label} onClick={() => {
+                    setExplanation(o.Text);
+                    void suggest(false, o.Text);
+                  }}>{o.Label}</button>)}
+                </div>}
                 <button
                   onClick={() => {
                     setExplanation(
@@ -1544,7 +1557,7 @@ export function ScheduleEditor({
                 <p>給与は勤務日ではなく入金日で指定します。「給与は2032年4月15日から毎月手取り12000円入金」「給与は2032年6月15日が最終入金日」</p>
                 <p>登録済みの支出を終了するときは「動画は2032年3月31日が最終利用日」のように入力します。カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。</p>
                 <p>
-                  指定月の金額は毎年の総額です。差額なら「増額」と付けてください。
+                  半年ごとの例「会費は毎月22日に310円を支払い、7月から半年ごとに総額700円」。差額なら「390円追加」と書けます。
                 </p>
                 <button
                   className="primary"

@@ -13,6 +13,7 @@ struct BillingScreen: View {
   @State private var finding = false
   @State private var monthly = Monthly.Session()
   @State private var explanation = ""
+  @State private var clarification: FactInput.SuggestedRule?
   @State private var sourceText = ""
   @State private var series: Billing.Recurrence?
   @Environment(\.dismiss) private var dismiss
@@ -102,6 +103,10 @@ struct BillingScreen: View {
           } else if recurring {
             RecurrenceEditor(
               desk: desk, start: basis.Start, series: $series, explanation: $explanation,
+              clarification: $clarification, choose: { option in
+                explanation = option.Text
+                suggest(nil, replacement: option.Text)
+              },
               sourceText: $sourceText, direct: correctionKey != nil || serviceEnd != nil, suggest: { suggest(nil) },
               suggestAI: inputGrant.map { grant in { suggest(grant) } },
               adjust: adjust
@@ -379,10 +384,15 @@ struct BillingScreen: View {
       series = draft
     }
   }
-  private func suggest(_ grant: BudgetChat.Grant?) {
-    let text = explanation
+  private func suggest(_ grant: BudgetChat.Grant?, replacement: String? = nil) {
+    let text = replacement ?? explanation
+    clarification = nil
     run {
       let candidate = try await FactInput.recurring(text, version: basis.Version, grant: grant)
+      if let options = candidate.Options, !options.isEmpty {
+        clarification = candidate
+        return
+      }
       guard candidate.Question.isEmpty else { throw API.Issue(candidate.Question) }
       if !candidate.ExistingID.isEmpty {
         guard let rule = desk?.Rules?.first(where: { $0.ID == candidate.ExistingID }) else {

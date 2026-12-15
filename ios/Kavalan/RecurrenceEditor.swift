@@ -5,11 +5,14 @@ struct RecurrenceEditor: View {
   let start: String
   @Binding var series: Billing.Recurrence?
   @Binding var explanation: String
+  @Binding var clarification: FactInput.SuggestedRule?
+  let choose: (FactInput.RuleOption) -> Void
   @Binding var sourceText: String
   let direct: Bool
   let suggest: () -> Void
   let suggestAI: (() -> Void)?
   let adjust: (String, String) -> Void
+  @FocusState private var editingExplanation: Bool
   @State private var selected = ""
   @State private var instruction = ""
   let findMonthly: () -> Void
@@ -121,26 +124,36 @@ struct RecurrenceEditor: View {
       BundleHistoryView(items: desk.Bundles)
       Section("説明から継続予定を作る") {
         TextField("口座の入出金かカードの定期購入を1件入力", text: $explanation, axis: .vertical)
+          .focused($editingExplanation)
+          .onChange(of: explanation) { clarification = nil }
           .accessibilityIdentifier("monthlyExplanation")
-        Button("説明から候補を作る", action: suggest).disabled(explanation.isEmpty)
-        Button("架空の教材費を入力") { explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
+        if let clarification {
+          Text(clarification.Question)
+          ForEach(clarification.Options ?? [], id: \.Label) { option in
+            Button(option.Label) { choose(option) }
+          }
+        }
+        Button("説明から候補を作る") { editingExplanation = false; suggest() }.disabled(explanation.isEmpty)
+        Button("架空の教材費を入力") { clarification = nil; explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
         Button("架空の定期券を入力") {
+          clarification = nil
           let first = start == "2032-03-15" ? "2032年3月31日" : start
           explanation = "見本定期券は" + first + "から3か月ごとに5,678円を見本カードで購入、翌月10日に引落"
         }
         if start == "2032-03-15" {
           Button("架空の給与を入力") {
+            clarification = nil
             explanation = "給与は2032年4月15日から2032年5月15日まで毎月手取り82000円入金"
           }
-          Button("架空の最終入金日を入力") { explanation = "給与は2032年6月15日が最終入金日" }
+          Button("架空の最終入金日を入力") { clarification = nil; explanation = "給与は2032年6月15日が最終入金日" }
         }
         Text("勤務日と入金日は分けて、給与は初回入金日から毎月の手取りを指定します。登録済みなら「給与は2032年6月15日が最終入金日」と入力できます。").font(.caption)
         Text("登録済みの支出を終了するときは「動画は2032年3月31日が最終利用日」のように入力します。").font(.caption)
         Text("カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。").font(.caption)
-        Text("指定月の金額は毎年の総額です。差額なら「増額」と付けてください。").font(.caption)
+        Text("半年ごとの例「会費は毎月22日に310円を支払い、7月から半年ごとに総額700円」。差額なら「390円追加」と書けます。").font(.caption)
         if let suggestAI {
           Text("AIを使う場合は、この説明文だけをOpenAIに送ります。ChatGPTの契約枠を使います。").font(.footnote)
-          Button("説明文をAIに送信して候補を作る", action: suggestAI).disabled(explanation.isEmpty)
+          Button("説明文をAIに送信して候補を作る") { editingExplanation = false; suggestAI() }.disabled(explanation.isEmpty)
         }
       }
     }

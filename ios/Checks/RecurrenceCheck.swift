@@ -14,6 +14,23 @@ import Foundation
     guard CommandLine.arguments.contains("--demo") else { return }
     let desk: Billing.Desk = try await API.request("schedule")
     precondition(desk.Version == "demo")
+    let months = try await FactInput.recurring(
+      "会費は毎月22日に310円を支払い、半年ごとに700円", version: desk.Version, grant: nil)
+    precondition(months.Options?.count == 6 && months.Yen == 0)
+    let amount = try await FactInput.recurring(months.Options![0].Text, version: desk.Version, grant: nil)
+    precondition(amount.Options?.count == 2 && amount.Yen == 0)
+    for (index, option) in amount.Options!.enumerated() {
+      let candidate = try await FactInput.recurring(option.Text, version: desk.Version, grant: nil)
+      let total = index == 0 ? -700 : -1010
+      precondition(candidate.Yen == -310 && candidate.ByMonth == ["1": total, "7": total])
+      var fee = Billing.Recurrence(nil, start: candidate.First)
+      fee.category = candidate.Category
+      fee.amount = String(candidate.Yen)
+      fee.byMonth = candidate.ByMonth!.mapValues { String($0) }
+      let preview = try await fee.input(desk).preview()
+      precondition(preview.Schedule.Lines!.map(\.Yen) == [-310, -310, -310, -310, total, -310])
+      try await FactInput.discard(id: preview.ID)
+    }
     var draft = Billing.Recurrence(nil, start: "2032-03-31")
     draft.category = "見本返済"
     draft.amount = "-7601"

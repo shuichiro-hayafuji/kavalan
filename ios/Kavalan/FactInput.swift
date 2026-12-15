@@ -208,7 +208,11 @@ enum FactInput {
     let Current: Scenario
   }
   struct Empty: Decodable {}
+  struct RuleOption: Decodable {
+    let Label, Text: String
+  }
   struct SuggestedRule: Decodable {
+    let Options: [RuleOption]?
     let Question, Category, First, Card, Last, ExistingID: String
     let Every, MonthsLater, PaymentDay: Int
     let Yen: Int
