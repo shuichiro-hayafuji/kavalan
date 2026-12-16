@@ -74,27 +74,33 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
-	unit := t.unit
-	increaseDays := t.increaseDays
-	holdWait := t.holdWait
-	holdDate := t.holdDate
-	allocation := t.allocation
-	stop := t.stopView
-	offset := t.offset
-	balance := t.balance
-	expense := t.expense
+	question, changed := splitTopic(question)
+	prior := t
+	if changed {
+		// 応答が確定するまで元の相談は変更しない。版と連番は同じスレッドで照合する。
+		prior = &Thread{}
+	}
+	unit := prior.unit
+	increaseDays := prior.increaseDays
+	holdWait := prior.holdWait
+	holdDate := prior.holdDate
+	allocation := prior.allocation
+	stop := prior.stopView
+	offset := prior.offset
+	balance := prior.balance
+	expense := prior.expense
 	var nextExpense expenseTrial
 	localBalance := false
-	invoice := t.invoice
+	invoice := prior.invoice
 	localInvoice := false
-	recurring := t.recurring
-	spending := t.spending
-	lastRoom := t.lastRoom
-	pair := t.pair
-	pending := t.pendingFunding
-	clarify := t.newWait
-	periods := t.periods
-	previous := append([]string(nil), t.previous...)
+	recurring := prior.recurring
+	spending := prior.spending
+	lastRoom := prior.lastRoom
+	pair := prior.pair
+	pending := prior.pendingFunding
+	clarify := prior.newWait
+	periods := prior.periods
+	previous := append([]string(nil), prior.previous...)
 	t.mu.Unlock()
 	var reply Reply
 	var follow pairContext
@@ -266,6 +272,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	}
 	if t.retired || revision != t.revision {
 		return Reply{}, ErrStale
+	}
+	if changed {
+		t.previous = nil
 	}
 	// 最初の希望を残しながら直近のやり取りを含め、最大8往復を保持する。
 	if len(t.previous) == 8 {
