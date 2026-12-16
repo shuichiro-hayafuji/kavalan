@@ -78,8 +78,12 @@ struct ReceiptReading {
     var dates = Set<String>()
     var clocks = Set<String>()
     for raw in rows {
-      let line = raw.precomposedStringWithCompatibilityMapping.trimmingCharacters(
+      var line = raw.precomposedStringWithCompatibilityMapping.trimmingCharacters(
         in: .whitespacesAndNewlines)
+      // Visionが区切りの空白を落とした場合も、年月日と時分の桁数が確定する行だけを分ける。
+      let joined = line.wholeMatch(
+        of: /([0-9]{4}[\/\-][0-9]{2}[\/\-][0-9]{2})((?:[01][0-9]|2[0-3]):[0-5][0-9])/)
+      if let joined { line = String(joined.1) + " " + String(joined.2) }
       let compact = line.filter { !$0.isWhitespace }
       if compact.isEmpty {
         result.uncertain += 1
@@ -90,7 +94,12 @@ struct ReceiptReading {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
-        if let parsed = f.date(from: date), f.string(from: parsed) == date { dates.insert(date) }
+        if let parsed = f.date(from: date), f.string(from: parsed) == date {
+          dates.insert(date)
+        } else if joined != nil {
+          result.uncertain += 1
+          continue
+        }
       }
       if let t = line.firstMatch(of: /(?:^|[^0-9])([01]?[0-9]|2[0-3]):([0-5][0-9])(?:$|[^0-9])/) {
         clocks.insert(String(format: "%02d:%@", Int(t.1)!, String(t.2)))
