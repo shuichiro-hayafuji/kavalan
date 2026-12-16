@@ -65,6 +65,26 @@ compose run --rm -T --no-deps --entrypoint /pgbackup backup capture-owner
 compose run --rm -T --no-deps --entrypoint cat backup /witness/private/latest >"$work/latest"
 cp "$tmp/root.crt" "$work/root.crt"
 runtime down
+# 成果物が欠けた場合や別の内容になった場合は、DBの起動前に止まる。
+reject_release() {
+  if runtime "$1" >"$work/rejected" 2>&1; then exit 1; fi
+  grep -q '配布ファイルを照合できません' "$work/rejected"
+  test -z "$(compose ps -aq)"
+}
+mv "$tmp/api" "$work/saved-api"
+reject_release up
+mv "$work/saved-api" "$tmp/api"
+cp "$tmp/web/app.js" "$work/saved-js"
+echo 'broken' >>"$tmp/web/app.js"
+reject_release up
+cp "$work/saved-js" "$tmp/web/app.js"
+mv "$tmp/pgbackup" "$work/saved-pgbackup"
+ln -s "$work/saved-pgbackup" "$tmp/pgbackup"
+reject_release drill
+unlink "$tmp/pgbackup"
+mv "$work/saved-pgbackup" "$tmp/pgbackup"
+test "$(python3 -c 'import json,sys;print(len(json.load(sys.stdin)["files"]))' <"$tmp/release.json")" = 11
+echo "Owner build manifest checks OK"
 cp "$tmp/owner.json" "$work/original"
 echo '{}' >"$tmp/owner.json"
 if runtime up >"$work/mismatch" 2>&1; then exit 1; fi

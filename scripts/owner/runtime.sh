@@ -20,12 +20,16 @@ case "$action" in
     openssl rand -hex 32 > "$root/password"
     echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' >"$root/owner.json"
     (umask 022; bash scripts/owner/build.sh)
+    python3 -B scripts/owner/release.py record "$root"
     ;;
   up|down|status|health|drill) ;;
   *) exit 2 ;;
 esac
 project=$(cat "$root/project")
 [[ "$project" =~ ^kavalan-runtime-[0-9a-f-]{36}$ ]] || exit 1
+case "$action" in
+  init|up|drill) python3 -B scripts/owner/release.py verify "$root" ;;
+esac
 compose() { docker compose -p "$project" -f scripts/owner/runtime.yaml "$@"; }
 case "$action" in
   down) compose down --timeout 12; exit ;;
