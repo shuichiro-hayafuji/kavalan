@@ -23,3 +23,5 @@ if __name__ == "__main__":
         for days in (7, 30):
             usd, yen = estimate(bundle, days, 0, D("5.1"), 130, 1000)
             print(f"USD {bundle}  {days:2} days  photos in dump  USD {usd:.5f}  JPY {yen}")
+            usd, yen = estimate(bundle, days, 0, D("10.2"), 190, 1060)
+            print(f"USD {bundle}  {days:2} days  photos in dump twice daily  USD {usd:.5f}  JPY {yen}")

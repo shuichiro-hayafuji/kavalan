@@ -81,7 +81,8 @@ func run(mode string) error {
 		return nil
 	}
 	db := database{"postgres", "postgres"}
-	if mode == "watch-owner" {
+	owner := mode == "watch-owner"
+	if owner {
 		db = database{"kavalan", "archivist"}
 		mode = "watch"
 	}
@@ -130,6 +131,9 @@ func run(mode string) error {
 		defer cancel()
 		_, err = db.capture(ctx)
 		return err
+	}
+	if owner {
+		w.EnableSafetySlot()
 	}
 	report(w.Status(time.Now()), nil)
 	for {
