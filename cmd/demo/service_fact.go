@@ -9,7 +9,7 @@ import (
 )
 
 var serviceLetter = regexp.MustCompile(`[a-zA-Zａ-ｚＡ-Ｚ]`)
-var serviceLine = regexp.MustCompile(`^(?:` + strings.ReplaceAll(dateToken, "[0-9]", "[0-9０-９]") + `[にの]?)?[ 　]*([a-zA-Zａ-ｚＡ-Ｚぁ-んァ-ヶ一-龠ー0-9０-９][a-zA-Zａ-ｚＡ-Ｚぁ-んァ-ヶ一-龠ー0-9０-９ .・&+　-]{0,47}?)[ 　]*(の引き落とし|の引落し?|の支払日)?([をがでは])(.+)$`)
+var serviceLine = regexp.MustCompile(`^(?:` + strings.ReplaceAll(dateToken, "[0-9]", "[0-9０-９]") + `[にの]?)?[ 　]*([a-zA-Zａ-ｚＡ-Ｚぁ-んァ-ヶ一-龠ー0-9０-９][a-zA-Zａ-ｚＡ-Ｚぁ-んァ-ヶ一-龠ー0-9０-９ .・&+　-]{0,47}?)[ 　]*` + paymentLabel + `?([をがでは])(.+)$`)
 var serviceTail = regexp.MustCompile(`^[ 　]*[a-zA-Zａ-ｚＡ-Ｚ0-9０-９]`)
 var serviceAmount = regexp.MustCompile(`[a-zA-Zａ-ｚＡ-Ｚ][ 　]*[0-9０-９,，]+円`)
 var serviceDate = regexp.MustCompile(`[0-9]+[年月日]|[0-9]+[-/][0-9]+`)
