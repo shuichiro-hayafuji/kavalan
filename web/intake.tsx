@@ -1,3 +1,4 @@
+import { applyReviewMatches } from "./review-rows";
 import { apiFetch } from "./transport";
 import { SavedForecast, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
@@ -456,12 +457,7 @@ export function Intake({
         if (matches.length) {
           setBatch({
             ...batch,
-            Rows: batch.Rows.map(
-              (r) =>
-                matches.find(
-                  (m) => m.Candidate.Fact.ID === r.Candidate.Fact.ID,
-                ) ?? r,
-            ),
+            Rows: applyReviewMatches(batch.Rows, matches),
           });
           setError(
             "重複の可能性があります。該当する行を外すか、別の取引か確認してください。",
