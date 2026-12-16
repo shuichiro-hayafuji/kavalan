@@ -179,4 +179,91 @@ func checkOwnerIntake(t *testing.T, send func(string, string, int) string, recon
 	if encode(snapshot()) != encode(accepted) {
 		t.Fatal("再照合で予定が変わりました")
 	}
+
+	// 確認前の単発・継続候補は台帳と日別残高を変えない。
+	requestPay := func(q string) consult.Groups {
+		t.Helper()
+		var g consult.Groups
+		decode(send("facts/lines", encode(map[string]string{"Text": q}), 200), &g)
+		return g
+	}
+	var monthly, grossOnly struct {
+		Category, First, Last, Question string
+		Yen                             int64
+		Every                           int
+	}
+	decode(send("facts/recurring-input", encode(map[string]string{"Text": "給与は2032年4月15日から2032年6月15日まで毎月額面900円", "Version": accepted.Version}), 200), &grossOnly)
+	if grossOnly.Question == "" || grossOnly.Yen != 0 {
+		t.Fatal(grossOnly)
+	}
+	decode(send("facts/recurring-input", encode(map[string]string{"Text": "給与は2032年4月15日から2032年6月15日まで毎月額面900円、手取り６００円", "Version": accepted.Version}), 200), &monthly)
+	if monthly.Question != "" || monthly.Category != "給与" || monthly.Yen != 600 || monthly.First != "2032-04-15" || monthly.Last != "2032-06-15" || monthly.Every != 1 {
+		t.Fatal(monthly)
+	}
+	g := requestPay("3月18日に賞与は額面900円\n\n3月18日に賞与は額面900円、手取り６００円")
+	if len(g.Groups) != 2 || len(g.Groups[0].Choices) != 0 || g.Groups[0].Problem == "" || g.Groups[1].Line != 3 || len(g.Groups[1].Choices) != 1 {
+		t.Fatal(g)
+	}
+	pay := g.Groups[1].Choices[0].Candidate
+	if pay.Select || pay.Fact.Yen == nil || *pay.Fact.Yen != 600 || pay.Fact.Date != "2032-03-18" || encode(snapshot()) != encode(accepted) {
+		t.Fatal(pay)
+	}
+	pay.Select = true
+	discard(review(accepted.Version, pay).ID)
+	if encode(snapshot()) != encode(accepted) {
+		t.Fatal("破棄後の入金")
+	}
+	savePay := func(version, key string, candidate consult.Candidate, other func()) consult.Overview {
+		t.Helper()
+		candidate.Select = true
+		r := review(version, candidate)
+		body := encode(consult.ConfirmImport{ID: r.ID, Version: version, OperationID: key})
+		first := send("facts/confirm", body, 200)
+		current := snapshot()
+		other()
+		if encode(snapshot()) != encode(current) || send("facts/confirm", body, 200) != first || encode(snapshot()) != encode(current) {
+			t.Fatal(key)
+		}
+		return current
+	}
+	paid := savePay(accepted.Version, "fixture-net", pay, reconnect)
+	correction := requestPay("3月18日の賞与は3月19日に手取り550円で確定")
+	if len(correction.Groups) != 1 || len(correction.Groups[0].Choices) != 1 {
+		t.Fatal(correction)
+	}
+	choice := correction.Groups[0].Choices[0]
+	if choice.Before == nil || choice.Before.ID != pay.Fact.ID || choice.Candidate.Fact.ID != pay.Fact.ID || choice.Candidate.Select || choice.Candidate.Fact.Confidence != "confirmed" {
+		t.Fatal(choice)
+	}
+	corrected := savePay(paid.Version, "fixture-correct-net", choice.Candidate, web)
+	for _, state := range []struct {
+		v      consult.Overview
+		day    string
+		amount int64
+	}{{paid, "2032-03-18", 600}, {corrected, "2032-03-19", 550}} {
+		if len(state.v.Entries) != len(accepted.Entries)+1 || len(state.v.Required.Days) != len(accepted.Required.Days) {
+			t.Fatal("入金の件数")
+		}
+		var matches int
+		for _, row := range state.v.Entries {
+			if row.Category == "賞与" {
+				matches++
+				if row.Yen == nil || *row.Yen != state.amount || row.Date != state.day {
+					t.Fatal(row)
+				}
+			}
+		}
+		if matches != 1 {
+			t.Fatal(matches)
+		}
+		for i, d := range state.v.Required.Days {
+			want := accepted.Required.Days[i].Closing
+			if d.Date >= state.day {
+				want += state.amount
+			}
+			if d.Closing != want {
+				t.Fatal(d.Date, d.Closing, want)
+			}
+		}
+	}
 }
