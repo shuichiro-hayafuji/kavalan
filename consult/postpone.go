@@ -67,34 +67,6 @@ type PostponeComparison struct {
 }
 
 func (p Postponed) compare(before, after forecast.Report, matched bool) PostponeComparison {
-	a, z := summarizeFunding(before, ""), summarizeFunding(after, "")
-	out := PostponeComparison{Current: planCoverage(a), Proposed: planCoverage(z)}
-	// 銀行明細と同時に照合した場合、二重計上の解消分を延期の効果に含めない。
-	if !matched {
-		out.Relief = reliefWindows(a, z)
-		out.FirstIncrease = firstFundingIncrease(a, z)
-		if p.Fee > 0 {
-			out.WithoutFee = &Coverage{}
-		}
-	}
-	for _, d := range after.Days {
-		if d.Date == p.After {
-			out.DebitFirstGap = d.DebitFirstGap
-		}
-		if out.WithoutFee == nil || d.Closing >= 0 {
-			continue
-		}
-		// 未補填の日末残高から、追加手数料だけを除いた場合の最大不足額を取る。
-		gap := -d.Closing
-		if d.Date >= p.After {
-			gap -= p.Fee
-		}
-		if gap > out.WithoutFee.Total {
-			out.WithoutFee.Total = gap
-			if out.WithoutFee.FirstDeadline == "" {
-				out.WithoutFee.FirstDeadline = d.Date
-			}
-		}
-	}
-	return out
+	d := domain.ComparePostponement(before, after, p.After, p.Fee, matched)
+	return PostponeComparison{Current: Coverage(d.Current), Proposed: Coverage(d.Proposed), Relief: reliefRows(d.Relief), FirstIncrease: d.FirstIncrease, WithoutFee: (*Coverage)(d.WithoutFee), DebitFirstGap: d.DebitFirstGap}
 }

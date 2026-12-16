@@ -18,44 +18,8 @@ type IncomeComparison struct {
 	Required, Planned IncomeImpact
 }
 
-type IncomeImpact struct {
-	CurrentFirst, First string
-	// FirstExtra は、同じ日までに必要な手取りの累計が初めて基準を上回る時点。
-	FirstExtra          *IncomeDifference
-	FirstDebit          *IncomeDifference
-	CurrentTotal, Total int64
-	Periods             []FundingPeriod
-	Deadlines           []Deadline
-}
-
-type IncomeDifference struct {
-	Date             string
-	Current, Without int64
-}
-
-func incomeImpact(current, without forecast.Report, plan FundingPlan) IncomeImpact {
-	alt := summarizeFunding(without, "")
-	out := IncomeImpact{CurrentTotal: plan.Total, Total: alt.Total, Periods: alt.Periods, Deadlines: alt.Deadlines}
-	if len(plan.Deadlines) > 0 {
-		out.CurrentFirst = plan.Deadlines[0].Date
-	}
-	if len(alt.Deadlines) > 0 {
-		out.First = alt.Deadlines[0].Date
-	}
-	var before, after int64
-	for i, day := range without.Days {
-		original := current.Days[i]
-		before += original.Additional
-		after += day.Additional
-		if out.FirstExtra == nil && after > before {
-			out.FirstExtra = &IncomeDifference{day.Date, before, after}
-		}
-		if out.FirstDebit == nil && day.DebitFirstGap > original.DebitFirstGap {
-			out.FirstDebit = &IncomeDifference{day.Date, original.DebitFirstGap, day.DebitFirstGap}
-		}
-	}
-	return out
-}
+type IncomeImpact = domain.IncomeImpact
+type IncomeDifference = domain.IncomeDifference
 
 func (s Snapshot) withoutIncome(base []forecast.Event, o Overview) (*IncomeComparison, error) {
 	count := omitEstimatedIncome(base, o.EstimatedIncome)
@@ -71,5 +35,13 @@ func (s Snapshot) compareFundingEvents(base []forecast.Event, o Overview, count 
 	if err != nil {
 		return nil, err
 	}
-	return &IncomeComparison{Count: count, Required: incomeImpact(o.Required, required, o.RequiredFunding), Planned: incomeImpact(o.Planned, planned.Forecast, o.PlannedFunding)}, nil
+	r, err := domain.CompareIncome(o.Required, required, o.RequiredFunding)
+	if err != nil {
+		return nil, err
+	}
+	p, err := domain.CompareIncome(o.Planned, planned.Forecast, o.PlannedFunding)
+	if err != nil {
+		return nil, err
+	}
+	return &IncomeComparison{Count: count, Required: r, Planned: p}, nil
 }
