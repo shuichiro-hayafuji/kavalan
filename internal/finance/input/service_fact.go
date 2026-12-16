@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 var serviceLetter = regexp.MustCompile(`[a-zA-Zａ-ｚＡ-Ｚ]`)
@@ -24,14 +24,14 @@ func serviceParts(line string) ([]string, bool) {
 	return m, true
 }
 
-func parseService(line string, w consult.ForecastWindow) (consult.FactIntent, error) {
+func parseService(line string, w application.ForecastWindow) (application.FactIntent, error) {
 	m, ok := serviceParts(line)
 	if !ok {
-		return consult.FactIntent{}, errServiceBoundary
+		return application.FactIntent{}, errServiceBoundary
 	}
 	name := m[2]
 	if serviceDate.MatchString(Narrow(name)) || paid.MatchString(name) || RelativeYear.MatchString(name) || strings.Contains(name, "確定") || splitPayDigit.MatchString(Narrow(m[5])) {
-		return consult.FactIntent{}, consult.ErrCandidate
+		return application.FactIntent{}, application.ErrCandidate
 	}
 	// 日付と金額の妥当性、確定の条件は既存の入力と同じ規則で確認する。
 	prefix := m[1]
@@ -40,10 +40,10 @@ func parseService(line string, w consult.ForecastWindow) (consult.FactIntent, er
 	}
 	v, e := parseJapanese(prefix+"利用料"+m[3]+m[4]+m[5], w)
 	if e != nil {
-		return consult.FactIntent{}, e
+		return application.FactIntent{}, e
 	}
 	if v.Category != "利用料" {
-		return consult.FactIntent{}, consult.ErrCandidate
+		return application.FactIntent{}, application.ErrCandidate
 	}
 	v.Category = name
 	return v, nil

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 const DateToken = `((?:[0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}日|(?:[0-9]{4}/)?[0-9]{1,2}/[0-9]{1,2}|(?:[0-9]{4}-)?[0-9]{1,2}-[0-9]{1,2})`
@@ -21,7 +23,7 @@ var move = regexp.MustCompile(`^(?:` + DateToken + `の)?` + categoryToken + pay
 func signedAmount(raw, direction string) (*int64, error) {
 	n, err := strconv.ParseInt(strings.ReplaceAll(raw, ",", ""), 10, 64)
 	if err != nil || n < 1 || n > 999999999 {
-		return nil, consult.ErrCandidate
+		return nil, application.ErrCandidate
 	}
 	if direction != "入金" && direction != "入る" {
 		n = -n
@@ -29,7 +31,7 @@ func signedAmount(raw, direction string) (*int64, error) {
 	return &n, nil
 }
 
-func Parse(text string, window consult.ForecastWindow) (consult.FactIntent, error) {
+func Parse(text string, window application.ForecastWindow) (application.FactIntent, error) {
 	if consult.HasPayLabel(text) {
 		return parseNetIncome(text, window)
 	}
@@ -39,9 +41,9 @@ func Parse(text string, window consult.ForecastWindow) (consult.FactIntent, erro
 	return parseJapanese(text, window)
 }
 
-func parseJapanese(text string, window consult.ForecastWindow) (consult.FactIntent, error) {
+func parseJapanese(text string, window application.ForecastWindow) (application.FactIntent, error) {
 	text = Narrow(strings.Join(strings.Fields(text), ""))
-	var intent consult.FactIntent
+	var intent application.FactIntent
 	if RelativeYear.MatchString(text) {
 		return intent, ErrSpecifyYear
 	}
@@ -74,7 +76,7 @@ func parseJapanese(text string, window consult.ForecastWindow) (consult.FactInte
 			intent.NextMonthDay = &day
 			return intent, nil
 		}
-		intent.Date, err = consult.FollowingMonth(intent.OriginalDate, day)
+		intent.Date, err = domain.FollowingMonth(intent.OriginalDate, day)
 		if err != nil {
 			return intent, ErrInvalidDate
 		}
@@ -86,7 +88,7 @@ func parseJapanese(text string, window consult.ForecastWindow) (consult.FactInte
 		v = confirmEstimate.FindStringSubmatch(text)
 	}
 	if v == nil {
-		return intent, consult.ErrCandidate
+		return intent, application.ErrCandidate
 	}
 	intent.Category = v[2]
 	intent.OriginalDate, err = FactDate(v[1], window)
