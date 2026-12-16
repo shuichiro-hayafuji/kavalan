@@ -18,6 +18,7 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/httpapi"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/plan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/weekly"
 )
 
 const addr = "127.0.0.1:18471"
@@ -248,7 +249,7 @@ func apiRoutes(b *consult.Book, c *plan.Connection, persistent bool, q *msgraph.
 	}
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/day/", newDayHandler(b.ActivityBudgets, q, graph, targets))
-	mux.HandleFunc("POST /v1/week/", choiceHandler(b, q))
+	mux.HandleFunc("POST /v1/week/", weekly.ChoiceHandler(b, q))
 	mux.HandleFunc("POST /v1/week/review", weeklyHandler(b, q))
 	mux.HandleFunc("POST /v1/week/reflection", weeklyHandler(b, q))
 	mux.HandleFunc("POST /v1/facts/suggest", httpapi.Suggest(b))

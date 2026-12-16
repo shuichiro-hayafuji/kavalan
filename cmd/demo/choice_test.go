@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/weekly/application"
 )
 
 func TestWeeklyDecision(t *testing.T) {
@@ -48,3 +50,6 @@ func TestWeeklyDecision(t *testing.T) {
 		t.Fatal("history scope")
 	}
 }
+
+type choiceInput = application.ChoiceInput
+type choiceView = application.ChoiceView
