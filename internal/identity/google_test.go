@@ -1,44 +1,24 @@
 package identity
 
 import (
-	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
+	"github.com/shuichiro-hayafuji/kavalan/internal/identity/internal/testoidc"
 	"strings"
 	"testing"
 	"time"
 )
 
-type mockKeys struct{ key *rsa.PrivateKey }
-
-func (m mockKeys) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.Method != "GET" || r.URL.String() != certificates || r.Header.Get("Authorization") != "" || m.key == nil {
-		return nil, ErrDenied
-	}
-	data := fmt.Sprintf(`{"keys":[{"kty":"RSA","kid":"demo","alg":"RS256","e":"AQAB","n":%q}]}`, base64.RawURLEncoding.EncodeToString(m.key.N.Bytes()))
-	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(data))}, nil
-}
+type mockKeys = testoidc.Keys
 
 func signed(t *testing.T, k *rsa.PrivateKey, claims map[string]any) string {
 	t.Helper()
-	enc := base64.RawURLEncoding.EncodeToString
-	b, err := json.Marshal(claims)
+	raw, err := testoidc.Signed(k, claims)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := enc([]byte(`{"alg":"RS256","kid":"demo"}`)) + "." + enc(b)
-	hash := sha256.Sum256([]byte(data))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, k, crypto.SHA256, hash[:])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data + "." + enc(sig)
+	return raw
 }
 
 func TestGoogleOwner(t *testing.T) {
@@ -53,7 +33,7 @@ func TestGoogleOwner(t *testing.T) {
 	}
 	for _, client := range []string{"web", "ios"} {
 		t.Run(client, func(t *testing.T) {
-			g, err := newGoogle("owner", "web", client, mockKeys{k})
+			g, err := newGoogle("owner", "web", client, mockKeys{Key: k})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -129,7 +109,7 @@ func TestLoginConsumedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := newGoogle("owner", "web", "web", mockKeys{k})
+	g, err := newGoogle("owner", "web", "web", mockKeys{Key: k})
 	if err != nil {
 		t.Fatal(err)
 	}

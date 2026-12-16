@@ -2,11 +2,28 @@ import { apiFetch } from "../../web/transport";
 import assert from "node:assert/strict";
 const origin = "https://127.0.0.1:19443";
 const send = globalThis.fetch;
-globalThis.fetch = (path, options) => {
+let cookie = "";
+globalThis.fetch = async (path, options) => {
   const headers = new Headers(options?.headers);
   assert.equal(headers.get("X-Kavalan-Client"), "web");
   if (options?.method === "POST") headers.set("Origin", origin);
-  return send(new URL(String(path), origin), { ...options, headers });
+  if (cookie) headers.set("Cookie", cookie);
+  const response = await send(new URL(String(path), origin), {
+    ...options,
+    headers,
+  });
+  const set = response.headers.get("set-cookie");
+  if (set) {
+    for (const attribute of [
+      "__Host-kavalan=",
+      "Secure",
+      "HttpOnly",
+      "SameSite=Strict",
+    ])
+      assert.ok(set.includes(attribute));
+    cookie = set.includes("Max-Age=0") ? "" : set.split(";")[0];
+  }
+  return response;
 };
 async function check() {
   for (const path of ["/", "/app.js", "/app.css"]) {
@@ -24,6 +41,56 @@ async function check() {
     403,
   );
   const Date = "2032-02-14";
+  async function post(path: string, body: unknown = {}) {
+    return apiFetch("/v1/" + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+  async function login(account: string) {
+    const { Nonce } = await (await post("login/start")).json();
+    const token = await (
+      await post("mock-account", { nonce: Nonce, account })
+    ).text();
+    assert.equal(
+      (await post("login/finish", token)).status,
+      account === "owner" ? 204 : 401,
+    );
+  }
+  const day = "/v1/day?date=" + Date;
+  const denied = async () => {
+    assert.equal(
+      (
+        await send(origin + day, {
+          headers: { "X-Kavalan-Client": "web", Cookie: cookie },
+        })
+      ).status,
+      401,
+    );
+    assert.equal(
+      (
+        await send(origin + "/v1/day", {
+          method: "POST",
+          headers: {
+            Origin: origin,
+            "X-Kavalan-Client": "web",
+            Cookie: cookie,
+          },
+        })
+      ).status,
+      401,
+    );
+  };
+  await denied();
+  await login("other");
+  await denied();
+  await login("owner");
+  if (process.argv[2] === "verify") {
+    await new Promise((resolve) => setTimeout(resolve, 4500));
+    await denied();
+    await login("owner");
+  }
   const read = async () => (await apiFetch("/v1/day?date=" + Date)).json();
   if (["photo", "later"].includes(process.argv[2])) {
     const photo = process.argv[2] === "photo";
@@ -61,6 +128,13 @@ async function check() {
     assert.equal(row.Revision, 2);
     assert.equal(row.Grams, 54100);
   }
+  const before = await read();
+  const saved = cookie;
+  assert.equal((await post("logout")).status, 204);
+  cookie = saved;
+  await denied();
+  await login("owner");
+  assert.deepEqual(await read(), before);
   console.log("Web OK", process.argv[2]);
 }
 check().catch((error) => {

@@ -18,15 +18,16 @@ case "${1:-up}" in
     mkdir -p "$LOCAL_BUILD/web"
     GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -tags localstack -o "$LOCAL_BUILD/api" ./cmd/demo
     GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -o "$LOCAL_BUILD/pgbackup" ./cmd/pgbackup
-    npm --prefix web run build
-    cp web/index.html web/app-icon.svg web/dist/app.{js,css} "$LOCAL_BUILD/web/"
+    npm --prefix web run build:owner-demo
+    cp web/index.html web/app-icon.svg "$LOCAL_BUILD/web/"
+    for ext in css js; do cp "web/dist/owner.$ext" "$LOCAL_BUILD/web/app.$ext"; done
     compose up --pull never --wait --wait-timeout 80 --force-recreate db api proxy
     ;;
   *) exit 2 ;;
 esac
 for attempt in {1..45}; do
   if compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$LOCAL_BUILD/root.crt" 2>/dev/null &&
-     curl --max-time 3 --noproxy '*' -fsS --cacert "$LOCAL_BUILD/root.crt" https://127.0.0.1:19443/v1/setup 2>/dev/null | grep -q '"Ready":true'; then
+     curl --max-time 3 --noproxy '*' -fsS --cacert "$LOCAL_BUILD/root.crt" https://127.0.0.1:19443/v1/health -o /dev/null 2>/dev/null; then
     if [[ "${1:-up}" == up ]]; then
       compose up --pull never -d --no-deps --force-recreate backup
       for n in {1..45}; do

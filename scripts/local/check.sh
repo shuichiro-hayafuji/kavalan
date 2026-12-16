@@ -25,6 +25,7 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
+export LOCAL_SHORT_SESSION=1
 scripts/local/run.sh up
 test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q db)")" = none
 export NODE_EXTRA_CA_CERTS="$LOCAL_BUILD/root.crt"

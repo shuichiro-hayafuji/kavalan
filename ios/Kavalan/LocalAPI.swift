@@ -45,6 +45,7 @@ enum API {
   #endif
   #if DEBUG && targetEnvironment(simulator)
     static let ownerDemo = ProcessInfo.processInfo.arguments.contains("-owner-demo")
+      || ProcessInfo.processInfo.arguments.contains("-local-integration")
   #else
     static let ownerDemo = false
   #endif
@@ -240,3 +241,33 @@ struct DiaryCorrection: Decodable {
     return try await API.request("corrections", body: JSONEncoder().encode(body))
   }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+enum LocalLogin {
+  private struct Start: Decodable { let Nonce: String }
+  private struct Account: Encodable { let nonce, account: String }
+  private static func submit(_ path: String, _ body: Data) async throws -> Data {
+    var request = URLRequest(url: URL(string: API.origin + "/v1/" + path)!)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue(API.origin, forHTTPHeaderField: "Origin")
+    request.httpBody = body
+    let (data, response) = try await API.data(for: request)
+    guard (response as? HTTPURLResponse)?.statusCode == (path == "mock-account" ? 200 : 204)
+    else { throw URLError(.badServerResponse) }
+    return data
+  }
+
+  static func login(_ account: String) async throws {
+    let start: Start = try await API.request("login/start", body: Data("{}".utf8))
+    let body = try JSONEncoder().encode(Account(nonce: start.Nonce, account: account))
+    let credential = try await submit("mock-account", body)
+    let token = String(decoding: credential, as: UTF8.self)
+    _ = try await submit("login/finish", JSONEncoder().encode(token))
+  }
+
+  static func logout() async throws {
+    _ = try await submit("logout", Data("{}".utf8))
+  }
+}
+#endif

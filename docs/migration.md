@@ -85,9 +85,9 @@ TestTransferLocal は形式1と不完全な控えを検査する。TestLegacyTra
 
 ### M12 ローカル統合環境
 
-架空データ専用。Google認証を接続するまでは、このMac上でAPIに接続できるプロセスが同じ試験用の記録を読み書きできる。個人の記録や外部連携用の鍵を入れない。AIと予定の外部操作は模擬応答。既存デモのファイルや起動設定は読み込まない。
+架空データ専用。ローカルの模擬ログインでは、このMac上から誰でも架空の本人を選べる。個人の記録や外部連携用の鍵を入れない。AIと予定の外部操作は模擬応答。既存デモのファイルや起動設定は読み込まない。
 
 - ローカルDocker Compose v2、取得済みの postgres:16-alpine と caddy:2、GoモジュールとWeb依存を用意する。リポジトリ直下で `scripts/local/run.sh up` を実行すると、WebとGoをビルドし、DB起動、スキーマ移行、API起動、HTTPSの応答確認まで進む。
 - Caddyだけが `127.0.0.1:19443` を公開する。APIは内部ネットワーク、PostgreSQLはネットワークなしで専用ソケットだけを使う。DBのローカル接続は信頼する設定で、本番には転用しない。
-- `curl --noproxy '*' --cacert .local-stack/root.crt https://127.0.0.1:19443/v1/setup` で接続を確認できる。ルート証明書はこの環境専用。Macの信頼設定は変更しない。`scripts/local/run.sh restart` はAPIを再起動し、`scripts/local/run.sh down` はDBと証明書のボリュームを残して停止する。
+- `curl --noproxy '*' --cacert .local-stack/root.crt https://127.0.0.1:19443/v1/health` で接続を確認できる。ルート証明書はこの環境専用。Macの信頼設定は変更しない。`scripts/local/run.sh restart` はAPIを再起動し、`scripts/local/run.sh down` はDBと証明書のボリュームを残して停止する。
 - 環境を停止した状態で `scripts/local/check.sh` を実行する。XcodeのiPhone 17 Pro、iOS 26.5ランタイムが必要。専用の一時プロジェクトで静的ファイルを取得し、Webの通信処理から記録し、APIを再起動する。一時シミュレータにだけ試験用証明書を登録し、Debug版の通信処理を `-local-integration` で起動して同じ記録を更新する。全サービスの再作成後、両クライアントで値と版を照合する。終了時に一時端末と試験用ボリュームを削除する。画面操作や実機の検証は別途行う。
