@@ -170,27 +170,32 @@ func (s *Snapshot) applyFood(in FoodChange) (int, error) {
 	return 1, nil
 }
 
+func (s Snapshot) weekInputs(at time.Time) (domain.Week, map[string]domain.Food, map[string]int64, error) {
+	lots, meals, purchases := s.mealInputs()
+	items, left, err := domain.Stock(lots, meals, purchases)
+	if err != nil {
+		return domain.Week{}, nil, nil, ErrCandidate
+	}
+	return domain.SummarizeWeek(at, meals, items), items, left, nil
+}
+
 func (s Snapshot) MealWeek(date string) (MealView, error) {
 	var view MealView
 	d, e := time.Parse(time.DateOnly, date)
 	if e != nil || !validDay(date) {
 		return view, ErrCandidate
 	}
-	lots, meals, purchases := s.mealInputs()
-	items, left, e := domain.Stock(lots, meals, purchases)
+	week, _, left, e := s.weekInputs(d)
 	if e != nil {
-		return view, ErrCandidate
+		return view, e
 	}
 	view.Version = s.Version
 	view.Lots = s.Food.clone().Lots
 	view.Remaining = left
 	// 初期版の動作確認用。本人が修正できる概算で、商品固有の栄養表示ではない。
 	view.Estimates = map[string]int64{"おにぎり": 180, "食パン": 160, "バナナ": 90, "ゆで卵": 75, "牛乳": 130, "カレーライス": 700, "ラーメン": 500, "サンドイッチ": 320}
-	start := d.AddDate(0, 0, -(int(d.Weekday())+6)%7)
-	view.Start = start.Format(time.DateOnly)
-	view.End = start.AddDate(0, 0, 6).Format(time.DateOnly)
-	for i := 0; i < 7; i++ {
-		d := domain.Summary(start.AddDate(0, 0, i).Format(time.DateOnly), meals, items)
+	view.Start, view.End = week.Start, week.End
+	for _, d := range week.Days {
 		day := MealDay{MealCoverage: d.MealCoverage, Known: d.Known, Date: d.Date, Kcal: d.Kcal, Partial: d.Partial, Meals: make([]Meal, len(d.Meals))}
 		for j, m := range d.Meals {
 			day.Meals[j] = Meal(m)
