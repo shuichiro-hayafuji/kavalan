@@ -67,18 +67,7 @@ struct ChatScreen: View {
                 } else {
                   if let windows = line.reply?.FactWindows {
                     ForEach(windows, id: \.End) { window in
-                      VStack(alignment: .leading, spacing: 5) {
-                        if let warning = window.Warning {
-                          Label(warning, systemImage: "exclamationmark.circle").font(.subheadline.bold())
-                        }
-                        DisclosureGroup(window.title) {
-                          VStack(alignment: .leading, spacing: 4) {
-                            Text(window.income)
-                            Text(window.expense)
-                            Text("回答時点の登録分です。生活費の予算と仮の変更は含みません。")
-                          }.frame(maxWidth: .infinity, alignment: .leading)
-                        }.font(.footnote)
-                      }
+                      FactWindowView(window: window)
                     }
                   }
                   if let checks = line.reply?.BudgetChecks, !checks.isEmpty {
@@ -1137,6 +1126,37 @@ private struct ChatBudgetChecks: View {
           }
         }
       }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+
+private struct FactWindowView: View {
+  let window: BudgetChat.FactWindow
+  var body: some View {
+    VStack(alignment: .leading, spacing: 5) {
+      if let warning = window.Warning {
+        Label(warning, systemImage: "exclamationmark.circle").font(.subheadline.bold())
+      }
+      DisclosureGroup(window.title) {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(window.income)
+          Text(window.expense)
+          Text("回答時点の登録分です。生活費の予算と仮の変更は含みません。")
+          if let rows = window.Periods, rows.count > 1 {
+            DisclosureGroup(window.periodTitle) {
+              ForEach(rows, id: \.Start) { row in
+                VStack(alignment: .leading, spacing: 3) {
+                  Divider()
+                  Text(row.Start + " 〜 " + row.End).bold()
+                  if let missing = row.Missing { Text(missing).bold().foregroundStyle(.orange) }
+                  Text(row.income)
+                  Text(row.expense)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+              }
+            }.accessibilityIdentifier("factPeriods")
+          }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+      }.font(.footnote)
     }
   }
 }

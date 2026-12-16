@@ -352,3 +352,19 @@ div[role="alert"] {
   color: #155d4c;
   font-weight: 600;
 }
+
+.fact-periods {
+  margin-top: 10px;
+}
+.fact-periods > div {
+  border-top: 1px solid #d9e4df;
+  padding: 10px 0;
+}
+.fact-periods b {
+  display: inline-block;
+  margin-right: 8px;
+}
+.fact-periods strong {
+  display: inline-block;
+  font-size: 13px;
+}

@@ -1,12 +1,23 @@
 package consult
 
-import "slices"
+import (
+	"slices"
+	"sort"
+
+	"github.com/shuichiro-hayafuji/kavalan/forecast"
+)
 
 // FactWindow は試算前の版で残高に計上する入出金の件数。モデルには渡さない。
 type FactWindow struct {
+	FactPeriod
+	Periods []FactPeriod
+	Warning string `json:",omitempty"`
+}
+
+type FactPeriod struct {
 	Start, End                                                           string
 	ConfirmedIncome, EstimatedIncome, ConfirmedExpense, EstimatedExpense int
-	Warning                                                              string `json:",omitempty"`
+	Missing                                                              string `json:",omitempty"`
 }
 
 func (s Snapshot) factWindows(r *Reply) []FactWindow {
@@ -31,24 +42,51 @@ func (s Snapshot) factWindows(r *Reply) []FactWindow {
 	slices.Sort(ends)
 	var out []FactWindow
 	for _, end := range ends {
-		window := FactWindow{Start: s.since(), End: end}
+		// 資金繰りと同じ境界を使い、当期と最終期を試算対象の日付で切る。
+		calendar, err := forecast.Project(s.since(), end, s.Anchor, 0, nil, false)
+		if err != nil {
+			continue
+		}
+		window := FactWindow{FactPeriod: FactPeriod{Start: s.since(), End: end}}
+		for _, p := range calendar.Periods {
+			window.Periods = append(window.Periods, FactPeriod{Start: p.Start, End: p.End})
+		}
 		for _, f := range s.Facts {
 			if f.Date < window.Start || f.Date > end || f.Yen == nil || *f.Yen == 0 || s.Evidence[f.ID].Included || s.linked[f.ID] != "" {
 				continue
 			}
+			i := sort.Search(len(window.Periods), func(i int) bool { return window.Periods[i].End >= f.Date })
+			period := &window.Periods[i]
 			switch f.Confidence {
 			case "confirmed":
 				if *f.Yen > 0 {
-					window.ConfirmedIncome++
+					period.ConfirmedIncome++
 				} else {
-					window.ConfirmedExpense++
+					period.ConfirmedExpense++
 				}
 			case "estimated":
 				if *f.Yen > 0 {
-					window.EstimatedIncome++
+					period.EstimatedIncome++
 				} else {
-					window.EstimatedExpense++
+					period.EstimatedExpense++
 				}
+			}
+		}
+		for i := range window.Periods {
+			p := &window.Periods[i]
+			window.ConfirmedIncome += p.ConfirmedIncome
+			window.EstimatedIncome += p.EstimatedIncome
+			window.ConfirmedExpense += p.ConfirmedExpense
+			window.EstimatedExpense += p.EstimatedExpense
+			income := p.ConfirmedIncome + p.EstimatedIncome
+			expense := p.ConfirmedExpense + p.EstimatedExpense
+			switch {
+			case income+expense == 0:
+				p.Missing = "入出金ともに0件"
+			case income == 0:
+				p.Missing = "入金0件"
+			case expense == 0:
+				p.Missing = "出金0件"
 			}
 		}
 		noIncome := window.ConfirmedIncome+window.EstimatedIncome == 0

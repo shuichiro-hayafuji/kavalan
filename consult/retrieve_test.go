@@ -33,7 +33,8 @@ func TestRetrieveAnswer(t *testing.T) {
 		t.Fatal(w.Code, calls)
 	}
 	var reply Reply
-	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.FactWindows) != 1 || reply.FactWindows[0].End != fixture().End {
+	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.FactWindows) != 1 || reply.FactWindows[0].End != fixture().End ||
+		len(reply.FactWindows[0].Periods) != 2 || reply.FactWindows[0].Periods[1].Missing != "入出金ともに0件" {
 		t.Fatal("復元対象の回答に試算前の登録状況がありません")
 	}
 	q := replyLookup{ThreadID: id, RequestID: token, Version: "v1", Revision: 1}

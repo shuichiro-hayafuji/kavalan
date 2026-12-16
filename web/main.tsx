@@ -103,21 +103,40 @@ type Spending = {
   Purchases: number; Count: number; Used: number; Later: number;
   Due: number; Earlier: number; EstimatedDue: number; DueCount: number;
 };
+type FactPeriod = {
+  Start: string;
+  End: string;
+  ConfirmedIncome: number;
+  EstimatedIncome: number;
+  ConfirmedExpense: number;
+  EstimatedExpense: number;
+  Missing?: string;
+};
+
+function PeriodCounts({ rows }: { rows: FactPeriod[] }) {
+  const gaps = rows.filter(p => p.Missing).length;
+  return (
+    <details className="fact-periods">
+      <summary>期間別の内訳（{rows.length}期間）{gaps > 0 && `　うち${gaps}期間で入金か出金が0件`}</summary>
+      {rows.map(p => (
+        <div key={p.Start}>
+          <b>{calendarRange(p.Start, p.End)}</b>
+          {p.Missing && <strong>{p.Missing}</strong>}
+          <p>入金　確定 {p.ConfirmedIncome}件 ・ 見込み {p.EstimatedIncome}件</p>
+          <p>出金　確定 {p.ConfirmedExpense}件 ・ 見込み {p.EstimatedExpense}件</p>
+        </div>
+      ))}
+    </details>
+  );
+}
+
 type Reply = {
   DelayIncome?: TrialIncome;
   TrialIncome?: TrialIncome;
   ServiceEnds?: ServiceEnd[];
   Rechecked?: boolean;
   Reallocated?: boolean;
-  FactWindows?: {
-    Start: string;
-    End: string;
-    ConfirmedIncome: number;
-    EstimatedIncome: number;
-    ConfirmedExpense: number;
-    EstimatedExpense: number;
-    Warning?: string;
-  }[];
+  FactWindows?: (FactPeriod & { Periods?: FactPeriod[]; Warning?: string })[];
   BudgetChecks?: BudgetCheck[];
   Spending?: Spending[];
   DraftChoices?: string[];
@@ -1137,6 +1156,7 @@ function App() {
                   <p>入金　確定 {window.ConfirmedIncome}件 ・ 見込み {window.EstimatedIncome}件</p>
                   <p>出金　確定 {window.ConfirmedExpense}件 ・ 見込み {window.EstimatedExpense}件</p>
                   <small>回答時点の登録分です。生活費の予算と仮の変更は含みません。</small>
+                  {window.Periods && window.Periods.length > 1 && <PeriodCounts rows={window.Periods} />}
                 </details>
               </div>
             ))}

@@ -32,7 +32,7 @@ func TestIncreaseFunding(t *testing.T) {
 	if e != nil || len(r.Funding) != 1 || len(r.Proposals) > 0 || !r.LocalPreview {
 		t.Fatal(r.Text, e)
 	}
-	if len(r.FactWindows) != 1 || r.FactWindows[0] != (FactWindow{Start: s.Start, End: rule.First, EstimatedIncome: 1, EstimatedExpense: 1}) {
+	if len(r.FactWindows) != 1 || len(r.FactWindows[0].Periods) != 1 || r.FactWindows[0].Periods[0] != r.FactWindows[0].FactPeriod || r.FactWindows[0].FactPeriod != (FactPeriod{Start: s.Start, End: rule.First, EstimatedIncome: 1, EstimatedExpense: 1}) {
 		t.Fatal(r.FactWindows)
 	}
 	f := r.Funding[0]

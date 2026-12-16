@@ -231,6 +231,14 @@ struct BudgetChat {
     let Start, End: String
     let ConfirmedIncome, EstimatedIncome, ConfirmedExpense, EstimatedExpense: Int
     let Warning: String?
+    let Periods: [FactWindow]?
+    let Missing: String?
+    var periodTitle: String {
+      let rows = Periods ?? []
+      let gaps = rows.filter { $0.Missing != nil }.count
+      return "期間別の内訳（" + String(rows.count) + "期間）"
+        + (gaps == 0 ? "" : "　うち" + String(gaps) + "期間で入金か出金が0件")
+    }
     var title: String { "試算前の入出金　" + Start + " 〜 " + End }
     var income: String { "入金　確定 " + String(ConfirmedIncome) + "件 ・ 見込み " + String(EstimatedIncome) + "件" }
     var expense: String { "出金　確定 " + String(ConfirmedExpense) + "件 ・ 見込み " + String(EstimatedExpense) + "件" }
