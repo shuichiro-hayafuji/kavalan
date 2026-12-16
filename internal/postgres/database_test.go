@@ -46,7 +46,7 @@ func TestUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = apply(ctx, old, steps[:1]); err != nil {
+	if err = apply(ctx, old, steps[:len(steps)-1]); err != nil {
 		t.Fatal(err)
 	}
 	run(t, old, "INSERT INTO owners(id) VALUES($1)", owner)

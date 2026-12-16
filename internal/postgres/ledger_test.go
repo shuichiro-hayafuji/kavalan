@@ -159,7 +159,7 @@ func TestLedgerRaceAndRollback(t *testing.T) {
 		t.Fatal("missing retry")
 	}
 	bad := NewLedger(testPool(t, "ledger_race"), other)
-	if _, err := bad.Append(ctx, 1, "", []byte("[]")); err == nil || scalar(t, c, "SELECT count(*)::text FROM owners") != "1" {
+	if _, err := bad.Append(ctx, 1, "", []byte("[]"), nil); err == nil || scalar(t, c, "SELECT count(*)::text FROM owners") != "1" {
 		t.Fatal("partial owner", err)
 	}
 }
