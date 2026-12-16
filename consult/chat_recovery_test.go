@@ -76,3 +76,48 @@ func TestChatRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestChatDisplayedVersion(t *testing.T) {
+	s := fixture()
+	book, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	id, e := book.StartThread()
+	if e != nil {
+		t.Fatal(e)
+	}
+	calls := 0
+	h := App(func(_ *http.Request, write bool) (*Book, error) {
+		if write {
+			t.Fatal("相談からの書き込み")
+		}
+		return book, nil
+	}, func(_ context.Context, turn Turn) (string, error) {
+		calls++
+		if turn.Version != s.Version {
+			t.Fatal("利用者の指定で版が変わりました")
+		}
+		return `{"Answer":"確認済み"}`, nil
+	})
+	ask := func(v string, rev int, question string) int {
+		payload, _ := json.Marshal(map[string]any{"Question": question, "ExpectedVersion": v, "ThreadID": id, "Revision": rev})
+		return request(h, "consult/chat", string(payload)).Code
+	}
+	for i := 0; i < 2; i++ {
+		for _, v := range []string{"", s.Version + "-old"} {
+			if code := ask(v, i, "予算を確認"); code != 409 || calls != i {
+				t.Fatal(code, calls)
+			}
+			if code := ask(v, i, "旅行費1万円"); code != 409 || calls != i {
+				t.Fatal(code, calls)
+			}
+		}
+		if code := ask(s.Version, i, "予算を確認"); code != 200 || calls != i+1 {
+			t.Fatal(code, calls)
+		}
+	}
+	if !reflect.DeepEqual(book.Snapshot(), s) {
+		t.Fatal("家計が変化")
+	}
+}

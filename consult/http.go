@@ -223,6 +223,7 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 		var lookup replyLookup
 		var message struct {
 			Question, ThreadID, RequestID string
+			ExpectedVersion               *string
 			Revision                      uint64
 		}
 		// 別の収入と確認する操作は本人用の画面だけに公開する。
@@ -269,6 +270,11 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 			result = data
 		} else if chat {
 			var target *Thread
+			// 表示中の版は照合にだけ使い、読み込む家計の選択には使わない。
+			if message.ExpectedVersion != nil && *message.ExpectedVersion != s.Version {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
 			if message.RequestID != "" && (message.ThreadID == "" || !validRequestID.MatchString(message.RequestID)) {
 				w.WriteHeader(400)
 				return

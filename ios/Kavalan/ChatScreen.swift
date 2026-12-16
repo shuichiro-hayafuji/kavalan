@@ -497,9 +497,9 @@ struct ChatScreen: View {
       if let cash {
         lookup = BudgetChat.Lookup(ThreadID: session.id, RequestID: id, Version: cash.Version, Revision: session.revision + 1)
       }
-      let next = try await session.ask(text, grant: grant, requestID: id)
+      let next = try await session.ask(text, grant: grant, requestID: id, expectedVersion: cash?.Version)
       guard let answer = next.last, answer.Version == cash?.Version else {
-        throw API.Issue("予算が更新されました。最新の記録でやり直してください。")
+        throw API.Issue("予算が更新されました。最新の記録でやり直してください。", conflict: true)
       }
       lookup = nil
       session = next
@@ -509,6 +509,7 @@ struct ChatScreen: View {
       recoverQuestion = true
       let delivery = usesPlan && lookup != nil
         ? "外部AIが質問を受け取ったか確認できません。" : "この質問は外部AIに送信していません。"
+      if (error as? API.Issue)?.conflict == true { lookup = nil }
       let reason = (error as? API.Issue)?.errorDescription ?? "回答を取得できませんでした。"
       self.error = reason + delivery + "今回の質問で家計は変更されていません。自動で再送しません。"
     }

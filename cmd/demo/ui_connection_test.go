@@ -19,6 +19,41 @@ func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	switch name {
 	case "testOwnerReadBack", "testOwnerLogout", "testOwnerInputExpiry", "testOwnerPhotoExpiry":
 		return uiOwner(t, book, name)
+	case "testChatVersionConflict":
+		h := localHandler(book, nil)
+		var calls atomic.Int64
+		t.Cleanup(func() {
+			if calls.Load() != 2 {
+				t.Errorf("初回と手動再送を合わせて質問が%d件です", calls.Load())
+			}
+		})
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/consult/chat" && calls.Add(1) == 1 {
+				state := book.Snapshot()
+				row := state.Facts[0]
+				n := *row.Yen - 100
+				row.Yen = &n
+				review, e := book.ReviewFacts(consult.Intake{Version: state.Version, Rows: []consult.Candidate{{Fact: row, Select: true, Evidence: consult.Evidence{Source: "別端末の見本"}}}})
+				if e != nil {
+					t.Error(e)
+					w.WriteHeader(500)
+					return
+				}
+				if _, e = book.Import(consult.ConfirmImport{ID: review.ID, Version: state.Version, OperationID: "other-screen"}); e != nil {
+					t.Error(e)
+					w.WriteHeader(500)
+					return
+				}
+				recorder := httptest.NewRecorder()
+				h.ServeHTTP(recorder, r)
+				if recorder.Code != http.StatusConflict {
+					t.Errorf("更新前の画面からの質問が拒否されませんでした。HTTP %d", recorder.Code)
+				}
+				w.WriteHeader(recorder.Code)
+				return
+			}
+			h.ServeHTTP(w, r)
+		})
 	case "testPendingConflict":
 		h := localHandler(book, nil)
 		before := book.Snapshot().Version

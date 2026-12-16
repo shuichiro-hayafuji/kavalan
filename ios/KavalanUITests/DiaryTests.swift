@@ -3034,6 +3034,23 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["送信"].isEnabled)
   }
 
+  @MainActor func testChatVersionConflict() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    askPeriodBalance(field, in: app)
+    reach(app.buttons["質問を残して相談し直す"], in: app)
+    let send = app.buttons["送信"]
+    waitForAction(send)
+    XCTAssertEqual(field.value as? String, "3月15日から4月14日までの家計期間末の残高は？")
+    XCTAssertFalse(app.buttons["照会と試算（1件）"].exists)
+    send.tap()
+    let updated = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "予算込み -5300円")).firstMatch
+    XCTAssertTrue(updated.waitForExistence(timeout: 12))
+  }
+
   @MainActor func testQuestionRecovery() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
