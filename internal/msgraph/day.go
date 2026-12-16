@@ -234,3 +234,16 @@ func (q *Queue) Recover(ctx context.Context, c *Client) error {
 	}
 	return nil
 }
+
+// RecordedDays は保存済みの計画だけを返す。外部への再送や取得は行わない。
+func (q *Queue) RecordedDays() ([]dayplan.RecordedDay, error) {
+	days, err := q.Days()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]dayplan.RecordedDay, 0, len(days))
+	for _, d := range days {
+		out = append(out, dayplan.RecordedDay{Date: d.Preview.Date, Events: d.Preview.Review.Events, Missed: d.Missed})
+	}
+	return out, nil
+}
