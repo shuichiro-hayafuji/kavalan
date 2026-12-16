@@ -639,11 +639,9 @@ final class DiaryTests: XCTestCase {
   @MainActor func testScopedCardFunding() throws {
     let app = XCUIApplication()
     app.launch()
+    continueAfterFailure = false
     func press(_ name: String) {
-      let button = app.buttons[name].firstMatch
-      waitForAction(button)
-      if !button.isHittable { app.swipeUp(velocity: .slow) }
-      button.tap()
+      reach(app.buttons[name].firstMatch, in: app)
     }
     press("cashNotice")
     press("副業と支払いを試算")

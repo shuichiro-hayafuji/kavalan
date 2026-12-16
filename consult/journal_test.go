@@ -191,3 +191,62 @@ func TestLocalJournalRequiresPreviousRecord(t *testing.T) {
 		})
 	}
 }
+
+func TestBudgetAdoptionAcrossCSVOverlapAndRecovery(t *testing.T) {
+	p, z := privateDir(t), privateDir(t)
+	b, _, choice := appFixture(t)
+	b.journal = openTest(t, p, z).journal
+
+	stage := func(data, op string, statuses ...string) ConfirmImport {
+		t.Helper()
+		s := b.Snapshot()
+		csv, err := s.ParseCSV(CSVInput{s.Version, header + data})
+		if err != nil || len(csv.Rows) != len(statuses) {
+			t.Fatal("preview", err, len(csv.Rows))
+		}
+		in := Intake{Version: s.Version}
+		for i, row := range csv.Rows {
+			if row.Status != statuses[i] {
+				t.Fatalf("row %d: %s, want %s", i, row.Status, statuses[i])
+			}
+			c := row.Candidate
+			c.Select = true
+			in.Rows = append(in.Rows, c)
+		}
+		r, err := b.ReviewFacts(in)
+		if err != nil || r.ID == "" || !reflect.DeepEqual(s, b.Snapshot()) {
+			t.Fatal("review", err)
+		}
+		return ConfirmImport{r.ID, r.Version, op}
+	}
+
+	stale := stage(bank, "draft", "new")
+	adoption, err := b.Adopt(choice)
+	if err != nil || !reflect.DeepEqual(b.Snapshot().Facts, fixture().Facts) {
+		t.Fatal("adopt", err)
+	}
+	if _, err := b.Import(stale); !errors.Is(err, ErrStale) {
+		t.Fatal("stale preview", err)
+	}
+	first := stage(bank, "first", "new")
+	if got, err := b.Import(first); err != nil || got.Count != 1 {
+		t.Fatal("first import", err)
+	}
+	second := stage(card+bank, "second", "new", "registered")
+	got, err := b.Import(second)
+	if err != nil || got.Count != 1 || got.Current.Forecast.Days[3].Closing != adoption.Current.Forecast.Days[3].Closing+120-30 {
+		t.Fatal("overlap", err, got.Count)
+	}
+	want := b.Snapshot()
+	recovered := openTest(t, p, z)
+	if replay, err := recovered.Adopt(choice); err != nil || !reflect.DeepEqual(replay, adoption) {
+		t.Fatal("adoption replay", err)
+	}
+	if replay, err := recovered.Import(second); err != nil || !reflect.DeepEqual(replay, got) {
+		t.Fatal("import replay", err)
+	}
+	if !reflect.DeepEqual(recovered.Snapshot(), want) || len(want.Facts) != len(fixture().Facts)+2 ||
+		want.Budgets[1].Limit != 10 || want.Budgets[2].Limit != 40 {
+		t.Fatal("replay changed facts or adopted limits")
+	}
+}
