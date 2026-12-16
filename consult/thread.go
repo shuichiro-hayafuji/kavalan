@@ -290,7 +290,7 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 		return Reply{}, ErrStale
 	}
 	history := application.Remember(t.previous, string(b), changed)
-	if err := t.persist(ctx, s.Version, t.revision+1, history, nextExpense); err != nil {
+	if err := t.persist(ctx, s.Version, t.revision+1, history, nextExpense, pendingBudget(reply.newWait, reply.pendingFunding)); err != nil {
 		return Reply{}, err
 	}
 	t.previous = history

@@ -410,6 +410,14 @@ func TestOwnerDatabase(t *testing.T) {
 	if !strings.Contains(send("day?date=2032-02-21", "", 200), `"Grams":52300`) {
 		t.Fatal("offline write")
 	}
+	plan.active = true
+	client = "ios"
+	login(fixture.Subject, fixture.IOSClient, 204)
+	checkBudgetHandoff(t, send, plan, func() {
+		restart()
+		client = "web"
+		login(fixture.Subject, fixture.WebClient, 204)
+	})
 	route = ""
 	other := fixture
 	other.Subject = "other"
@@ -426,6 +434,7 @@ func TestOwnerDatabase(t *testing.T) {
 
 // 失効はスキルの実行を挟む2回の呼び出しの間にも起きる。
 type fixturePlan struct {
+	answer                       func(consult.Turn) string
 	onNext                       func()
 	active, expire, expireAnswer bool
 	turns                        []consult.Turn
@@ -441,6 +450,9 @@ func (f *fixturePlan) Next(_ context.Context, t consult.Turn) (string, error) {
 	if f.expire {
 		f.active = false
 		f.expire = false
+	}
+	if f.answer != nil {
+		return f.answer(t), nil
 	}
 	if len(t.DaySkills) > 0 && len(t.History) == 0 {
 		op, _ := json.Marshal(map[string]any{"DayRead": t.DaySkills[0]})

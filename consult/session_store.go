@@ -17,9 +17,45 @@ type SessionStore interface {
 	SaveSession(context.Context, string, string, uint64, []byte) (time.Time, error)
 }
 
+// 確認中の入力だけを保存し、採用できる差分は再計算する。
+type budgetQuestion struct {
+	Rows     []NewBudgetRow
+	Amount   int64
+	KeepFood bool
+}
+
+func pendingBudget(wait *newClarification, funding *fundingSelection) *budgetQuestion {
+	if wait == nil || wait.amount == nil || funding != nil {
+		return nil
+	}
+	q := &budgetQuestion{Amount: *wait.amount, KeepFood: wait.keepFood}
+	for _, row := range wait.rows {
+		if row.New == nil {
+			return nil
+		}
+		q.Rows = append(q.Rows, *row.New)
+	}
+	return q
+}
+
+func (q *budgetQuestion) restore(s Snapshot) (*newClarification, error) {
+	if q == nil {
+		return nil, nil
+	}
+	if q.Amount < 0 || q.Amount > 999999999 {
+		return nil, ErrRecovery
+	}
+	proposal, err := s.newBudget(NewBudgetPreview{Version: s.Version, Rows: q.Rows})
+	if err != nil {
+		return nil, ErrRecovery
+	}
+	return &newClarification{rows: proposal.Result.Differences, amount: &q.Amount, keepFood: q.KeepFood}, nil
+}
+
 type sessionState struct {
-	History []string
-	Expense struct {
+	BudgetQuestion *budgetQuestion `json:",omitempty"`
+	History        []string
+	Expense        struct {
 		Held            bool
 		Label, Day, End string
 		Amount          int64
@@ -42,12 +78,12 @@ func (t *Thread) checkSession(ctx context.Context, version string, revision uint
 
 func (t *Thread) expired() bool { return !t.expires.IsZero() && !time.Now().Before(t.expires) }
 
-func (t *Thread) persist(ctx context.Context, version string, turn uint64, previous []string, x expenseTrial) error {
+func (t *Thread) persist(ctx context.Context, version string, turn uint64, previous []string, x expenseTrial, question *budgetQuestion) error {
 	if t.sessions == nil {
 		return nil
 	}
-	state := sessionState{}
-	// 再起動後に過去の未採用案を確定できないよう、会話の要約と一時支出の条件だけを残す。
+	state := sessionState{BudgetQuestion: question}
+	// 再起動後に過去の未採用案を確定できないよう、会話の要約と試算に必要な入力だけを残す。
 	for _, raw := range previous {
 		var h historyItem
 		if json.Unmarshal([]byte(raw), &h) != nil {
@@ -105,8 +141,12 @@ func (b *Book) restoreThread(id string) (*Thread, error) {
 		}
 		state.History[i] = string(clean)
 	}
+	wait, err := state.BudgetQuestion.restore(b.state)
+	if err != nil {
+		return nil, err
+	}
 	x := state.Expense
-	t := &Thread{id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
+	t := &Thread{newWait: wait, id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
 		expense: expenseTrial{held: x.Held, label: x.Label, day: x.Day, end: x.End, amount: x.Amount}}
 	b.threads[id] = t
 	return t, nil
@@ -117,7 +157,7 @@ func (b *Book) installFollowUp(id string, t *Thread) error {
 	t.id, t.sessions = id, b.sessions
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := t.persist(ctx, t.version, t.revision, t.previous, t.expense); err != nil {
+	if err := t.persist(ctx, t.version, t.revision, t.previous, t.expense, pendingBudget(t.newWait, t.pendingFunding)); err != nil {
 		return err
 	}
 	b.threads[id] = t
