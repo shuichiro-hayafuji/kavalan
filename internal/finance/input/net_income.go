@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 var errNetPay = errors.New(consult.PayQuestion)
@@ -14,8 +15,8 @@ var confirmedNet = regexp.MustCompile(`^(?:` + DateToken + `に)?(.+)で確定(?
 var splitPayDigit = regexp.MustCompile(`[0-9][[:space:]　]+[0-9]`)
 
 // モデルが金額を一つだけ選んでも、額面と手取りを原文全体で区別する。
-func parseNetIncome(line string, window consult.ForecastWindow) (consult.FactIntent, error) {
-	var v consult.FactIntent
+func parseNetIncome(line string, window application.ForecastWindow) (application.FactIntent, error) {
+	var v application.FactIntent
 	if splitPayDigit.MatchString(Narrow(line)) {
 		return v, errNetPay
 	}
@@ -39,7 +40,7 @@ func parseNetIncome(line string, window consult.ForecastWindow) (consult.FactInt
 	if err != nil {
 		return v, err
 	}
-	v = consult.FactIntent{Category: m[2], Date: date, Yen: &amount, NetIncome: true}
+	v = application.FactIntent{Category: m[2], Date: date, Yen: &amount, NetIncome: true}
 	if confirmation != nil {
 		v.Update, v.Confirm, v.OriginalDate = true, true, date
 		if confirmation[1] != "" {

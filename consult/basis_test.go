@@ -195,7 +195,7 @@ func TestForecastWindowMatchesRebasedImport(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		var window ForecastWindow
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &window) != nil || window != (ForecastWindow{"v1", "2032-02-13", "2032-02-29"}) {
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &window) != nil || window != (ForecastWindow{Version: "v1", Start: "2032-02-13", End: "2032-02-29"}) {
 			t.Fatal(path, w.Code, window)
 		}
 		if path == "/v1/forecast-window" {

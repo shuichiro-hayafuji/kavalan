@@ -6,20 +6,20 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 var ErrSpecifyYear = errors.New("予測期間内で日付を一つに絞れません。西暦を含めて入力してください。")
 var ErrInvalidDate = errors.New("存在しない日付です。年月日を確認してください。")
 
 // 年を明記した日付は期間外でも維持する。月日だけなら基準日以降の期間内で一意な年を使う。
-func FactDate(raw string, window consult.ForecastWindow) (string, error) {
+func FactDate(raw string, window application.ForecastWindow) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
 	parts := DateParts.FindStringSubmatch(Narrow(raw))
 	if parts == nil {
-		return "", consult.ErrCandidate
+		return "", application.ErrCandidate
 	}
 	month, _ := strconv.Atoi(parts[2])
 	day, _ := strconv.Atoi(parts[3])

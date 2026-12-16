@@ -3,17 +3,12 @@ package consult
 import (
 	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
-// FactIntent は説明から抽出した一件の入力意図。本人が対象を選ぶまでIDは付けない。
-type FactIntent struct {
-	// 元の日付を省いた翌月指定。0なら変更前と同じ日を使う。
-	NextMonthDay                 *int
-	NetIncome, DebitOnly         bool
-	Category, OriginalDate, Date string
-	Yen                          *int64
-	Update, Confirm              bool
-}
+type FactIntent = application.FactIntent
+
 type Suggested struct {
 	Recurring []PayCorrection `json:",omitempty"`
 	Version   string

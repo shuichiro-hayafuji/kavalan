@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 func (s Snapshot) since() string {
@@ -15,10 +17,7 @@ func (s Snapshot) since() string {
 	return s.Start
 }
 
-// ForecastWindow は明細や残高を含まない、取り込み対象の版と予測期間。
-type ForecastWindow struct {
-	Version, Start, End string
-}
+type ForecastWindow = application.ForecastWindow
 
 func (s Snapshot) Window() ForecastWindow {
 	return ForecastWindow{Version: s.Version, Start: s.since(), End: s.End}

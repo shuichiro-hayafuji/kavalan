@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 type Fields struct{ Action, Category, Direction, Date, OriginalDate, Amount string }
@@ -19,7 +21,7 @@ type Group struct {
 	Problem   string
 }
 type Groups struct {
-	consult.ForecastWindow
+	application.ForecastWindow
 	AsOf   string
 	Groups []Group
 }
@@ -41,7 +43,7 @@ func Narrow(s string) string {
 
 // 予定とタスクの期限は西暦の指定が必須。
 func ReadDate(raw string) (string, error) {
-	return FactDate(raw, consult.ForecastWindow{})
+	return FactDate(raw, application.ForecastWindow{})
 }
 
 var ExactDate = regexp.MustCompile("^" + DateToken + "$")
@@ -51,12 +53,12 @@ var incoming = regexp.MustCompile(`入金|振り込まれ|受け取`)
 var paymentDateLabel = regexp.MustCompile(paymentLabel)
 var outgoing = regexp.MustCompile(`出金|支払|引き落と|引落|払う`)
 
-func Anchored(line string, f *Fields, window consult.ForecastWindow) (consult.FactIntent, error) {
+func Anchored(line string, f *Fields, window application.ForecastWindow) (application.FactIntent, error) {
 	if consult.HasPayLabel(line) {
 		return parseNetIncome(line, window)
 	}
-	bad := consult.ErrCandidate
-	var v consult.FactIntent
+	bad := application.ErrCandidate
+	var v application.FactIntent
 	if f == nil || strings.TrimSpace(f.Category) == "" || utf8.RuneCountInString(f.Category) > 48 || !strings.Contains(line, f.Category) || f.Action != "add" && f.Action != "update" {
 		return v, bad
 	}
@@ -153,13 +155,13 @@ func Anchored(line string, f *Fields, window consult.ForecastWindow) (consult.Fa
 	return v, nil
 }
 
-func CheckedSuggestions(s consult.Snapshot, v consult.FactIntent) (consult.Suggested, error) {
+func CheckedSuggestions(s consult.Snapshot, v application.FactIntent) (consult.Suggested, error) {
 	out, e := s.Suggest(v, "")
 	if e != nil {
 		return consult.Suggested{}, e
 	}
 	if len(out.Options) > 40 {
-		return consult.Suggested{}, consult.ErrCandidate
+		return consult.Suggested{}, application.ErrCandidate
 	}
 	for _, f := range out.Options {
 		if choice, e := s.Suggest(v, f.ID); e == nil {
@@ -181,7 +183,7 @@ func (b Batch) Lines() []string { return slices.Clone(b.lines) }
 
 func Split(textInput string) (Batch, error) {
 	if utf8.RuneCountInString(textInput) > 1500 {
-		return Batch{}, consult.ErrCandidate
+		return Batch{}, application.ErrCandidate
 	}
 	// 空行は抽出に送らず、本人に見せる行番号は貼り付けた文章に合わせる。
 	var lines []string
@@ -193,13 +195,13 @@ func Split(textInput string) (Batch, error) {
 			continue
 		}
 		if len(lines) >= 10 || utf8.RuneCountInString(line) > 300 {
-			return Batch{}, consult.ErrCandidate
+			return Batch{}, application.ErrCandidate
 		}
 		lines = append(lines, line)
 		numbers = append(numbers, i+1)
 	}
 	if len(lines) == 0 {
-		return Batch{}, consult.ErrCandidate
+		return Batch{}, application.ErrCandidate
 	}
 
 	return Batch{lines, numbers}, nil
@@ -207,11 +209,11 @@ func Split(textInput string) (Batch, error) {
 
 func (b Batch) Candidates(s consult.Snapshot, items []*Fields) (Groups, error) {
 	if len(b.lines) == 0 || items != nil && len(items) != len(b.lines) {
-		return Groups{}, consult.ErrCandidate
+		return Groups{}, application.ErrCandidate
 	}
 	result := Groups{ForecastWindow: s.Window(), AsOf: s.AsOf}
 	for i, line := range b.lines {
-		var v consult.FactIntent
+		var v application.FactIntent
 		var e error
 		// 確定は本人が明記した書式に限り、モデルによる追加扱いを防ぐ。
 		if items == nil || strings.Contains(line, "確定") || strings.Contains(line, "翌月") {
@@ -225,7 +227,7 @@ func (b Batch) Candidates(s consult.Snapshot, items []*Fields) (Groups, error) {
 			options, e = CheckedSuggestions(s, v)
 			g.Choices, g.Recurring = options.Rows, options.Recurring
 		}
-		if errors.Is(e, errServiceBoundary) || errors.Is(e, consult.ErrFollowingMonth) || errors.Is(e, errNetPay) || errors.Is(e, ErrSpecifyYear) || errors.Is(e, ErrInvalidDate) {
+		if errors.Is(e, errServiceBoundary) || errors.Is(e, domain.ErrFollowingMonth) || errors.Is(e, errNetPay) || errors.Is(e, ErrSpecifyYear) || errors.Is(e, ErrInvalidDate) {
 			g.Problem = e.Error()
 		} else if len(g.Choices) == 0 {
 			g.Problem = "予定を特定できません。費目・日付・入出金の向きを確認してください。"

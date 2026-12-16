@@ -69,7 +69,7 @@ class DomainDependencies(unittest.TestCase):
         session = module + "internal/consultation/application"
         valid += [consultation + " strings", session + " encoding/json io " + consultation]
         fact_input = module + "internal/finance/input"
-        valid += [fact_input + " regexp strconv unicode/utf8 " + module + "consult"]
+        valid += [" ".join([fact_input, "regexp strconv unicode/utf8", app, domain, module + "consult"])]
         weekly = module + "internal/weekly/application"
         valid += [" ".join([weekly, domain, health, plan])]
         verify.domain_dependencies(valid)
