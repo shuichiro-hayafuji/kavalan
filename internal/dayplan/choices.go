@@ -1,0 +1,54 @@
+package dayplan
+
+import "errors"
+
+var ErrChoicesChanged = errors.New("翌週の判断が更新されました")
+
+// Record は採否を履歴に残す。次回の方針に使うのは本人が明示した条件だけ。
+func (v *Choices) Record(revision int, c WeekChoice) error {
+	if !c.Valid() {
+		return ErrPlan
+	}
+	if v.Revision != revision {
+		return ErrChoicesChanged
+	}
+	// 呼び出し側が提案や方針を編集しても、当時の記録は変えない。
+	if c.Advice.Remaining != nil {
+		remaining := *c.Advice.Remaining
+		c.Advice.Remaining = &remaining
+	}
+	if c.Advice.Rule != nil {
+		rule := *c.Advice.Rule
+		c.Advice.Rule = &rule
+	}
+	if c.Shared != nil {
+		rule := *c.Shared
+		c.Shared = &rule
+		if v.Rules == nil {
+			v.Rules = map[string]WeekRule{}
+		}
+		v.Rules[c.Advice.Input.Title] = rule
+	}
+	v.Records = append(v.Records, c)
+	v.Revision++
+	return nil
+}
+
+// ReviseRule は保存済みの方針だけを訂正する。nil は解除を表す。
+func (v *Choices) ReviseRule(revision int, title string, rule *WeekRule) error {
+	if v.Revision != revision {
+		return ErrChoicesChanged
+	}
+	if _, ok := v.Rules[title]; !ok {
+		return ErrPlan
+	}
+	if rule == nil {
+		delete(v.Rules, title)
+	} else if rule.Valid() {
+		v.Rules[title] = *rule
+	} else {
+		return ErrPlan
+	}
+	v.Revision++
+	return nil
+}
