@@ -41,7 +41,7 @@ func TestStopRoom(t *testing.T) {
 		t.Fatal(first)
 	}
 	food := ask("解約後の食費の日額は？")
-	if len(food.Rooms) != 1 || !food.Rooms[0].Draft || food.Rooms[0].Remaining != 31 || !reflect.DeepEqual(food.Rooms[0].BudgetDaily, []DailyRate{{s.Start, "2032-01-14", 31, 1}}) || food.Rooms[0].CurrentTotal != 0 {
+	if len(food.Rooms) != 1 || !food.Rooms[0].Draft || food.Rooms[0].Remaining != 31 || !reflect.DeepEqual(food.Rooms[0].BudgetDaily, []DailyRate{{Start: s.Start, End: "2032-01-14", Days: 31, Yen: 1}}) || food.Rooms[0].CurrentTotal != 0 {
 		t.Fatal(food)
 	}
 	home := ask("食費を維持して、日用品の上限は？")

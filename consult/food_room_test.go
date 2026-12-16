@@ -39,7 +39,7 @@ func TestFoodDailyConditions(t *testing.T) {
 		t.Fatal(r.Text, r.DraftChoices)
 	}
 	room := r.Rooms[0]
-	want := []DailyRate{{"2032-04-15", "2032-04-17", 3, 10}, {"2032-04-18", "2032-05-14", 27, 9}}
+	want := []DailyRate{{Start: "2032-04-15", End: "2032-04-17", Days: 3, Yen: 10}, {Start: "2032-04-18", End: "2032-05-14", Days: 27, Yen: 9}}
 	if !reflect.DeepEqual(room.WithinDaily, want) || room.CurrentTotal != 22 || room.Boundary != "2032-05-09" || room.WithinBudget != 273 || len(room.BudgetDaily) != 1 || room.BudgetDaily[0].Yen != 10 {
 		t.Fatal(room)
 	}

@@ -59,10 +59,6 @@ type Comparison struct {
 var ErrChange = domain.ErrChange
 
 func dates(start, end string) (time.Time, time.Time, error) { return domain.Dates(start, end) }
-func distributeDaily(from, to time.Time, remaining int64, post func(string, int64)) {
-	domain.DistributeDaily(from, to, remaining, post)
-}
-
 func (s Snapshot) projectionWindow() domain.Window {
 	return domain.Window{Start: s.since(), End: s.End, Anchor: s.Anchor, Opening: s.Opening, Rebased: s.ForecastStart != ""}
 }
