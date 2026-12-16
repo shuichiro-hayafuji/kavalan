@@ -63,3 +63,17 @@ func SummarizeWeek(days []RecordedDay, start, end string, detail bool) (WeekSumm
 	})
 	return out, nil
 }
+
+// ScheduleSummary は相談用の件数だけを保持し、件名や外部IDを含めない。
+type ScheduleSummary struct{ Plans, Placed, Unplaced int }
+
+func (s *ScheduleSummary) Count(plan Plan) {
+	s.Plans++
+	for _, d := range plan.Decisions {
+		if d.When == nil {
+			s.Unplaced++
+		} else {
+			s.Placed++
+		}
+	}
+}

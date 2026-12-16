@@ -247,3 +247,17 @@ func (q *Queue) RecordedDays() ([]dayplan.RecordedDay, error) {
 	}
 	return out, nil
 }
+
+func (q *Queue) ScheduleSummary(date string) (dayplan.ScheduleSummary, error) {
+	days, err := q.Days()
+	var result dayplan.ScheduleSummary
+	if err != nil {
+		return result, err
+	}
+	for _, d := range days {
+		if d.Preview.Date == date {
+			result.Count(d.Preview.Plan)
+		}
+	}
+	return result, nil
+}

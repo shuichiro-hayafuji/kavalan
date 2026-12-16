@@ -50,7 +50,13 @@ func config(path string) (identity.Owner, error) {
 	return o, nil
 }
 
-func records(b *consult.Book, read weekly.ReadPlans) http.Handler {
+// ownerPlan は本人の契約枠だけを対象とする。各推論でも接続の有効性を照合する。
+type ownerPlan interface {
+	Connected() bool
+	Next(context.Context, consult.Turn) (string, error)
+}
+
+func records(b *consult.Book, read weekly.ReadPlans, plans consult.ScheduleReader, plan ownerPlan) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/setup", func(w http.ResponseWriter, r *http.Request) {
 		onboarding.Reply(w, onboarding.Status{Ready: true, Persistent: true})
@@ -58,18 +64,44 @@ func records(b *consult.Book, read weekly.ReadPlans) http.Handler {
 	mux.HandleFunc("POST /v1/setup", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusConflict) })
 	mux.HandleFunc("GET /v1/plan", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"Enabled":false}`)
+		_ = json.NewEncoder(w).Encode(struct{ Enabled, Connected bool }{plan != nil, plan != nil && plan.Connected()})
 	})
 	mux.HandleFunc("POST /v1/facts/suggest", httpapi.Suggest(b))
 	mux.HandleFunc("POST /v1/facts/lines", httpapi.Lines(b, nil))
 	week := weekly.Handler(b, read)
 	mux.HandleFunc("POST /v1/week/review", week)
 	mux.HandleFunc("POST /v1/week/reflection", week)
-	mux.Handle("/v1/", consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, nil))
+	resolve := func(*http.Request, bool) (*consult.Book, error) { return b, nil }
+	mux.Handle("/v1/", consult.App(resolve, nil))
+	if plan != nil {
+		chat := consult.AppWithSchedule(resolve, func(ctx context.Context, t consult.Turn) (string, error) {
+			if !plan.Connected() {
+				return "", consult.ErrUnauthorized
+			}
+			return plan.Next(ctx, t)
+		}, plans)
+		mux.HandleFunc("POST /v1/consult/chat", func(w http.ResponseWriter, r *http.Request) {
+			choice := r.Header.Values("X-Kavalan-Plan")
+			if len(choice) != 1 || choice[0] != "chatgpt" {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			if !plan.Connected() {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			chat.ServeHTTP(w, r)
+		})
+	}
 	return mux
 }
 
 func protected(ctx context.Context, pool *pgxpool.Pool, o identity.Owner) (http.Handler, error) {
+	return ownerAPI(ctx, pool, o, nil)
+}
+
+// 配布時は契約枠への接続条件が確定するまで外部の推論先を設定しない。
+func ownerAPI(ctx context.Context, pool *pgxpool.Pool, o identity.Owner, plan ownerPlan) (http.Handler, error) {
 	id, err := o.LedgerID()
 	if err != nil {
 		return nil, err
@@ -101,7 +133,12 @@ func protected(ctx context.Context, pool *pgxpool.Pool, o identity.Owner) (http.
 				return nil, err
 			}
 			return q.RecordedDays()
-		})
+		}, func(date string) (consult.ScheduleSummary, error) {
+			if err != nil {
+				return consult.ScheduleSummary{}, err
+			}
+			return q.ScheduleSummary(date)
+		}, plan)
 	}
 	if !exists {
 		return onboarding.Handler(http.NewServeMux(), true, open, active), nil
