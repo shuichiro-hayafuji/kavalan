@@ -167,6 +167,7 @@ def local(swift):
         "^TestUI(Connection|Book|BalanceReview)$", "./cmd/demo")
     yield "Web status tests", lambda: run("npm", "--prefix", "web", "test")
     yield "Web", lambda: run("npm", "--prefix", "web", "run", "build")
+    yield "Web owner", lambda: run("npm", "--prefix", "web", "run", "build:owner")
     if swift:
         yield "Swift integration vet", lambda: run("go", "vet", "-tags=swiftchecks", "./cmd/demo", "./internal/plan")
         yield "Swift integration", lambda: run(

@@ -76,6 +76,22 @@ func TestOwnerGateway(t *testing.T) {
 			if tc.path == "login/start" && (!strings.Contains(w.Body.String(), "Nonce") || len(w.Result().Cookies()) != 1) {
 				t.Fatal("start")
 			}
+			if tc.path == "login/start" {
+				var reply map[string]string
+				if json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply["Nonce"]) != 43 {
+					t.Fatal("challenge")
+				}
+				delete(reply, "Nonce")
+				if client == "web" {
+					if reply["WebClient"] != fixture.WebClient {
+						t.Fatal("missing web client")
+					}
+					delete(reply, "WebClient")
+				}
+				if len(reply) != 0 {
+					t.Fatal("unexpected public field")
+				}
+			}
 		}
 	}
 }

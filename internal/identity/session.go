@@ -130,7 +130,14 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 		s.issue(w, &entry{client: client, finish: finish}, attemptLife)
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(struct{ Nonce string }{nonce})
+		challenge := struct {
+			Nonce     string
+			WebClient string `json:",omitempty"`
+		}{Nonce: nonce}
+		if client == "web" {
+			challenge.WebClient = provider.audience
+		}
+		_ = json.NewEncoder(w).Encode(challenge)
 	case "/v1/login/finish":
 		if current == nil || current.finish == nil {
 			s.mu.Unlock()
