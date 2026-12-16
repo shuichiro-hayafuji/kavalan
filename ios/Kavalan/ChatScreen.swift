@@ -37,7 +37,7 @@ struct ChatScreen: View {
             flow = true
           } label: {
             HStack {
-              Text("予算込み ・ " + cash.alert)
+              Text((cash.InputNotice?.BalanceOnly == true ? "" : "予算込み ・ ") + cash.alert)
               Spacer()
               Image(systemName: "chevron.right")
             }.font(.footnote).padding(12)
@@ -55,6 +55,7 @@ struct ChatScreen: View {
               } else if ready {
                 Text("ローカルの模擬応答 ・ 架空データ専用").font(.caption).foregroundStyle(.secondary)
               }
+              if let notice = cash?.InputNotice { Text(notice.Detail).font(.footnote) }
               if lines.isEmpty && ready { examples }
               ForEach(lines) { line in
                 if line.user {

@@ -63,6 +63,7 @@ func cashAlerts(days []forecast.Day) CashAlerts {
 }
 
 type Overview struct {
+	InputNotice                     *InputNotice       `json:",omitempty"`
 	AwaitingExpenses                *ExpenseComparison `json:",omitempty"`
 	AwaitingUnavailable             bool               `json:",omitempty"`
 	Pending                         *PendingSummary    `json:",omitempty"`
@@ -155,6 +156,7 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	o.PlannedFunding = summarizeFunding(o.Planned, "")
 	s.addBalanceDates(&o)
 	o.buildImpact(s.Opening)
+	o.InputNotice = o.inputNotice(len(current.Undated) > 0)
 	// 支出の試算だけで使う複製にカード分、単発分の順で追加する。
 	expenseEvents := append([]forecast.Event(nil), base...)
 	o.CardRisk, err = s.cardRisk(expenseEvents, o, schedule)

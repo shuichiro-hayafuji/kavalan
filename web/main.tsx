@@ -361,6 +361,13 @@ function Card({
 
 type AlertDay = { Date: string; Closing: number; DebitFirstGap: number };
 type Alerts = { FirstClosing: AlertDay | null; FirstDebit: AlertDay | null };
+type InputNotice = {
+  Title: string;
+  Detail: string;
+  BalanceOnly: boolean;
+  CheckFacts: boolean;
+  CheckBudgets: boolean;
+};
 type Notice = {
   card?: boolean;
   comparison?: boolean;
@@ -424,6 +431,8 @@ function App() {
   const [groupExample, setGroupExample] = useState(false);
   const [pendingExpenses, setPendingExpenses] = useState(false);
   const [pendingCards, setPendingCards] = useState(false);
+  const [inputNotice, setInputNotice] = useState<InputNotice>();
+  const composer = useRef<HTMLInputElement>(null);
   const [warnings, setWarnings] = useState<Notice[]>([]);
   const [flow, setFlow] = useState<{
     comparison?: boolean;
@@ -469,6 +478,7 @@ function App() {
         AwaitingExpenses?: IncomeComparison;
         CardRisk?: IncomeComparison;
         Pending?: PendingSummary;
+        InputNotice?: InputNotice;
         RequiredAlerts: Alerts;
         PlannedAlerts: Alerts;
         Planned: {
@@ -481,6 +491,7 @@ function App() {
           !(info.Budgets ?? []).some(b => b.Category === category && b.Start <= p.End && b.End >= p.Start)
         )
       ));
+      setInputNotice(info.InputNotice);
       setPendingInfo(info.Pending);
       setPendingExpenses(!!info.AwaitingExpenses);
       setPendingCards(!!info.CardRisk);
@@ -502,6 +513,7 @@ function App() {
       return info.Version;
     } catch (e) {
       if (id !== request.current) return;
+      setInputNotice(undefined);
       setWarnings([]);
       setGroupExample(false);
       setPendingInfo(undefined);
@@ -529,7 +541,8 @@ function App() {
     };
   }, []);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
+    if (messages.length || error) bottom.current?.scrollIntoView({ block: "end" });
+    else if (!busy) bottom.current?.parentElement?.scrollTo({ top: 0 });
   }, [messages, busy, error]);
   function reset(keepQuestion = false) {
     setLookup(undefined);
@@ -834,6 +847,24 @@ function App() {
             {w.text}　詳細 ›
           </button>
         ))}
+        {inputNotice && (
+          <aside className="input-notice">
+            <strong>{inputNotice.Title}</strong>
+            <small>{calendarRange(period.Start, period.Through)}</small>
+            <p>{inputNotice.Detail}</p>
+            {inputNotice.CheckFacts && (
+              <button disabled={busy || !!retry || !version} onClick={() => setImporting("input")}>
+                入出金を追加
+              </button>
+            )}
+            {inputNotice.CheckBudgets && (
+              <button disabled={busy || !!retry || !plan.ready || recoverQuestion}
+                onClick={() => composer.current?.focus()}>
+                生活費を相談
+              </button>
+            )}
+          </aside>
+        )}
         {pendingInfo && (
           <button
             className="home-warning"
@@ -1305,6 +1336,7 @@ function App() {
         >
           <input
             disabled={!plan.ready || busy || recoverQuestion}
+            ref={composer}
             aria-label="予算を相談"
             maxLength={500}
             placeholder="費目と金額を入力"

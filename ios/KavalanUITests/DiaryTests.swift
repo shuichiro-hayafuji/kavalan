@@ -27,6 +27,20 @@ final class DiaryTests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.buttons["体重を入力"].waitForExistence(timeout: 10))
     XCTAssertFalse(amount.exists)
+    let facts = app.buttons["addForecastFacts"]
+    waitForAction(facts)
+    let notice = app.buttons["cashNotice"]
+    waitForAction(notice)
+    XCTAssertTrue(notice.label.contains("基準残高だけ"))
+    XCTAssertFalse(notice.label.contains("不足なし"))
+    facts.tap()
+    XCTAssertTrue(app.navigationBars["入出金を入力"].waitForExistence(timeout: 8))
+    waitForAction(app.buttons["閉じる"])
+    app.buttons["閉じる"].tap()
+    let chat = app.buttons["discussLivingCosts"]
+    waitForAction(chat)
+    chat.tap()
+    XCTAssertTrue(app.navigationBars["予算を相談"].waitForExistence(timeout: 8))
   }
 
   @MainActor func testSaveAndReopen() throws {

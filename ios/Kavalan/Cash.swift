@@ -31,6 +31,11 @@ struct Cash: Decodable {
     }
   }
   let Pending: PendingSummary?
+  struct Guidance: Decodable {
+    let BalanceOnly, CheckFacts, CheckBudgets: Bool
+    let Title, Detail: String
+  }
+  let InputNotice: Guidance?
   let BudgetGaps: [BudgetGap]?
   struct Income: Decodable {
     let ID, Category, Date: String
@@ -253,7 +258,9 @@ struct Cash: Decodable {
     }
   }
   var alert: String {
-    [PlannedAlerts.text, WithoutIncome?.Planned.notice, CardRisk?.notice].compactMap { $0 }.joined(
+    let showResult = PlannedAlerts.firstDate != nil || InputNotice == nil
+    return [InputNotice?.Title, showResult ? PlannedAlerts.text : nil,
+            WithoutIncome?.Planned.notice, CardRisk?.notice].compactMap { $0 }.joined(
       separator: "\n")
   }
   static func load() async throws -> Cash {

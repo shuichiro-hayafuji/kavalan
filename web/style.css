@@ -321,3 +321,19 @@ div[role="alert"] {
 .opening [role="alert"] {
   color: #a13c2a;
 }
+
+.input-notice {
+  margin-bottom: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #edf6f3;
+  color: #194b41;
+  font-size: 14px;
+}
+.input-notice small {
+  display: block;
+  margin-bottom: 6px;
+}
+.input-notice button {
+  margin: 10px 6px 0 0;
+}

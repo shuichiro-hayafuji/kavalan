@@ -5,6 +5,8 @@ struct CashNotice: View {
   let mealsOpen: Bool
   let chatOpen: Bool
   let updatePending: () -> Void
+  let enterFacts: () -> Void
+  let consultBudget: () -> Void
   @State private var show = false
   @State private var cash: Cash?
   @State private var failed = false
@@ -16,8 +18,9 @@ struct CashNotice: View {
       HStack {
         VStack(alignment: .leading, spacing: 3) {
           if let cash {
-            Text("資金繰り ・ 予算込み").font(.caption)
+            Text(cash.InputNotice?.BalanceOnly == true ? "資金繰り" : "資金繰り ・ 予算込み").font(.caption)
             Text(cash.alert).font(.subheadline.bold())
+            if let notice = cash.InputNotice { Text(notice.Detail).font(.caption) }
             if cash.RequiredAlerts.firstDate != nil {
               Text("必須支出のみ ・ " + cash.RequiredAlerts.text).font(.caption)
             }
@@ -53,6 +56,16 @@ struct CashNotice: View {
         }
       }
       .sheet(isPresented: $show) { if let cash { CashScreen(initial: cash) } }
+    if let notice = cash?.InputNotice {
+      HStack {
+        if notice.CheckFacts {
+          Button("入出金を追加", action: enterFacts).accessibilityIdentifier("addForecastFacts")
+        }
+        if notice.CheckBudgets {
+          Button("生活費を相談", action: consultBudget).accessibilityIdentifier("discussLivingCosts")
+        }
+      }.buttonStyle(.bordered)
+    }
     if let pending = cash?.Pending {
       Button(action: updatePending) {
         VStack(alignment: .leading, spacing: 4) {

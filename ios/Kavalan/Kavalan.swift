@@ -45,7 +45,8 @@ struct Diary: View {
         VStack(alignment: .leading, spacing: 18) {
           CashNotice(
             mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases || correcting,
-            updatePending: { openPending = true; facts = true }
+            updatePending: { openPending = true; facts = true },
+            enterFacts: { openPending = false; facts = true }, consultBudget: { chat = true }
           ).disabled(
             editing || photo != nil || retry != nil)
           Button {

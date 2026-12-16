@@ -73,7 +73,7 @@ func TestOpeningBalance(t *testing.T) {
 			send("setup", confirm, 409, nil)
 			var o consult.Overview
 			send("cashflow", nil, 200, &o)
-			if len(o.Budgets) != 0 || len(o.Entries) != 0 || len(o.BudgetGaps) != 1 || len(o.Planned.Periods) != 6 || o.Planned.Days[0].Date != "2032-02-29" || *o.Balance.Yen != 0 || o.Balance.Source != "見本" || o.Balance.AsOf != input.Balance.AsOf {
+			if o.InputNotice == nil || !o.InputNotice.BalanceOnly || len(o.Budgets) != 0 || len(o.Entries) != 0 || len(o.BudgetGaps) != 1 || len(o.Planned.Periods) != 6 || o.Planned.Days[0].Date != "2032-02-29" || *o.Balance.Yen != 0 || o.Balance.Source != "見本" || o.Balance.AsOf != input.Balance.AsOf {
 				t.Fatal(o.Balance, len(o.Entries), len(o.Planned.Periods))
 			}
 			var l consult.Ledger
@@ -90,6 +90,22 @@ func TestOpeningBalance(t *testing.T) {
 			}
 			h = startHandler(b, storage, nil, addr)
 			check()
+		}
+		var before consult.Overview
+		send("cashflow", nil, 200, &before)
+		row := func(id string, amount int64) consult.Candidate {
+			return consult.Candidate{Select: true, Fact: consult.Fact{ID: id, Category: id, Date: "2032-03-02", Confidence: "estimated", Yen: &amount}, Evidence: consult.Evidence{Source: "test"}}
+		}
+		req := consult.Intake{Version: before.Version, Rows: []consult.Candidate{row("income", 23), row("expense", -12)}}
+		var preview consult.Review
+		send("facts/review", req, 200, &preview)
+		check()
+		send("facts/confirm", consult.ConfirmImport{ID: preview.ID, Version: before.Version, OperationID: preview.ID}, 200, nil)
+		var after consult.Overview
+		send("cashflow", nil, 200, &after)
+		nudge := after.InputNotice
+		if nudge == nil || nudge.BalanceOnly || nudge.CheckFacts || !nudge.CheckBudgets || after.Planned.Days[2].Closing != 11 {
+			t.Fatal(nudge, after.Planned.Days[2])
 		}
 	}
 }
