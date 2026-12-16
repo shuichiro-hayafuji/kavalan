@@ -79,15 +79,7 @@ func buildSchedule(from, to time.Time, rules []Series, bills []Bill) (Schedule, 
 	return out, nil
 }
 
-// BillRevision は同じカード・引落月の直前の登録内容。残高計算には使わない。
-// 履歴のない旧データと初回登録は区別する。
-type BillRevision struct {
-	First             bool
-	Payment           string
-	Amount            int64
-	Confirmed         bool
-	AllocationChanged bool
-}
+type BillRevision = domain.BillRevision
 
 type ScheduleData struct {
 	BillHistory      map[string]BillRevision `json:",omitempty"`
@@ -323,36 +315,21 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 			return ScheduleReview{}, err
 		}
 	}
-	priorBills := map[string]Bill{}
-	for _, v := range b.state.Schedule.clone().Bills {
-		priorBills[v.Card+"/"+v.Payment[:7]] = v
-	}
-	for _, bill := range merged.Bills {
-		delta := BillDifference{Card: bill.Card, Month: bill.Payment[:7], After: &bill, Delta: bill.Amount}
-		if prior, ok := priorBills[bill.Card+"/"+delta.Month]; ok {
-			if reflect.DeepEqual(prior, bill) {
-				continue
+	for _, change := range domain.CompareBills(b.state.Schedule.clone().Bills, merged.Bills, postponed != nil) {
+		bill := change.After
+		key := bill.Key()
+		delta := BillDifference{Card: bill.Card, Month: bill.Payment[:7], Before: change.Before, After: &bill, Delta: change.Delta}
+		if change.ReleaseFee {
+			delta.ReleasedFee = merged.PostponementFees[key]
+			delete(merged.PostponementFees, key)
+			if len(merged.PostponementFees) == 0 {
+				merged.PostponementFees = nil
 			}
-			if postponed == nil && (prior.Amount != bill.Amount || prior.Confirmed != bill.Confirmed || !maps.Equal(prior.Included, bill.Included)) {
-				// 総額や内訳を訂正したときは試算時の手数料を新しい請求の根拠にしない。
-				k := billKey(bill)
-				delta.ReleasedFee = merged.PostponementFees[k]
-				delete(merged.PostponementFees, k)
-				if len(merged.PostponementFees) == 0 {
-					merged.PostponementFees = nil
-				}
-			}
-			delta.Before = &prior
-			delta.Delta -= prior.Amount
 		}
 		if merged.BillHistory == nil {
 			merged.BillHistory = map[string]BillRevision{}
 		}
-		revision := BillRevision{First: true}
-		if prior := delta.Before; prior != nil {
-			revision = BillRevision{Payment: prior.Payment, Amount: prior.Amount, Confirmed: prior.Confirmed, AllocationChanged: !maps.Equal(prior.Included, bill.Included)}
-		}
-		merged.BillHistory[billKey(bill)] = revision
+		merged.BillHistory[key] = change.Revision
 		review.BillDifferences = append(review.BillDifferences, delta)
 	}
 	previous := map[string]Candidate{}
