@@ -23,6 +23,10 @@ def check():
         env = dict(os.environ, GOOS="linux", GOARCH=arch, CGO_ENABLED="0")
         subprocess.run(["go", "test", "-tags=postgreschecks", "-c", "-o", binary,
                         "./internal/postgres"], cwd=ROOT, env=env, check=True)
+        gateway = Path(tmp) / "gateway.test"
+        subprocess.run(["go", "test", "-tags=postgreschecks", "-c", "-o", gateway,
+                        "./cmd/kavalan"], cwd=ROOT, env=env, check=True)
+        gateway.chmod(0o755)
         binary.chmod(0o755)
         container = docker("run", "--pull=never", "--network=none", "--rm", "--detach",
                            "--tmpfs", "/var/lib/postgresql/data:rw,size=192m",
@@ -34,6 +38,9 @@ def check():
                    '&& pg_isready -U postgres; do sleep 0.2; done')
             docker("cp", str(binary), container + ":/tmp/postgres.test")
             docker("exec", "--user", "postgres", container, "/tmp/postgres.test",
+                   "-test.v", "-test.timeout=90s")
+            docker("cp", str(gateway), container + ":/tmp/gateway.test")
+            docker("exec", "--user", "postgres", container, "/tmp/gateway.test",
                    "-test.v", "-test.timeout=90s")
         finally:
             docker("stop", "-t", "5", container)

@@ -83,6 +83,12 @@ async function check() {
       401,
     );
   };
+  const health = "/v1/health?date=" + Date;
+  assert.equal(
+    (await send(origin + health, { headers: { "X-Kavalan-Client": "web" } }))
+      .status,
+    process.argv[2] === "old" ? 204 : 401,
+  );
   await denied();
   await login("other");
   await denied();
@@ -163,6 +169,13 @@ async function check() {
     assert.equal(row.Grams, 54100);
   }
   const before = await read();
+  const summary = await apiFetch(health);
+  assert.equal(summary.status, 200);
+  const week = await summary.json();
+  assert.equal(
+    week.Days.find((d: { Date: string }) => d.Date === Date).Grams,
+    before.Grams,
+  );
   const discussion = await post("consult/chat", {
     Question: Date + "の食事と体重と予定を教えて",
   });

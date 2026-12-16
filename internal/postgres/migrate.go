@@ -70,25 +70,8 @@ func apply(ctx context.Context, conn *pgx.Conn, steps []migration) error {
  applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "SELECT version,name,digest FROM schema_migrations ORDER BY version")
+		n, err := applied(ctx, tx, steps)
 		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		n := 0
-		for rows.Next() {
-			var v int
-			var name string
-			var digest []byte
-			if err := rows.Scan(&v, &name, &digest); err != nil {
-				return err
-			}
-			if v != n+1 || n >= len(steps) || name != steps[n].name || !bytes.Equal(digest, steps[n].digest[:]) {
-				return ErrHistory
-			}
-			n++
-		}
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		for i := n; i < len(steps); i++ {
@@ -99,6 +82,50 @@ func apply(ctx context.Context, conn *pgx.Conn, steps []migration) error {
 			if _, err := tx.Exec(ctx, "INSERT INTO schema_migrations(version,name,digest) VALUES($1,$2,$3)", i+1, s.name, s.digest[:]); err != nil {
 				return err
 			}
+		}
+		return nil
+	})
+}
+
+func applied(ctx context.Context, tx pgx.Tx, steps []migration) (int, error) {
+	rows, err := tx.Query(ctx, "SELECT version,name,digest FROM schema_migrations ORDER BY version")
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var v int
+		var name string
+		var digest []byte
+		if err := rows.Scan(&v, &name, &digest); err != nil {
+			return 0, err
+		}
+		if v != n+1 || n >= len(steps) || name != steps[n].name || !bytes.Equal(digest, steps[n].digest[:]) {
+			return 0, ErrHistory
+		}
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	return n, nil
+}
+
+// CheckSchema はアプリ用の読み取り権限で移行履歴を照合する。
+func CheckSchema(ctx context.Context, conn *pgx.Conn) error {
+	steps, err := load(files)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		n, e := applied(ctx, tx, steps)
+		if e != nil {
+			return e
+		}
+		if n != len(steps) {
+			return ErrHistory
 		}
 		return nil
 	})

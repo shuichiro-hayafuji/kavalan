@@ -1,6 +1,11 @@
 import Foundation
 
 @main struct LocalStackCheck {
+  struct Summary: Decodable {
+    struct Entry: Decodable { let Date: String; let Grams: Int }
+    let Days: [Entry]
+  }
+
   static func denied() async throws {
     let url = URL(string: API.origin + "/v1/day?date=2032-02-14")!
     let (_, response) = try await API.data(for: URLRequest(url: url))
@@ -33,6 +38,8 @@ import Foundation
       try await LocalLogin.login("owner")
       let latest = try await API.read(row.Date)
       guard latest.Revision == 2 && latest.Grams == 54100 else { exit(1) }
+      let weekly: Summary = try await API.request("health?date=" + row.Date)
+      guard weekly.Days.first(where: { $0.Date == row.Date })?.Grams == latest.Grams else { exit(1) }
       print("Simulator OK")
     } catch {
       print(error.localizedDescription)

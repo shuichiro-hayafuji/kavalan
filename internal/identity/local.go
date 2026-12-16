@@ -19,15 +19,7 @@ func LocalAccounts(host string, next http.Handler, short bool) (http.Handler, er
 		return nil, err
 	}
 	keys := testoidc.Keys{Key: k}
-	web, err := newGoogle("owner", "web", "web", keys)
-	if err != nil {
-		return nil, err
-	}
-	ios, err := newGoogle("owner", "web", "ios", keys)
-	if err != nil {
-		return nil, err
-	}
-	s, err := NewSessions(host, web, ios, next)
+	s, err := (Owner{Host: host, Subject: "owner", WebClient: "web", IOSClient: "ios"}).sessions(next, keys)
 	if err != nil {
 		return nil, err
 	}

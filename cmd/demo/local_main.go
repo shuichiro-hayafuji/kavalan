@@ -71,10 +71,13 @@ func startLocal(ctx context.Context, pool *pgxpool.Pool) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	return localAPI(withProbe(auth)), nil
+}
+func withProbe(auth http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.Handle("/", auth)
-	return localAPI(mux), nil
+	return mux
 }
 
 func main() {
