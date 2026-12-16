@@ -16,7 +16,7 @@ compose() { docker compose -p "$project" -f scripts/owner/compose.yaml "$@"; }
 cleanup() {
   status=$?
   set +e
-  if ((status)); then compose logs --tail=8 api db drill backup; fi
+  if ((status)); then compose logs --tail=8 api db drill backup keys; fi
   compose down -v --timeout 6 || status=1
   rm -rf "$tmp"
   exit "$status"
@@ -25,6 +25,7 @@ trap cleanup EXIT
 openssl rand -hex 32 > "$tmp/password"
 echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$tmp/fixture"
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks,postgreschecks -o "$tmp/fixture.test" ./internal/postgres
+GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks -o "$tmp/keys.test" ./internal/identity
 for cmd in kavalan pgmigrate pgbackup; do
   GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -o "$tmp/$cmd" "./cmd/$cmd"
 done
@@ -185,3 +186,64 @@ if compose exec -T -u nobody drill psql -v ON_ERROR_STOP=1 -U kavalan -d kavalan
 grep -q 'permission denied' "$tmp/deny"
 test "$(compose exec -T api psql -U kavalan -d kavalan -Atc 'SELECT turn FROM consultations')" = 1
 echo "Owner read-only backup and independent restore OK"
+
+# 署名鍵のあるコンテナは外部通信なし。APIには公開鍵専用ソケットだけを渡す。
+compose up --pull never -d keys
+test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q keys)")" = none
+for n in {1..30}; do
+  if compose exec -T api test -S /run/verification/keys.sock; then break; fi
+  sleep 1
+done
+compose exec -T api sh -ec 'test -S /run/verification/keys.sock && test ! -e /tmp/fixture-key && test ! -e /keys.test'
+if compose exec -T api touch /run/verification/unexpected >"$tmp/deny" 2>&1; then exit 1; fi
+grep -qi 'read-only file system' "$tmp/deny"
+test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/run/verification"}}{{.RW}}{{end}}{{end}}' "$(compose ps -q api)")" = false
+compose restart api
+ready
+client_request() {
+  local client=$1
+  shift
+  if [[ "$client" = web ]]; then
+    auth "$@"
+  else
+    request -H 'X-Kavalan-Client: ios' "$@"
+  fi
+}
+login_fixture() {
+  local client=$1 kind=$2 expected=$3 jar="$tmp/$1.jar"
+  test "$(client_request "$client" -X POST -c "$jar" "$base/v1/login/start")" = 200
+  python3 -c 'import json,sys; print(json.dumps(dict(Nonce=json.load(sys.stdin)["Nonce"],Client=sys.argv[1],Case=sys.argv[2])))' "$client" "$kind" <"$tmp/body" |
+    compose exec -T keys /keys.test -test.run '^TestFixtureToken$' |
+    python3 -c 'import json,sys; token=json.loads(sys.stdin.readline()); assert isinstance(token,str) and sys.stdin.read().strip()=="PASS"; print(json.dumps(token))' >"$tmp/token"
+  test "$(client_request "$client" -b "$jar" -c "$jar" -H 'Content-Type: application/json' --data-binary "@$tmp/token" "$base/v1/login/finish")" = "$expected"
+  : >"$tmp/token"
+}
+read_day() {
+  test "$(client_request "$1" -b "$tmp/$1.jar" "$base/v1/day?date=2032-02-14")" = 200
+  python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["Revision"]==int(sys.argv[1]) and d["Grams"]==int(sys.argv[2]) and len(d["Photos"])==2' "$2" "$3" <"$tmp/body"
+}
+save_weight() {
+  test "$(client_request "$1" -b "$tmp/$1.jar" -H 'Content-Type: application/json' -d "$2" "$base/v1/day")" = "$3"
+}
+for client in web ios; do
+  for kind in other bad; do
+    login_fixture "$client" "$kind" 401
+    test "$(client_request "$client" -b "$tmp/$client.jar" "$base/v1/day?date=2032-02-14")" = 401
+  done
+  login_fixture "$client" owner 204
+  read_day "$client" 2 0
+done
+test "$(client_request ios -b "$tmp/web.jar" "$base/v1/session")" = 401
+save_weight ios '{"OperationID":"ios-scale","Date":"2032-02-14","Grams":63000,"Revision":2}' 200
+read_day web 3 63000
+save_weight web '{"OperationID":"web-old","Date":"2032-02-14","Grams":62000,"Revision":2}' 409
+save_weight web '{"OperationID":"web-scale","Date":"2032-02-14","OriginalDate":"2032-02-14","Grams":63500,"Revision":3}' 200
+read_day ios 4 63500
+compose restart api
+ready
+for client in web ios; do
+  test "$(client_request "$client" -b "$tmp/$client.jar" "$base/v1/session")" = 401
+  login_fixture "$client" owner 204
+  read_day "$client" 4 63500
+done
+echo "Owner signed Web and iOS requests, shared records and re-login OK"

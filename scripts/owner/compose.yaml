@@ -36,12 +36,30 @@ services:
         chmod 0400 /run/secrets/owner.json
         chown 65534:65534 /run/secrets/owner.json /run/kavalan
         chmod 0750 /run/kavalan
+        chown 65534:65534 /run/verification
+        chmod 0700 /run/verification
     volumes:
       - "${OWNER_BUILD:?}/fixture:/fixture:ro"
       - secret:/run/secrets
       - archive:/archive
       - witness:/witness
       - socket:/run/kavalan
+      - verification:/run/verification
+  keys:
+    image: postgres:16-alpine
+    pull_policy: never
+    network_mode: none
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      OWNER_FIXTURE: isolated
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1m
+    entrypoint: ["/keys.test", "-test.run=^TestFixtureKeyServer$", "-test.timeout=10m"]
+    volumes:
+      - "${OWNER_BUILD:?}/keys.test:/keys.test:ro"
+      - verification:/run/verification
   api:
     image: postgres:16-alpine
     pull_policy: never
@@ -55,6 +73,7 @@ services:
       - dbsocket:/var/run/postgresql:ro
       - secret:/run/secrets:ro
       - socket:/run/kavalan
+      - verification:/run/verification:ro
   backup:
     image: postgres:16-alpine
     pull_policy: never
@@ -108,4 +127,5 @@ volumes:
   tls:
   archive:
   witness:
+  verification:
   recovery:
