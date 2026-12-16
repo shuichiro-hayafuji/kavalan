@@ -18,7 +18,14 @@ func TestRestoreBudgetQuestion(t *testing.T) {
 	if err != nil || !wait.keepFood || len(wait.rows) != 2 || *wait.amount != 30 {
 		t.Fatal(err)
 	}
-	if pendingBudget(wait, &fundingSelection{exclude: true}) != nil {
+	for _, day := range []string{"2032-04-14", "2032-05-15", "4月20日", "invalid"} {
+		invalid := *q
+		invalid.Funding = &budgetFunding{AvailableFrom: day}
+		if _, err := invalid.restore(s); err != ErrRecovery {
+			t.Fatal(day, err)
+		}
+	}
+	if pendingBudget(wait, &fundingSelection{exclude: true, waitingDate: true}) != nil {
 		t.Fatal("partial conditions")
 	}
 	raw, err := json.Marshal(pendingBudget(wait, nil))

@@ -22,13 +22,35 @@ type budgetQuestion struct {
 	Rows     []NewBudgetRow
 	Amount   int64
 	KeepFood bool
+	Funding  *budgetFunding `json:",omitempty"`
+}
+
+type budgetFunding struct {
+	ExcludeEstimatedIncome bool
+	AvailableFrom          string
+}
+
+func (q *budgetQuestion) funding() *fundingSelection {
+	if q == nil || q.Funding == nil {
+		return nil
+	}
+	return &fundingSelection{exclude: q.Funding.ExcludeEstimatedIncome, available: q.Funding.AvailableFrom, keepFood: q.KeepFood}
 }
 
 func pendingBudget(wait *newClarification, funding *fundingSelection) *budgetQuestion {
-	if wait == nil || wait.amount == nil || funding != nil {
+	if wait == nil || wait.amount == nil {
 		return nil
 	}
 	q := &budgetQuestion{Amount: *wait.amount, KeepFood: wait.keepFood}
+	if f := funding; f != nil {
+		// 一部の条件だけで試算し直すと不足額が変わるため、復元できない組み合わせは保存しない。
+		if len(f.stopOmit) != 0 || f.roomBasis != "" || len(f.moves) != 0 || len(f.delays) != 0 ||
+			f.trial != nil || f.held || f.distinct || f.choiceKind != "" || f.choiceValue != "" ||
+			f.waitingDate || f.shift != nil {
+			return nil
+		}
+		q.Funding = &budgetFunding{ExcludeEstimatedIncome: f.exclude, AvailableFrom: f.available}
+	}
 	for _, row := range wait.rows {
 		if row.New == nil {
 			return nil
@@ -41,6 +63,9 @@ func pendingBudget(wait *newClarification, funding *fundingSelection) *budgetQue
 func (q *budgetQuestion) restore(s Snapshot) (*newClarification, error) {
 	if q == nil {
 		return nil, nil
+	}
+	if f := q.Funding; f != nil && f.AvailableFrom != "" && s.availableDay(f.AvailableFrom) != f.AvailableFrom {
+		return nil, ErrRecovery
 	}
 	if q.Amount < 0 || q.Amount > 999999999 {
 		return nil, ErrRecovery
@@ -146,7 +171,7 @@ func (b *Book) restoreThread(id string) (*Thread, error) {
 		return nil, err
 	}
 	x := state.Expense
-	t := &Thread{newWait: wait, id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
+	t := &Thread{newWait: wait, pendingFunding: state.BudgetQuestion.funding(), id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
 		expense: expenseTrial{held: x.Held, label: x.Label, day: x.Day, end: x.End, amount: x.Amount}}
 	b.threads[id] = t
 	return t, nil
