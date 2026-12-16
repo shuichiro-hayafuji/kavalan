@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 // Load は認証済みの接続から本人を特定する。本文から本人IDを取得しない。
 type Load func(*http.Request) (Snapshot, error)
 
-var ErrUnauthorized = errors.New("認証が必要です")
+var ErrUnauthorized = application.ErrUnauthorized
 
 type Query struct {
 	Kind, Start, End, Category string

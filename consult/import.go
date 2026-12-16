@@ -2,10 +2,12 @@ package consult
 
 import (
 	"encoding/json"
-	"errors"
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // Evidence は取り込み根拠。相談AIの照会結果には含めない。
@@ -62,7 +64,7 @@ type Review struct {
 	Rows                         []RowReview
 	Before, After                Scenario
 }
-type ConfirmImport struct{ ID, Version, OperationID string }
+type ConfirmImport application.Confirmation
 type Imported struct {
 	BudgetGaps []BudgetGap `json:",omitempty"`
 	Version    string
@@ -79,7 +81,7 @@ type importReceipt struct {
 	data    []byte
 }
 
-var ErrCandidate = errors.New("取込候補を確認してください")
+var ErrCandidate = application.ErrCandidate
 
 func (s Snapshot) validateBasis() error {
 	if s.ForecastStart != "" && (s.AsOf == "" || s.ForecastStart < s.Start || s.ForecastStart > s.End) {
@@ -105,10 +107,6 @@ func (s Snapshot) validateBasis() error {
 }
 
 func basis(s Snapshot) Balance { return Balance{s.AsOf, &s.Opening, s.BalanceSource} }
-func samePayment(a, b Fact) bool {
-	return a.Date != "" && a.Date == b.Date && a.Yen != nil && b.Yen != nil && *a.Yen == *b.Yen
-}
-
 func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	if s.Version != in.Version {
 		return Review{}, Snapshot{}, 0, ErrStale
@@ -172,38 +170,20 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		if exists {
 			prior := s.Facts[i]
 			r.Before = &prior
-			// 同じ入出金方向の差額。支出が減ると正の値になる。
-			if f.Yen != nil && prior.Yen != nil && (*f.Yen < 0) == (*prior.Yen < 0) {
-				delta := *f.Yen - *prior.Yen
-				r.AmountDelta = &delta
-			}
 			r.BeforeEvidence = s.Evidence[f.ID]
-			// 同じ基準日の再取込では、直近の残高照合をファイルの古い判定で上書きしない。
-			unchanged := reflect.DeepEqual(prior, f) && row.Evidence.Source == r.BeforeEvidence.Source
-			if strings.HasPrefix(f.ID, "csv/") && prior.Date == f.Date && prior.Confidence == "confirmed" && f.Confidence == "confirmed" &&
-				((s.ForecastStart != "" && prior.Date == s.since() && !bankAtBasis) ||
-					(s.AsOf != "" && f.Date <= s.since() && unchanged)) {
-				row.Evidence.Included = r.BeforeEvidence.Included
-				r.Candidate = row
-			}
-			r.Status = "updated"
-			if reflect.DeepEqual(prior, f) && row.Evidence == r.BeforeEvidence {
-				r.Status = "registered"
-			}
+			r.Status, row.Evidence.Included, r.AmountDelta = s.projectionWindow().Revision(
+				domain.SourcedFact{Fact: domain.Fact(prior), Source: r.BeforeEvidence.Source, Included: r.BeforeEvidence.Included},
+				domain.SourcedFact{Fact: domain.Fact(f), Source: row.Evidence.Source, Included: row.Evidence.Included},
+				s.AsOf != "", bankAtBasis)
+			r.Candidate = row
 		}
 		if r.Status != "registered" {
 			if row.Select && bankAtBasis && row.BasisChoice == "" {
 				return Review{}, Snapshot{}, 0, ErrCandidate
 			}
 			for _, other := range out.Facts {
-				recurring := sameIncomeDay(f, other)
-				if f.ID == other.ID || (!recurring && !samePayment(other, f)) {
-					continue
-				}
-				// 照合画面で一組ずつ判断する取引には、一括の別取引確認を求めない。
-				if s.linked[f.ID] == other.ID || s.linked[other.ID] == f.ID ||
-					debitMatch(f, other) || debitMatch(other, f) ||
-					incomeMatch(f, other) || incomeMatch(other, f) {
+				match, recurring := domain.Duplicate(domain.Fact(f), domain.Fact(other), s.linked)
+				if !match {
 					continue
 				}
 				if recurring {
@@ -382,53 +362,51 @@ func (b *Book) stage(out Snapshot, count int) (string, error) {
 	return b.stageStatement(out, count, nil)
 }
 func (b *Book) stageStatement(out Snapshot, count int, receipt *StatementReceipt) (string, error) {
-	if len(b.pending) >= 32 {
-		return "", ErrLimit
-	}
 	id, err := identifier()
 	if err != nil {
 		return "", err
 	}
-	if b.pending == nil {
-		b.pending = map[string]pendingImport{}
+	if err = b.pending.Stage(id, pendingImport{receipt, clone(out), count}); err != nil {
+		return "", err
 	}
-	b.pending[id] = pendingImport{receipt, clone(out), count}
 	return id, nil
 }
 
 func (b *Book) Discard(id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	delete(b.pending, id)
+	b.pending.Discard(id)
 }
 
+// Import は本人操作を確認済みの呼び出し元専用。モデルには Book を渡さない。
 func (b *Book) Import(c ConfirmImport) (Imported, error) {
+	return b.confirmImport(application.Owner, c)
+}
+
+func (b *Book) confirmImport(actor application.Authority, c ConfirmImport) (Imported, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.importLocked(c)
+	return b.importLocked(actor, c)
 }
 
-func (b *Book) importLocked(c ConfirmImport) (Imported, error) {
-	if c.ID == "" || c.OperationID == "" || len(c.OperationID) > 128 {
-		return Imported{}, ErrCandidate
+func (b *Book) importLocked(actor application.Authority, c ConfirmImport) (Imported, error) {
+	_, occupied := b.completed[c.OperationID]
+	prior, exists := b.imports[c.OperationID]
+	var saved *application.Confirmation
+	if exists {
+		saved = (*application.Confirmation)(&prior.request)
 	}
-	if _, ok := b.completed[c.OperationID]; ok {
-		return Imported{}, ErrConflict
+	p, replay, err := b.pending.Resolve(actor, application.Confirmation(c), b.state.Version, occupied, saved)
+	if err != nil {
+		return Imported{}, err
 	}
-	if prior, ok := b.imports[c.OperationID]; ok {
-		if c != prior.request {
-			return Imported{}, ErrConflict
-		}
+	if replay {
 		var r Imported
-		err := json.Unmarshal(prior.data, &r)
+		err = json.Unmarshal(prior.data, &r)
 		return r, err
 	}
-	if c.Version != b.state.Version {
+	if p.state.Version != c.Version {
 		return Imported{}, ErrStale
-	}
-	p, ok := b.pending[c.ID]
-	if !ok {
-		return Imported{}, ErrCandidate
 	}
 	version, err := identifier()
 	if err != nil {

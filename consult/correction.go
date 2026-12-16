@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 // 本人の記録画面からのみ受け付ける。相談モデルに書き込み操作を公開しない。
@@ -97,6 +99,12 @@ func (s Snapshot) correctionChoices(q correction, text string) ([]correctionCand
 }
 
 func (b *Book) correct(q correction) (correctionResult, error) {
+	return b.correctAs(application.Owner, q)
+}
+func (b *Book) correctAs(actor application.Authority, q correction) (correctionResult, error) {
+	if actor != application.Owner {
+		return correctionResult{}, ErrUnauthorized
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var out correctionResult
@@ -187,8 +195,8 @@ func (b *Book) correct(q correction) (correctionResult, error) {
 		if e != nil {
 			return out, e
 		}
-		defer delete(b.pending, id)
-		if _, e = b.importLocked(ConfirmImport{id, q.Version, op}); e != nil {
+		defer b.pending.Discard(id)
+		if _, e = b.importLocked(actor, ConfirmImport{id, q.Version, op}); e != nil {
 			return out, e
 		}
 		out.Applied = true

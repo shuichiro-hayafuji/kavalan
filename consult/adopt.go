@@ -4,9 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"maps"
 	"sync"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 // Book は本人一人分の家計。NewBook はメモリのみ、OpenLocalBook は復元用の記録を持つ。
@@ -18,7 +19,7 @@ type Book struct {
 	daily           dayLog
 	journal         *journal
 	imports         map[string]importReceipt
-	pending         map[string]pendingImport
+	pending         application.Pending[pendingImport]
 	mu              sync.Mutex
 	state           Snapshot
 	threads         map[string]*Thread
@@ -112,7 +113,7 @@ func (b *Book) thread(id string) (*Thread, error) {
 	return t, nil
 }
 
-var ErrConflict = errors.New("操作IDが別の内容で使われました")
+var ErrConflict = application.ErrConflict
 
 // Adopt はアプリから受けた番号でサーバー内の差分を取得する。
 // 金額の再入力は受け付けず、再計算が成功してから家計の版を進める。

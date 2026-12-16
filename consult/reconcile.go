@@ -2,8 +2,9 @@ package consult
 
 import (
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // Decision は照合対象の組み合わせに対する本人の判断。
@@ -18,33 +19,14 @@ type Pair struct {
 	CanLink        bool
 }
 
-func potentialCSV(f Fact) bool {
-	return strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen < 0
-}
-
-func manualDebit(f Fact) bool {
-	return !managedID(f.ID) && !strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen < 0 && (f.Confidence == "estimated" || f.Confidence == "confirmed")
-}
-
-func debitMatch(csv, plan Fact) bool {
-	return potentialCSV(csv) && samePayment(csv, plan) && (managedID(plan.ID) || csv.Confidence == "confirmed" && manualDebit(plan))
-}
-
-// 銀行の確定入金と、単発・繰り返しの予定を照合する。近い日付でも自動統合しない。
-func bankIncome(f Fact) bool {
-	return strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen > 0 && f.Confidence == "confirmed"
-}
-func plannedIncome(f Fact) bool {
-	return (!managedID(f.ID) || strings.HasPrefix(f.ID, "series/")) && !strings.HasPrefix(f.ID, "csv/") && f.Date != "" && f.Yen != nil && *f.Yen > 0 && (f.Confidence == "estimated" || f.Confidence == "confirmed")
-}
-func incomeMatch(a, b Fact) bool {
-	if !bankIncome(a) || !plannedIncome(b) || a.Category != b.Category && *a.Yen != *b.Yen {
-		return false
-	}
-	day, e := time.Parse(time.DateOnly, a.Date)
-	other, err := time.Parse(time.DateOnly, b.Date)
-	return e == nil && err == nil && day.Sub(other).Abs() <= 7*24*time.Hour
-}
+func managedID(id string) bool   { return domain.ManagedID(id) }
+func samePayment(a, b Fact) bool { return domain.SamePayment(domain.Fact(a), domain.Fact(b)) }
+func potentialCSV(a Fact) bool   { return domain.PotentialCSV(domain.Fact(a)) }
+func manualDebit(a Fact) bool    { return domain.ManualDebit(domain.Fact(a)) }
+func debitMatch(a, b Fact) bool  { return domain.DebitMatch(domain.Fact(a), domain.Fact(b)) }
+func bankIncome(a Fact) bool     { return domain.BankIncome(domain.Fact(a)) }
+func plannedIncome(a Fact) bool  { return domain.PlannedIncome(domain.Fact(a)) }
+func incomeMatch(a, b Fact) bool { return domain.IncomeMatch(domain.Fact(a), domain.Fact(b)) }
 
 // 判断は照合時の支払日と金額に限定する。どちらかが変われば再確認する。
 func pairKey(a, b Fact) string {
