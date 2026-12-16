@@ -23,9 +23,9 @@ type BackupStatus struct {
 
 // Watch は単一プロセス内で実行を直列化する。ゼロ値は初回取得待ち。
 type Watch struct {
-	mu              sync.Mutex
-	captured, retry time.Time
-	running, gap    bool
+	mu                       sync.Mutex
+	captured, retry          time.Time
+	running, gap, safetySlot bool
 }
 
 // ResumeWatch には独立保管したハッシュから照合済みの最新世代を渡す。
@@ -36,12 +36,21 @@ func ResumeWatch(now time.Time, p Point) (*Watch, error) {
 	return &Watch{captured: p.Captured}, nil
 }
 
-// 定時取得は日本時間の午前2時。
-func nextSlot(captured time.Time) time.Time {
+// EnableSafetySlot は午前2時の定時取得に加えて午前0時30分にも取得する。
+func (w *Watch) EnableSafetySlot() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.safetySlot = true
+}
+
+func nextSlot(captured time.Time, safety bool) time.Time {
 	y, m, d := captured.In(japan).Date()
 	slot := time.Date(y, m, d, 2, 0, 0, 0, japan)
-	for !slot.After(captured) {
+	if !slot.After(captured) {
 		slot = slot.AddDate(0, 0, 1)
+	}
+	if early := slot.Add(-90 * time.Minute); safety && early.After(captured) {
+		return early
 	}
 	return slot
 }
@@ -57,7 +66,7 @@ func (w *Watch) status(now time.Time) BackupStatus {
 	if !s.Missing {
 		s.Deadline = w.captured.Add(recoveryWindow)
 		s.Expired = now.After(s.Deadline)
-		s.Next = nextSlot(w.captured)
+		s.Next = nextSlot(w.captured, w.safetySlot)
 	}
 	if w.retry.After(s.Next) {
 		s.Next = w.retry

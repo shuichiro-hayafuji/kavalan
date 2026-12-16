@@ -169,3 +169,85 @@ func TestWatchOutage(t *testing.T) {
 		t.Fatal(attempts)
 	}
 }
+
+func TestNightlySafetySlot(t *testing.T) {
+	start := time.Date(2032, 12, 31, 2, 0, 0, 0, japan).UTC()
+	now := start
+	clock := func() time.Time { return now }
+	var w Watch
+	w.EnableSafetySlot()
+	var p Point
+	save := func(context.Context) (Point, error) {
+		p = sample()
+		p.Captured = now
+		now = now.Add(30 * time.Minute)
+		p.Completed = now
+		return p, nil
+	}
+	tick := func(w *Watch, fn Capture) {
+		t.Helper()
+		if ran, err := w.Tick(t.Context(), clock, fn); !ran || err != nil {
+			t.Fatal(ran, err)
+		}
+		if s := w.Status(now); s.Gap || s.Expired || s.Missing || s.Running {
+			t.Fatal(s)
+		}
+	}
+	tick(&w, save)
+	early := time.Date(2033, 1, 1, 0, 30, 0, 0, japan)
+	if s := w.Status(now); !s.Next.Equal(early) {
+		t.Fatal(s)
+	}
+	now = early.Add(-time.Second)
+	if ran, err := w.Tick(t.Context(), clock, save); ran || err != nil {
+		t.Fatal("early", err)
+	}
+	now = early.UTC()
+	fail := func(context.Context) (Point, error) {
+		if ran, err := w.Tick(t.Context(), clock, save); ran || err != nil {
+			t.Fatal("overlap", err)
+		}
+		now = now.Add(30 * time.Minute)
+		return Point{}, ErrDump
+	}
+	if ran, err := w.Tick(t.Context(), clock, fail); !ran || err != ErrDump {
+		t.Fatal(ran, err)
+	}
+	s := w.Status(now)
+	if !s.Captured.Equal(start) || !s.Warning || s.Expired || !s.Next.Equal(early.Add(45*time.Minute)) {
+		t.Fatal(s)
+	}
+	now = s.Next
+	tick(&w, save)
+	if !start.Add(24 * time.Hour).Equal(now.Add(15 * time.Minute)) {
+		t.Fatal(now)
+	}
+	restarted, err := ResumeWatch(now, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted.EnableSafetySlot()
+	for i := range 6 {
+		expected := start.AddDate(0, 0, i/2+1)
+		if i%2 != 0 {
+			expected = expected.Add(22*time.Hour + 30*time.Minute)
+		}
+		if s := restarted.Status(now); !s.Next.Equal(expected) {
+			t.Fatal(i, s)
+		}
+		now = expected
+		tick(restarted, save)
+	}
+	now = p.Captured.Add(25 * time.Hour)
+	late, err := ResumeWatch(now, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	late.EnableSafetySlot()
+	if s := late.Status(now); !s.Expired || !s.Warning || s.Next.After(now) {
+		t.Fatal(s)
+	}
+	if ran, err := late.Tick(t.Context(), clock, save); !ran || err != nil || !late.Status(now).Gap {
+		t.Fatal("outage", err)
+	}
+}
