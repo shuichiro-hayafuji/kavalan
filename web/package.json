@@ -2,7 +2,7 @@
   "name": "kavalan-web",
   "private": true,
   "scripts": {
-    "test": "esbuild daystatus.test.ts --bundle --platform=node --outfile=dist/daystatus.test.cjs && node dist/daystatus.test.cjs",
+    "test": "esbuild daystatus.test.ts --bundle --platform=node --outfile=dist/daystatus.test.cjs && node dist/daystatus.test.cjs && esbuild review-rows.test.ts --bundle --platform=node --outfile=dist/review-rows.test.cjs && node dist/review-rows.test.cjs",
     "build:owner-demo": "tsc --noEmit && esbuild owner-demo.tsx --bundle --minify --outfile=dist/owner.js",
     "build": "tsc --noEmit && esbuild demo.tsx --bundle --minify --outfile=dist/app.js"
   },
