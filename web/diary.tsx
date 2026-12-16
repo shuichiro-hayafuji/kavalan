@@ -36,7 +36,7 @@ function encode(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
-export function Diary({ close }: { close: (changed: boolean) => void }) {
+export function Diary({ close, owner = false }: { owner?: boolean; close: (changed: boolean) => void }) {
   const [correcting, showCorrection] = useState(false);
   const [health, showHealth] = useState(false);
   const [meals, setMeals] = useState(false);
@@ -171,11 +171,11 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
     <main className="intake diary">
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
+          <small>{owner ? "KAVALAN" : "KAVALAN　/　DEMO"}</small>
           <h1>日々の記録</h1>
         </div>
         <button disabled={waiting || editing} onClick={() => close(changed)}>
-          予算を相談
+          {owner ? "ホームに戻る" : "予算を相談"}
         </button>
       </header>
       <section>
@@ -191,7 +191,11 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
           <button onClick={() => changeDay(today())}>今日</button>
           <button onClick={() => reload((n) => n + 1)}>再読み込み</button>
         </fieldset>
-        <small>架空の記録専用です。写真はローカルデモに保存します。</small>
+        <small>
+          {owner
+            ? "写真は本人用の記録としてサーバーに保存されます。検証中は架空の画像だけを選んでください。"
+            : "架空の記録専用です。写真はローカルデモに保存します。"}
+        </small>
         {day && day.Date === date && (
           <>
             <div className="diary-actions">

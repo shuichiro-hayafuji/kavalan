@@ -278,6 +278,7 @@ login_fixture ios owner 204
 read_day ios 4 63500
 echo "Owner key rotation, outage and recovery OK"
 node scripts/owner/browser.mjs "$project" "$tmp"
+read_day ios 5 64500
 # 台帳作成の試験は空の別プロジェクトで始める。最初の一時環境はここで片付ける。
 compose down -v --timeout 6
 project="kavalan-owner-$(uuidgen | tr A-Z a-z)"

@@ -231,6 +231,76 @@ async function setup(page) {
   );
   console.log("Owner Web first balance OK");
 }
+async function checkDay(page) {
+  await page(click("日々の記録"));
+  await waitFor(
+    page,
+    "!!document.querySelector('.diary .when input')",
+    "diary",
+  );
+  assert.equal(await page(text("ローカルデモ")), false);
+  assert.equal(await page(text("本人用の記録")), true);
+  async function edit(selector, value) {
+    await page(`(()=>{
+      const field=document.querySelector(${JSON.stringify(selector)});
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,${JSON.stringify(value)});
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    })()`);
+  }
+  await edit(".diary .when input", "2032-02-14");
+  await waitFor(page, text("63.5 kg"), "day before");
+  await page(click("体重を訂正"));
+  await edit('.diary input[inputmode="decimal"]', "61.5");
+  // 合成データ専用の別セッションから同じ日に更新する。
+  const status = execFileSync(
+    "curl",
+    [
+      "--noproxy",
+      "*",
+      "--max-time",
+      "5",
+      "--connect-to",
+      host + ":443:127.0.0.1:19444",
+      "--cacert",
+      dir + "/root.crt",
+      "-sS",
+      "-o",
+      "/dev/null",
+      "-w",
+      "%{http_code}",
+      "-b",
+      dir + "/ios.jar",
+      "-H",
+      "X-Kavalan-Client: ios",
+      "-H",
+      "Content-Type: application/json",
+      "-d",
+      JSON.stringify({
+        OperationID: "ios-during-web",
+        Date: "2032-02-14",
+        OriginalDate: "2032-02-14",
+        Grams: 64500,
+        Revision: 4,
+      }),
+      origin + "/v1/day",
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(status, "200");
+  await page(click("体重を保存"));
+  await waitFor(page, text("最新の記録と競合"), "conflict");
+  await page(click("キャンセル"));
+  await page(click("再読み込み"));
+  await waitFor(page, text("64.5 kg"), "day refreshed");
+  const second = await open();
+  await waitFor(second, text("日々の記録と家計"), "second tab");
+  await second(click("ログアウト"));
+  await waitFor(second, loginLink, "second tab logout");
+  await waitFor(page, loginLink, "other tab logout");
+  assert.equal(await page(text("64.5 kg")), false);
+  assert.equal(await page("!!document.querySelector('.diary')"), false);
+  console.log("Owner browser conflict and cross-tab logout OK");
+}
 const timeout = setTimeout(() => browser.kill("SIGKILL"), 60000);
 try {
   const page = await open();
@@ -253,7 +323,8 @@ try {
     "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='入出金を入力'&&!b.disabled)",
     "ledger",
   );
-  await page(click("ログアウト"));
+  if (opening) await page(click("ログアウト"));
+  else await checkDay(page);
   await waitFor(page, loginLink, "sign out");
   const again = await open();
   await waitFor(again, loginLink, "logged out");
