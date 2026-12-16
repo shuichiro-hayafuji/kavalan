@@ -1,3 +1,4 @@
+import { DayPreferences } from "./daypreferences";
 import { useEffect, useState } from "react";
 import { post, yen } from "./api";
 export type Handoff = { Title: string; Minutes: number; Date: string };
@@ -451,6 +452,13 @@ export function WeekChoice({
               </div>
             ))}
           </>
+        )}
+        {!KAVALAN_DEMO && (
+          <DayPreferences
+            date={start}
+            lock={(value) => { setBusy(value); lock(value); }}
+            onChange={() => { show(undefined); warn(""); }}
+          />
         )}
       </fieldset>
     </div>
