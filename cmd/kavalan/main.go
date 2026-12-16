@@ -109,6 +109,16 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 	resolve := func(*http.Request, bool) (*consult.Book, error) { return b, nil }
 	app := consult.App(resolve, nil)
 	mux.Handle("/v1/", app)
+	prefs := dayapi.Preferences(q)
+	for _, name := range []string{"preferences", "save-preferences"} {
+		mux.HandleFunc("POST /v1/day/"+name, func(w http.ResponseWriter, r *http.Request) {
+			if queueErr != nil || q == nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			prefs.ServeHTTP(w, r)
+		})
+	}
 	if services.graph != nil && queueErr == nil {
 		days := dayapi.Handler(b.ActivityBudgets, q, services.graph, services.targets, nil)
 		mux.Handle("POST /v1/day", app)

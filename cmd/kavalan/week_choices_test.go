@@ -92,4 +92,40 @@ func checkOwnerWeekChoices(t *testing.T, send func(string, string, int) string, 
 	if len(old.Past) != 1 || old.Past[0].Shared == nil || old.Past[0].Shared.Window != "avoid" {
 		t.Fatal("過去の判断を書き換えました")
 	}
+	checkActivityPreferences(t, send, route, restart)
+}
+
+func checkActivityPreferences(t *testing.T, send func(string, string, int) string, route *string, restart func(string)) {
+	t.Helper()
+	const read = "day/preferences"
+	const save = "day/save-preferences"
+	const pause = `{"Preferences":{"Revision":0,"Rules":[{"Title":"散歩","Start":"2032-03-01","End":"2032-03-06","Mode":"pause"}]}}`
+	*route = "chatgpt"
+	send(read, "{}", 403)
+	send(save, pause, 403)
+	*route = ""
+	send(save, `{"Preferences":{"Revision":0,"Rules":[{"Title":"散歩","Start":"2032-03-01","Mode":"high"}]}}`, 422)
+	send(save, `{"Task":{"Title":"禁止"}}`, 400)
+	send(save, "{}", 400)
+	saved := send(save, pause, 200)
+	restart("web")
+	if saved != send(read, "{}", 200) {
+		t.Fatal("保存した方針が異なります")
+	}
+	send(save, pause, 409)
+	trial := func(date string, want int) {
+		var v application.ChoiceView
+		raw := send("week/propose", `{"Input":{"Start":"`+date+`","Title":"散歩","Minutes":30,"Desired":3,"Free":90}}`, 200)
+		if json.Unmarshal([]byte(raw), &v) != nil || v.Advice == nil || v.Advice.Suggested != want {
+			t.Fatal(v)
+		}
+	}
+	trial("2032-03-01", 1)
+	trial("2032-03-08", 3)
+	cleared := send(save, `{"Preferences":{"Revision":1,"Rules":[]}}`, 200)
+	restart("ios")
+	if cleared != send(read, "{}", 200) {
+		t.Fatal("解除した方針が異なります")
+	}
+	trial("2032-03-01", 3)
 }

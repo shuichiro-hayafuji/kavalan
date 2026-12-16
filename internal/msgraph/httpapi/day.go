@@ -35,7 +35,12 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 	var mu sync.Mutex
 	drafts := map[string]msgraph.DayDraft{}
 	var keys []string
+	preferences := Preferences(q)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/day/preferences" || r.URL.Path == "/v1/day/save-preferences" {
+			preferences.ServeHTTP(w, r)
+			return
+		}
 		var in DayInput
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		dec.DisallowUnknownFields()
@@ -78,28 +83,6 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 			response = tasks()
 		case "task-options":
 			response = tasks()
-		case "preferences":
-			p, err := q.Preferences()
-			if err != nil {
-				w.WriteHeader(500)
-				return
-			}
-			response = p
-		case "save-preferences":
-			if in.Preferences == nil {
-				w.WriteHeader(400)
-				return
-			}
-			p, err := q.SavePreferences(*in.Preferences)
-			if err == msgraph.ErrConflict {
-				w.WriteHeader(409)
-				return
-			}
-			if err != nil {
-				w.WriteHeader(422)
-				return
-			}
-			response = p
 		case "preview":
 			prefs, err := q.Preferences()
 			if err != nil {
