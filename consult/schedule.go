@@ -257,53 +257,11 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 			return ScheduleReview{}, ErrLimit
 		}
 	}
-	seen := map[string]bool{}
-	for _, rule := range in.Rules {
-		if seen[rule.ID] {
-			return ScheduleReview{}, ErrSchedule
-		}
-		seen[rule.ID] = true
-		found := false
-		for i, old := range merged.Rules {
-			if old.ID == rule.ID {
-				merged.Rules[i] = rule
-				found = true
-				break
-			}
-		}
-		if !found {
-			merged.Rules = append(merged.Rules, rule)
-		}
+	items, err := (domain.ScheduleItems{Rules: merged.Rules, Bills: merged.Bills}).Merge(domain.ScheduleItems{Rules: in.Rules, Bills: in.Bills})
+	if err != nil {
+		return ScheduleReview{}, err
 	}
-	seen = map[string]bool{}
-	for _, bill := range in.Bills {
-		if len(bill.Payment) != 10 {
-			return ScheduleReview{}, ErrSchedule
-		}
-		key := bill.Card + "/" + bill.Payment[:7]
-		if seen[key] {
-			return ScheduleReview{}, ErrSchedule
-		}
-		seen[key] = true
-		found := false
-		for i, old := range merged.Bills {
-			if old.Card == bill.Card && old.Payment[:7] == bill.Payment[:7] {
-				// 内訳なしと空の内訳を往復しただけでは履歴を進めない。
-				if maps.Equal(old.Included, bill.Included) {
-					bill.Included = old.Included
-				}
-				merged.Bills[i] = bill
-				found = true
-				break
-			}
-		}
-		if !found {
-			merged.Bills = append(merged.Bills, bill)
-		}
-	}
-	if len(merged.Rules)+len(merged.Bills) > 1000 {
-		return ScheduleReview{}, ErrSchedule
-	}
+	merged.Rules, merged.Bills = items.Rules, items.Bills
 	old, err := s.scheduleFor(b.state.Schedule)
 	if err != nil {
 		return ScheduleReview{}, err
