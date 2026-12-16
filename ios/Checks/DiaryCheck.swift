@@ -11,6 +11,12 @@ import Foundation
   }
 
   static func main() async throws {
+    var previews: [Data] = []
+    finishCapture(nil) { previews.append($0) }
+    precondition(previews.isEmpty)
+    finishCapture(Data([1])) { previews.append($0) }
+    precondition(previews == [Data([1])])
+
     for (start, end) in [
       ("2031-12-29", "2032-01-05"), ("2032-02-29", "2032-03-07"),
       ("2032-03-12", "2032-03-19"), ("2032-11-05", "2032-11-12"),

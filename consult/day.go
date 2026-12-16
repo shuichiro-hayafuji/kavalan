@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/health/domain"
 )
 
 // 日別の変更は家計と同じ連番で保存する。写真の本体は登録した版だけに含める。
@@ -46,10 +48,7 @@ type dayReceipt struct {
 	revision int
 }
 
-func validDay(day string) bool {
-	_, err := time.Parse(time.DateOnly, day)
-	return err == nil && day >= "0001-01-01"
-}
+func validDay(day string) bool { return domain.ValidDay(day) }
 func (b *Book) Day(date string) (DayView, error) {
 	if !validDay(date) {
 		return DayView{}, ErrCandidate
@@ -80,6 +79,7 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		return 0, ErrStale
 	}
 	var photo PhotoRef
+	measurement := domain.Measurement{Date: d.Date, OriginalDate: d.OriginalDate, Grams: d.Grams}
 	if d.Reflection != nil {
 		date, _ := time.Parse(time.DateOnly, d.Date)
 		if date.Weekday() != time.Monday || d.Photo != nil || d.Goal != nil || d.Grams != 0 || d.OriginalDate != "" || utf8.RuneCountInString(*d.Reflection) > 1000 || strings.ContainsRune(*d.Reflection, 0) {
@@ -94,7 +94,7 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 			return 0, ErrCandidate
 		}
 		cfg, kind, err := image.DecodeConfig(bytes.NewReader(d.Photo))
-		if err != nil || kind != "png" && kind != "jpeg" || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 20000000/cfg.Height {
+		if err != nil || !domain.ValidPhoto(kind, cfg.Width, cfg.Height) {
 			return 0, ErrCandidate
 		}
 		if _, _, err = image.Decode(bytes.NewReader(d.Photo)); err != nil {
@@ -105,14 +105,11 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 			return 0, ErrConflict
 		}
 	} else {
-		if d.Grams < 1 || d.Grams > 999999 {
+		if err := measurement.Check(log.weights); err != nil {
+			if err == domain.ErrOccupied {
+				return 0, ErrConflict
+			}
 			return 0, ErrCandidate
-		}
-		if d.OriginalDate != "" && (!validDay(d.OriginalDate) || log.weights[d.OriginalDate] == 0) {
-			return 0, ErrCandidate
-		}
-		if d.Date != d.OriginalDate && log.weights[d.Date] != 0 {
-			return 0, ErrConflict
 		}
 	}
 	if !replay {
@@ -140,8 +137,7 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		log.photos[d.Date] = append(log.photos[d.Date], photo)
 		log.originals[photo.ID] = bytes.Clone(d.Photo)
 	} else {
-		delete(log.weights, d.OriginalDate)
-		log.weights[d.Date] = d.Grams
+		measurement.Apply(log.weights)
 	}
 	log.revision++
 	log.operations[d.OperationID] = dayReceipt{digest, log.revision}

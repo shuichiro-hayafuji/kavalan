@@ -93,33 +93,37 @@ def clean_head():
     return read("git", "rev-parse", "HEAD")
 
 
-def finance_dependencies(lines):
+def domain_dependencies(lines):
     module = "github.com/shuichiro-hayafuji/kavalan/"
     core = module + "forecast"
     domain = module + "internal/finance/domain"
     application = module + "internal/finance/application"
     allowed = {core: set(), domain: {core}, application: {domain, core}}
+    health = module + "internal/health/domain"
+    allowed[health] = set()
+    allowed[module + "internal/health/application"] = {health}
     pure = {"errors", "fmt", "math", "math/big", "sort", "slices", "strings", "time"}
     seen = set()
     for line in lines:
         package, *imports = line.split()
         root = next((r for r in allowed if package == r or package.startswith(r + "/")), None)
         if root is None:
-            raise ValueError("Unexpected finance package " + package)
+            raise ValueError("Unexpected package " + package)
         seen.add(package)
         for dep in imports:
             if dep in pure or any(dep == r or dep.startswith(r + "/") for r in allowed[root] | {root}):
                 continue
             raise ValueError(f"Forbidden dependency {package} -> {dep}")
     if not allowed.keys() <= seen:
-        raise ValueError("Missing finance package")
+        raise ValueError("Missing domain package")
 
 
-def check_finance():
+def check_domains():
     lines = read("go", "list", "-f", '{{.ImportPath}} {{join .Imports " "}}',
                  "./forecast/...", "./internal/finance/domain/...",
-                 "./internal/finance/application/...").splitlines()
-    finance_dependencies(lines)
+                 "./internal/finance/application/...", "./internal/health/domain/...",
+                 "./internal/health/application/...").splitlines()
+    domain_dependencies(lines)
 
 
 def local(swift):
@@ -132,7 +136,7 @@ def local(swift):
 
     yield "Verification tests", lambda: run(sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts")
     yield "Go format", formatted
-    yield "Finance dependencies", check_finance
+    yield "Domain dependencies", check_domains
     yield "Go vet", lambda: run("go", "vet", "./...")
     yield "Go race tests", go_tests
     yield "UI fixture vet", lambda: run("go", "vet", "-tags=uichecks", "./cmd/demo", "./internal/plan")
