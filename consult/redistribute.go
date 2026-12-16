@@ -63,22 +63,7 @@ func redistributionLabel(d Difference, mode, payment string) string {
 }
 
 func (s Snapshot) validRedistribution(d Difference) bool {
-	h := d.Hold
-	if h.PreviousMode != "" && h.PreviousMode == h.Mode && h.Payment == h.PreviousPayment {
-		return false
-	}
-	switch h.Mode {
-	case "hold":
-		return h.PreviousMode != "" && h.Payment == ""
-	case "daily":
-		return h.Payment == "" && d.End <= s.End
-	case "unknown":
-		return h.Payment == ""
-	case "dated":
-		_, _, e := dates(h.Date, h.Payment)
-		return e == nil && h.Payment <= s.End
-	}
-	return false
+	return d.ValidRedistribution(s.End)
 }
 
 func (s Snapshot) previewRedistribution(r Reply, d Difference) (Reply, error) {

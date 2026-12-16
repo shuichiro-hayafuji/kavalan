@@ -35,26 +35,7 @@ func (s Snapshot) holdQuestion(raw string, pending *HoldPreview) (Reply, bool, e
 }
 
 func (s Snapshot) holdDifference(b Budget, q HoldPreview) (Difference, error) {
-	if b.Start > s.End || b.End < s.since() || b.Spent < 0 || b.Spent >= b.Limit {
-		return Difference{}, ErrChange
-	}
-	h := &BudgetHold{Mode: q.Mode, Payment: q.Payment, Date: max(b.Start, s.since()), Remaining: b.Limit - b.Spent}
-	switch {
-	case q.Scheduled:
-		if (b.Mode != "daily" && b.Mode != "dated") || q.Mode == "" {
-			return Difference{}, ErrChange
-		}
-		h.PreviousMode, h.PreviousPayment = b.Mode, b.Payment
-	case q.Mode == "":
-		if b.Mode != "unknown" || b.Payment != "" {
-			return Difference{}, ErrChange
-		}
-	default:
-		if b.Mode != "hold" || b.Payment != "" || q.Mode == "hold" {
-			return Difference{}, ErrChange
-		}
-	}
-	return Difference{ID: b.ID, Category: b.Category, Start: b.Start, End: b.End, Before: b.Limit, After: b.Limit, Hold: h}, nil
+	return domain.Budget(b).HoldDifference(s.since(), s.End, q.Mode, q.Payment, q.Scheduled)
 }
 
 func (s Snapshot) previewHold(q HoldPreview) (Reply, error) {
