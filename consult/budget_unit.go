@@ -168,24 +168,12 @@ func dailyBreakdown(start, end string, remaining int64) (string, error) {
 		return "", e
 	}
 	var parts []string
-	var first, last string
-	var rate int64
-	flush := func() {
-		if first == last {
-			parts = append(parts, fmt.Sprintf("%sは%d円", first, rate))
+	for _, r := range dailyRates(from, to, remaining) {
+		if r.Start == r.End {
+			parts = append(parts, fmt.Sprintf("%sは%d円", r.Start, r.Yen))
 		} else {
-			parts = append(parts, fmt.Sprintf("%sは1日%d円", sourcePeriod(first, last), rate))
+			parts = append(parts, fmt.Sprintf("%sは1日%d円", sourcePeriod(r.Start, r.End), r.Yen))
 		}
 	}
-	distributeDaily(from, to, remaining, func(date string, n int64) {
-		if first == "" || rate != n {
-			if first != "" {
-				flush()
-			}
-			first, rate = date, n
-		}
-		last = date
-	})
-	flush()
 	return strings.Join(parts, "、") + "です。", nil
 }

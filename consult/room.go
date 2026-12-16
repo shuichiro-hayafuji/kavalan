@@ -2,7 +2,6 @@ package consult
 
 import (
 	"fmt"
-
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
@@ -12,24 +11,10 @@ import (
 // RoomRequest は一つの費目の未使用分だけを変える読み取り専用の試算。
 type RoomRequest struct{ Version, BudgetID string }
 
-// DailyRate は同じ日額が続く区間。Start と End は両方を含む。
-type DailyRate struct {
-	Start, End string
-	Days       int
-	Yen        int64
-}
+type DailyRate = domain.DailyRate
 
 func dailyRates(from, to time.Time, total int64) []DailyRate {
-	var rates []DailyRate
-	distributeDaily(from, to, total, func(date string, amount int64) {
-		if len(rates) == 0 || rates[len(rates)-1].Yen != amount {
-			rates = append(rates, DailyRate{Start: date, Yen: amount})
-		}
-		last := &rates[len(rates)-1]
-		last.Days++
-		last.End = date
-	})
-	return rates
+	return domain.DailyRates(from, to, total)
 }
 
 // RoomUnknown は未確認の内訳。日付未定は他の区分と重なる。

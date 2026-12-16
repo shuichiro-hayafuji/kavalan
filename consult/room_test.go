@@ -82,7 +82,7 @@ func TestDailyRatesAfterPurchase(t *testing.T) {
 	}
 	s := b.Snapshot()
 	room, err := s.SpendingLimit(RoomRequest{s.Version, "f"})
-	if err != nil || room.Spent != 12 || room.Remaining != 23 || !reflect.DeepEqual(room.BudgetDaily, []DailyRate{{"2032-02-13", "2032-02-15", 3, 6}, {"2032-02-16", "2032-02-16", 1, 5}}) {
+	if err != nil || room.Spent != 12 || room.Remaining != 23 || !reflect.DeepEqual(room.BudgetDaily, []DailyRate{{Start: "2032-02-13", End: "2032-02-15", Days: 3, Yen: 6}, {Start: "2032-02-16", End: "2032-02-16", Days: 1, Yen: 5}}) {
 		t.Fatal(room, err)
 	}
 	before, _ := initial.Cashflow()
@@ -99,7 +99,7 @@ func TestDailyRatesBasisAndRounding(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-02-15", End: "2032-04-14", ForecastStart: "2032-02-28", AsOf: "2032-02-28T08:00:00+09:00", BalanceSource: "test", Opening: 5, Anchor: 15,
 		Budgets: []Budget{{"food", "食費", "2032-02-15", "2032-03-01", 14, 6, "daily", ""}, {"next", "次期", "2032-03-15", "2032-03-17", 2, 0, "daily", ""}}}
 	r, err := s.SpendingLimit(RoomRequest{"v", "food"})
-	if err != nil || !reflect.DeepEqual(r.BudgetDaily, []DailyRate{{"2032-02-28", "2032-02-29", 2, 3}, {"2032-03-01", "2032-03-01", 1, 2}}) || !reflect.DeepEqual(r.WithinDaily, []DailyRate{{"2032-02-28", "2032-03-01", 3, 1}}) {
+	if err != nil || !reflect.DeepEqual(r.BudgetDaily, []DailyRate{{Start: "2032-02-28", End: "2032-02-29", Days: 2, Yen: 3}, {Start: "2032-03-01", End: "2032-03-01", Days: 1, Yen: 2}}) || !reflect.DeepEqual(r.WithinDaily, []DailyRate{{Start: "2032-02-28", End: "2032-03-01", Days: 3, Yen: 1}}) {
 		t.Fatal(r, err)
 	}
 	v, err := s.Cashflow()
@@ -107,12 +107,12 @@ func TestDailyRatesBasisAndRounding(t *testing.T) {
 		t.Fatal(err, v.Impact)
 	}
 	next, err := s.SpendingLimit(RoomRequest{"v", "next"})
-	if err != nil || next.Feasible || next.WithinDaily != nil || !reflect.DeepEqual(next.BudgetDaily, []DailyRate{{"2032-03-15", "2032-03-16", 2, 1}, {"2032-03-17", "2032-03-17", 1, 0}}) {
+	if err != nil || next.Feasible || next.WithinDaily != nil || !reflect.DeepEqual(next.BudgetDaily, []DailyRate{{Start: "2032-03-15", End: "2032-03-16", Days: 2, Yen: 1}, {Start: "2032-03-17", End: "2032-03-17", Days: 1, Yen: 0}}) {
 		t.Fatal(next, err)
 	}
 	s.Budgets[0].Spent = 15
 	r, err = s.SpendingLimit(RoomRequest{"v", "food"})
-	if err != nil || !reflect.DeepEqual(r.BudgetDaily, []DailyRate{{"2032-02-28", "2032-03-01", 3, 0}}) || !reflect.DeepEqual(r.WithinDaily, r.BudgetDaily) {
+	if err != nil || !reflect.DeepEqual(r.BudgetDaily, []DailyRate{{Start: "2032-02-28", End: "2032-03-01", Days: 3, Yen: 0}}) || !reflect.DeepEqual(r.WithinDaily, r.BudgetDaily) {
 		t.Fatal(r, err)
 	}
 }
