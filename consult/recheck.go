@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/domain"
 )
 
 // 直前の版の最終候補だけを短時間参照する。質問文やAIの回答は引き継がない。
@@ -17,6 +19,7 @@ type dailyBasis struct {
 }
 
 type expiredProposal struct {
+	expires         time.Time
 	expenses        []expenseTrial
 	allocation      *AllocationRequest
 	localAllocation bool
@@ -107,7 +110,8 @@ func changedInputs(old, now Snapshot) ([]string, bool) {
 // 呼び出し側はBookのロックを保持する。採用済みの相談は再提案しない。
 func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 	b.previous = nil
-	prev := &previousBook{version: b.state.Version, expires: time.Now().Add(15 * time.Minute), proposals: map[string]expiredProposal{}}
+	updatedAt := time.Now()
+	prev := &previousBook{version: b.state.Version, expires: domain.RecheckUntil(updatedAt, time.Time{}), proposals: map[string]expiredProposal{}}
 	for id, t := range b.threads {
 		if t == adopted {
 			// Adopt がこの相談のロックを保持している。
@@ -122,12 +126,13 @@ func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 			t.mu.Unlock()
 			continue
 		}
+		expires := domain.RecheckUntil(updatedAt, t.expires)
 		if t.version == b.state.Version && len(t.expenseOptions) > 0 {
-			prev.proposals[id] = expiredProposal{revision: t.revision, expenses: t.expenseOptions}
+			prev.proposals[id] = expiredProposal{expires: expires, revision: t.revision, expenses: t.expenseOptions}
 		} else if t.version == b.state.Version && len(t.previous) > 0 && len(t.coverages) > 0 {
 			var item historyItem
 			if json.Unmarshal([]byte(t.previous[len(t.previous)-1]), &item) == nil && len(item.Alternatives) == len(t.coverages) {
-				old := expiredProposal{allocation: t.allocation, localAllocation: item.LocalAllocation, revision: t.revision, alternatives: item.Alternatives, coverage: t.coverages}
+				old := expiredProposal{expires: expires, allocation: t.allocation, localAllocation: item.LocalAllocation, revision: t.revision, alternatives: item.Alternatives, coverage: t.coverages}
 				if d := item.Daily; d != nil && len(item.Alternatives) == 1 {
 					old.daily = &dailyBasis{budgetID: d.BudgetID, yen: d.Yen}
 					if d.Offset != nil {
@@ -267,7 +272,8 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 // 呼び出し側が家計のロックを保持し、案の種類ごとに番号の上限を照合する。
 func (b *Book) previousChoice(c Choice) (expiredProposal, error) {
 	prev := b.previous
-	if prev == nil || !time.Now().Before(prev.expires) {
+	now := time.Now()
+	if prev == nil || !now.Before(prev.expires) {
 		b.previous = nil
 		return expiredProposal{}, ErrStale
 	}
@@ -281,7 +287,7 @@ func (b *Book) previousChoice(c Choice) (expiredProposal, error) {
 		return expiredProposal{}, ErrConflict
 	}
 	old, ok := prev.proposals[c.ThreadID]
-	if !ok || old.revision != c.Revision || c.Number <= 0 {
+	if !ok || !now.Before(old.expires) || old.revision != c.Revision || c.Number <= 0 {
 		return expiredProposal{}, ErrStale
 	}
 	return old, nil

@@ -12,6 +12,10 @@ import (
 
 func updatedExpense(t *testing.T, f Fact) (*Book, http.Handler, Choice) {
 	t.Helper()
+	return updatedExpenseWithTTL(t, f, 0)
+}
+func updatedExpenseWithTTL(t *testing.T, f Fact, ttl time.Duration) (*Book, http.Handler, Choice) {
+	t.Helper()
 	s := expenseSample()
 	b, err := NewBook(s)
 	if err != nil {
@@ -24,6 +28,9 @@ func updatedExpense(t *testing.T, f Fact) (*Book, http.Handler, Choice) {
 	})
 	if err != nil || len(r.ExpensePlans) != 3 {
 		t.Fatal(err)
+	}
+	if ttl > 0 {
+		th.expires = time.Now().Add(ttl)
 	}
 	rev, err := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{{Fact: f, Evidence: Evidence{Source: "private-source"}, Select: true}}})
 	if err != nil || rev.ID == "" {
