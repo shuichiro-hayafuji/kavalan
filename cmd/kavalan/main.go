@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,6 +21,7 @@ import (
 	dayapi "github.com/shuichiro-hayafuji/kavalan/internal/msgraph/httpapi"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
 	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
+	"github.com/shuichiro-hayafuji/kavalan/internal/unixhttp"
 	"github.com/shuichiro-hayafuji/kavalan/internal/weekly"
 )
 
@@ -231,43 +231,7 @@ func main() {
 	cancel()
 	stop, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer release()
-	if err := serve(stop, "/run/kavalan/api.sock", h); err != nil {
+	if err := unixhttp.Serve(stop, "/run/kavalan/api.sock", h); err != nil {
 		log.Fatal("APIの起動または停止に失敗しました")
-	}
-}
-
-func serve(ctx context.Context, path string, h http.Handler) error {
-	dir, err := lockSocketDir(path)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	if err = clearStoppedSocket(path); err != nil {
-		return err
-	}
-	listener, err := net.Listen("unix", path)
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	if err = os.Chmod(path, 0660); err != nil {
-		return err
-	}
-	srv := http.Server{Handler: h, ReadTimeout: 15 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: time.Minute}
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve(listener) }()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		drain, cancel := context.WithTimeout(context.Background(), 55*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(drain); err != nil {
-			return err
-		}
-		if err := <-done; err != http.ErrServerClosed {
-			return err
-		}
-		return nil
 	}
 }

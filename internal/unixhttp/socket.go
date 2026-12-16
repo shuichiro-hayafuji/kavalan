@@ -1,15 +1,18 @@
-package main
+// Package unixhttp は専用ソケットでHTTPサーバーを起動する。
+package unixhttp
 
 import (
+	"context"
 	"errors"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"syscall"
 	"time"
 )
 
-// APIだけが書き込める専用ディレクトリで起動から停止まで排他する。
+// 配信側だけが書き込める専用ディレクトリで起動から停止まで排他する。
 func lockSocketDir(path string) (*os.File, error) {
 	dir := filepath.Dir(path)
 	info, err := os.Lstat(dir)
@@ -39,7 +42,7 @@ func owned(info os.FileInfo) bool {
 	return ok && int(st.Uid) == os.Geteuid()
 }
 
-// 旧版のAPIが動作中の可能性もある。接続拒否を確認した同じソケットだけを片付ける。
+// 旧版のプロセスが動作中の可能性もある。接続拒否を確認した同じソケットだけを片付ける。
 func clearStoppedSocket(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -64,4 +67,40 @@ func clearStoppedSocket(path string) error {
 		return os.ErrPermission
 	}
 	return os.Remove(path)
+}
+
+func Serve(ctx context.Context, path string, h http.Handler) error {
+	dir, err := lockSocketDir(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err = clearStoppedSocket(path); err != nil {
+		return err
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	if err = os.Chmod(path, 0660); err != nil {
+		return err
+	}
+	srv := http.Server{Handler: h, ReadTimeout: 15 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: time.Minute}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(listener) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		drain, cancel := context.WithTimeout(context.Background(), 55*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(drain); err != nil {
+			return err
+		}
+		if err := <-done; err != http.ErrServerClosed {
+			return err
+		}
+		return nil
+	}
 }

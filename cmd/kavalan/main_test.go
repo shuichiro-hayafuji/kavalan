@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
+	"github.com/shuichiro-hayafuji/kavalan/internal/unixhttp"
 )
 
 var fixture = identity.Owner{Host: "app.example.invalid", Subject: "fixture", WebClient: "123-web.apps.googleusercontent.com", IOSClient: "123-ios.apps.googleusercontent.com"}
@@ -106,7 +107,7 @@ func TestRestart(t *testing.T) {
 	for range 2 {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		result := make(chan error, 1)
-		go func() { result <- serve(ctx, path, http.NotFoundHandler()) }()
+		go func() { result <- unixhttp.Serve(ctx, path, http.NotFoundHandler()) }()
 		for {
 			if info, err := os.Stat(path); err == nil && info.Mode().Perm() == 0660 {
 				break
@@ -152,7 +153,7 @@ func TestAbnormalStop(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
-	go func() { result <- serve(ctx, path, http.NotFoundHandler()) }()
+	go func() { result <- unixhttp.Serve(ctx, path, http.NotFoundHandler()) }()
 	for {
 		c, e := net.DialTimeout("unix", path, 100*time.Millisecond)
 		if e == nil {
@@ -165,7 +166,7 @@ func TestAbnormalStop(t *testing.T) {
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
-	if e := serve(ctx, path, http.NotFoundHandler()); e == nil {
+	if e := unixhttp.Serve(ctx, path, http.NotFoundHandler()); e == nil {
 		t.Fatal("second server")
 	}
 	c, e := net.DialTimeout("unix", path, time.Second)
@@ -204,7 +205,7 @@ func TestRefuseSocketReplacement(t *testing.T) {
 			t.Fatal(e)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		e = serve(ctx, path, http.NotFoundHandler())
+		e = unixhttp.Serve(ctx, path, http.NotFoundHandler())
 		cancel()
 		if e == nil {
 			t.Fatal("accepted", path)
