@@ -157,6 +157,8 @@ def local(swift):
     yield "Domain dependencies", check_domains
     yield "Go vet", lambda: run("go", "vet", "./...")
     yield "Go race tests", go_tests
+    yield "PostgreSQL vet", lambda: run("go", "vet", "-tags=postgreschecks", "./internal/postgres")
+    yield "PostgreSQL integration", lambda: run(sys.executable, "-B", "scripts/postgres_check.py")
     yield "UI fixture vet", lambda: run("go", "vet", "-tags=uichecks", "./cmd/demo", "./internal/plan")
     yield "UI fixtures", lambda: run(
         "go", "test", "-race", "-tags=uichecks", "-count=1", "-run",

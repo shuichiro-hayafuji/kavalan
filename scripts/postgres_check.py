@@ -1,0 +1,43 @@
+"""手元の使い捨てDBでテストを実行する。ホストの接続先やデータを渡さない。"""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check():
+    def docker(*args, capture=False):
+        return subprocess.run(["docker", *args], cwd=ROOT, check=True, text=True,
+                              stdout=subprocess.PIPE if capture else None, timeout=150).stdout
+
+    host = os.environ.get("DOCKER_HOST") or docker(
+        "context", "inspect", "--format", "{{.Endpoints.docker.Host}}", capture=True).strip()
+    if not host.startswith("unix://") or os.getenv("DOCKER_CONTEXT") and os.getenv("DOCKER_HOST"):
+        raise ValueError("Local Docker socket required")
+    image = "postgres:16-alpine"
+    arch = docker("image", "inspect", "--format", "{{.Architecture}}", image, capture=True).strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        binary = Path(tmp) / "postgres.test"
+        env = dict(os.environ, GOOS="linux", GOARCH=arch, CGO_ENABLED="0")
+        subprocess.run(["go", "test", "-tags=postgreschecks", "-c", "-o", binary,
+                        "./internal/postgres"], cwd=ROOT, env=env, check=True)
+        binary.chmod(0o755)
+        container = docker("run", "--pull=never", "--network=none", "--rm", "--detach",
+                           "--tmpfs", "/var/lib/postgresql/data:rw,size=192m",
+                           "-e", "POSTGRES_HOST_AUTH_METHOD=trust", image, "postgres",
+                           "-c", "listen_addresses=", capture=True).strip()
+        try:
+            docker("exec", container, "sh", "-ec",
+                   'until [ "$(head -1 "$PGDATA/postmaster.pid" 2>/dev/null)" = 1 ] '
+                   '&& pg_isready -U postgres; do sleep 0.2; done')
+            docker("cp", str(binary), container + ":/tmp/postgres.test")
+            docker("exec", "--user", "postgres", container, "/tmp/postgres.test",
+                   "-test.v", "-test.timeout=90s")
+        finally:
+            docker("stop", "-t", "5", container)
+
+
+if __name__ == "__main__":
+    check()
