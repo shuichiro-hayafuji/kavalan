@@ -23,11 +23,11 @@ func ownerApp(t *testing.T) (*Sessions, *rsa.PrivateKey) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	web, err := newGoogle("owner", "web", "web", mockKeys{k})
+	web, err := newGoogle("owner", "web", "web", mockKeys{Key: k})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ios, err := newGoogle("owner", "web", "ios", mockKeys{k})
+	ios, err := newGoogle("owner", "web", "ios", mockKeys{Key: k})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func (m waitKeys) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestLogoutWhileChecking(t *testing.T) {
 	s, k := ownerApp(t)
-	keys := waitKeys{make(chan struct{}), make(chan struct{}), mockKeys{k}}
+	keys := waitKeys{make(chan struct{}), make(chan struct{}), mockKeys{Key: k}}
 	var err error
 	s.web, err = newGoogle("owner", "web", "web", keys)
 	if err != nil {
@@ -251,5 +251,35 @@ func TestLogoutWhileChecking(t *testing.T) {
 	check(t, w, 401)
 	if len(w.Result().Cookies()) != 0 {
 		t.Fatal("session issued after logout")
+	}
+}
+
+func TestProxyBoundary(t *testing.T) {
+	s, _ := ownerApp(t)
+	for _, tc := range []struct {
+		proxy  bool
+		values []string
+		want   int
+	}{
+		{false, []string{"https"}, 403},
+		{true, nil, 403},
+		{true, []string{"https", "https"}, 403},
+		{true, []string{"http"}, 403},
+		{true, []string{"https"}, 401},
+	} {
+		r := httptest.NewRequest("GET", "http://"+host+"/v1/day?date=2032-02-15", nil)
+		r.Header.Set("X-Kavalan-Client", "web")
+		for _, value := range tc.values {
+			r.Header.Add("X-Forwarded-Proto", value)
+		}
+		w := httptest.NewRecorder()
+		if tc.proxy {
+			s.BehindProxy(w, r)
+		} else {
+			s.ServeHTTP(w, r)
+		}
+		if w.Code != tc.want {
+			t.Fatalf("%+v got %d", tc, w.Code)
+		}
 	}
 }

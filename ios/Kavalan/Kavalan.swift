@@ -482,8 +482,6 @@ struct ReceiptPreview: View {
 
 #if DEBUG && targetEnvironment(simulator)
 private struct OwnerDemo: View {
-  private struct Start: Decodable { let Nonce: String }
-  private struct Account: Encodable { let nonce, account: String }
   private struct Session: Decodable { let RemainingMS: Int }
   private enum Phase: Equatable { case checking, login, active(Date), retryLogout, retryCheck }
   @Environment(\.scenePhase) private var scene
@@ -564,27 +562,11 @@ private struct OwnerDemo: View {
     }
   }
 
-  private func submit(_ path: String, _ body: Data) async throws -> Data {
-    var request = URLRequest(url: URL(string: API.origin + "/v1/" + path)!)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue(API.origin, forHTTPHeaderField: "Origin")
-    request.httpBody = body
-    let (data, response) = try await API.data(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == (path == "mock-account" ? 200 : 204)
-    else { throw URLError(.badServerResponse) }
-    return data
-  }
-
   private func login(_ account: String) async {
     guard phase == .login else { return }
     phase = .checking
     do {
-      let start: Start = try await API.request("login/start", body: Data("{}".utf8))
-      let body = try JSONEncoder().encode(Account(nonce: start.Nonce, account: account))
-      let credential = try await submit("mock-account", body)
-      let token = String(decoding: credential, as: UTF8.self)
-      _ = try await submit("login/finish", JSONEncoder().encode(token))
+      try await LocalLogin.login(account)
       await check()
     } catch {
       phase = .login
@@ -596,7 +578,7 @@ private struct OwnerDemo: View {
     revision = UUID()
     phase = .checking
     do {
-      _ = try await submit("logout", Data("{}".utf8))
+      try await LocalLogin.logout()
       phase = .login
       notice = "ログアウトしました。"
     } catch {

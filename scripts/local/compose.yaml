@@ -17,6 +17,8 @@ services:
     image: postgres:16-alpine
     pull_policy: never
     entrypoint: ["/kavalan"]
+    environment:
+      LOCAL_SHORT_SESSION: "${LOCAL_SHORT_SESSION:-0}"
     user: "65534:65534"
     read_only: true
     depends_on:

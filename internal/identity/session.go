@@ -56,10 +56,20 @@ func (s *Sessions) issue(w http.ResponseWriter, e *entry, life time.Duration) {
 }
 
 func (s *Sessions) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.serve(w, r, r.TLS != nil)
+}
+
+// BehindProxy は信頼するCaddyからしか接続できない専用ネットワークで使う。
+// 通常のServeHTTPは転送ヘッダーを信用しない。
+func (s *Sessions) BehindProxy(w http.ResponseWriter, r *http.Request) {
+	proto := r.Header.Values("X-Forwarded-Proto")
+	s.serve(w, r, len(proto) == 1 && proto[0] == "https")
+}
+func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	clients := r.Header.Values("X-Kavalan-Client")
-	if r.TLS == nil || r.Host != s.host || len(clients) != 1 || (clients[0] != "web" && clients[0] != "ios") {
+	if !secure || r.Host != s.host || len(clients) != 1 || (clients[0] != "web" && clients[0] != "ios") {
 		w.WriteHeader(403)
 		return
 	}

@@ -7,11 +7,14 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
+	"github.com/shuichiro-hayafuji/kavalan/internal/plan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
 )
 
@@ -62,7 +65,16 @@ func startLocal(ctx context.Context, pool *pgxpool.Pool) (http.Handler, error) {
 		return nil, err
 	}
 	_, client, targets := msgraph.NewDemo()
-	return localAPI(apiRoutes(b, nil, true, q, client, targets)), nil
+	var offline *plan.Connection
+	app := offline.Wrap(apiRoutes(b, nil, true, q, client, targets))
+	auth, err := identity.LocalAccounts(localHost, app, os.Getenv("LOCAL_SHORT_SESSION") == "1")
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.Handle("/", auth)
+	return localAPI(mux), nil
 }
 
 func main() {
