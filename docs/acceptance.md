@@ -15,7 +15,7 @@
 
 | PBI | 利用者の操作 | 検証例 |
 | --- | --- | --- |
-| [E1-01](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-01) | 今日の記録にアクセスする | 記録のない日を選び直して体重入力とレシート撮影を開き、選択日と保存先の日付が一致する。キャンセルしても空の記録が残らない。 |
+| [E1-01](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-01) | 今日の記録にアクセスする | 記録のない日を選び直して体重入力とレシート撮影を開き、選択日と保存先の日付が一致する。キャンセルしても空の記録が残らない。Googleログインで本人だけが両端末から同じ記録を開ける。別のアカウントで最初に試しても登録されず、記録を読み書きできない。 |
 | [E1-02](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-02) | 本人の記録を保存して訂正する | 端末Aで訂正し端末Bで再取得すると訂正後の値が見える。未認証の取得・更新は拒否し、元の記録は変わらない。 |
 | [E1-03](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-03) | 生活上の方針を管理する | 期間限定の休止中は該当する提案を止め、終了後に元の方針を適用する。今回だけの例外は翌回に引き継がない。 |
 | [E1-04](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-04) | 保存と復元を検証する | 当日の新規登録、写真、訂正を含む復旧試験で、最後に保存完了を通知した版まで件数、内容、写真のチェックサムが一致する。 |
