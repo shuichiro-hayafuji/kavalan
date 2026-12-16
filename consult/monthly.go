@@ -41,10 +41,7 @@ type MonthlyResult struct {
 	NeedsReview         []MonthlyCandidate
 	Inspected, Ignored  int
 }
-type MonthlyPart struct {
-	Category string
-	Amount   int64
-}
+type MonthlyPart domain.MonthlyPart
 type MonthlyChoice struct {
 	Pattern                      string
 	HighMonth                    int
@@ -64,7 +61,7 @@ type MonthlyReview struct {
 }
 type merchant struct{ Kind, Source, Name string }
 
-func norm(v string) string { return strings.ToLower(strings.Join(strings.Fields(v), " ")) }
+func norm(v string) string { return domain.NormalizeCategory(v) }
 func (s Snapshot) Monthly(input MonthlyInput) (MonthlyResult, error) {
 	return s.monthly(input, nil)
 }
@@ -320,32 +317,10 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 	return b.ReviewSchedule(req)
 }
 
-// 合算額は照合にだけ使い、各サービスの利用から引落を計算する。
 func monthlyRules(parent Series, parts []MonthlyPart) ([]Series, error) {
-	if len(parts) == 0 {
-		return []Series{parent}, nil
-	}
-	if len(parts) < 2 || len(parts) > 20 {
-		return nil, ErrSchedule
-	}
-	remaining := -parent.Yen
-	seen := map[string]bool{}
-	rules := make([]Series, 0, len(parts))
+	rows := make([]domain.MonthlyPart, len(parts))
 	for i, p := range parts {
-		name := norm(p.Category)
-		if name == "" || seen[name] || p.Amount <= 0 || p.Amount > remaining {
-			return nil, ErrSchedule
-		}
-		remaining -= p.Amount
-		seen[name] = true
-		r := parent
-		r.ID += "-part-" + strconv.Itoa(i+1)
-		r.Category = strings.TrimSpace(p.Category)
-		r.Yen = -p.Amount
-		rules = append(rules, r)
+		rows[i] = domain.MonthlyPart(p)
 	}
-	if remaining != 0 {
-		return nil, ErrSchedule
-	}
-	return rules, nil
+	return domain.MonthlyRules(parent, rows)
 }
