@@ -466,6 +466,35 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["採用する"].exists)
   }
 
+  @MainActor func testOwnerWeekConflict() throws {
+    let app = ownerApp()
+    func openWeek() {
+      reach(app.buttons["本人として試す"], in: app)
+      reach(app.buttons["週の振り返り"], in: app)
+      reach(app.buttons["週のまとめ"], in: app)
+    }
+    openWeek()
+    let note = app.descendants(matching: .any)["weekNote"]
+    reach(note, in: app)
+    note.typeText("draft")
+    reach(app.buttons["入力完了"], in: app)
+    reach(app.buttons["メモを保存"], in: app)
+    XCTAssertTrue(app.staticTexts["shared"].waitForExistence(timeout: 10))
+    XCTAssertEqual(note.value as? String, "draft")
+    reach(app.buttons["入力中の内容で更新"], in: app)
+    reach(app.buttons["保存結果を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["メモを保存しました。"].waitForExistence(timeout: 10))
+    app.navigationBars["週のまとめ"].buttons.element(boundBy: 0).tap()
+    reach(app.buttons["閉じる"], in: app)
+    reach(app.buttons["ログアウト"], in: app)
+    waitForAction(app.buttons["本人として試す"])
+    XCTAssertFalse(note.exists)
+    openWeek()
+    waitForAction(note)
+    XCTAssertEqual(note.value as? String, "draft")
+    XCTAssertFalse(app.staticTexts["shared"].exists)
+  }
+
   @MainActor func testWeeklyFoodCoverage() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
