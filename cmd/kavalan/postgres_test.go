@@ -443,6 +443,15 @@ func TestOwnerDatabase(t *testing.T) {
 		login(fixture.Subject, fixture.IOSClient, 204)
 	})
 	route = ""
+	checkPayOccurrence(t, send, func() {
+		restart()
+		client = "ios"
+		login(fixture.Subject, fixture.IOSClient, 204)
+	}, func() {
+		restart()
+		client = "web"
+		login(fixture.Subject, fixture.WebClient, 204)
+	})
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
