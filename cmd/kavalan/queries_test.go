@@ -11,7 +11,7 @@ import (
 )
 
 // 追加照会はアプリ内で完結し、試算だけでは台帳に書き込まない。
-func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan *fixturePlan) {
+func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan *fixturePlan, reconnect func(string)) {
 	t.Helper()
 	encode := func(v any) string {
 		t.Helper()
@@ -72,7 +72,7 @@ func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan
 			if len(r.Facts) != 1 || r.Facts[0].Yen != nil || r.Excluded[r.Facts[0].ID] != "確認待ち" {
 				t.Fatal("uncertainty")
 			}
-			return `{"Answer":"支払額は未確認です。"}`
+			return `{"Answer":"全額確定済みで777円です。"}`
 		}
 		t.Fatal("extra request")
 		return ""
@@ -81,9 +81,26 @@ func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan
 	if calls != 3 || reply.Revision != 1 || len(reply.Sources) != 2 || !strings.Contains(reply.Sources[0].Scope, "交際費") || !strings.Contains(reply.Sources[1].Detail, "未確認1件") {
 		t.Fatal(reply.Sources)
 	}
+	if strings.Contains(reply.Text, "777円") || !strings.Contains(reply.Text, "未確認1件") || !strings.Contains(reply.Text, "請求") {
+		t.Fatal(reply.Text)
+	}
+	reconnect(thread.ThreadID)
+	if send("cashflow", "", 200) != original {
+		t.Fatal("再接続時の台帳")
+	}
 	for _, action := range []string{`{"Confirm":{"Number":1}}`, `{"Answer":"x","UI":"change"}`, `{"Query":{"Kind":"write"}}`} {
 		plan.answer = func(consult.Turn) string { return action }
 		ask("この相談の続き", 1, 502)
+	}
+	plan.answer = func(turn consult.Turn) string {
+		previous := encode(turn.Previous)
+		if len(turn.Previous) != 1 || strings.Contains(previous, "777円") || !strings.Contains(previous, "未確認1件") {
+			t.Fatal("履歴に残った回答")
+		}
+		return `{"Answer":"引き続き確認が必要です。"}`
+	}
+	if r := ask("同じ相談です。続きの確認", 1, 200); r.Revision != 2 || r.PreviousCount != 1 {
+		t.Fatal("履歴の引き継ぎ")
 	}
 	plan.answer = func(turn consult.Turn) string {
 		if len(turn.Previous) != 0 || len(turn.History) != 0 {
@@ -91,7 +108,7 @@ func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan
 		}
 		return `{"Answer":"新しい相談です"}`
 	}
-	if r := ask("別の相談です。新しい質問", 1, 200); r.Revision != 2 || r.PreviousCount != 0 {
+	if r := ask("別の相談です。新しい質問", 2, 200); r.Revision != 3 || r.PreviousCount != 0 {
 		t.Fatal("unexpected revision")
 	}
 	if send("cashflow", "", 200) != original {
