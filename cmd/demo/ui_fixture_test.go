@@ -94,7 +94,14 @@ func uiBook(t *testing.T, name string) *consult.Book {
 				if f.ID == "pending" && (f.Date != "" || f.Confidence != "unknown") {
 					t.Error("別の予定を変更しています")
 				}
-				if f.ID == "missing" && (f.Yen == nil || *f.Yen != 7000 || f.Date != "2032-04-10" || f.Confidence != "estimated") {
+				if f.ID != "missing" {
+					continue
+				}
+				if name == "testPendingConflict" {
+					if f.Yen != nil || f.Date != "2032-04-10" || f.Confidence != "unknown" {
+						t.Error("競合した予定が書き換わっています")
+					}
+				} else if f.Yen == nil || *f.Yen != 7000 || f.Date != "2032-04-10" || f.Confidence != "estimated" {
 					t.Error("選択した予定の更新が不正です")
 				}
 			}
