@@ -14,3 +14,7 @@ if __name__ == "__main__":
             conditions = (D(5), D("0.1"), 130, 1000) if days else (0, 0, 0, 0)
             usd, yen = estimate(bundle, days, *conditions)
             print(f"{memory} GB  {days:2} days  USD {usd:.5f}  JPY {yen}")
+    # 1GBで追加のDBダンプと管理情報を毎日1組、30日分書き込み・読み戻す。
+    for days in (7, 30):
+        usd, yen = estimate(7, days, D(5), D("0.2"), 190, 1060)
+        print(f"1 GB  {days:2} days  twice daily  USD {usd:.5f}  JPY {yen}")
