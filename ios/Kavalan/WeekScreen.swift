@@ -32,6 +32,10 @@ struct WeekScreen: View {
           Text(week.Planned == 0 ? "確定した計画はありません。" : "確定した計画 \(week.Planned)件　未実施の申告 \(week.Missed)件")
           Text("外部カレンダーは未接続です。").foregroundStyle(.secondary)
         }
+        if let start = diaryDate(week.Start), let next = adjacentWeek(start, offset: 1) {
+          NavigationLink("翌週を考える") { WeekChoiceScreen(start: stamp(next)) }
+            .disabled(draft != week.Reflection || pending != nil || needsRefresh)
+        }
         Section("この週のメモ") {
           if conflict && !needsRefresh {
             Text("保存されているメモ")

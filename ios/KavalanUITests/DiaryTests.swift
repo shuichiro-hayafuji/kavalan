@@ -441,6 +441,31 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(note.value as? String, "sample week")
   }
 
+  @MainActor func testWeeklyDecision() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["週の振り返り"], in: app)
+    reach(app.buttons["週のまとめ"], in: app)
+    reach(app.buttons["翌週を考える"], in: app)
+    let title = app.textFields["activityTitle"]
+    reach(title, in: app)
+    title.typeText("Reading")
+    reach(app.buttons["入力完了"], in: app)
+    let free = app.textFields["予定を除く空き時間"]
+    reach(free, in: app)
+    free.typeText(XCUIKeyboardKey.delete.rawValue + "90")
+    reach(app.buttons["入力完了"], in: app)
+    reach(app.buttons["翌週の案を作る"], in: app)
+    reach(app.buttons["採用する"], in: app)
+    let history = app.staticTexts["Reading ・ 追加2回を採用"]
+    XCTAssertTrue(history.waitForExistence(timeout: 10))
+    app.navigationBars["翌週を考える"].buttons.element(boundBy: 0).tap()
+    reach(app.buttons["翌週を考える"], in: app)
+    XCTAssertTrue(history.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["採用する"].exists)
+  }
+
   @MainActor func testWeeklyFoodCoverage() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
