@@ -3,6 +3,7 @@
 package recovery
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -11,6 +12,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -55,10 +58,17 @@ func (db *database) sql(t *testing.T, q string) string {
 	return strings.TrimSpace(string(docker(t, nil, "exec", db.id, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1", "-c", q)))
 }
 
-func (db *database) inventory(t *testing.T) Inventory {
-	rows := db.sql(t, "SELECT row_to_json(r) FROM receipts r ORDER BY id")
+func (db *database) inventory(t *testing.T, snapshot string) Inventory {
+	query := func(q string) string {
+		if snapshot == "" {
+			return db.sql(t, q)
+		}
+		sql := "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET TRANSACTION SNAPSHOT '" + snapshot + "'; " + q + "; COMMIT;"
+		return strings.TrimSpace(string(docker(t, nil, "exec", db.id, "psql", "-U", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", sql)))
+	}
+	rows := query("SELECT row_to_json(r) FROM receipts r ORDER BY id")
 	photos := map[string]Digest{}
-	for _, line := range strings.Split(db.sql(t, "SELECT DISTINCT p.id,p.checksum FROM photos p JOIN receipts r ON r.photo=p.id ORDER BY p.id"), "\n") {
+	for _, line := range strings.Split(query("SELECT DISTINCT p.id,p.checksum FROM photos p JOIN receipts r ON r.photo=p.id ORDER BY p.id"), "\n") {
 		if line == "" {
 			continue
 		}
@@ -76,12 +86,52 @@ func (db *database) inventory(t *testing.T) Inventory {
 	return Inventory{count, digest(rows), photos}
 }
 
+// エクスポート元を閉じると別接続から同じスナップショットを使えなくなる。
+func (db *database) withSnapshot(t *testing.T, use func(string)) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "exec", "-i", db.id, "psql", "-qAt", "-U", "postgres", "-v", "ON_ERROR_STOP=1")
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		input.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err = io.WriteString(input, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT pg_export_snapshot();\n"); err != nil {
+		t.Fatal(err)
+	}
+	scanner := bufio.NewScanner(output)
+	if !scanner.Scan() || !regexp.MustCompile(`^[A-Fa-f0-9]+-[A-Fa-f0-9]+-[0-9]+$`).MatchString(scanner.Text()) {
+		t.Fatal("export snapshot", scanner.Err())
+	}
+	use(scanner.Text())
+}
+
 func TestSeparateRestore(t *testing.T) {
 	if os.Getenv("DOCKER_HOST") != "" || !bytes.HasPrefix(docker(t, nil, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"), []byte("unix://")) {
 		t.Fatal("ローカルDockerが必要です")
 	}
 	db := start(t)
-	photos := map[string][]byte{}
+	store := t.TempDir()
+	photoPath := func(hash Digest) string { return filepath.Join(store, fmt.Sprintf("%x", hash)) }
+	open := func(_ string, hash Digest) (io.ReadCloser, error) { return os.Open(photoPath(hash)) }
+	save := func(data []byte) {
+		if err := os.WriteFile(photoPath(sha256.Sum256(data)), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	db.sql(t, "CREATE TABLE photos(id text PRIMARY KEY,checksum text NOT NULL); CREATE TABLE receipts(id int PRIMARY KEY, revision int, photo text REFERENCES photos)")
 	for i := 0; i < 2; i++ {
 		data, e := os.ReadFile(fmt.Sprintf("../../ios/Checks/receipt-trial/%d.png", i))
@@ -89,46 +139,78 @@ func TestSeparateRestore(t *testing.T) {
 			t.Fatal(e)
 		}
 		name := fmt.Sprintf("sample%d", i)
-		photos[name] = data
+		save(data)
 		db.sql(t, fmt.Sprintf("INSERT INTO photos VALUES ('%s','%x'); INSERT INTO receipts VALUES (%d,1,'%s')", name, sha256.Sum256(data), i, name))
 	}
 	db.sql(t, "UPDATE receipts SET revision=2 WHERE id=1")
+	original := db.inventory(t, "")
+	replacement, err := os.ReadFile("../../ios/Checks/receipt-trial/2.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	save(replacement)
+	var before, current Inventory
+	var dump []byte
 	captured := time.Now()
-	// この試験では照合用の一覧とダンプの作成中に書き込まない。
-	before := db.inventory(t)
-	dump := docker(t, nil, "exec", db.id, "pg_dump", "-U", "postgres", "-Fc", "postgres")
-	point := Point{captured, time.Now(), sha256.Sum256(dump), before}
-	db.sql(t, "UPDATE receipts SET revision=3 WHERE id=1; INSERT INTO receipts VALUES(2,1,NULL)")
-	if db.inventory(t).Count != 3 {
-		t.Fatal("post-backup write")
+	db.withSnapshot(t, func(snapshot string) {
+		// 別接続で訂正と写真の差し替えを確定した後に一覧を取得する。
+		db.sql(t, fmt.Sprintf("UPDATE receipts SET revision=3 WHERE id=1; UPDATE photos SET checksum='%x' WHERE id='sample0'", sha256.Sum256(replacement)))
+		before = db.inventory(t, snapshot)
+		if before.Rows != original.Rows || before.Photos["sample0"] != original.Photos["sample0"] {
+			t.Fatal("inconsistent snapshot")
+		}
+		db.sql(t, "INSERT INTO receipts VALUES(2,1,NULL)")
+		current = db.inventory(t, "")
+		if current.Count != 3 || current.Photos["sample0"] != sha256.Sum256(replacement) {
+			t.Fatal("concurrent write")
+		}
+		dump = docker(t, nil, "exec", db.id, "pg_dump", "-U", "postgres", "-Fc", "--snapshot="+snapshot, "postgres")
+	})
+	// DBの読み取りを終えてから、保管先のダンプと画像を照合する。
+	archive := filepath.Join(store, "db.dump")
+	if err := os.WriteFile(archive, dump, 0600); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	point, err := Seal(captured, before, sha256.Sum256(dump), bytes.NewReader(stored), open, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = point.CheckRestored(current, open); err != ErrRecords {
+		t.Fatal("new data accepted", err)
 	}
 	db.stop(t)
 	started := time.Now()
+	dump, err = os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := point.CheckArchive(started, bytes.NewReader(dump)); err != nil {
 		t.Fatal(err)
 	}
 	restored := start(t)
 	docker(t, dump, "exec", "-i", restored.id, "pg_restore", "--single-transaction", "-U", "postgres", "-d", "postgres")
-	got := restored.inventory(t)
+	got := restored.inventory(t, "")
 	if got.Count != 2 || restored.sql(t, "SELECT revision FROM receipts WHERE id=1") != "2" {
 		t.Fatal("wrong revision")
-	}
-	open := func(id string) (io.ReadCloser, error) {
-		data, ok := photos[id]
-		if !ok {
-			return nil, os.ErrNotExist
-		}
-		return io.NopCloser(bytes.NewReader(data)), nil
 	}
 	if err := point.CheckRestored(got, open); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("rows=%d photos=%d restore=%s", got.Count, len(got.Photos), time.Since(started))
-	photos["sample0"] = photos["sample1"]
+	path := photoPath(original.Photos["sample0"])
+	if err := os.WriteFile(path, replacement, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if point.CheckRestored(got, open) != ErrPhoto {
 		t.Fatal("substitution")
 	}
-	delete(photos, "sample0")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
 	if point.CheckRestored(got, open) != ErrPhoto {
 		t.Fatal("missing photo")
 	}

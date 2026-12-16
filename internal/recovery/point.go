@@ -51,17 +51,48 @@ func (p Point) CheckArchive(incident time.Time, dump io.Reader) error {
 	return nil
 }
 
+// OpenPhoto は現在の写真ではなく、取得時点の内容を指定して開く。
+type OpenPhoto func(id string, hash Digest) (io.ReadCloser, error)
+
+// Seal は保管先からダンプと各写真を読み戻せた場合に限り、復元点を確定する。
+// dumpHash は転送前に計算した値。完了時刻は照合の後で記録する。
+func Seal(captured time.Time, inv Inventory, dumpHash Digest, stored io.Reader, open OpenPhoto, clock func() time.Time) (Point, error) {
+	inv.Photos = maps.Clone(inv.Photos)
+	p := Point{Captured: captured, Inventory: inv, Dump: dumpHash}
+	if clock == nil || captured.IsZero() || inv.Count < 0 || inv.Rows == (Digest{}) || inv.Photos == nil {
+		return Point{}, ErrIncomplete
+	}
+	if !matches(stored, dumpHash) {
+		return Point{}, ErrDump
+	}
+	if err := inv.checkPhotos(open); err != nil {
+		return Point{}, err
+	}
+	p.Completed = clock()
+	if !p.completeAt(p.Completed) {
+		return Point{}, ErrIncomplete
+	}
+	return p, nil
+}
+
 // CheckRestored はDB復元後、公開前に実行する。写真IDの一覧も取得時と一致する必要がある。
-func (p Point) CheckRestored(got Inventory, open func(string) (io.ReadCloser, error)) error {
+func (p Point) CheckRestored(got Inventory, open OpenPhoto) error {
+	if !p.completeAt(p.Completed) {
+		return ErrIncomplete
+	}
 	want := p.Inventory
 	if got.Count != want.Count || got.Rows != want.Rows || got.Photos == nil || !maps.Equal(got.Photos, want.Photos) {
 		return ErrRecords
 	}
-	for id, hash := range want.Photos {
+	return want.checkPhotos(open)
+}
+
+func (inv Inventory) checkPhotos(open OpenPhoto) error {
+	for id, hash := range inv.Photos {
 		if id == "" || open == nil {
 			return ErrPhoto
 		}
-		f, err := open(id)
+		f, err := open(id, hash)
 		if err != nil || f == nil {
 			return ErrPhoto
 		}
