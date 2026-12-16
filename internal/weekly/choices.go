@@ -1,16 +1,12 @@
 package weekly
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
-	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/weekly/application"
 )
@@ -51,7 +47,7 @@ func ChoiceHandler(b *consult.Book, q *msgraph.Queue) http.HandlerFunc {
 				})
 			}
 		case "/v1/week/propose", "/v1/week/choose":
-			out, e = weekDecision(b, q, in, start, r.URL.Path == "/v1/week/choose")
+			out, e = decisions(b, q).Evaluate(in, r.URL.Path == "/v1/week/choose")
 		default:
 			w.WriteHeader(404)
 			return
@@ -72,37 +68,3 @@ func ChoiceHandler(b *consult.Book, q *msgraph.Queue) http.HandlerFunc {
 }
 
 // 前提の版と対象週の予定を照合する。予定名や版そのものを回答には載せない。
-func weekDecision(b *consult.Book, q *msgraph.Queue, in application.ChoiceInput, start time.Time, save bool) (application.ChoiceView, error) {
-	var out application.ChoiceView
-	err := b.WithActivityBudgets(func(version string, budget func(string) map[string]int64) error {
-		return q.WeekDecision(version, func(state msgraph.WeekState) (*dayplan.WeekChoice, error) {
-			var week [7][]string
-			for i := range week {
-				week[i] = state.Digests[start.AddDate(0, 0, i).Format(time.DateOnly)]
-			}
-			basis := application.ChoiceBasis{Choices: state.Choices, Preferences: state.Preferences, Booked: state.Booked}
-			view, err := basis.Propose(in.Input, budget)
-			if err != nil {
-				return nil, err
-			}
-			data, err := json.Marshal(struct {
-				View        application.ChoiceView
-				Version     string
-				Preferences int
-				Week        [7][]string
-			}{view, version, state.Preferences.Revision, week})
-			if err != nil {
-				return nil, msgraph.ErrJournal
-			}
-			hash := sha256.Sum256(data)
-			out = view
-			out.Digest = hex.EncodeToString(hash[:])
-			if !save {
-				return nil, nil
-			}
-			choice, err := in.Decide(out)
-			return &choice, err
-		})
-	})
-	return out, err
-}

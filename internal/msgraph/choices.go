@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/weekly/application"
 )
 
 func (q *Queue) Choices() (dayplan.Choices, error) {
@@ -24,11 +25,7 @@ func persistChoices(err error, save func() error) error {
 	return save()
 }
 
-type WeekState struct {
-	Choices         dayplan.Choices
-	Preferences     dayplan.Preferences
-	Booked, Digests map[string][]string
-}
+type WeekState = application.ChoiceBasis
 
 // WeekDecision は予定、方針と採否をまとめて読む。選択を返す場合のみ同じ版に保存する。
 func (q *Queue) WeekDecision(version string, decide func(WeekState) (*dayplan.WeekChoice, error)) error {
