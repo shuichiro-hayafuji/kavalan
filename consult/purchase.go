@@ -1,17 +1,15 @@
 package consult
 
 import (
-	"github.com/shuichiro-hayafuji/kavalan/forecast"
 	"math"
 	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
-// Purchase は利用実績。口座の入出金は PaymentID で参照するだけで再計上しない。
-type Purchase struct {
-	ID, BudgetID, Use, Method, PaymentID, Label string
-	Amount                                      int64
-}
+type Purchase domain.Purchase
 
 type PurchaseChange struct {
 	SeparateBill bool
@@ -36,12 +34,7 @@ type SpendingPeriod struct {
 	Income, Purchases, Net int64
 }
 
-// PaymentCapacity は登録済み出金に割り当てられる額。口座や現金の残高とは別に扱う。
-type PaymentCapacity struct {
-	Assigned, Remaining int64
-	Method              string
-	Bill                bool
-}
+type PaymentCapacity = domain.PaymentCapacity
 
 // PurchaseBill は銀行明細との照合後も請求の識別子を維持する。
 type PurchaseBill struct {
@@ -67,10 +60,7 @@ type Ledger struct {
 }
 
 func (s Snapshot) paymentID(id string) string {
-	if linked := s.linked[id]; linked != "" {
-		return linked
-	}
-	return id
+	return domain.PaymentID(s.linked, id)
 }
 
 func (s Snapshot) validatePurchases() error {
@@ -82,89 +72,21 @@ func (s Snapshot) validatePurchases() error {
 
 // 保存時の検証と購入入力画面で同じ割当額を使う。
 func (s Snapshot) checkAllocations(capacity map[string]PaymentCapacity) error {
-	payments := map[string]Fact{}
-	for _, f := range s.Facts {
-		payments[f.ID] = f
+	ledger := domain.PurchaseLedger{Start: s.Start, End: s.End, Linked: s.linked, Bills: s.Schedule.Bills, Fees: s.Schedule.PostponementFees,
+		Facts: make([]domain.Fact, len(s.Facts)), Budgets: make([]domain.Budget, len(s.Budgets)), Purchases: make([]domain.Purchase, len(s.Purchases))}
+	for i, v := range s.Facts {
+		ledger.Facts[i] = domain.Fact(v)
 	}
-	budgets := map[string]Budget{}
-	for _, b := range s.Budgets {
-		budgets[b.ID] = b
+	for i, v := range s.Budgets {
+		ledger.Budgets[i] = domain.Budget(v)
 	}
-	used, spent := map[string]int64{}, map[string]int64{}
-	seen := map[string]bool{}
-	methods := map[string]string{}
-	bills := map[string]bool{}
-	for _, bill := range s.Schedule.Bills {
-		if len(bill.Payment) != 10 {
-			return ErrSchedule
-		}
-		id := s.paymentID("bill/" + bill.Card + "/" + bill.Payment[:7])
-		methods[id] = "card"
-		bills[id] = true
-		fee := s.Schedule.PostponementFees[billKey(bill)]
-		if fee < 0 || fee > bill.Amount {
-			return ErrSchedule
-		}
-		used[id] += fee
-		for _, n := range bill.Included {
-			if n < 0 || n > bill.Amount-used[id] {
-				return ErrSchedule
-			}
-			used[id] += n
-		}
+	for i, v := range s.Purchases {
+		ledger.Purchases[i] = domain.Purchase(v)
 	}
-	for _, p := range s.Purchases {
-		b, ok := budgets[p.BudgetID]
-		if strings.HasPrefix(p.PaymentID, "purchase/") && p.PaymentID != "purchase/"+p.ID {
-			return ErrCandidate
-		}
-		if !ok || strings.TrimSpace(p.ID) == "" || seen[p.ID] || strings.TrimSpace(p.Label) == "" || p.Amount <= 0 || p.Use < b.Start || p.Use > b.End || p.Use < s.Start || p.Use > s.End || p.Amount > b.Spent-spent[b.ID] {
-			return ErrCandidate
-		}
-		if _, err := time.Parse(time.DateOnly, p.Use); err != nil {
-			return ErrCandidate
-		}
-		seen[p.ID] = true
-		spent[b.ID] += p.Amount
-		id := s.paymentID(p.PaymentID)
-		f, ok := payments[id]
-		if !ok || f.Yen == nil || *f.Yen >= 0 || *f.Yen == math.MinInt64 || f.Confidence == "unknown" || p.Amount > -*f.Yen-used[id] {
-			return ErrCandidate
-		}
-		if method := methods[id]; method != "" && method != p.Method {
-			return ErrCandidate
-		}
-		methods[id] = p.Method
-		used[id] += p.Amount
-		switch p.Method {
-		case "debit":
-			if f.Date != p.Use {
-				return ErrCandidate
-			}
-		case "card":
-			if f.Date < p.Use {
-				return ErrCandidate
-			}
-		case "charge", "atm":
-			if f.Date > p.Use {
-				return ErrCandidate
-			}
-		default:
-			return ErrCandidate
-		}
+	if err := ledger.CheckAllocations(capacity); err != domain.ErrPurchase {
+		return err
 	}
-	if capacity != nil {
-		for _, f := range s.Facts {
-			if strings.HasPrefix(f.ID, "purchase/") || f.Yen == nil || *f.Yen >= 0 || f.Confidence == "unknown" || s.linked[f.ID] != "" {
-				continue
-			}
-			if *f.Yen == math.MinInt64 || used[f.ID] > -*f.Yen {
-				return ErrCandidate
-			}
-			capacity[f.ID] = PaymentCapacity{Assigned: used[f.ID], Remaining: -*f.Yen - used[f.ID], Method: methods[f.ID], Bill: bills[f.ID]}
-		}
-	}
-	return nil
+	return ErrCandidate
 }
 
 func (s *Snapshot) applyPurchase(c PurchaseChange) (int, error) {
