@@ -237,6 +237,14 @@ func main() {
 }
 
 func serve(ctx context.Context, path string, h http.Handler) error {
+	dir, err := lockSocketDir(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err = clearStoppedSocket(path); err != nil {
+		return err
+	}
 	listener, err := net.Listen("unix", path)
 	if err != nil {
 		return err
