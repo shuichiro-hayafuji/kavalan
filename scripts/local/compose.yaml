@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgres:16-alpine
+    pull_policy: never
+    network_mode: none
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command: ["postgres", "-c", "listen_addresses=", "-c", "max_connections=16"]
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(head -1 /var/lib/postgresql/data/postmaster.pid)\" = 1 && pg_isready -U postgres"]
+      interval: 1s
+      retries: 45
+  api:
+    image: postgres:16-alpine
+    pull_policy: never
+    entrypoint: ["/kavalan"]
+    user: "65534:65534"
+    read_only: true
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - socket:/var/run/postgresql:ro
+      - "${LOCAL_BUILD:?}/api:/kavalan:ro"
+  proxy:
+    image: caddy:2
+    platform: linux/${CADDY_ARCH:?}
+    pull_policy: never
+    networks: [default, edge]
+    ports:
+      - "127.0.0.1:19443:19443"
+    depends_on:
+      - api
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - "${LOCAL_BUILD:?}/web:/srv:ro"
+      - tls:/data
+networks:
+  edge: {}
+  default:
+    internal: true
+volumes:
+  dbdata:
+  socket:
+  tls:
