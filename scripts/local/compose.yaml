@@ -25,6 +25,38 @@ services:
     volumes:
       - socket:/var/run/postgresql:ro
       - "${LOCAL_BUILD:?}/api:/kavalan:ro"
+  backup:
+    image: postgres:16-alpine
+    pull_policy: never
+    network_mode: none
+    read_only: true
+    entrypoint: ["/pgbackup", "watch"]
+    volumes:
+      - socket:/var/run/postgresql:ro
+      - "${LOCAL_BUILD:?}/pgbackup:/pgbackup:ro"
+      - archive:/archive
+      - witness:/witness
+    depends_on:
+      db:
+        condition: service_healthy
+  drill:
+    profiles: ["restore"]
+    image: postgres:16-alpine
+    pull_policy: never
+    network_mode: none
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command: ["postgres", "-c", "listen_addresses="]
+    volumes:
+      - "${LOCAL_BUILD:?}/pgbackup:/pgbackup:ro"
+      - archive:/archive:ro
+      - witness:/witness:ro
+    tmpfs:
+      - /var/lib/postgresql/data:size=192m
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(head -1 /var/lib/postgresql/data/postmaster.pid)\" = 1 && pg_isready -U postgres"]
+      interval: 1s
+      retries: 45
   proxy:
     image: caddy:2
     platform: linux/${CADDY_ARCH:?}
@@ -46,3 +78,5 @@ volumes:
   dbdata:
   socket:
   tls:
+  archive:
+  witness:

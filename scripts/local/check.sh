@@ -20,7 +20,7 @@ cleanup() {
     xcrun simctl shutdown "$sim"
     xcrun simctl delete "$sim" || status=1
   fi
-  compose down -v --timeout 5 || status=1
+  compose --profile restore down -v --timeout 5 || status=1
   rm -rf "$tmp"
   exit "$status"
 }
@@ -30,6 +30,25 @@ test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q db)")" 
 export NODE_EXTRA_CA_CERTS="$LOCAL_BUILD/root.crt"
 web/node_modules/.bin/esbuild scripts/local/web-check.ts --platform=node --bundle --outfile="$tmp/web.cjs"
 node "$tmp/web.cjs" create
+if [[ "${1:-}" == recovery ]]; then
+  node "$tmp/web.cjs" photo
+  compose stop backup
+  compose run --rm --no-deps --entrypoint /pgbackup backup capture
+  node "$tmp/web.cjs" later
+  compose --profile restore up --pull never --wait drill
+  compose exec -T drill /pgbackup restore
+  sql="SELECT count(*) FROM records"
+  count=$(compose exec -T drill psql -U postgres -d restored -Atc "$sql")
+  test "$((count+1))" = "$(compose exec -T db psql -U postgres -Atc "$sql")"
+  test "$(compose exec -T drill psql -U postgres -d restored -Atc 'SELECT count(*) FROM record_photos')" = 1
+  if compose exec -T drill /pgbackup restore; then exit 1; fi
+  compose run --rm --no-deps --entrypoint sh backup -ec 'rm /witness/private/latest'
+  if compose run --rm --no-deps --entrypoint /pgbackup backup capture; then exit 1; fi
+  compose run --rm --no-deps --entrypoint sh backup -ec 'printf corrupt > /witness/private/latest'
+  if compose run --rm --no-deps --entrypoint /pgbackup backup capture; then exit 1; fi
+  echo "Recovery OK"
+  exit
+fi
 scripts/local/run.sh restart
 xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios18.0-simulator" -D DEBUG ios/Kavalan/LocalAPI.swift scripts/local/LocalStackCheck.swift -o "$tmp/read"
 sim=$(xcrun simctl create "$LOCAL_PROJECT" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5)
