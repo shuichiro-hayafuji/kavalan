@@ -1,3 +1,5 @@
+import GoogleSignIn
+import GoogleSignInSwift
 import PhotosUI
 import SwiftUI
 
@@ -7,10 +9,17 @@ struct KavalanApp: App {
     WindowGroup {
       Group {
         #if DEBUG && targetEnvironment(simulator)
-          if API.ownerDemo { OwnerDemo() } else { OpeningBalance() }
+          if API.ownerDemo { OwnerAccess() } else { OpeningBalance() }
         #else
-          ContentUnavailableView("本人確認が必要です", systemImage: "person.badge.key",
-            description: Text(API.configuration == nil ? "本人用の接続設定がありません。" : "Googleログインはまだ利用できません。"))
+          if let config = API.configuration {
+            OwnerAccess().onOpenURL { url in
+              guard url.scheme == config.scheme else { return }
+              _ = GIDSignIn.sharedInstance.handle(url)
+            }
+          } else {
+            ContentUnavailableView("本人確認が必要です", systemImage: "person.badge.key",
+              description: Text("本人用の接続設定がありません。"))
+          }
         #endif
       }.environment(\.locale, Locale(identifier: "ja_JP")).tint(.teal)
     }
@@ -174,8 +183,10 @@ struct Diary: View {
         .toolbar {
           Button("入出金を入力") { facts = true }.disabled(
             editing || photo != nil || retry != nil || saving || loading)
-          Button("予算を相談") { chat = true }.disabled(
-            editing || photo != nil || retry != nil || saving || loading)
+          if !API.ownerBuild {
+            Button("予算を相談") { chat = true }.disabled(
+              editing || photo != nil || retry != nil || saving || loading)
+          }
         }
         .sheet(isPresented: $correcting, onDismiss: { Task { await reload() } }) {
           if let day { CorrectionSheet(day: day) }
@@ -483,8 +494,7 @@ struct ReceiptPreview: View {
   }
 }
 
-#if DEBUG && targetEnvironment(simulator)
-private struct OwnerDemo: View {
+private struct OwnerAccess: View {
   private struct Session: Decodable { let RemainingMS: Int }
   private enum Phase: Equatable { case checking, login, active(Date), retryLogout, retryCheck }
   @Environment(\.scenePhase) private var scene
@@ -496,21 +506,25 @@ private struct OwnerDemo: View {
     VStack(spacing: 12) {
       if case .active = phase {
         HStack {
-          Text("認証テスト用の架空データ").font(.caption)
+          Text(API.ownerBuild ? "本人用の記録" : "認証テスト用の架空データ").font(.caption)
           Spacer()
           Button("ログアウト") { Task { await logout() } }
         }.padding(.horizontal)
-        Diary()
+        OpeningBalance()
       } else if phase == .checking {
         ProgressView("確認しています…")
       } else {
         Text("KAVALAN").font(.caption).tracking(3).foregroundStyle(.teal)
         Text("自分の記録を開く").font(.title.bold())
-        Text("架空のアカウントで試します。Googleには接続しません。").font(.footnote)
+        Text(API.ownerBuild ? "本人確認にはGoogleを使います。ChatGPTや予定の同期は別に設定します。" : "架空のアカウントで試します。Googleには接続しません。").font(.footnote)
         if !notice.isEmpty { Text(notice).accessibilityIdentifier("ownerNotice") }
         if phase == .login {
+          #if DEBUG && targetEnvironment(simulator)
           Button("本人として試す") { Task { await login("owner") } }.buttonStyle(.borderedProminent)
           Button("別のアカウントで試す") { Task { await login("other") } }.buttonStyle(.bordered)
+          #else
+          GoogleSignInButton { Task { await login() } }.frame(maxWidth: 300)
+          #endif
         } else if phase == .retryLogout {
           Button("ログアウトを再試行") { Task { await logout() } }
         } else {
@@ -565,11 +579,27 @@ private struct OwnerDemo: View {
     }
   }
 
-  private func login(_ account: String) async {
+  private func login(_ account: String = "") async {
     guard phase == .login else { return }
     phase = .checking
     do {
-      try await LocalLogin.login(account)
+      #if DEBUG && targetEnvironment(simulator)
+      try await OwnerLogin.login(account)
+      #else
+      guard let config = API.configuration else { throw URLError(.badURL) }
+      try await OwnerLogin.begin { nonce in
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+          .first(where: { $0.activationState == .foregroundActive }),
+          let presenter = scene.keyWindow?.rootViewController else { throw URLError(.cancelled) }
+        let provider = GIDSignIn.sharedInstance
+        provider.configuration = GIDConfiguration(clientID: config.iosClient, serverClientID: config.webClient)
+        defer { provider.signOut() }
+        let result = try await provider.signIn(
+          withPresenting: presenter, hint: nil, additionalScopes: nil, nonce: nonce)
+        guard let token = result.user.idToken?.tokenString else { throw URLError(.badServerResponse) }
+        return token
+      }
+      #endif
       await check()
     } catch {
       phase = .login
@@ -581,7 +611,7 @@ private struct OwnerDemo: View {
     revision = UUID()
     phase = .checking
     do {
-      try await LocalLogin.logout()
+      try await OwnerLogin.logout()
       phase = .login
       notice = "ログアウトしました。"
     } catch {
@@ -590,4 +620,3 @@ private struct OwnerDemo: View {
     }
   }
 }
-#endif

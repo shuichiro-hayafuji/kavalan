@@ -26,6 +26,7 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	var reads int
 	var ends time.Time
 	const cookie = "kavalan_ui_test"
+	nonce := strings.Repeat("a", 43)
 	if name == "testOwnerReadBack" {
 		now := time.Now()
 		for i := -1; i <= 1; i++ {
@@ -78,10 +79,10 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		case "/v1/login/start":
 			started = true
 			http.SetCookie(w, &http.Cookie{Name: cookie, Value: "trial", Path: "/", HttpOnly: true})
-			_, _ = w.Write([]byte(`{"Nonce":"sample"}`))
+			_ = json.NewEncoder(w).Encode(map[string]string{"Nonce": nonce})
 		case "/v1/mock-account":
 			var input struct{ Nonce, Account string }
-			if !started || json.NewDecoder(r.Body).Decode(&input) != nil || input.Nonce != "sample" {
+			if !started || json.NewDecoder(r.Body).Decode(&input) != nil || input.Nonce != nonce {
 				w.WriteHeader(400)
 				return
 			}

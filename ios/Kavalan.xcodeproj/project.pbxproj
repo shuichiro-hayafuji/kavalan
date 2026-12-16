@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7CA420000000000000000001 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 7CA420000000000000000003 /* GoogleSignIn */; };
+		7CA420000000000000000002 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 7CA420000000000000000004 /* GoogleSignInSwift */; };
 		07DFBB174C581562883496E3 /* Statement.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBF9368279F644ADF0B9F490 /* Statement.swift */; };
 		0E02EB02442A06C19A642BF1 /* Kavalan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14CF1ABE8234ED4DC9F455F5 /* Kavalan.swift */; };
 		1D0CEA787E7A0F1D09A5C350 /* LocalAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7823BA70EB717AEB39A03F55 /* LocalAPI.swift */; };
@@ -79,6 +81,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				6D149D60F90BF6FF8BFC28F9 /* Foundation.framework in Frameworks */,
+				7CA420000000000000000001 /* GoogleSignIn in Frameworks */,
+				7CA420000000000000000002 /* GoogleSignInSwift in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -183,6 +187,10 @@
 			dependencies = (
 			);
 			name = Kavalan;
+			packageProductDependencies = (
+				7CA420000000000000000003 /* GoogleSignIn */,
+				7CA420000000000000000004 /* GoogleSignInSwift */,
+			);
 			productName = Kavalan;
 			productReference = 45FCA1A8A5EA22E7D5E3C5B8 /* Kavalan.app */;
 			productType = "com.apple.product-type.application";
@@ -223,6 +231,9 @@
 				Base,
 			);
 			mainGroup = EEF28187FF785C688A90FBAA;
+			packageReferences = (
+				7CA420000000000000000005 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+			);
 			productRefGroup = 5C0EC3D3EA6810B5BC7C7192 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -524,6 +535,30 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		7CA420000000000000000005 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS.git";
+			requirement = {
+				kind = exactVersion;
+				version = 10.1.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7CA420000000000000000003 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7CA420000000000000000005 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+		7CA420000000000000000004 /* GoogleSignInSwift */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7CA420000000000000000005 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignInSwift;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A648C50B6BF215AB21D80B05 /* Project object */;
 }
