@@ -34,6 +34,15 @@ struct Diary: View {
   @State private var error = ""
   @State private var editing = false
   @State private var camera = false
+  private var fixtureCamera: Bool {
+    #if DEBUG && targetEnvironment(simulator)
+      return ProcessInfo.processInfo.arguments.contains("-owner-demo")
+        && ProcessInfo.processInfo.arguments.contains("-fixture-camera")
+        && !ProcessInfo.processInfo.arguments.contains("-local-integration")
+    #else
+      return false
+    #endif
+  }
   @State private var picker: PhotosPickerItem?
   @State private var photo: Data?
   @State private var correcting = false
@@ -149,7 +158,7 @@ struct Diary: View {
                   } label: {
                     Label("レシートを撮影", systemImage: "camera")
                   }.buttonStyle(.borderedProminent).disabled(
-                    !UIImagePickerController.isSourceTypeAvailable(.camera))
+                    !fixtureCamera && !UIImagePickerController.isSourceTypeAvailable(.camera))
                   PhotosPicker(
                     selection: $picker, matching: .images, preferredItemEncoding: .compatible
                   ) { Label("写真を選ぶ", systemImage: "photo") }
@@ -236,10 +245,22 @@ struct Diary: View {
           MealScreen(route: route)
         }
         .fullScreenCover(isPresented: $camera) {
-          Camera { data in
-            camera = false
-            finishCapture(data) { accept($0) }
-          }.ignoresSafeArea()
+          #if DEBUG && targetEnvironment(simulator)
+            if fixtureCamera {
+              VStack {
+                Button("撮影を中止") { captured(nil) }
+                Button("架空画像で確認") {
+                  let sample = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30)).pngData { context in
+                    UIColor.white.setFill()
+                    context.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+                  }
+                  captured(sample)
+                }
+              }
+            } else { Camera(callback: captured).ignoresSafeArea() }
+          #else
+            Camera(callback: captured).ignoresSafeArea()
+          #endif
         }
         .sheet(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
           NavigationStack {
@@ -248,6 +269,11 @@ struct Diary: View {
         }
     }
   }
+  private func captured(_ data: Data?) {
+    camera = false
+    finishCapture(data) { accept($0) }
+  }
+
   func accept(_ data: Data?) {
     guard let data, data.count <= 6 * 1024 * 1024 else {
       error = "6 MiB以内の写真を選んでください。"

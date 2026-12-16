@@ -549,6 +549,41 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Reading ・ 追加2回を採用"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testOwnerDayCancel() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-owner-demo", "-fixture-camera"]
+    app.launch()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["週の振り返り"], in: app)
+    reach(app.buttons["前週"], in: app)
+    let empty = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "未測定")).firstMatch
+    reach(empty, in: app)
+    let target = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "の記録へ")).firstMatch
+    waitForAction(target)
+    let date = String(target.label.prefix(10))
+    target.tap()
+    reach(app.buttons["体重を入力"], in: app)
+    let field = app.textFields["kg"]
+    reach(field, in: app)
+    field.typeText("62")
+    reach(app.buttons["キャンセル"], in: app)
+    XCTAssertEqual(app.staticTexts["measurement"].label, "未測定")
+    reach(app.buttons["レシートを撮影"], in: app)
+    reach(app.buttons["撮影を中止"], in: app)
+    waitForAction(app.buttons["レシートを撮影"])
+    XCTAssertFalse(app.buttons["写真を保存"].exists)
+    for action in ["キャンセル", "写真を保存"] {
+      reach(app.buttons["レシートを撮影"], in: app)
+      reach(app.buttons["架空画像で確認"], in: app)
+      let day = app.staticTexts[date + " に保存します"]
+      if !day.waitForExistence(timeout: 3) { app.swipeUp() }
+      XCTAssertTrue(day.waitForExistence(timeout: 5))
+      reach(app.buttons[action], in: app)
+    }
+    XCTAssertTrue(app.buttons["レシート 1 を開く"].waitForExistence(timeout: 8))
+  }
+
   @MainActor func testWeeklyFoodCoverage() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

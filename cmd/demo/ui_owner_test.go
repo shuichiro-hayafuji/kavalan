@@ -28,6 +28,8 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	var active bool
 	var started bool
 	var reads, count, lists int
+	var original, selected string
+	writes := 0
 	stale := name == "testOwnerStaleConsultation"
 	var ends time.Time
 	const cookie = "kavalan_ui_test"
@@ -62,6 +64,13 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		}
 		if stale && (lists != 2 || count != 0 || active) {
 			t.Error("sent stale consultation or no logout")
+		}
+		if name == "testOwnerDayCancel" {
+			first, e1 := book.Day(original)
+			picked, e2 := book.Day(selected)
+			if writes != 1 || original == selected || e1 != nil || e2 != nil || first.Grams != 0 || len(first.Photos) != 0 || picked.Grams != 0 || len(picked.Photos) != 1 || picked.Revision != 1 {
+				t.Errorf("中止と保存後の記録が一致しません %d %s %s", writes, original, selected)
+			}
 		}
 		if reads == 0 {
 			t.Error("本人確認後に記録を取得していません")
@@ -130,6 +139,22 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 			}
 			if r.URL.Path == "/v1/day" && strings.HasPrefix(r.URL.RawQuery, "date=") {
 				reads++
+				if name == "testOwnerDayCancel" {
+					date := r.URL.Query().Get("date")
+					if original == "" {
+						original = date
+					}
+					if date != original {
+						selected = date
+					}
+				}
+			}
+			if name == "testOwnerDayCancel" && r.URL.Path == "/v1/day" && r.Method == "POST" {
+				writes++
+				before, e := book.Day(selected)
+				if e != nil || before.Revision != 0 || before.Grams != 0 || len(before.Photos) != 0 {
+					t.Error("中止時に記録が残っています")
+				}
 			}
 			if name == "testOwnerResume" || stale {
 				const id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

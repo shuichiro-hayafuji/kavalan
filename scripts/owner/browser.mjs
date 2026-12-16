@@ -394,6 +394,36 @@ async function checkDay(page) {
       field.dispatchEvent(new Event("input",{bubbles:true}));
     })()`);
   }
+  const emptyDay = "2032-02-18";
+  const readDay = (day) => page(`fetch("/v1/day?date="+${JSON.stringify(day)},{headers:{"X-Kavalan-Client":"web"}}).then(r=>r.json())`);
+  const original = await page("document.querySelector('.diary .when input').value");
+  const originalBefore = await readDay(original);
+  const emptyBefore = await readDay(emptyDay);
+  assert.equal(emptyBefore.Grams, 0);
+  assert.equal(emptyBefore.Photos.length, 0);
+  await edit(".diary .when input", emptyDay);
+  await waitFor(page, text("体重を入力"), "empty day");
+  await page(click("体重を入力"));
+  await edit('.diary input[inputmode="decimal"]', "61.5");
+  await page(click("キャンセル"));
+  await waitFor(page, text("体重を入力"), "weight cancelled");
+  await page(`(async()=>{
+    const field=document.querySelector('.diary input[type=file]');
+    const canvas=document.createElement("canvas");
+    canvas.width=40;
+    canvas.height=30;
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve));
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([blob],"synthetic.png",{type:"image/png"}));
+    field.files=transfer.files;
+    field.dispatchEvent(new Event("change",{bubbles:true}));
+  })()`);
+  await waitFor(page, text(emptyDay+" に保存します。"), "receipt date");
+  await page(click("キャンセル"));
+  await waitFor(page, text("写真はありません"), "photo cancelled");
+  assert.deepEqual(await readDay(emptyDay),emptyBefore);
+  assert.deepEqual(await readDay(original),originalBefore);
+  console.log("Owner browser selected day cancel OK");
   await edit(".diary .when input", "2032-02-14");
   await waitFor(page, text("63.5 kg"), "day before");
   await page(click("体重を訂正"));

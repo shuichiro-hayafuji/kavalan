@@ -31,7 +31,7 @@ if not objects or not any(b'unconfigured.invalid' in p.read_bytes() for p in obj
 local=b'127.0.0.1'
 if any(local in p.read_bytes() for p in objects):
     raise SystemExit('アプリ本体にループバックアドレスが残っています')
-for marker in ("見本のタオル","見本定期券","見本銀行","架空の残高例を入力","架空の月額明細で試す","架空の2か月分を入力","bank,sample,pay","myjcb,demo-jcb","4月3日に交通費を2400円支払い"):
+for marker in ("-fixture-camera","架空画像で確認","見本のタオル","見本定期券","見本銀行","架空の残高例を入力","架空の月額明細で試す","架空の2か月分を入力","bank,sample,pay","myjcb,demo-jcb","4月3日に交通費を2400円支払い"):
     if marker.encode() in binary:
         raise SystemExit("配布用のアプリに見本の入力操作が残っています " + marker)
 print("No sample entry actions in release")
