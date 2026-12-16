@@ -5,6 +5,7 @@ struct BudgetChat {
   struct Start: Decodable { let ThreadID: String }
   struct Message: Encodable {
     let ThreadID, Question, RequestID: String
+    let ExpectedVersion: String?
     let Revision: Int
   }
   struct Selection: Encodable {
@@ -340,9 +341,9 @@ struct BudgetChat {
     }
     return next
   }
-  func ask(_ question: String, grant: Grant? = nil, requestID: String = UUID().uuidString) async throws -> BudgetChat {
+  func ask(_ question: String, grant: Grant? = nil, requestID: String = UUID().uuidString, expectedVersion: String? = nil) async throws -> BudgetChat {
     let next = try await prepare(question, grant: grant)
-    let input = Message(ThreadID: next.id, Question: question, RequestID: requestID, Revision: revision)
+    let input = Message(ThreadID: next.id, Question: question, RequestID: requestID, ExpectedVersion: expectedVersion ?? last?.Version, Revision: revision)
     let answer: Reply = try await API.request(
       "consult/chat", body: JSONEncoder().encode(input), simulatorKey: grant?.Key)
     return try next.received(answer)

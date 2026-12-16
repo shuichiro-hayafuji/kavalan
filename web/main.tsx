@@ -485,6 +485,7 @@ export function App() {
   });
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [version, setVersion] = useState("");
+  const latestVersion = useRef("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -532,6 +533,7 @@ export function App() {
         ...incomeNotices(info.CardRisk, true),
       ]);
       setRefreshFailed(false);
+      latestVersion.current = info.Version;
       setVersion(info.Version);
       const current = info.Planned.Periods[0];
       setPeriod({ ...current, Through: info.Planned.Periods.at(-1)!.End });
@@ -593,6 +595,12 @@ export function App() {
   }
   async function send(q: string) {
     if (!plan.ready || busy || !q.trim() || retry || error) return;
+    if (!version) {
+      setInput(q);
+      setRecoverQuestion(true);
+      setError("家計を読み込めませんでした。質問は送信していません。");
+      return;
+    }
     setBusy(true);
     setRestoredQuestion(false);
     setInput("");
@@ -610,11 +618,14 @@ export function App() {
         {
           ThreadID: id,
           Revision: thread.Revision,
+          ExpectedVersion: version,
           Question: q,
           RequestID,
         },
         plan.enabled,
       );
+      if (reply.Version !== version || latestVersion.current !== version || reply.Revision !== thread.Revision + 1)
+        throw new Error("409");
       setLookup(undefined);
       setThread({ ThreadID: id, Revision: reply.Revision });
       setMessages((m) => [
@@ -628,6 +639,7 @@ export function App() {
       setInput(q);
       setRecoverQuestion(true);
       const status = e instanceof Error ? e.message : "";
+      if (status === "409") setLookup(undefined);
       const reason = status === "429" ? "利用上限に達しました。時間をおいてお試しください。"
         : status === "401" ? "接続状態を確認してください。"
         : status === "409" ? "家計または相談が更新されました。"
@@ -648,7 +660,7 @@ export function App() {
     try {
       const { external, ...key } = lookup;
       const reply = await post<Reply>("consult/reply", key, external);
-      if (reply.Version !== key.Version || reply.Version !== version || reply.Revision !== key.Revision)
+      if (reply.Version !== key.Version || reply.Version !== latestVersion.current || reply.Revision !== key.Revision)
         throw new Error("409");
       setThread({ ThreadID: key.ThreadID, Revision: reply.Revision });
       setLookup(undefined);
@@ -1162,13 +1174,16 @@ export function App() {
         </>}
         {messages.map(({ user, text, reply, saved }, i) => (
           <PendingEdit.Provider key={i} value={
-            !busy && !error && !input && !retry && version
+            !busy && !error && !input && !retry && version && reply?.Version === version
               ? { version, open: key => setChatPending({
                   key, version, question: messages[i - 1]?.user ? reply?.ReaskQuestion || messages[i - 1].text : undefined,
                 }) }
               : null
           }>
           <div className={user ? "user" : "answer"}>
+            {reply && version && reply.Version !== version && (
+              <p role="status">家計の更新前の回答です。最新の残高や必要額は新しい相談で確認してください。</p>
+            )}
             {reply?.FactWindows?.map(window => (
               <div key={window.End} className="fact-window">
                 {window.Warning && <strong>{window.Warning}</strong>}
