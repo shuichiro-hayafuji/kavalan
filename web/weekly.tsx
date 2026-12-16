@@ -160,7 +160,9 @@ export function Weekly({
       setMessage(
         e instanceof Error && e.message === "409"
           ? "記録が更新されました。入力を控えてから再読み込みしてください。"
-          : "通信できませんでした。再試行してください。",
+          : save && e instanceof Error && e.message === "503"
+            ? "保存結果を確認できません。入力したメモはこの画面に残っています。復旧後に同じ内容で再試行してください。"
+            : "通信できませんでした。再試行してください。",
       );
     } finally {
       setBusy(false);

@@ -52,10 +52,13 @@ func weeklyHandler(b *consult.Book, q *msgraph.Queue) http.HandlerFunc {
 			}
 			_, err = b.SaveDay(consult.DayChange{OperationID: in.OperationID, Revision: in.Revision, Date: week.Start, Reflection: in.Reflection})
 			if err != nil {
-				if err == consult.ErrStale || err == consult.ErrConflict {
+				switch err {
+				case consult.ErrStale, consult.ErrConflict:
 					w.WriteHeader(409)
-				} else {
+				case consult.ErrCandidate:
 					w.WriteHeader(422)
+				default:
+					w.WriteHeader(503)
 				}
 				return
 			}

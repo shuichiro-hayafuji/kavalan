@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 )
@@ -53,5 +56,38 @@ func TestWeeklyIntegration(t *testing.T) {
 	send("week/review", map[string]string{"Date": "2032-03-22"}, &v, 200)
 	if v.Planned != 0 || v.Reflection != "" {
 		t.Fatal(v)
+	}
+}
+
+func TestWeeklySaveFailure(t *testing.T) {
+	primary, backup := t.TempDir(), t.TempDir()
+	for _, dir := range []string{primary, backup} {
+		if e := os.Chmod(dir, 0700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	b, e := consult.OpenLocalBook(primary, backup, sample())
+	if e != nil {
+		t.Fatal(e)
+	}
+	q, _, _ := msgraph.NewDemo()
+	h := weeklyHandler(b, q)
+	send := func(id string, want int) {
+		t.Helper()
+		data, _ := json.Marshal(map[string]string{"Date": "2032-03-17", "Reflection": "テスト", "OperationID": id})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/week/reflection", bytes.NewReader(data)))
+		if w.Code != want {
+			t.Fatalf("status %d want %d", w.Code, want)
+		}
+	}
+	send("", 422)
+	if e := os.Rename(backup, filepath.Join(t.TempDir(), "offline")); e != nil {
+		t.Fatal(e)
+	}
+	send("week", 503)
+	week, e := b.Week("2032-03-17", "")
+	if e != nil || week.Reflection != "" || week.Revision != 0 {
+		t.Fatal(e, week)
 	}
 }

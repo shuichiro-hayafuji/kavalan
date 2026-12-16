@@ -10,6 +10,8 @@
 
 - E1-04 の保存と復元では、主系と復元用のどちらかの直前の版が消えたときに保存成功を返していた。両方の末尾を照合し、不一致なら以後の書き込みも停止する。保存中断後の復元、再送、照合先を使う構成も検証した。実リージョン間の復旧試験は別途必要。
 - E1-05、E4-01〜03（#26〜#35）では、優先順位と時間枠、確定内容の照合、期限の有無、結果不明の再照合、送信失敗と開始時刻超過を確認した。登録失敗と結果不明が同じ表示になり、削除保留のタスクが入力欄から消える問題を修正した。Webの状態判定は `npm --prefix web test` で再検証できる。削除時の版競合は [模擬応答](graph.md) で検証した。実際の登録、削除、競合時の保護は未確認。
+- E1-01・02、E3-01〜04 の日別記録では、写真の確認、体重の訂正、購入と食べた日の分離、明細との事後照合、未測定と熱量不明の扱いを確認した。Goの食事・体重関連テストでは、同額候補の保留、分割消費、欠食の取消、元写真の保持を確認する。実機での撮影と端末間の本人確認は未確認。
+- E5-01〜03（#36、#37）はP2の試作。週の記録が一部欠けていても未入力を区別し、振り返りと翌週案を分離する。保存障害が入力ミスと同じ応答になっていたため、保存結果を確認できない場合に503を返してメモを残すよう修正した。模擬障害時のWeb表示と再送試験で確認した。
 
 ### #198 時点の履歴
 
@@ -63,7 +65,7 @@ git diff d574bea...6feef00 -- scripts docs go.mod go.sum
 | E4-01 | 入れ替え案の確認、予定の再送 | internal/dayplan.TestReviewSwap internal/msgraph.TestDayReplay cmd/demo.TestDayOptIn | Outlookで登録結果と編集可否を確認 |
 | E4-02 | 期限あり・なしのタスク登録と再取得 | internal/msgraph.TestCreateAndReadBack | Microsoft To Doで編集・完了し、期限なしの状態を確認 |
 | E4-03 | 応答消失、再試行と期限超過 | internal/msgraph.TestRemovalRevisionConflict internal/msgraph.TestRecoverLostWrite internal/msgraph.TestFailedRetryAndMixedCleanup internal/msgraph.TestDeadlineDuringDiscovery | 接続先で予定とタスクの重複・削除結果を照合 |
-| E5-01 | P2の週別振り返りとメモ再送 | cmd/demo.TestWeeklyIntegration consult.TestWeeklyNoteReplay | 予定・家計・食事・体重を実機で同時に確認 |
+| E5-01 | P2の週別振り返りとメモ再送 | cmd/demo.TestWeeklySaveFailure cmd/demo.TestWeeklyIntegration consult.TestWeeklyNoteReplay | 予定・家計・食事・体重を実機で同時に確認 |
 | E5-02 | P2の翌週案の制約と採否 | internal/dayplan.TestWeeklyBounds cmd/demo.TestWeeklyDecision | 見送り後の外部登録がないことを接続先で確認 |
 | E5-03 | P2の希望の適用期間、保存と再取得 | internal/dayplan.TestPreferenceWindow internal/msgraph.TestPreferencePersistence | 今回限りの理由と継続希望の訂正を実機で区別 |
 | E5-04 | P2の条件付き委譲 | — | 条件一致・条件外・解除後の外部登録履歴を通した検証がない。本人確認を省略する権限は付与しない |
