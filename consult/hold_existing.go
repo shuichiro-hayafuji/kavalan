@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // HoldPreview は登録済みの予算の配分だけを扱う。金額は登録内容から決める。
@@ -11,14 +13,7 @@ type HoldPreview struct {
 	Version, Category, Start, Mode, Payment string
 	Scheduled                               bool
 }
-type BudgetHold struct {
-	PreviousMode    string `json:",omitempty"`
-	PreviousPayment string `json:",omitempty"`
-	Mode            string `json:",omitempty"`
-	Payment         string `json:",omitempty"`
-	Date            string
-	Remaining       int64
-}
+type BudgetHold = domain.BudgetHold
 
 var holdChoice = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})からの(.+)の未配分予算を確保$`)
 var holdCategory = regexp.MustCompile(`^未配分の(.+)を(?:確保|確保して|確保すると|確保したら|確保して試算)$`)

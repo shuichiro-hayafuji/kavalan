@@ -8,15 +8,11 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // Difference は本人の予算からアプリが算出した費目ごとの差分。
-type Difference struct {
-	Hold                     *BudgetHold   `json:",omitempty"`
-	New                      *NewBudgetRow `json:",omitempty"`
-	ID, Category, Start, End string
-	Before, After, Delta     int64
-}
+type Difference = domain.Difference
 
 func (s Snapshot) differences(changes []Change) []Difference {
 	limits := make(map[string]int64, len(changes))

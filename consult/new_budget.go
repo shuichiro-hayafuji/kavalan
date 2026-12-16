@@ -1,92 +1,29 @@
 package consult
 
 import (
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"regexp"
 	"strings"
-	"time"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
-// BudgetSlot は基準日以降の、同じ費目の予算が一部も登録されていない期間。
-type BudgetSlot struct{ Start, End string }
-type NewBudgetRow struct {
-	Category, Start, Mode string
-	Payment               string `json:",omitempty"`
-	Yen                   *int64
-}
+type BudgetSlot = domain.BudgetSlot
+type NewBudgetRow = domain.NewBudgetRow
 type NewBudgetPreview struct {
 	Version string
 	Rows    []NewBudgetRow
 }
 
-func (s Snapshot) slots(q Query) ([]BudgetSlot, error) {
-	if q.Category == "" || strings.TrimSpace(q.Category) != q.Category || utf8.RuneCountInString(q.Category) > 60 || strings.IndexFunc(q.Category, unicode.IsControl) >= 0 || q.Start < s.since() || q.End > s.End || s.Anchor < 1 || s.Anchor > 28 {
-		return nil, ErrChange
-	}
-	start, to, e := dates(s.since(), s.End)
-	if e != nil {
-		return nil, ErrChange
-	}
-	var slots []BudgetSlot
-	for !start.After(to) {
-		next := clamped(month(start), s.Anchor)
-		if !next.After(start) {
-			next = next.AddDate(0, 1, 0)
-		}
-		a, b := start.Format(time.DateOnly), min(s.End, next.AddDate(0, 0, -1).Format(time.DateOnly))
-		start = next
-		if a < q.Start || b > q.End {
-			continue
-		}
-		free := true
-		for _, old := range s.Budgets {
-			if old.Category == q.Category && old.Start <= b && a <= old.End {
-				free = false
-				break
-			}
-		}
-		if free {
-			slots = append(slots, BudgetSlot{a, b})
-		}
-	}
-	return slots, nil
+func (s Snapshot) budgetWindow() domain.BudgetWindow {
+	return domain.BudgetWindow{Start: s.since(), End: s.End, Anchor: s.Anchor, Budgets: s.projectionBudgets()}
 }
-
+func (s Snapshot) slots(q Query) ([]BudgetSlot, error) {
+	return s.budgetWindow().Slots(q.Category, q.Start, q.End)
+}
 func (s Snapshot) newDifference(row NewBudgetRow) (Difference, error) {
-	slots, e := s.slots(Query{Start: s.since(), End: s.End, Category: row.Category})
-	if e != nil || row.Yen == nil || *row.Yen < 0 || *row.Yen > 999999999 {
-		return Difference{}, ErrChange
-	}
-	for _, slot := range slots {
-		if slot.Start != row.Start {
-			continue
-		}
-		n := *row.Yen
-		switch row.Mode {
-		case "daily", "rate", "hold":
-			if row.Payment != "" {
-				return Difference{}, ErrChange
-			}
-			if row.Mode == "rate" {
-				a, b, _ := dates(slot.Start, slot.End)
-				n *= int64(b.Sub(a)/(24*time.Hour)) + 1
-			}
-		case "dated":
-			if _, e := time.Parse(time.DateOnly, row.Payment); e != nil || row.Payment < slot.Start || row.Payment > slot.End {
-				return Difference{}, ErrChange
-			}
-		default:
-			return Difference{}, ErrChange
-		}
-		id := fmt.Sprintf("budget/%s/%x", slot.Start, sha256.Sum256([]byte(row.Category)))
-		return Difference{ID: id, Category: row.Category, Start: slot.Start, End: slot.End, After: n, Delta: n, New: &row}, nil
-	}
-	return Difference{}, ErrChange
+	return s.budgetWindow().NewDifference(row)
 }
 
 // 予算額の変更に先立ち、新規行と未配分からの切り替えを複製上で検証する。
@@ -162,9 +99,10 @@ func (s Snapshot) newBudget(q NewBudgetPreview) (Proposal, error) {
 	if len(q.Rows) < 1 || len(q.Rows) > maxNewRows {
 		return Proposal{}, ErrChange
 	}
+	window := s.budgetWindow()
 	var diffs []Difference
 	for _, r := range q.Rows {
-		d, e := s.newDifference(r)
+		d, e := window.NewDifference(r)
 		if e != nil {
 			return Proposal{}, e
 		}
