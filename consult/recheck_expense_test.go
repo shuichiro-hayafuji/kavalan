@@ -90,7 +90,7 @@ func TestRecheckExpenseOverlap(t *testing.T) {
 	saved := b.Snapshot()
 	w := request(h, "recheck/expense", encodeChoice(c))
 	var ref refreshedProposal
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &ref) != nil || ref.ThreadID != "" || !strings.Contains(ref.Reply.Text, "同日同額") || len(ref.Reply.ExpensePlans) > 0 || strings.Contains(w.Body.String(), "private-bill") {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &ref) != nil || ref.ThreadID == "" || !ref.Reply.ExpenseHeld || !strings.Contains(ref.Reply.Text, "同日同額") || len(ref.Reply.ExpensePlans) > 0 || strings.Contains(w.Body.String(), "private-bill") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if !reflect.DeepEqual(saved, b.Snapshot()) {

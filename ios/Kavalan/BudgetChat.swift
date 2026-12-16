@@ -251,7 +251,9 @@ struct BudgetChat {
       let Plan: Cash.Plan
       var title: String { Amount == 0 ? "現行" : yen(Amount) + "の支出" }
     }
+    let ExpenseHeld: Bool?
     let ExpensePlans: [ExpensePlan]?
+    var canRecheckExpense: Bool { (ExpensePlans?.count ?? 0) > 1 }
     let ReaskQuestion: String?
     let FactWindows: [FactWindow]?
     let DelayIncome: BudgetChat.TrialDraft?
@@ -394,7 +396,8 @@ struct BudgetChat {
     let answer = result.Reply
     guard answer.Rechecked == true, !answer.Version.isEmpty, answer.Version != last.Version,
       (answer.Proposals ?? []).isEmpty,
-      (answer.ExpensePlans ?? []).map(\.Amount) == (result.ThreadID.isEmpty ? [] : [0, rows[index].Amount]),
+      answer.ExpenseHeld != true || (!result.ThreadID.isEmpty && answer.DraftChoices?.count == 2),
+      (answer.ExpensePlans ?? []).map(\.Amount) == (result.ThreadID.isEmpty || answer.ExpenseHeld == true ? [] : [0, rows[index].Amount]),
       result.ThreadID.isEmpty || answer.Revision == 1
     else { throw API.Issue("最新の家計と照合できませんでした。") }
     return BudgetChat(id: result.ThreadID, revision: answer.Revision, last: answer)

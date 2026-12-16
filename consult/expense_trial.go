@@ -10,6 +10,7 @@ import (
 
 // 金額だけの訂正では支払日と照会期限を維持する。前の試算結果は加算しない。
 type expenseTrial struct {
+	held            bool
 	label, day, end string
 	amount          int64
 }
@@ -27,7 +28,11 @@ func (s Snapshot) askExpense(raw string, prior expenseTrial, balance balanceCont
 	}
 	q := narrowNumbers(raw)
 	r := Reply{Version: s.Version, LocalPreview: true}
+	if q == keepExpense || q == separateExpense {
+		return s.resolveExpense(q, prior)
+	}
 	x := prior
+	x.held = false
 	var amount string
 	switch {
 	case trialStart.MatchString(q):
@@ -87,6 +92,10 @@ func (s Snapshot) askExpense(raw string, prior expenseTrial, balance balanceCont
 	case x.day == "" || x.day > x.end:
 		r.Text = fmt.Sprintf("%s%d円の支払日を%sの範囲で指定してください。カード払いの場合は引落日を使います。", x.label, x.amount, sourcePeriod(s.since(), x.end))
 	default:
+		if s.expenseOverlap(x) {
+			r.holdExpense(x)
+			return r, r.expense, true, nil
+		}
 		summary, err := s.compareExpense(x)
 		if err != nil {
 			return Reply{}, x, true, err

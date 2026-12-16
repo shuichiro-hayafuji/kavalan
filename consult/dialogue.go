@@ -68,6 +68,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	ExpenseHeld   bool          `json:",omitempty"`
 	ExpensePlans  []ExpensePlan `json:",omitempty"`
 	expense       expenseTrial
 	ReaskQuestion string `json:",omitempty"`
@@ -389,6 +390,14 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if e != nil {
 				return Reply{}, e
 			}
+			if s.expenseOverlap(trial) {
+				reply.holdExpense(trial)
+				if len(expenseResults) > 0 {
+					reply.Text += "比較は完了していません。選んだ条件でこの支出だけを試算します。"
+				}
+				return reply, nil
+			}
+			trial.held = false
 			summary, e := s.compareExpense(trial)
 			if e != nil {
 				return Reply{}, e
