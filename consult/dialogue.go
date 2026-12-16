@@ -23,6 +23,7 @@ var (
 type Next func(context.Context, Turn) (string, error)
 
 type Turn struct {
+	ExpenseAvailable              bool `json:",omitempty"`
 	StopAvailable                 bool `json:",omitempty"`
 	Previous                      []string
 	Question, Version, Start, End string
@@ -36,6 +37,7 @@ type Exchange struct {
 }
 
 type step struct {
+	ExpenseTrial        *expenseRequest
 	BalanceExpenses     *balanceExpenseRequest
 	IncreaseFunding     *increaseRequest
 	HoldPreview         *HoldPreview
@@ -66,6 +68,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	expense       expenseTrial
 	ReaskQuestion string `json:",omitempty"`
 	balance       balanceContext
 	periodUnit    *budgetUnit
@@ -125,6 +128,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.ExpenseTrial != nil {
+		n++
+	}
 	if op.BalanceExpenses != nil {
 		n++
 	}
@@ -210,7 +216,7 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 		r, local, e = s.namedStop(question)
 	}
 	if !local {
-		r, e = s.discuss(ctx, question, next, nil, nil, nil, nil)
+		r, e = s.discuss(ctx, question, next, nil, nil, nil, nil, expenseTrial{})
 	}
 	if e == nil {
 		s.checkChatBudgets(&r)
@@ -220,11 +226,11 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	return r, e
 }
 
-func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string, pending *fundingSelection, wait *newClarification, stop *stopView) (Reply, error) {
+func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string, pending *fundingSelection, wait *newClarification, stop *stopView, prior expenseTrial) (Reply, error) {
 	if next == nil || s.Version == "" || strings.TrimSpace(question) == "" || len(question) > 16384 {
 		return Reply{}, ErrStep
 	}
-	turn := Turn{StopAvailable: stop != nil, Question: question, Version: s.Version, Start: s.since(), End: s.End}
+	turn := Turn{ExpenseAvailable: prior.valid(s), StopAvailable: stop != nil, Question: question, Version: s.Version, Start: s.since(), End: s.End}
 	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
 	period := sourcePeriod(turn.Start, turn.End)
 	draftRows := lastNew(previous)
@@ -241,7 +247,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	increaseCalls := 0
 	var balance balanceContext
 	balanceCalls := 0
-	expenseTrials := false
+	pendingExpenseTrials := false
+	var expenseResults []expenseSummary
 	var invoices invoiceContext
 	invoiceCalls := 0
 	var recurring recurringContext
@@ -313,7 +320,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if len(turn.History) == 1 {
 				reply.offerIncreaseFunding(increases)
 			}
-			if expenseTrials {
+			if len(expenseResults) > 0 {
+				reply.Text = s.expenseText(reply.expense, expenseResults)
+			}
+			if pendingExpenseTrials || len(expenseResults) > 0 {
 				reply.Text += "\n" + action.Answer
 				return reply, nil
 			}
@@ -324,7 +334,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
-		if expenseTrials && action.BalanceExpenses == nil && (action.Query == nil || BalanceDateTitle(action.Query.Kind) == "") {
+		if len(expenseResults) > 0 && action.ExpenseTrial == nil {
+			return Reply{}, ErrStep
+		}
+		if pendingExpenseTrials && action.BalanceExpenses == nil && (action.Query == nil || BalanceDateTitle(action.Query.Kind) == "") {
 			return Reply{}, ErrStep
 		}
 		if due != nil && action.IncreaseFunding == nil {
@@ -367,7 +380,23 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if action.ChooseBudgetPeriods != nil {
 			return s.choosePeriods(*action.ChooseBudgetPeriods, queried, reply)
 		}
-		if action.BalanceExpenses != nil {
+		if action.ExpenseTrial != nil {
+			if len(turn.History) != balanceCalls+len(expenseResults) || balanceCalls > 0 && len(balance.ends) == 0 {
+				return Reply{}, ErrStep
+			}
+			trial, e := action.ExpenseTrial.resolve(s, prior, reply.expense, balance, expenseResults)
+			if e != nil {
+				return Reply{}, e
+			}
+			summary, e := s.compareExpense(trial)
+			if e != nil {
+				return Reply{}, e
+			}
+			expenseResults = append(expenseResults, summary)
+			reply.Sources = append(reply.Sources, s.expenseSource(trial))
+			reply.expense = trial
+			result = summary
+		} else if action.BalanceExpenses != nil {
 			if balanceCalls != len(turn.History) {
 				return Reply{}, ErrStep
 			}
@@ -376,7 +405,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, e
 			}
 			result = summary
-			expenseTrials = true
+			pendingExpenseTrials = true
 			balanceCalls++
 		} else if action.IncreaseFunding != nil {
 			if increases == nil || increaseCalls != len(turn.History) {
@@ -613,7 +642,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if action.Query != nil && action.Query.Kind == "recurring_stop" {
 			x.BudgetGapCounts = s.gapCounts(nil)
 		}
-		if action.BalanceExpenses != nil {
+		if action.ExpenseTrial != nil {
+			x.BudgetGapCounts = &GapCounts{Current: len(s.budgetGapsThrough(reply.expense.end))}
+		} else if action.BalanceExpenses != nil {
 			x.BudgetGapCounts = &GapCounts{Current: len(s.budgetGapsThrough(action.BalanceExpenses.Through))}
 		} else if action.IncreaseFunding != nil {
 			x.BudgetGapCounts = &GapCounts{Current: len(s.budgetGapsThrough(due.Funding[0].Through))}

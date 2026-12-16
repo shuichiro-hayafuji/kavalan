@@ -161,7 +161,8 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		} else if p, ok := pair.parse(question); ok {
 			reply, follow, err = s.pairPreview(p)
 		} else {
-			reply, err = s.discuss(ctx, question, next, previous, pending, clarify, stop)
+			reply, err = s.discuss(ctx, question, next, previous, pending, clarify, stop, expense)
+			nextExpense = reply.expense
 			if err == nil && len(reply.BudgetPairs) == 1 && len(reply.Rooms)+len(reply.Proposals)+len(reply.Funding)+len(reply.Advice) == 0 {
 				result := reply.BudgetPairs[0]
 				if result.Current != nil && result.Next != nil {
