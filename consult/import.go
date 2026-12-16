@@ -425,7 +425,7 @@ func (b *Book) importLocked(actor application.Authority, c ConfirmImport) (Impor
 	if p.statement != nil {
 		p.statement.Confirmed = time.Now().UTC()
 	}
-	if err = b.journal.save(entry{Statement: p.statement, State: p.state, Import: &c, Response: data}); err != nil {
+	if err = b.saveRecord(entry{Statement: p.statement, State: p.state, Import: &c, Response: data}); err != nil {
 		return Imported{}, err
 	}
 	if b.imports == nil {

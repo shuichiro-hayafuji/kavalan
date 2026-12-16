@@ -113,7 +113,7 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		}
 	}
 	if !replay {
-		if err := b.journal.save(entry{Day: &d}); err != nil {
+		if err := b.saveRecord(entry{Day: &d}); err != nil {
 			return 0, err
 		}
 	}
