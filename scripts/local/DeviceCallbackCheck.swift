@@ -75,9 +75,11 @@ import Network
           guard let dest = URL(string: url + "?state=" + state + "&trial=local") else { exit(1) }
           if expected == 204 && CommandLine.arguments.contains("--browser") {
             FileHandle.standardOutput.write(Data(("OPEN " + dest.absoluteString + "\n").utf8))
-            let received = await Task.detached {
-              trial.browser.wait(timeout: .now() + 35) == .success
-            }.value
+            let received = await withCheckedContinuation { continuation in
+              DispatchQueue.global().async {
+                continuation.resume(returning: trial.browser.wait(timeout: .now() + 35) == .success)
+              }
+            }
             guard received else {
               print("Safari callback timed out")
               exit(1)
