@@ -16,6 +16,11 @@ type View = application.View
 type ReadPlans func() ([]dayplan.RecordedDay, error)
 
 func Handler(b *consult.Book, read ReadPlans) http.HandlerFunc {
+	reader := application.Reader{Week: b.Week, Plans: read}
+	save := func(start string, n application.Reflection) error {
+		_, err := b.SaveDay(consult.DayChange{OperationID: n.OperationID, Revision: n.Revision, Date: start, Reflection: &n.Text})
+		return err
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Date, Detail, OperationID string
@@ -28,48 +33,32 @@ func Handler(b *consult.Book, read ReadPlans) http.HandlerFunc {
 			w.WriteHeader(400)
 			return
 		}
-		week, err := b.Week(in.Date, in.Detail)
-		if err != nil {
-			w.WriteHeader(422)
-			return
-		}
-		days, err := read()
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		out, err := week.WithPlans(days, in.Detail)
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		if in.Reflection != nil {
-			if r.URL.Path != "/v1/week/reflection" {
+		var out View
+		var err error
+		switch {
+		case r.URL.Path == "/v1/week/review" && in.Reflection == nil:
+			out, err = reader.Review(in.Date, in.Detail)
+		case r.URL.Path == "/v1/week/reflection" && in.Reflection != nil:
+			note := application.Reflection{OperationID: in.OperationID, Revision: in.Revision, Text: *in.Reflection}
+			out, err = reader.Reflect(in.Date, in.Detail, note, save)
+		default:
+			// 従来どおり日付・予定のエラーを先に返し、保存は行わない。
+			if _, err = reader.Review(in.Date, in.Detail); err == nil {
 				w.WriteHeader(400)
 				return
 			}
-			_, err = b.SaveDay(consult.DayChange{OperationID: in.OperationID, Revision: in.Revision, Date: week.Start, Reflection: in.Reflection})
-			if err != nil {
-				switch err {
-				case consult.ErrStale, consult.ErrConflict:
-					w.WriteHeader(409)
-				case consult.ErrCandidate:
-					w.WriteHeader(422)
-				default:
-					w.WriteHeader(503)
-				}
-				return
-			}
-			week, err = b.Week(in.Date, in.Detail)
-			if err != nil {
+		}
+		if err != nil {
+			switch err {
+			case consult.ErrStale, consult.ErrConflict:
+				w.WriteHeader(409)
+			case application.ErrReview, consult.ErrCandidate:
+				w.WriteHeader(422)
+			default:
 				w.WriteHeader(503)
-				return
 			}
-		} else if r.URL.Path != "/v1/week/review" {
-			w.WriteHeader(400)
 			return
 		}
-		out.WeekReview = week
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(out)
 	}
