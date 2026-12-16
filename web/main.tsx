@@ -473,7 +473,8 @@ function App() {
   const [purchases, setPurchases] = useState(false);
   const [diary, setDiary] = useState(false);
   const [serviceEnd, setServiceEnd] = useState<ServiceEnd>();
-  const [chatPending, setChatPending] = useState<{ key: string; version: string }>();
+  const [chatPending, setChatPending] = useState<{ key: string; version: string; question?: string }>();
+  const [restoredQuestion, setRestoredQuestion] = useState(false);
   const [trialIncome, setTrialIncome] = useState<TrialIncome>();
   const [importing, setImporting] = useState<"input" | "pending">();
   const [pendingInfo, setPendingInfo] = useState<PendingSummary>();
@@ -578,7 +579,10 @@ function App() {
     setVersion("");
     setThread({ ThreadID: "", Revision: 0 });
     setMessages([]);
-    if (!keepQuestion) setInput("");
+    if (!keepQuestion) {
+      setInput("");
+      setRestoredQuestion(false);
+    }
     setRecoverQuestion(keepQuestion);
     setError("");
     setRetry(null);
@@ -590,6 +594,7 @@ function App() {
   async function send(q: string) {
     if (!plan.ready || busy || !q.trim() || retry || error) return;
     setBusy(true);
+    setRestoredQuestion(false);
     setInput("");
     setMessages((m) => [...m, { text: q, user: true }]);
     let attempted = false;
@@ -804,17 +809,16 @@ function App() {
           setChatPending(undefined);
           setImporting(undefined);
           setTrialIncome(undefined);
-          if (changed) reset();
+          if (changed && chatPending?.question) {
+            setInput(chatPending.question);
+            setRestoredQuestion(true);
+            reset(true);
+          } else if (changed) reset();
           else if (importing === "pending") void refresh().catch(() => {});
         }}
       />
     );
   return (
-    <PendingEdit.Provider value={
-      !busy && !error && !input && !retry && version
-        ? { version, open: key => setChatPending({ key, version }) }
-        : null
-    }>
     <main>
       <header>
         <div>
@@ -929,6 +933,7 @@ function App() {
           <br />
           支出方針は「購入実績と予算残」で編集できます。
         </p>
+        {!restoredQuestion && <>
         {!messages.length && (
           <button
             className="example"
@@ -1154,8 +1159,16 @@ function App() {
             未確認分を別払いにして見込み入金も除くと副業はいくら必要？ ↗
           </button>
         )}
+        </>}
         {messages.map(({ user, text, reply, saved }, i) => (
-          <div key={i} className={user ? "user" : "answer"}>
+          <PendingEdit.Provider key={i} value={
+            !busy && !error && !input && !retry && version
+              ? { version, open: key => setChatPending({
+                  key, version, question: messages[i - 1]?.user ? messages[i - 1].text : undefined,
+                }) }
+              : null
+          }>
+          <div className={user ? "user" : "answer"}>
             {reply?.FactWindows?.map(window => (
               <div key={window.End} className="fact-window">
                 {window.Warning && <strong>{window.Warning}</strong>}
@@ -1355,6 +1368,7 @@ function App() {
               />
             ))}
           </div>
+          </PendingEdit.Provider>
         ))}
         {busy && <p>計算しています…</p>}
         {error && (
@@ -1376,6 +1390,9 @@ function App() {
         <div ref={bottom} />
       </section>
       <footer>
+        {restoredQuestion && (
+          <div role="status">予定を更新しました。質問だけを引き継ぎました。前の会話で決めた条件は送信前に補ってください。</div>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -1405,7 +1422,6 @@ function App() {
         </small>
       </footer>
     </main>
-    </PendingEdit.Provider>
   );
 }
 createRoot(document.getElementById("root")!).render(<Opening><App /></Opening>);

@@ -19,6 +19,8 @@ struct ChatScreen: View {
   @State private var pending: BudgetChat.Selection?
   @State private var cash: Cash?
   @State private var flow = false
+  @State private var pendingQuestion = ""
+  @State private var restoredQuestion = false
   @State private var chatPending: FactInput.PendingTarget?
   @State private var trialIncome: BudgetChat.TrialIncome?
   @State private var serviceEnd: BudgetChat.ServiceEnd?
@@ -57,7 +59,7 @@ struct ChatScreen: View {
                 Text("ローカルの模擬応答 ・ 架空データ専用").font(.caption).foregroundStyle(.secondary)
               }
               if let notice = cash?.InputNotice { Text(notice.Detail).font(.footnote) }
-              if lines.isEmpty && ready { examples }
+              if lines.isEmpty && ready && !restoredQuestion { examples }
               ForEach(lines) { line in
                 if line.user {
                   HStack {
@@ -106,6 +108,10 @@ struct ChatScreen: View {
               if focused { proxy.scrollTo("end", anchor: .bottom) }
             }
         }
+        if restoredQuestion {
+          Text("予定を更新しました。質問だけを引き継ぎました。前の会話で決めた条件は送信前に補ってください。")
+            .font(.footnote).padding(.horizontal).accessibilityIdentifier("restoredQuestion")
+        }
         HStack(alignment: .bottom) {
           TextField("予算について相談する", text: $question, axis: .vertical).lineLimit(1...6).focused(
             $typing
@@ -127,6 +133,7 @@ struct ChatScreen: View {
           ToolbarItem(placement: .primaryAction) {
             Button("新しい相談") {
               question = ""
+              restoredQuestion = false
               recoverQuestion = false
               Task { await start() }
             }.disabled(busy || pending != nil)
@@ -135,7 +142,10 @@ struct ChatScreen: View {
         .interactiveDismissDisabled(busy || pending != nil)
         .task { if !ready && lines.isEmpty { await start() } }
         .sheet(item: $chatPending, onDismiss: {
+          defer { pendingQuestion = "" }
           if scheduleSaved {
+            question = pendingQuestion
+            restoredQuestion = !question.isEmpty
             scheduleSaved = false
             Task { await start() }
           }
@@ -250,7 +260,7 @@ struct ChatScreen: View {
               Text("\(i+1). \(source.Title)").bold()
               Text(verbatim: source.Scope)
               Text(verbatim: source.Detail).foregroundStyle(.secondary)
-              if let query = source.FactQuery { FactEvidence(version: r.Version, query: query, editPending: pendingEditor(r.Version)) }
+              if let query = source.FactQuery { FactEvidence(version: r.Version, query: query, editPending: pendingEditor(r.Version, lineID)) }
             }
           }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
@@ -263,7 +273,7 @@ struct ChatScreen: View {
       ForEach(pairs.indices, id: \.self) { i in BudgetPairCard(pair: pairs[i]) }
     }
     if let rooms = r.Rooms {
-      ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i], version: r.Version, editPending: pendingEditor(r.Version)) }
+      ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i], version: r.Version, editPending: pendingEditor(r.Version, lineID)) }
       if current && rooms.count == 1 && (r.Proposals ?? []).isEmpty {
         ForEach(rooms[0].previewChoices, id: \.self) { choice in
           Button(choice) { Task { await send(choice) } }.buttonStyle(.bordered).disabled(
@@ -293,7 +303,7 @@ struct ChatScreen: View {
         if !diff.Differences.isEmpty {
           let label = r.Reallocated == true ? (i == 0 ? "元の配分" : "最新の配分") : nil
           if let label { Text(label).font(.headline) }
-          BudgetCard(diff: diff, version: cash?.Version, editPending: pendingEditor(diff.Version)) {
+          BudgetCard(diff: diff, version: cash?.Version, editPending: pendingEditor(diff.Version, lineID)) {
             if current && session.last?.Version == r.Version && session.revision == r.Revision {
               if (r.Funding ?? []).isEmpty {
                 let label = options.count == 1 ? "この案" : String(i + 1) + "案目"
@@ -359,7 +369,7 @@ struct ChatScreen: View {
         if let change = result.FirstIncrease {
           Text(change.summary(shifted ? "カード振替前" : (trial ? "見込み入金を含む場合" : "現行"))).bold()
         }
-        FundingExclusions(result: result, editPending: pendingEditor(result.Version))
+        FundingExclusions(result: result, editPending: pendingEditor(result.Version, lineID))
         funding(result.Current, trial ? original : (shifted ? "変更案・カード振替前" : "現在の予算"))
         if result.BudgetPreview == true || (result.TrialNet != nil && !trial) || result.pendingSummary != nil
           || result.ExcludeEstimatedIncome
@@ -440,9 +450,15 @@ struct ChatScreen: View {
       }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
-  private func pendingEditor(_ version: String) -> ((String) -> Void)? {
+  private func pendingEditor(_ version: String, _ lineID: UUID? = nil) -> ((String) -> Void)? {
     guard enabled, question.isEmpty, cash?.Version == version else { return nil }
-    return { key in chatPending = .init(id: key, version: version, fromChat: true) }
+    return { key in
+      pendingQuestion = ""
+      if let lineID, let index = lines.firstIndex(where: { $0.id == lineID }), index > 0, lines[index - 1].user {
+        pendingQuestion = lines[index - 1].text
+      }
+      chatPending = .init(id: key, version: version, fromChat: true)
+    }
   }
   private func start() async {
     guard !busy, pending == nil else { return }
@@ -471,6 +487,7 @@ struct ChatScreen: View {
     busy = true
     defer { busy = false }
     typing = false
+    restoredQuestion = false
     question = ""
     lines.append(Line(text: text, user: true))
     do {
