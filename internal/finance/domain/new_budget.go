@@ -1,11 +1,8 @@
 package domain
 
 import (
-	"crypto/sha256"
-	"fmt"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -40,8 +37,11 @@ type BudgetHold struct {
 	Remaining       int64
 }
 
+// Unicode の制御文字は C0、DEL、C1 に限られる。
+func isControl(r rune) bool { return r < 0x20 || 0x7f <= r && r <= 0x9f }
+
 func (s BudgetWindow) Slots(category, from, through string) ([]BudgetSlot, error) {
-	if category == "" || strings.TrimSpace(category) != category || utf8.RuneCountInString(category) > 60 || strings.IndexFunc(category, unicode.IsControl) >= 0 || from < s.Start || through > s.End || s.Anchor < 1 || s.Anchor > 28 {
+	if category == "" || strings.TrimSpace(category) != category || utf8.RuneCountInString(category) > 60 || strings.IndexFunc(category, isControl) >= 0 || from < s.Start || through > s.End || s.Anchor < 1 || s.Anchor > 28 {
 		return nil, ErrChange
 	}
 	start, to, e := Dates(s.Start, s.End)
@@ -73,9 +73,9 @@ func (s BudgetWindow) Slots(category, from, through string) ([]BudgetSlot, error
 	return slots, nil
 }
 
-func (s BudgetWindow) NewDifference(row NewBudgetRow) (Difference, error) {
+func (s BudgetWindow) NewDifference(id string, row NewBudgetRow) (Difference, error) {
 	slots, e := s.Slots(row.Category, s.Start, s.End)
-	if e != nil || row.Yen == nil || *row.Yen < 0 || *row.Yen > 999999999 {
+	if e != nil || id == "" || row.Yen == nil || *row.Yen < 0 || *row.Yen > 999999999 {
 		return Difference{}, ErrChange
 	}
 	for _, slot := range slots {
@@ -99,7 +99,6 @@ func (s BudgetWindow) NewDifference(row NewBudgetRow) (Difference, error) {
 		default:
 			return Difference{}, ErrChange
 		}
-		id := fmt.Sprintf("budget/%s/%x", slot.Start, sha256.Sum256([]byte(row.Category)))
 		return Difference{ID: id, Category: row.Category, Start: slot.Start, End: slot.End, After: n, Delta: n, New: &row}, nil
 	}
 	return Difference{}, ErrChange

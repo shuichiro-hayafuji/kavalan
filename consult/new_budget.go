@@ -1,7 +1,9 @@
 package consult
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"regexp"
 	"strings"
@@ -22,8 +24,11 @@ func (s Snapshot) budgetWindow() domain.BudgetWindow {
 func (s Snapshot) slots(q Query) ([]BudgetSlot, error) {
 	return s.budgetWindow().Slots(q.Category, q.Start, q.End)
 }
+func newBudgetID(row NewBudgetRow) string {
+	return fmt.Sprintf("budget/%s/%x", row.Start, sha256.Sum256([]byte(row.Category)))
+}
 func (s Snapshot) newDifference(row NewBudgetRow) (Difference, error) {
-	return s.budgetWindow().NewDifference(row)
+	return s.budgetWindow().NewDifference(newBudgetID(row), row)
 }
 
 // 予算額の変更に先立ち、新規行と未配分からの切り替えを複製上で検証する。
@@ -102,7 +107,7 @@ func (s Snapshot) newBudget(q NewBudgetPreview) (Proposal, error) {
 	window := s.budgetWindow()
 	var diffs []Difference
 	for _, r := range q.Rows {
-		d, e := window.NewDifference(r)
+		d, e := window.NewDifference(newBudgetID(r), r)
 		if e != nil {
 			return Proposal{}, e
 		}
