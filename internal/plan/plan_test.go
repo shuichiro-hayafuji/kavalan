@@ -1405,7 +1405,7 @@ func TestModelExpenseTrial(t *testing.T) {
 			t.Fatal(err)
 		}
 		raw := body.Input[0].Content
-		for _, word := range []string{"非公開", "private-", "6789", "FactQuery", "Deadlines", "Days", "Sources", "この支出は保存"} {
+		for _, word := range []string{"非公開", "private-", "manual/", "Draft", "出金候補", "6789", "FactQuery", "Deadlines", "Days", "Sources", "この支出は保存"} {
 			if strings.Contains(raw, word) {
 				t.Fatal(calls, word)
 			}

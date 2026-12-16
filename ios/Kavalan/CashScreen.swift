@@ -567,7 +567,7 @@ private struct FundingScreen: View {
   @State private var trial = ""
   @State private var busy = false
   @State private var message = ""
-  @State private var trialIncome: BudgetChat.TrialIncome?
+  @State private var trialDraft: BudgetChat.TrialDraft?
   @State private var saved = false
   @State private var result: FundingPreview?
   var body: some View {
@@ -579,10 +579,10 @@ private struct FundingScreen: View {
           TrialCheck(plan: result) { self.result = $0 }
           if let summary = result.trialSummary { Text(summary) }
           if let draft = result.DelayIncome, draft.Version == cash.Version {
-            Button("入金日の訂正候補を確認") { trialIncome = draft }
+            Button("入金日の訂正候補を確認") { trialDraft = draft }
           }
           if let draft = result.TrialIncome, draft.Version == cash.Version {
-            Button("副業の入金候補を確認") { trialIncome = draft }
+            Button("副業の入金候補を確認") { trialDraft = draft }
           }
           if let summary = result.pendingSummary { Text(summary) }
           if result.ExcludeEstimatedIncome { Text(result.exclusionSummary) }
@@ -700,10 +700,10 @@ private struct FundingScreen: View {
       .disabled(busy).scrollDismissesKeyboard(.interactively)
       .navigationTitle("副業と支払い").navigationBarTitleDisplayMode(.inline)
       .toolbar { Button("閉じる") { dismiss() } }
-      .sheet(item: $trialIncome, onDismiss: {
+      .sheet(item: $trialDraft, onDismiss: {
         if saved { dismiss() }
       }) { draft in
-        FactScreen(trialIncome: draft, onIncomeSaved: { saved = true })
+        FactScreen(trialDraft: draft, onDraftSaved: { saved = true })
       }
     }
   }
