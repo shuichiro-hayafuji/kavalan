@@ -129,6 +129,18 @@ async function check() {
     assert.equal(row.Grams, 54100);
   }
   const before = await read();
+  const discussion = await post("consult/chat", {
+    Question: Date + "の食事と体重と予定を教えて",
+  });
+  assert.equal(discussion.status, 200);
+  const answer = await discussion.json();
+  assert.equal(answer.Disclosure.Route, "demo");
+  assert.deepEqual(
+    answer.Sources.map((x: { Title: string }) => x.Title),
+    ["食事", "体重", "予定"],
+  );
+  assert.ok(answer.Text.includes((before.Grams / 1000).toFixed(3)));
+  assert.ok(!JSON.stringify(answer).includes("iVBOR"));
   const saved = cookie;
   assert.equal((await post("logout")).status, 204);
   cookie = saved;
