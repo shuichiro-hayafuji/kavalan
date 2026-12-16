@@ -425,6 +425,13 @@ func TestOwnerDatabase(t *testing.T) {
 		client = "ios"
 		login(fixture.Subject, fixture.IOSClient, 204)
 	})
+	route = "chatgpt"
+	checkOwnerPolicies(t, send, plan, func() {
+		restart()
+		client = "web"
+		login(fixture.Subject, fixture.WebClient, 204)
+	})
+	route = ""
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {

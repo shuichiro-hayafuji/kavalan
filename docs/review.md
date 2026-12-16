@@ -45,7 +45,7 @@ git diff d574bea...6feef00 -- scripts docs go.mod go.sum
 | --- | --- | --- | --- |
 | E1-01 | 空の日の取得、日付別の保存 | consult.TestDayRecovery consult.TestDayHTTP | 実機とPCで日付を切り替え、撮影を中止して空の記録が残らないこと |
 | E1-02 | 訂正の再取得、アクセス制御の境界 | consult.TestCorrectionAcrossDevices consult.TestCashflowAccess | デモに本人認証はない。再ログインと別端末での本人確認 |
-| E1-03 | 方針の適用期間と復帰 | consult.TestConsultationParity consult.TestConsultationScope consult.TestPolicySelection consult.TestPolicyWindowRestore | 自由記述から推定した内容と本人の方針が画面で区別できること |
+| E1-03 | 方針の適用期間と復帰 | consult.TestConsultationParity consult.TestConsultationScope consult.TestPolicySelection consult.TestPolicyWindowRestore | M87で本人用DBの編集・期間指定・休止と、別相談への一時条件の非継承を模擬モデルで確認。推定の出所表示と実モデルによる提案の抑制は未検証 |
 | E1-04 | 写真を含む復旧、末尾の記録欠損 | consult.TestLocalJournalRequiresPreviousRecord consult.TestRecoveryPointMixedRecords consult.TestRecoveryPointDetectsLostTail internal/recovery.TestArchive internal/recovery.TestSeal internal/recovery.TestManifest internal/recovery.TestManifestInvalid internal/recovery.TestRestored internal/recovery.TestPhotoRetention internal/recovery.TestWatchSchedule internal/recovery.TestWatchRetry internal/recovery.TestWatchRestart internal/recovery.TestWatchOutage | 本番の日次DBバックアップの復元点（24時間以内）、復元内容、写真の保護と費用 |
 | E1-05 | 接続先探索と読み取り結果の表示 | internal/msgraph.TestDiscovery cmd/graphcheck.TestReadOnlyReport | 指定した予定表とリストで登録し、再取得できること |
 | E2-01 | 基準残高、定期支出、最終給与、単発入金の延期 | consult.TestForecastInputNotice cmd/demo.TestOpeningBalance cmd/demo.TestOpeningBoundary cmd/demo.TestOpeningDamagedStorage consult.TestSeasonalInput consult.TestSemiannualCalendar consult.TestBasisRollAndHistory consult.TestSeriesDates consult.TestSixPeriodsIncomeTransition consult.TestFinalPay consult.TestDelayIncomeReview | 増額月と給与切替を含む半年間を実機から登録し、日別残高と照合 |
