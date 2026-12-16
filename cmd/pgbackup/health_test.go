@@ -1,0 +1,80 @@
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestOwnerHealth(t *testing.T) {
+	a, d := testPrivate(t), testPrivate(t)
+	p := fixturePoint(1)
+	data := []byte("private-fixture")
+	p.Dump = sha256.Sum256(data)
+	free := func(string) (uint64, error) { return reserveBytes, nil }
+	now := p.Completed
+	check := func(expected string) {
+		t.Helper()
+		h := inspect(a, d, now, free)
+		text := h.report()
+		if h.state != expected || h.ok() != (expected == "正常") || strings.Contains(text, a) || strings.Contains(text, d) || strings.Contains(text, "private") || strings.Contains(text, fmt.Sprintf("%x", p.Dump)) {
+			t.Fatal(text)
+		}
+	}
+	check("未作成")
+	id, err := savePoint(a, d, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("照合失敗")
+	path := filepath.Join(a, fmt.Sprintf("%x.dump", p.Dump))
+	write := func(file string, body []byte) {
+		t.Helper()
+		if err := os.WriteFile(file, body, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(path, data)
+	check("正常")
+	if h := inspect(a, d, now, free); !h.deadline.Equal(p.Captured.Add(24*time.Hour)) || !strings.Contains(h.report(), "+09:00") {
+		t.Fatal(h.report())
+	}
+	for _, volume := range []string{a, d} {
+		h := inspect(a, d, now, func(path string) (uint64, error) {
+			if path == volume {
+				return reserveBytes - 1, nil
+			}
+			return reserveBytes, nil
+		})
+		if !h.low || h.ok() || h.state != "正常" {
+			t.Fatal(h.report())
+		}
+	}
+	h := inspect(a, d, now, func(string) (uint64, error) { return 0, os.ErrPermission })
+	if !h.unknown || h.ok() {
+		t.Fatal(h.report())
+	}
+	now = p.Captured.Add(23*time.Hour + 30*time.Minute)
+	check("更新要確認")
+	now = p.Captured.Add(24*time.Hour + time.Second)
+	check("期限超過")
+	write(path, []byte("different"))
+	check("照合失敗")
+	write(path, data)
+	write(proofPath(d, id), []byte("bad"))
+	check("照合失敗")
+	if err = os.Remove(filepath.Join(d, "latest")); err != nil {
+		t.Fatal(err)
+	}
+	check("照合失敗")
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(data) {
+		t.Fatal("archive changed")
+	}
+	if _, err := available(a); err != nil {
+		t.Fatal(err)
+	}
+}
