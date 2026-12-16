@@ -328,6 +328,7 @@ func TestOwnerDatabase(t *testing.T) {
 	if send("day/resume", body, 200) != savedDay || send("day/history", "{}", 200) != savedDay {
 		t.Fatal("different schedule on retry")
 	}
+	checkDailyUse(t, send, restart, login, &client, &route, draft.Key)
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
