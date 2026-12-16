@@ -6,10 +6,12 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
+	finance "github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 // SessionStore は家計の確定記録と期間限定の会話を別々に管理する。
 type SessionStore interface {
+	AppendAdoption(context.Context, int, finance.Choice, []byte) (bool, error)
 	SessionCurrent(context.Context, string, string, uint64) (bool, error)
 	LoadSession(context.Context, string, string) (uint64, time.Time, []byte, error)
 	SaveSession(context.Context, string, string, uint64, []byte) (time.Time, error)
