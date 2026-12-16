@@ -1,16 +1,7 @@
 import Foundation
 
 @main struct BudgetCheck {
-  static func main() async throws {
-    guard CommandLine.arguments.contains("--demo") else { return }
-    let external = try JSONDecoder().decode(BudgetChat.Reply.self, from: Data(
-      #"{"Text":"回答","Version":"v","Revision":1,"Disclosure":{"Route":"chatgpt","Calls":2,"Previous":1,"Results":1}}"#.utf8))
-    precondition(external.disclosureText == "ChatGPTに質問を送信しました。通信は2回、送信した会話履歴は1往復分、照会・試算結果は1件です。")
-    let legacy = try JSONDecoder().decode(BudgetChat.Reply.self, from: Data(
-      #"{"Text":"回答","Version":"v","Revision":1}"#.utf8))
-    precondition(legacy.disclosureText.contains("確認できません"))
-    let initial = try await Cash.load()
-    precondition(initial.Version == "demo")
+  private static func checkExpenseOverlap() async throws {
     let held = try await BudgetChat().ask("4月14日まで、3月27日に旅行費13800円なら？")
     precondition(held.last?.ExpenseHeld == true && held.last?.ExpensePlans == nil)
     precondition(held.last?.followUpChoices == ["追加せずに残高を確認", "別の支出として再試算"])
@@ -22,6 +13,19 @@ import Foundation
     let distinctExpense = try await again.ask("別の支出として再試算")
     precondition(distinctExpense.last?.ExpensePlans?.last?.Plan.Total == 19000)
     precondition(distinctExpense.last?.ExpensePlans?.last?.Draft?.Row.Candidate.Distinct == false)
+  }
+
+  static func main() async throws {
+    guard CommandLine.arguments.contains("--demo") else { return }
+    let external = try JSONDecoder().decode(BudgetChat.Reply.self, from: Data(
+      #"{"Text":"回答","Version":"v","Revision":1,"Disclosure":{"Route":"chatgpt","Calls":2,"Previous":1,"Results":1}}"#.utf8))
+    precondition(external.disclosureText == "ChatGPTに質問を送信しました。通信は2回、送信した会話履歴は1往復分、照会・試算結果は1件です。")
+    let legacy = try JSONDecoder().decode(BudgetChat.Reply.self, from: Data(
+      #"{"Text":"回答","Version":"v","Revision":1}"#.utf8))
+    precondition(legacy.disclosureText.contains("確認できません"))
+    let initial = try await Cash.load()
+    precondition(initial.Version == "demo")
+    try await checkExpenseOverlap()
     let alternatives = try await BudgetChat().ask("4月5日に宿泊費を5万円か3万円払うなら、4月14日まで資金は足りる？")
     guard let options = alternatives.last?.ExpensePlans else { preconditionFailure() }
     precondition(options.map(\.Amount) == [0, 50000, 30000])
