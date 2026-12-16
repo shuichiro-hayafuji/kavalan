@@ -1,8 +1,6 @@
 package consult
 
 import (
-	"github.com/shuichiro-hayafuji/kavalan/internal/statement"
-
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -12,6 +10,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
+	"github.com/shuichiro-hayafuji/kavalan/internal/statement"
 )
 
 // MonthlyInput のCSVは照合専用。明細そのものを入出金に転記しない。
@@ -156,27 +157,20 @@ func (s Snapshot) monthly(input MonthlyInput, origins map[string][]statement.Loc
 		}
 	}
 	for m, list := range groups {
-		slices.SortStableFunc(list, func(a, b Observation) int { return strings.Compare(a.Date, b.Date) })
-		byAmount := map[int64][]Observation{}
-		unique := true
-		for i, o := range list {
-			if i > 0 && o.Date[:7] == list[i-1].Date[:7] {
-				unique = false
-			}
-			byAmount[o.Amount] = append(byAmount[o.Amount], o)
+		patterns, err := domain.MonthlyPatterns(charges(list), s.since())
+		if err != nil {
+			return out, err
 		}
-		// 同じ請求名で月に複数回の利用があれば、同額の系列だけを比較する。
-		if unique {
-			byAmount = map[int64][]Observation{0: list}
-		}
-		for value, events := range byAmount {
-			if value != 0 && ambiguousMonthly(events, s.since()) {
-				out.NeedsReview = append(out.NeedsReview, s.monthlyEvidence(m, value, events, ""))
-				continue
+		for _, pattern := range patterns {
+			history := make([]Observation, len(pattern.Rows))
+			for i, row := range pattern.Rows {
+				history[i] = list[row]
 			}
-			c, ok := s.detect(m, value, events)
-			if ok {
-				out.Candidates = append(out.Candidates, c)
+			candidate := s.monthlyEvidence(m, pattern.Amount, history, pattern.First)
+			if pattern.First == "" {
+				out.NeedsReview = append(out.NeedsReview, candidate)
+			} else {
+				out.Candidates = append(out.Candidates, candidate)
 			}
 		}
 	}
@@ -186,86 +180,6 @@ func (s Snapshot) monthly(input MonthlyInput, origins map[string][]statement.Loc
 	slices.SortFunc(out.Candidates, order)
 	slices.SortFunc(out.NeedsReview, order)
 	return out, nil
-}
-
-// 同額の利用が重なる月があり、直近の月とその前月に月額らしい間隔があれば本人の確認用に残す。
-func ambiguousMonthly(events []Observation, since string) bool {
-	if len(events) < 3 {
-		return false
-	}
-	last, _ := time.Parse(time.DateOnly, events[len(events)-1].Date)
-	start, _ := time.Parse(time.DateOnly, since)
-	if last.Before(month(start).AddDate(0, -3, 0)) {
-		return false
-	}
-	recent := last.Format("2006-01")
-	previous := month(last).AddDate(0, -1, 0).Format("2006-01")
-	duplicate, possible := false, false
-	var prior []time.Time
-	i := 0
-	for j, o := range events {
-		key := o.Date[:7]
-		if j > 0 && key == events[j-1].Date[:7] {
-			duplicate = true
-		}
-		if key != previous && key != recent {
-			continue
-		}
-		date, _ := time.Parse(time.DateOnly, o.Date)
-		if key == previous {
-			prior = append(prior, date)
-			continue
-		}
-		for i < len(prior) && date.Sub(prior[i]) > 38*24*time.Hour {
-			i++
-		}
-		if i < len(prior) && date.Sub(prior[i]) >= 24*24*time.Hour {
-			possible = true
-		}
-	}
-	return duplicate && possible
-}
-
-func (s Snapshot) detect(m merchant, value int64, events []Observation) (MonthlyCandidate, bool) {
-	var c MonthlyCandidate
-	if len(events) < 2 {
-		return c, false
-	}
-	last, _ := time.Parse(time.DateOnly, events[len(events)-1].Date)
-	start, _ := time.Parse(time.DateOnly, s.since())
-	if last.Before(month(start).AddDate(0, -3, 0)) {
-		return c, false
-	}
-	// 同じ月に同額が複数あれば、どの利用が続いているか判定できない。
-	for j := 1; j < len(events); j++ {
-		if events[j].Date[:7] == events[j-1].Date[:7] {
-			return c, false
-		}
-	}
-	i := len(events) - 1
-	for i > 0 {
-		recent, _ := time.Parse(time.DateOnly, events[i].Date)
-		prior, _ := time.Parse(time.DateOnly, events[i-1].Date)
-		if !month(prior).AddDate(0, 1, 0).Equal(month(recent)) || recent.Sub(prior) < 24*24*time.Hour || recent.Sub(prior) > 38*24*time.Hour {
-			break
-		}
-		i--
-	}
-	if len(events)-i < 2 {
-		return c, false
-	}
-	history := events[i:]
-	day := last.Day()
-	// 月末の短い月から次の月に移る際は、直前の月末も確認する。
-	prev, _ := time.Parse(time.DateOnly, history[len(history)-2].Date)
-	if last.Equal(clamped(month(last), 31)) && prev.Equal(clamped(month(prev), 31)) {
-		day = 31
-	}
-	first := month(last).AddDate(0, 1, 0)
-	for clamped(first, day).Before(start) {
-		first = first.AddDate(0, 1, 0)
-	}
-	return s.monthlyEvidence(m, value, history, clamped(first, day).Format(time.DateOnly)), true
 }
 
 func monthlyKey(m merchant, value int64) string {
