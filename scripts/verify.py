@@ -112,6 +112,8 @@ def domain_dependencies(lines):
     session = module + "internal/consultation/application"
     allowed[consultation] = set()
     allowed[session] = {consultation}
+    weekly = module + "internal/weekly/application"
+    allowed[weekly] = {domain, health, plan}
     pure = {"errors", "fmt", "math", "math/big", "sort", "slices", "strings", "time"}
     seen = set()
     for line in lines:
@@ -130,6 +132,10 @@ def domain_dependencies(lines):
                 continue
             if root == session and dep in ("encoding/json", "io"):
                 continue
+            if root == weekly:
+                if dep in pure or dep in allowed[weekly]:
+                    continue
+                raise ValueError(f"Forbidden dependency {package} -> {dep}")
             if root in (plan, delivery):
                 if dep in pure or dep == "unicode/utf8" or root == delivery and dep in (plan, "context"):
                     continue
@@ -146,7 +152,7 @@ def check_domains():
                  "./forecast/...", "./internal/finance/domain/...", "./internal/finance/input",
                  "./internal/finance/application/...", "./internal/health/domain/...",
                  "./internal/health/application/...", "./internal/dayplan/...",
-                 "./internal/consultation/...").splitlines()
+                 "./internal/consultation/...", "./internal/weekly/application/...").splitlines()
     domain_dependencies(lines)
     allowed = {"cmd/verification", "internal/identity/keyfeed", "internal/unixhttp"}
     module = "github.com/shuichiro-hayafuji/kavalan/"

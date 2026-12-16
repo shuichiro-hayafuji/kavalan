@@ -8,12 +8,10 @@ import (
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/weekly/application"
 )
 
-type View struct {
-	consult.WeekReview
-	dayplan.WeekSummary
-}
+type View = application.View
 
 type ReadPlans func() ([]dayplan.RecordedDay, error)
 
@@ -40,7 +38,7 @@ func Handler(b *consult.Book, read ReadPlans) http.HandlerFunc {
 			w.WriteHeader(503)
 			return
 		}
-		summary, err := dayplan.SummarizeWeek(days, week.Start, week.End, in.Detail == "plans")
+		out, err := week.WithPlans(days, in.Detail)
 		if err != nil {
 			w.WriteHeader(503)
 			return
@@ -71,7 +69,7 @@ func Handler(b *consult.Book, read ReadPlans) http.HandlerFunc {
 			w.WriteHeader(400)
 			return
 		}
-		out := View{WeekReview: week, WeekSummary: summary}
+		out.WeekReview = week
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(out)
 	}
