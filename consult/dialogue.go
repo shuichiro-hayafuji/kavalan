@@ -74,6 +74,7 @@ type Proposal struct {
 
 type Reply struct {
 	dayRead       bool
+	weekRead      bool
 	ExpenseHeld   bool          `json:",omitempty"`
 	ExpensePlans  []ExpensePlan `json:",omitempty"`
 	expense       expenseTrial
@@ -178,6 +179,12 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 	if a.book != nil {
 		turn.DaySkills = session.DaySkills(question)
 	}
+	week, detail, weekly := session.WeekSkill(question)
+	weekly = weekly && a.weekPlans != nil && a.book != nil
+	if weekly {
+		turn.DaySkills = []session.Skill{week}
+		turn.ExpenseAvailable, turn.StopAvailable = false, false
+	}
 	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
 	period := sourcePeriod(turn.Start, turn.End)
 	draftRows := lastNew(previous)
@@ -238,6 +245,12 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 		action, err := parseStep(raw)
 		if err != nil {
 			return Reply{}, err
+		}
+		if weekly {
+			if action.DayRead == nil || *action.DayRead != week {
+				return Reply{}, ErrStep
+			}
+			return a.weekReply(s.Version, week, detail)
 		}
 		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
 			if due != nil {

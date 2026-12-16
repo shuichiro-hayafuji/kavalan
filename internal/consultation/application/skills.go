@@ -47,3 +47,30 @@ func DaySkills(text string) []Skill {
 	}
 	return skills
 }
+
+// WeekSkill は指定日を含む週の要約か、一つの領域の根拠だけを許可する。
+func WeekSkill(text string) (Skill, string, bool) {
+	text = strings.TrimRight(strings.TrimSpace(text), "。?？")
+	if len(text) <= len(time.DateOnly) {
+		return Skill{}, "", false
+	}
+	date := text[:len(time.DateOnly)]
+	if _, e := time.Parse(time.DateOnly, date); e != nil || date < "0002-01-01" || date > "9998-12-31" {
+		return Skill{}, "", false
+	}
+	rest, ok := strings.CutPrefix(text[len(date):], "の週")
+	if !ok {
+		return Skill{}, "", false
+	}
+	switch rest {
+	case "の振り返り", "を振り返って", "の振り返りを見せて":
+		return Skill{"週の振り返り", date}, "", true
+	}
+	for _, d := range []struct{ label, detail string }{{"予定", "plans"}, {"家計", "budget"}, {"食事", "meals"}, {"体重", "weight"}} {
+		prefix := "の" + d.label
+		if rest == prefix+"を教えて" || rest == prefix+"の内訳" || rest == prefix+"の根拠を教えて" {
+			return Skill{"週の" + d.label, date}, d.detail, true
+		}
+	}
+	return Skill{}, "", false
+}

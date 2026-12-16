@@ -127,7 +127,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(cards)
 		})
-		chat := consult.AppWithSchedule(resolve, func(ctx context.Context, t consult.Turn) (string, error) {
+		chat := consult.AppWithRecords(resolve, func(ctx context.Context, t consult.Turn) (string, error) {
 			if !plan.Connected() {
 				return "", consult.ErrUnauthorized
 			}
@@ -137,7 +137,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 				return "", consult.ErrUnauthorized
 			}
 			return answer, err
-		}, plans)
+		}, plans, read)
 		mux.HandleFunc("POST /v1/consult/chat", func(w http.ResponseWriter, r *http.Request) {
 			choice := r.Header.Values("X-Kavalan-Plan")
 			if len(choice) != 1 || choice[0] != "chatgpt" {

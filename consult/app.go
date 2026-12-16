@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
@@ -18,6 +19,10 @@ func App(resolve ResolveBook, next Next) http.Handler {
 	return AppWithSchedule(resolve, next, nil)
 }
 func AppWithSchedule(resolve ResolveBook, next Next, plans ScheduleReader) http.Handler {
+	return AppWithRecords(resolve, next, plans, nil)
+}
+
+func AppWithRecords(resolve ResolveBook, next Next, plans ScheduleReader, weekPlans func() ([]dayplan.RecordedDay, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		recheck := r.URL.Path == "/v1/recheck"
@@ -172,7 +177,8 @@ func AppWithSchedule(resolve ResolveBook, next Next, plans ScheduleReader) http.
 		}
 		if !confirm && !start && intake == nil {
 			a := agent{model: next}
-			if plans != nil {
+			if plans != nil || weekPlans != nil {
+				a.weekPlans = weekPlans
 				a.book = b
 				a.plans = plans
 			}

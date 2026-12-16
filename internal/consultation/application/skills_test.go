@@ -12,3 +12,16 @@ func TestExplicitRead(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestWeekSkill(t *testing.T) {
+	for _, q := range []string{"今週の体重の内訳", "2032-02-30の週の家計の内訳", "2032-02-13の週の体重以外を教えて", "2032-02-13の週の振り返りを保存", "2032-02-13の週の予定と体重の内訳"} {
+		if _, _, ok := WeekSkill(q); ok {
+			t.Fatal(q)
+		}
+	}
+	for q, want := range map[string]string{"振り返り": "", "食事の内訳": "meals", "家計の根拠を教えて": "budget", "体重の内訳": "weight", "予定を教えて": "plans"} {
+		if skill, d, ok := WeekSkill("2032-02-29の週の" + q); !ok || skill.Date != "2032-02-29" || d != want {
+			t.Fatal(q, d)
+		}
+	}
+}
