@@ -4,15 +4,14 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // 6期間に各5費目をまとめて設定できる。
 const maxNewRows = 30
 
-type RepeatedBudgetRow struct {
-	Category, Mode string
-	Yen            *int64
-}
+type RepeatedBudgetRow = domain.RepeatedBudgetRow
 type ChooseBudgetPeriods struct {
 	Version string
 	Rows    []RepeatedBudgetRow
@@ -28,32 +27,17 @@ func (s Snapshot) choosePeriods(q ChooseBudgetPeriods, queried map[string]bool, 
 	if q.Version != s.Version {
 		return Reply{}, ErrStale
 	}
-	if len(q.Rows) == 0 || len(q.Rows) > 5 || len(r.Proposals)+len(r.Rooms)+len(r.Advice)+len(r.Funding) > 0 {
+	if len(q.Rows) == 0 || len(q.Rows) > domain.MaxRepeatedCategories || len(r.Proposals)+len(r.Rooms)+len(r.Advice)+len(r.Funding) > 0 {
 		return Reply{}, ErrStep
 	}
-	seen := map[string]bool{}
-	counts := map[BudgetSlot]int{}
-	var candidates []BudgetSlot
 	for _, row := range q.Rows {
-		if seen[row.Category] || !queried[row.Category] || row.Yen == nil || *row.Yen < 0 || *row.Yen > 999999999 {
+		if !queried[row.Category] {
 			return Reply{}, ErrChange
 		}
-		switch row.Mode {
-		case "rate", "daily", "dated", "hold":
-		default:
-			return Reply{}, ErrChange
-		}
-		seen[row.Category] = true
-		slots, err := s.slots(Query{Start: s.since(), End: s.End, Category: row.Category})
-		if err != nil {
-			return Reply{}, err
-		}
-		for _, slot := range slots {
-			counts[slot]++
-			if counts[slot] == len(q.Rows) {
-				candidates = append(candidates, slot)
-			}
-		}
+	}
+	candidates, err := s.budgetWindow().CommonSlots(q.Rows)
+	if err != nil {
+		return Reply{}, err
 	}
 	if len(candidates) == 0 {
 		r.Text = "全費目に共通する未設定期間がありません。費目を分けて確認してください。"
@@ -146,11 +130,7 @@ func (s Snapshot) applyPeriods(c *periodChoice, question string) (Reply, bool, e
 	input := NewBudgetPreview{Version: s.Version}
 	for _, slot := range selected {
 		for _, row := range c.rows {
-			d := NewBudgetRow{Category: row.Category, Start: slot.Start, Mode: row.Mode, Yen: row.Yen}
-			if d.Mode == "dated" {
-				d.Payment = slot.Start
-			}
-			input.Rows = append(input.Rows, d)
+			input.Rows = append(input.Rows, row.At(slot))
 		}
 	}
 	p, err := s.newBudget(input)

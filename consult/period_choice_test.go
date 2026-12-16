@@ -24,7 +24,7 @@ func choiceModel(rows []RepeatedBudgetRow) Next {
 
 func TestSixPeriodChoice(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2031-12-15", End: "2032-06-14", Anchor: 15, Opening: 1000, Facts: []Fact{{"in", "受取", "2032-02-28", yen(2), "confirmed"}}}
-	rows := []RepeatedBudgetRow{{"食費", "rate", yen(3)}, {"日用品", "dated", yen(7)}, {"交際費", "dated", yen(9)}, {"趣味", "daily", yen(20)}, {"予備", "daily", yen(0)}}
+	rows := []RepeatedBudgetRow{{Category: "食費", Mode: "rate", Yen: yen(3)}, {Category: "日用品", Mode: "dated", Yen: yen(7)}, {Category: "交際費", Mode: "dated", Yen: yen(9)}, {Category: "趣味", Mode: "daily", Yen: yen(20)}, {Category: "予備", Mode: "daily", Yen: yen(0)}}
 	backup := privateDir(t)
 	b, e := OpenLocalBook(privateDir(t), backup, s)
 	if e != nil {
@@ -80,7 +80,7 @@ func TestSixPeriodChoice(t *testing.T) {
 func TestPeriodChoicePartialAndReset(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-07-14", Anchor: 15, Opening: 400, Budgets: []Budget{{"old", "食費", "2032-04-20", "2032-04-24", 12, 0, "daily", ""}}}
 	th := new(Thread)
-	next := choiceModel([]RepeatedBudgetRow{{"食費", "rate", yen(1)}, {"日用品", "dated", yen(7)}})
+	next := choiceModel([]RepeatedBudgetRow{{Category: "食費", Mode: "rate", Yen: yen(1)}, {Category: "日用品", Mode: "dated", Yen: yen(7)}})
 	r, e := th.Discuss(t.Context(), s, 0, "月を選ぶ", next)
 	if e != nil || len(r.DraftChoices) != 4 || strings.Contains(strings.Join(r.DraftChoices, " "), "2032-04-15") {
 		t.Fatal(r.DraftChoices, e)
