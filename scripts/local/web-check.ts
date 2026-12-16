@@ -99,6 +99,37 @@ async function check() {
     await login("owner");
   }
   const read = async () => (await apiFetch("/v1/day?date=" + Date)).json();
+  if (process.argv[2] === "weekly") {
+    const before = await read();
+    const batch = await post("facts/lines", {
+      Text: "2032年2月18日に交通費を700円支払い\n\n2032年2月20日の給与は額面1000円",
+    });
+    assert.equal(batch.status, 200);
+    const { Version, Groups } = await batch.json();
+    assert.equal(Version, before.Version);
+    assert.equal(Groups.length, 2);
+    assert.equal(Groups[0].Line, 1);
+    assert.equal(Groups[0].Choices.length, 1);
+    const row = Groups[0].Choices[0].Candidate;
+    assert.equal(row.Select, false);
+    assert.equal(row.Fact.Date, "2032-02-18");
+    assert.equal(row.Fact.Yen, -700);
+    assert.equal(row.Fact.Confidence, "estimated");
+    assert.equal(Groups[1].Line, 3);
+    assert.ok(Groups[1].Problem);
+    assert.equal(Groups[1].Choices?.length ?? 0, 0);
+    const summary = await post("week/review", { Date });
+    assert.equal(summary.status, 200);
+    const week = await summary.json();
+    assert.equal(week.Revision, 3);
+    assert.equal(week.Reflection, "振り返りの試験");
+    assert.equal(week.Weights, 1);
+    assert.equal(week.Average, 54100);
+    assert.equal(week.Planned, 0);
+    assert.deepEqual(await read(), before);
+    console.log("Web weekly OK");
+    return;
+  }
   if (["photo", "later"].includes(process.argv[2])) {
     const photo = process.argv[2] === "photo";
     const result = await apiFetch("/v1/day", {

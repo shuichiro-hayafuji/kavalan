@@ -75,7 +75,7 @@ if [[ "${1:-}" == recovery || "${1:-}" == readiness ]]; then
   exit
 fi
 scripts/local/run.sh restart
-xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios18.0-simulator" -D DEBUG ios/Kavalan/LocalAPI.swift scripts/local/LocalStackCheck.swift -o "$tmp/read"
+xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios18.0-simulator" -D DEBUG ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput}.swift scripts/local/LocalStackCheck.swift -o "$tmp/read"
 sim=$(xcrun simctl create "$LOCAL_PROJECT" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5)
 xcrun simctl bootstatus "$sim" -b
 openssl x509 -in "$LOCAL_BUILD/root.crt" -outform DER -out "$tmp/root.cer"
@@ -86,3 +86,5 @@ compose up --pull never --wait
 scripts/local/run.sh restart
 node "$tmp/web.cjs" verify
 xcrun simctl spawn "$sim" "$tmp/read" -local-integration verify
+scripts/local/run.sh restart
+node "$tmp/web.cjs" weekly
