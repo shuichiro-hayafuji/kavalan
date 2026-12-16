@@ -31,7 +31,7 @@ type Report struct {
 	Excluded map[string]string
 }
 
-type totals struct{ in, out, hold int64 }
+type totals struct{ in, out, hold, allocation int64 }
 
 func add(a, b int64) (int64, error) {
 	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) || a+b == math.MinInt64 {
@@ -75,6 +75,7 @@ func project(start, end string, anchor int, opening int64, events []Event, withB
 		if err != nil {
 			return Report{}, err
 		}
+		t.allocation = -t.hold
 		amounts[h.Date] = t
 	}
 	for _, e := range events {
@@ -106,6 +107,13 @@ func project(start, end string, anchor int, opening int64, events []Event, withB
 			}
 			if err != nil {
 				return Report{}, err
+			}
+			// 日別の予算合計には、引落順序から外した確保額も含む。
+			if e.Budget {
+				t.allocation, err = add(t.allocation, *e.Yen)
+				if err != nil {
+					return Report{}, err
+				}
 			}
 			amounts[e.Date] = t
 		}

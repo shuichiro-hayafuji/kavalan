@@ -108,3 +108,24 @@ func TestHoldAfterIncome(t *testing.T) {
 		}
 	}
 }
+
+func TestCombinedBudgetRange(t *testing.T) {
+	const date = "2032-03-15"
+	events := []Event{{"spend", date, yen(-math.MaxInt64 + 1), true}}
+	project := func(held int64) (Report, error) {
+		return ProjectWithHolds(date, date, 15, math.MaxInt64, events, []Hold{{date, held}})
+	}
+	if r, err := project(1); err != nil || r.Days[0].Closing != 0 {
+		t.Fatal("limit", err)
+	}
+	for _, n := range []int64{2, 3} {
+		if _, err := project(n); err == nil {
+			t.Errorf("combined daily budget exceeds range with hold %d", n)
+		}
+	}
+	// 予定済みの支出は予算の合計に含めない。
+	events[0].Budget = false
+	if r, err := project(3); err != nil || r.Days[0].Closing != -2 {
+		t.Fatal("required expense", err)
+	}
+}
