@@ -73,15 +73,9 @@ func (s Snapshot) validatePurchases() error {
 // 保存時の検証と購入入力画面で同じ割当額を使う。
 func (s Snapshot) checkAllocations(capacity map[string]PaymentCapacity) error {
 	ledger := domain.PurchaseLedger{Start: s.Start, End: s.End, Linked: s.linked, Bills: s.Schedule.Bills, Fees: s.Schedule.PostponementFees,
-		Facts: make([]domain.Fact, len(s.Facts)), Budgets: make([]domain.Budget, len(s.Budgets)), Purchases: make([]domain.Purchase, len(s.Purchases))}
+		Facts: make([]domain.Fact, len(s.Facts)), Budgets: s.projectionBudgets(), Purchases: s.projectionPurchases()}
 	for i, v := range s.Facts {
 		ledger.Facts[i] = domain.Fact(v)
-	}
-	for i, v := range s.Budgets {
-		ledger.Budgets[i] = domain.Budget(v)
-	}
-	for i, v := range s.Purchases {
-		ledger.Purchases[i] = domain.Purchase(v)
 	}
 	if err := ledger.CheckAllocations(capacity); err != domain.ErrPurchase {
 		return err

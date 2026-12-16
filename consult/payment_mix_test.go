@@ -66,8 +66,8 @@ func TestPaymentMix(t *testing.T) {
 func TestPaymentMixOverflow(t *testing.T) {
 	s := spendingBook(t).Snapshot()
 	s.Purchases = []Purchase{{"a", "f", s.Start, "charge", "charge", "見本", 1}, {"b", "f", s.Start, "atm", "atm", "見本", 1}}
-	payments := map[string]Fact{"charge": {Yen: yen(-math.MaxInt64), Date: s.Start}, "atm": {Yen: yen(-1), Date: s.Start}}
-	if _, e := s.paymentMix(SpendingSummary{Start: s.Start, End: s.End}, s.End, nil, payments); e != ErrCandidate {
+	s.Facts = []Fact{{ID: "charge", Yen: yen(-math.MaxInt64), Date: s.Start}, {ID: "atm", Yen: yen(-1), Date: s.Start}}
+	if _, e := paymentMix(s.paymentHistory(nil), SpendingSummary{Start: s.Start, End: s.End}, s.End); e != ErrCandidate {
 		t.Fatal(e)
 	}
 }
