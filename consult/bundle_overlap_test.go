@@ -164,7 +164,7 @@ func TestBundleReuseLimits(t *testing.T) {
 			t.Fatal(other)
 		}
 	}
-	overlap := &BundleOverlap{Options: []BundleLink{{"part1", "old", "first"}, {"part2", "old", "second"}}}
+	overlap := &BundleOverlap{Options: []BundleLink{{Part: "part1", Rule: "old", Label: "first"}, {Part: "part2", Rule: "old", Label: "second"}}}
 	data := ScheduleData{}
 	if _, err := data.reuseParts(map[string]string{"part1": "old", "part2": "old"}, overlap); err == nil {
 		t.Fatal("duplicate target")
