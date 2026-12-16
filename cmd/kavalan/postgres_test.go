@@ -200,6 +200,8 @@ func TestOwnerDatabase(t *testing.T) {
 		}
 		client = target
 		send("week/choices", "{}", 401)
+		send("day/preferences", "{}", 401)
+		send("day/save-preferences", "{}", 401)
 		presenter := fixture.WebClient
 		if client == "ios" {
 			presenter = fixture.IOSClient
