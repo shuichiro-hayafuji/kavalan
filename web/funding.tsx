@@ -1,4 +1,4 @@
-import { Intake, type TrialIncome } from "./intake";
+import { Intake, type TrialDraft } from "./intake";
 import { UnknownDetails, type UnknownBreakdown } from "./room";
 import { useState } from "react";
 import type { Risk, ExpenseComparison } from "./income-comparison";
@@ -47,8 +47,8 @@ const scopeKey = (charge: Risk["Charges"][number]) =>
 export type Funding = UnknownBreakdown & {
   Through?: string;
   AvailableUntil?: string;
-  DelayIncome?: TrialIncome;
-  TrialIncome?: TrialIncome;
+  DelayIncome?: TrialDraft;
+  TrialIncome?: TrialDraft;
   CardRelief?: { Start: string; Ends: string; Initial: number; Peak: number; PeakDate: string }[];
   FirstIncrease?: FundingIncrease;
   CurrentUndated: number;
@@ -163,18 +163,23 @@ function PeriodDetails({ a, b = a, compare = false, original, changed }: {
   );
 }
 
-export type ExpensePlan = { Amount: number; Plan: Plan };
+export type ExpensePlan = { Amount: number; Plan: Plan; Draft?: TrialDraft };
 
-export function ExpenseSchedules({ rows }: { rows: ExpensePlan[] }) {
+export function ExpenseSchedules({ rows, version, open }: {
+  rows: ExpensePlan[]; version: string; open?: (draft: TrialDraft) => void;
+}) {
   return (
     <article>
       <h2>不足日と補填期限</h2>
       <small>残高と不足額は補填前です。追加手取りは前の不足を補った後に必要な差額です。</small>
-      {rows.map(({ Amount, Plan: plan }) => {
+      {rows.map(({ Amount, Plan: plan, Draft }) => {
         const title = Amount ? yen(Amount) + "の支出" : "現行";
         return (
           <details key={Amount}>
             <summary>{title}　必要な手取り {yen(plan.Total)}</summary>
+            {open && Draft && Draft.Version === version && Amount > 0 && (
+              <button onClick={() => open(Draft)}>{yen(Amount)}の出金候補を確認</button>
+            )}
             <h3>期間ごとの見通し</h3>
             <PeriodDetails a={plan} original={title} />
             <Schedule plan={plan} />
@@ -196,7 +201,7 @@ export function FundingCard({
 }: {
   data: Funding;
   onDistinct: (updated: Funding) => void;
-  openIncome?: (draft: TrialIncome) => void;
+  openIncome?: (draft: TrialDraft) => void;
   inEditor?: boolean;
   allowCheck?: boolean;
   sendTrial?: (message: string) => void;
@@ -535,7 +540,7 @@ export function FundingEditor({
   const [available, setAvailable] = useState("");
   const [trial, setTrial] = useState("");
   const [result, setResult] = useState<Funding>();
-  const [trialIncome, openIncome] = useState<TrialIncome>();
+  const [trialDraft, openIncome] = useState<TrialDraft>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const last = (b: Budget) =>
@@ -624,11 +629,11 @@ export function FundingEditor({
       setBusy(false);
     }
   }
-  if (trialIncome)
+  if (trialDraft)
     return (
       <Intake
         fromFunding
-        trialIncome={trialIncome}
+        trialDraft={trialDraft}
         start={start}
         end={end}
         refreshConnection={async () => {}}

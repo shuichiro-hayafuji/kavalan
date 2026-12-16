@@ -3,8 +3,8 @@ import SwiftUI
 struct FactScreen: View {
   var startPending = false
   var pendingTarget: FactInput.PendingTarget?
-  var trialIncome: BudgetChat.TrialIncome?
-  var onIncomeSaved: (() -> Void)?
+  var trialDraft: BudgetChat.TrialDraft?
+  var onDraftSaved: (() -> Void)?
   var onReask: (() -> Void)?
   @Environment(\.dismiss) private var dismiss
   @State private var basis: FactInput.Basis?
@@ -39,6 +39,7 @@ struct FactScreen: View {
   @State private var busy = false
   @State private var warning = ""
   @State private var stale = false
+  private var expense: Bool { (trialDraft?.Row.Candidate.Fact.Yen ?? 0) < 0 }
   var day: String { String(FactInput.format(date).prefix(10)) }
   private var missingStatus: Bool {
     basis?.on(day).contains { item in
@@ -62,7 +63,7 @@ struct FactScreen: View {
               Text(balanceMode ? "基準残高を更新しました。" : String(saved.Count) + "件の入出金予定を更新しました。")
               BudgetGapNotice(gaps: saved.BudgetGaps)
               SavedForecast(current: saved.Current)
-              if trialIncome == nil && pendingTarget == nil { Button("続けて入力") { Task { await load(clear: true) } } }
+              if trialDraft == nil && pendingTarget == nil { Button("続けて入力") { Task { await load(clear: true) } } }
             }
           } else if let review {
             Impact(
@@ -91,10 +92,12 @@ struct FactScreen: View {
                 Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
                 if let pendingTarget {
                   Text(pendingTarget.origin + "で選んだ予定です。内容を確認して反映対象に選んでください。")
-                } else if let draft = trialIncome, let before = draft.Row.Before {
+                } else if let draft = trialDraft, let before = draft.Row.Before {
                   Text("入金日の訂正案です。ほかの試算条件は反映しません。")
                   Text(before.Category + "　" + before.Date + " → " + draft.Row.Candidate.Fact.Date)
-                } else if trialIncome != nil {
+                } else if expense {
+                  Text("選んだ支出案です。支払日、金額、費目、確度と根拠を確認してください。ほかの案や予算は反映しません。")
+                } else if trialDraft != nil {
                   Text("試算で仮置きした入金です。入金日、手取り、確度と根拠を確認してください。予算や他の予定は変わりません。")
                 } else {
                   Button(editingPending ? "入力に戻る" : "説明に戻る") {
@@ -105,7 +108,7 @@ struct FactScreen: View {
                 }
               }
               ForEach($drafts) { $draft in
-                FactEditor(draft: $draft, start: basis.Start, end: basis.End)
+                FactEditor(draft: $draft, start: basis.Start, end: basis.End, expense: expense)
               }
             } else if let batch {
               pick(batch)
@@ -130,7 +133,7 @@ struct FactScreen: View {
                 } else {
                   Button(pendingTarget.origin + "に戻る") { dismiss() }
                 }
-              } else if trialIncome != nil && stale {
+              } else if trialDraft != nil && stale {
                 Button("相談に戻る") { dismiss() }
               } else {
                 Button("最新の記録を取得") { Task { await load(clear: false) } }
@@ -424,13 +427,13 @@ struct FactScreen: View {
         let list: FactInput.PendingFacts = try await API.request("facts/pending")
         drafts = [FactInput.Draft(try list.selected(pendingTarget))]
         editingPending = true
-      } else if let trialIncome {
-        guard trialIncome.Version == b.Version else {
+      } else if let trialDraft {
+        guard trialDraft.Version == b.Version else {
           stale = true
           warning = "家計が更新されました。最新の家計で再試算してください。"
           return
         }
-        drafts = [FactInput.Draft(trialIncome.Row)]
+        drafts = [FactInput.Draft(trialDraft.Row)]
       }
       date = stamp
       basis = b
@@ -565,7 +568,7 @@ struct FactScreen: View {
     pending = token
     do {
       saved = try await FactInput.confirm(token)
-      onIncomeSaved?()
+      onDraftSaved?()
       pending = nil
       review = nil
     } catch let e as API.Issue {
@@ -579,9 +582,12 @@ struct FactScreen: View {
 private struct FactEditor: View {
   @Binding var draft: FactInput.Draft
   let start, end: String
+  let expense: Bool
   var body: some View {
     Section(draft.before == nil ? "追加" : "変更") {
-      if draft.income && draft.duplicate && draft.otherMatches {
+      if expense && draft.duplicate {
+        Text("同日同額の出金があります。別の取引か確認してください。")
+      } else if draft.income && draft.duplicate && draft.otherMatches {
         Text("同日同額の入金があります。別の入金か確認してください。")
       }
       if let before = draft.before { Text("変更前　" + before.label).font(.footnote) }
@@ -599,7 +605,7 @@ private struct FactEditor: View {
       Picker("入出金", selection: $draft.income) {
         Text("入金").tag(true)
         Text("出金").tag(false)
-      }.pickerStyle(.segmented)
+      }.pickerStyle(.segmented).disabled(expense)
       TextField("金額（円・空欄は未確認）", text: $draft.amount).keyboardType(.numberPad)
         .accessibilityIdentifier("factAmount")
       if let d = TransferDraft.date(draft.value.Fact.Date) {

@@ -15,6 +15,9 @@ import Foundation
     guard let options = alternatives.last?.ExpensePlans else { preconditionFailure() }
     precondition(options.map(\.Amount) == [0, 50000, 30000])
     precondition(options.map { $0.Plan.Total } == [5200, 55200, 35200])
+    precondition(options[0].Draft == nil)
+    precondition(options[2].Draft?.Row.Candidate.Fact.Yen == -30000)
+    precondition(options[2].Draft?.Row.Candidate.Fact.Date == "2032-04-05")
     precondition(options[2].Plan.Deadlines?.first?.Additional == 25300)
     precondition(options[2].Plan.Deadlines?.last?.Cumulative == 35200)
     precondition(options[2].Plan.Periods[0].WorstDate == "2032-04-14")

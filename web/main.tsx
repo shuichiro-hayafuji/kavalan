@@ -26,7 +26,7 @@ import { useEffect, useRef, useState } from "react";
 import "./style.css";
 
 import { ScheduleEditor, type ServiceEnd } from "./schedule";
-import { Intake, type TrialIncome } from "./intake";
+import { Intake, type TrialDraft } from "./intake";
 import {
   type Report,
   post,
@@ -132,8 +132,8 @@ function PeriodCounts({ rows }: { rows: FactPeriod[] }) {
 type Reply = {
   ExpensePlans?: ExpensePlan[];
   ReaskQuestion?: string;
-  DelayIncome?: TrialIncome;
-  TrialIncome?: TrialIncome;
+  DelayIncome?: TrialDraft;
+  TrialIncome?: TrialDraft;
   ServiceEnds?: ServiceEnd[];
   Rechecked?: boolean;
   Reallocated?: boolean;
@@ -476,7 +476,7 @@ export function App() {
   const [serviceEnd, setServiceEnd] = useState<ServiceEnd>();
   const [chatPending, setChatPending] = useState<{ key: string; version: string; question?: string }>();
   const [restoredQuestion, setRestoredQuestion] = useState(false);
-  const [trialIncome, setTrialIncome] = useState<TrialIncome>();
+  const [trialDraft, setTrialDraft] = useState<TrialDraft>();
   const [importing, setImporting] = useState<"input" | "pending">();
   const [pendingInfo, setPendingInfo] = useState<PendingSummary>();
   const [period, setPeriod] = useState({
@@ -808,12 +808,12 @@ export function App() {
         }}
       />
     );
-  if (importing || trialIncome || chatPending)
+  if (importing || trialDraft || chatPending)
     return (
       <Intake
         pendingTarget={chatPending}
         startPending={importing === "pending"}
-        trialIncome={trialIncome}
+        trialDraft={trialDraft}
         ai={plan.enabled && plan.ready}
         refreshConnection={plan.refresh}
         start={period.Start}
@@ -821,7 +821,7 @@ export function App() {
         close={(changed) => {
           setChatPending(undefined);
           setImporting(undefined);
-          setTrialIncome(undefined);
+          setTrialDraft(undefined);
           if (changed && chatPending?.question) {
             setInput(chatPending.question);
             setRestoredQuestion(true);
@@ -1231,7 +1231,11 @@ export function App() {
                 </ol>
               </details>
             )}
-            {reply?.ExpensePlans && <ExpenseSchedules rows={reply.ExpensePlans} />}
+            {reply?.ExpensePlans && (
+              <ExpenseSchedules rows={reply.ExpensePlans} version={version}
+                open={i === messages.length - 1 && !busy && !error && !retry && !input && reply.Version === version
+                  ? setTrialDraft : undefined} />
+            )}
             {reply?.Spending?.map((row, j) => <SpendingCard key={j} row={row} />)}
             {reply?.BudgetPairs?.map((pair, j) => (
               <BudgetPairCard key={j} pair={pair} />
@@ -1287,7 +1291,7 @@ export function App() {
               <FundingCard
                 key={j}
                 data={r}
-                openIncome={!input && !error && reply.Funding?.length === 1 ? setTrialIncome : undefined}
+                openIncome={!input && !error && reply.Funding?.length === 1 ? setTrialDraft : undefined}
                 onDistinct={updated => setMessages(all => all.map((message, index) =>
                   index === i && message.reply === reply
                     ? { ...message, reply: { ...reply, Funding: reply.Funding!.map((plan, k) => k === j ? updated : plan) } }
@@ -1316,7 +1320,7 @@ export function App() {
               <button
                 className="example"
                 disabled={busy || !!error || !!retry || !!input || reply.DelayIncome.Version !== version}
-                onClick={() => setTrialIncome(reply.DelayIncome)}
+                onClick={() => setTrialDraft(reply.DelayIncome)}
               >
                 入金日の訂正候補を確認
               </button>
@@ -1325,7 +1329,7 @@ export function App() {
               <button
                 className="example"
                 disabled={busy || !!error || !!retry || !!input || reply.TrialIncome.Version !== version}
-                onClick={() => setTrialIncome(reply.TrialIncome)}
+                onClick={() => setTrialDraft(reply.TrialIncome)}
               >
                 副業の入金候補を確認
               </button>

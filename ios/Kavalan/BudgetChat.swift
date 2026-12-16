@@ -223,7 +223,7 @@ struct BudgetChat {
     let Version, Category, Last, RuleID, Question: String
     var id: String { Category }
   }
-  struct TrialIncome: Decodable, Identifiable {
+  struct TrialDraft: Decodable, Identifiable {
     let Version: String
     let Row: FactInput.Row
     var id: String { Row.Candidate.Fact.ID }
@@ -247,14 +247,15 @@ struct BudgetChat {
   struct Reply: Decodable {
     struct ExpensePlan: Decodable {
       let Amount: Int
+      let Draft: BudgetChat.TrialDraft?
       let Plan: Cash.Plan
       var title: String { Amount == 0 ? "現行" : yen(Amount) + "の支出" }
     }
     let ExpensePlans: [ExpensePlan]?
     let ReaskQuestion: String?
     let FactWindows: [FactWindow]?
-    let DelayIncome: BudgetChat.TrialIncome?
-    let TrialIncome: BudgetChat.TrialIncome?
+    let DelayIncome: BudgetChat.TrialDraft?
+    let TrialIncome: BudgetChat.TrialDraft?
     let ServiceEnds: [ServiceEnd]?
     let Rechecked: Bool?
     let Reallocated: Bool?

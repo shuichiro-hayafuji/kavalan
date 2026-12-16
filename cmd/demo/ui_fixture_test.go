@@ -261,6 +261,19 @@ func uiBook(t *testing.T, name string) *consult.Book {
 			}
 		})
 	}
+	if name == "testExpenseToFact" {
+		t.Cleanup(func() {
+			saved := book.Snapshot()
+			if len(saved.Facts) != len(s.Facts)+1 {
+				t.Error("出金件数が一致しません")
+				return
+			}
+			f := saved.Facts[len(saved.Facts)-1]
+			if f.Date != "2032-04-05" || f.Confidence != "estimated" || f.Yen == nil || *f.Yen != -30000 {
+				t.Error("出金候補と登録結果が違います")
+			}
+		})
+	}
 	if name == "testTrialToIncome" || name == "testFundingToIncome" {
 		day := "2032-04-12"
 		if name == "testFundingToIncome" {

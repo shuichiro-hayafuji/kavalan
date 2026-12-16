@@ -23,7 +23,7 @@ struct ChatScreen: View {
   @State private var reaskPending = false
   @State private var restoredQuestion = false
   @State private var chatPending: FactInput.PendingTarget?
-  @State private var trialIncome: BudgetChat.TrialIncome?
+  @State private var trialDraft: BudgetChat.TrialDraft?
   @State private var serviceEnd: BudgetChat.ServiceEnd?
   @State private var scheduleSaved = false
   @State private var distinct: [String: FundingPreview] = [:]
@@ -151,15 +151,15 @@ struct ChatScreen: View {
             Task { await start() }
           }
         }) { target in
-          FactScreen(pendingTarget: target, onIncomeSaved: { reaskPending = true }, onReask: { reaskPending = true })
+          FactScreen(pendingTarget: target, onDraftSaved: { reaskPending = true }, onReask: { reaskPending = true })
         }
-        .sheet(item: $trialIncome, onDismiss: {
+        .sheet(item: $trialDraft, onDismiss: {
           if scheduleSaved {
             scheduleSaved = false
             Task { await start() }
           }
         }) { draft in
-          FactScreen(trialIncome: draft, onIncomeSaved: { scheduleSaved = true })
+          FactScreen(trialDraft: draft, onDraftSaved: { scheduleSaved = true })
         }
         .sheet(item: $serviceEnd, onDismiss: {
           if scheduleSaved {
@@ -268,7 +268,9 @@ struct ChatScreen: View {
       }.font(.footnote)
     }
     if let rows = r.ExpensePlans {
-      ExpenseSchedules(rows: rows)
+      ExpenseSchedules(rows: rows, version: r.Version,
+        canOpen: current && enabled && question.isEmpty && cash?.Version == r.Version
+      ) { trialDraft = $0 }
     }
     if let rows = r.Spending {
       ForEach(rows.indices, id: \.self) { i in SpendingCard(row: rows[i]) }
@@ -341,7 +343,7 @@ struct ChatScreen: View {
         if result.BudgetPreview != true && result.Through == nil && current && cash?.Version == result.Version {
           TrialCheck(plan: result) { distinct[key] = $0 }.disabled(!enabled)
           if let draft = result.TrialIncome, result.DistinctTrial == true, plans.count == 1 {
-            Button("副業の入金候補を確認") { trialIncome = draft }
+            Button("副業の入金候補を確認") { trialDraft = draft }
               .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || draft.Version != cash?.Version)
           }
         }
@@ -403,11 +405,11 @@ struct ChatScreen: View {
       }
     }
     if current, let draft = r.DelayIncome {
-      Button("入金日の訂正候補を確認") { trialIncome = draft }
+      Button("入金日の訂正候補を確認") { trialDraft = draft }
         .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || cash?.Version != draft.Version)
     }
     if current, let draft = r.TrialIncome {
-      Button("副業の入金候補を確認") { trialIncome = draft }
+      Button("副業の入金候補を確認") { trialDraft = draft }
         .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || cash?.Version != draft.Version)
     }
     if let answers = r.Advice {
@@ -663,6 +665,9 @@ private struct BudgetCard<Actions: View>: View {
 
 private struct ExpenseSchedules: View {
   let rows: [BudgetChat.Reply.ExpensePlan]
+  let version: String
+  let canOpen: Bool
+  let open: (BudgetChat.TrialDraft) -> Void
   var body: some View {
     GroupBox("不足日と補填期限") {
       VStack(alignment: .leading, spacing: 10) {
@@ -670,6 +675,9 @@ private struct ExpenseSchedules: View {
         ForEach(rows, id: \.Amount) { row in
           DisclosureGroup(row.title + "　必要な手取り " + yen(row.Plan.Total)) {
             VStack(alignment: .leading, spacing: 8) {
+              if canOpen, row.Amount > 0, let draft = row.Draft, draft.Version == version {
+                Button(yen(row.Amount) + "の出金候補を確認") { open(draft) }.buttonStyle(.bordered)
+              }
               Text("期間ごとの見通し").bold()
               FundingPeriods(plan: row.Plan)
               Text("入金期限と追加額").bold()

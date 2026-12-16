@@ -872,6 +872,44 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["送信"], in: app)
   }
 
+  @MainActor func testExpenseToFact() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    func ask(_ text: String) {
+      reach(field, in: app)
+      if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { field.tap() }
+      field.typeText(text)
+      reach(app.buttons["送信"], in: app)
+    }
+    func answer(_ text: String) -> XCUIElement {
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+    ask("4月5日に宿泊費を5万円か3万円払うなら、4月14日まで資金は足りる？")
+    XCTAssertTrue(answer("50000円の支出　残高-55200円、手取り55200円").waitForExistence(timeout: 12))
+    XCTAssertTrue(answer("30000円の支出　残高-35200円、手取り35200円").exists)
+    XCTAssertTrue(app.buttons["照会と試算（2件）"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    let option = app.buttons["30,000円の支出　必要な手取り 35,200円"]
+    reach(option, in: app)
+    let open = app.buttons["30,000円の出金候補を確認"]
+    reach(open, in: app)
+    XCTAssertEqual(app.buttons.matching(identifier: "includeFact").count, 1)
+    XCTAssertTrue(app.textFields["factAmount"].waitForExistence(timeout: 10))
+    XCTAssertEqual(app.textFields["factAmount"].value as? String, "30000")
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    reach(app.buttons["破棄"], in: app)
+    if !open.exists { reach(option, in: app) }
+    reach(open, in: app)
+    reach(app.buttons["反映前の残高を確認"], in: app)
+    reach(app.buttons["家計に反映"], in: app)
+    XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 10))
+    reach(app.buttons["完了"], in: app)
+    XCTAssertTrue(open.waitForNonExistence(timeout: 10))
+  }
+
   @MainActor func testCompareExpense() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

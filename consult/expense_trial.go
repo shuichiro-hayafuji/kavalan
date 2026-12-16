@@ -151,6 +151,7 @@ func (s Snapshot) expenseSource(x expenseTrial) Source {
 
 // ExpensePlan は本人の画面用。追加支出がゼロの行は各案に共通の現行予算。
 type ExpensePlan struct {
+	Draft  *TrialDraft `json:",omitempty"`
 	Amount int64
 	Plan   FundingPlan
 }
@@ -159,7 +160,8 @@ func (s Snapshot) describeExpenses(r *Reply, x expenseTrial, results []expenseSu
 	first := results[0]
 	r.ExpensePlans = []ExpensePlan{{Plan: first.current}}
 	for _, v := range results {
-		r.ExpensePlans = append(r.ExpensePlans, ExpensePlan{Amount: v.amount, Plan: v.proposed})
+		draft := s.trialDraft(x.label, x.day, -v.amount, "予算相談で試算した一度だけの支出")
+		r.ExpensePlans = append(r.ExpensePlans, ExpensePlan{Amount: v.amount, Plan: v.proposed, Draft: draft})
 	}
 	var msg string
 	if len(results) == 1 {
