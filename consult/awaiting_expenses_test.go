@@ -110,3 +110,32 @@ func TestExpenseFundingTiming(t *testing.T) {
 		t.Fatal(e, r)
 	}
 }
+
+func TestOverflowLeavesPendingTrialUntouched(t *testing.T) {
+	s := fundingFixture()
+	s.Schedule.Rules = []Series{cardSeries("pending")}
+	s.Schedule.Bills = []Bill{{Card: "A", Payment: "2032-02-15", Amount: 4}}
+	plan, err := BuildSchedule(s.Start, s.End, s.Schedule.Rules, s.Schedule.Bills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range plan.Rows {
+		s.Facts = append(s.Facts, r.Fact)
+	}
+	s.Facts = append(s.Facts, Fact{"small", "単発", s.Start, yen(-1), "unknown"}, Fact{"large", "単発", s.End, yen(-math.MaxInt64), "unknown"})
+	before, err := s.base()
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.base()
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := map[string]bool{"previous": true}
+	if _, _, err = s.pendingThrough(events, true, nil, flags, s.End); err != ErrLimit {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(events, before) || len(flags) != 1 || !flags["previous"] {
+		t.Fatal("試算の一部が残っています", flags)
+	}
+}
