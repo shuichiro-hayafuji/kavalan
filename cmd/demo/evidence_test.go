@@ -146,6 +146,8 @@ func TestPeriodCashQuestions(t *testing.T) {
 		question, want, omit string
 		n                    int
 	}{
+		{"期間別の不足日を教えて", "初回は2032-04-10に800円", "72900円", 1},
+		{"4月15日から4月15日までの期間別の不足額は？", "出金が先なら不足は2032-04-15に36537円", "日末の不足は", 1},
 		{"期間別の資金繰りを見せて", "予算込み 72900円 → -5200円", "固定費", 1},
 		{"4月14日から4月15日までの家計期間別の収支は？", "入金 81000円（うち見込み 81000円）", "2032-04-16", 1},
 		{"4月15日から4月14日までの資金繰りの内訳は？", "開始日", "予算込み", 0},
@@ -153,6 +155,9 @@ func TestPeriodCashQuestions(t *testing.T) {
 		r, e := s.Discuss(t.Context(), tc.question, simulate)
 		if e != nil || len(r.Sources) != tc.n || len(r.Proposals) != 0 || !strings.Contains(r.Text, tc.want) || strings.Contains(r.Text, tc.omit) {
 			t.Fatal(tc, e, r.Text)
+		}
+		if tc.question == "期間別の不足日を教えて" && (!strings.Contains(r.Sources[0].Detail, "72900円") || !strings.Contains(r.Text, "未確認の入出金")) {
+			t.Fatal(r)
 		}
 		if tc.n > 0 && r.Sources[0].Title != "期間別の資金繰り" {
 			t.Fatal(r.Sources)

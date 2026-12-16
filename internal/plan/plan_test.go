@@ -1209,7 +1209,12 @@ func TestModelInvoiceComparison(t *testing.T) {
 
 func TestModelBalanceDates(t *testing.T) {
 	pay := int64(12345)
-	book, e := consult.NewBook(consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-30", Anchor: 15, Opening: 30, Facts: []consult.Fact{{ID: "private-income", Category: "給与", Date: "2032-04-15", Yen: &pay, Confidence: "estimated"}}})
+	debit, fee, refund := int64(-40), int64(-5), int64(45)
+	book, e := consult.NewBook(consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-30", Anchor: 15, Opening: 30, Facts: []consult.Fact{
+		{ID: "private-debit", Category: "非公開", Date: "2032-03-16", Yen: &debit, Confidence: "confirmed"},
+		{ID: "private-fee", Category: "非公開", Date: "2032-03-17", Yen: &fee, Confidence: "confirmed"},
+		{ID: "private-refund", Category: "非公開", Date: "2032-03-17", Yen: &refund, Confidence: "confirmed"},
+		{ID: "private-income", Category: "給与", Date: "2032-04-15", Yen: &pay, Confidence: "estimated"}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -1227,7 +1232,7 @@ func TestModelBalanceDates(t *testing.T) {
 			t.Fatal(err)
 		}
 		var turn consult.Turn
-		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-income") || strings.Contains(body.Input[0].Content, "12345") {
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-") || strings.Contains(body.Input[0].Content, "非公開") || strings.Contains(body.Input[0].Content, "12345") {
 			t.Fatal("scope", calls, err)
 		}
 		if calls == 1 {
@@ -1250,10 +1255,14 @@ func TestModelBalanceDates(t *testing.T) {
 			}
 			return response(200, delta(`{"Query":{"Kind":"period_cash","Start":"2032-03-15","End":"2032-04-14"}}`)+done)
 		}
-		if calls != 4 || len(v.Cash) != 1 || v.Cash[0].PlannedClosing != "30" || v.Cash[0].Income != "0" || v.Cash[0].Allocation != "0" || v.BudgetGaps != 1 || strings.Contains(turn.History[2].Result, "Sources") {
+		if calls != 4 || len(v.Cash) != 1 || v.Cash[0].PlannedClosing != "30" || v.Cash[0].Income != "45" || v.Cash[0].Allocation != "0" || v.BudgetGaps != 1 || strings.Contains(turn.History[2].Result, "Sources") {
 			t.Fatal(v)
 		}
-		return response(200, delta(`{"Answer":"家計期間末と見込みの給料日前日は同じ日です。予算は未設定です。"}`)+done)
+		risk := v.Cash[0].PlannedRisk
+		if risk.Closing == nil || risk.Closing.FirstDate != "2032-03-16" || risk.Additional != 10 || risk.DebitFirst == nil || risk.DebitFirst.Maximum != 15 {
+			t.Fatal(risk)
+		}
+		return response(200, delta(`{"Answer":"家計期間末と見込みの給料日前日は同じ日です。3月16日の日末に10円、17日に出金が先なら15円不足します。予算は未設定です。"}`)+done)
 	})
 	h := c.Wrap(consult.App(func(_ *http.Request, write bool) (*consult.Book, error) {
 		if write {

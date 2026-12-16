@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var periodCashQuestion = regexp.MustCompile(`^(?:` + dateToken + `から` + dateToken + `までの)?((?:家計)?期間別の(?:収支|資金繰り|入出金と予算)|資金繰りの内訳)(?:は|を比較|を教えて|を比較して|を見せて)?[？?。]?$`)
+var periodCashQuestion = regexp.MustCompile(`^(?:` + dateToken + `から` + dateToken + `までの)?((?:家計)?期間別の(?:収支|資金繰り|入出金と予算|不足日|資金不足|不足額)|資金繰りの内訳)(?:は|を比較|を教えて|を比較して|を見せて)?[？?。]?$`)
 
 var balanceQuestion = regexp.MustCompile(`^(?:` + dateToken + `から` + dateToken + `までの)?((?:(?:暦?月末|家計期間末|期末|給料日前日|給料日の前日)(?:と|、)?)+)の残高(?:は|を比較|を教えて|を比較して)?[？?。]?$`)
 
@@ -43,6 +43,9 @@ func balanceStep(t consult.Turn, m []string) (string, error) {
 		}
 		if r.BalanceDates == nil {
 			return "", consult.ErrStep
+		}
+		if k == "period_cash" && strings.Contains(m[3], "不足") {
+			return operation("Answer", r.BalanceDates.RiskSummary())
 		}
 		answers = append(answers, consult.BalanceDateTitle(k)+"\n"+r.BalanceDates.Description(k))
 	}

@@ -258,6 +258,9 @@ div[role="alert"] {
 .consult-sources ol {
   padding-left: 24px;
 }
+.consult-sources .source-detail {
+  white-space: pre-line;
+}
 .consult-sources li {
   margin: 10px 0;
 }

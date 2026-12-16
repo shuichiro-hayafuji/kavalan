@@ -1182,7 +1182,7 @@ function App() {
                       <br />
                       {source.Scope}
                       <br />
-                      {source.Detail}
+                      <span className="source-detail">{source.Detail}</span>
                       {source.FactQuery && (
                         <FactEvidence
                           query={source.FactQuery}
