@@ -97,17 +97,26 @@ func checkOwnerWeekChoices(t *testing.T, send func(string, string, int) string, 
 
 func checkActivityPreferences(t *testing.T, send func(string, string, int) string, route *string, restart func(string)) {
 	t.Helper()
+	const trialDay = `{"Day":{"Date":"2032-03-01","Free":[{"Start":540,"End":660}],"Activities":[{"Title":"散歩","Minutes":30,"Priority":"medium"}]}}`
 	const read = "day/preferences"
 	const save = "day/save-preferences"
 	const pause = `{"Preferences":{"Revision":0,"Rules":[{"Title":"散歩","Start":"2032-03-01","End":"2032-03-06","Mode":"pause"}]}}`
 	*route = "chatgpt"
 	send(read, "{}", 403)
+	send("day/trial", trialDay, 403)
 	send(save, pause, 403)
 	*route = ""
 	send(save, `{"Preferences":{"Revision":0,"Rules":[{"Title":"散歩","Start":"2032-03-01","Mode":"high"}]}}`, 422)
 	send(save, `{"Task":{"Title":"禁止"}}`, 400)
 	send(save, "{}", 400)
+	initial := send("day/trial", trialDay, 200)
+	send("day/trial", `{"Task":{}}`, 400)
+	send("day/trial", `{"DeleteIDs":["bad"]}`, 400)
+	send("day/confirm", "{}", 404)
+	send("day/resume", "{}", 404)
+	send("day/task", "{}", 404)
 	saved := send(save, pause, 200)
+	send("day/trial", trialDay, 412)
 	restart("web")
 	if saved != send(read, "{}", 200) {
 		t.Fatal("保存した方針が異なります")
@@ -128,4 +137,7 @@ func checkActivityPreferences(t *testing.T, send func(string, string, int) strin
 		t.Fatal("解除した方針が異なります")
 	}
 	trial("2032-03-01", 3)
+	if initial != send("day/trial", trialDay, 200) {
+		t.Fatal("休止を解除した後の試算が異なります")
+	}
 }
