@@ -268,6 +268,7 @@ func TestOwnerDatabase(t *testing.T) {
 	if before != send("cashflow", "", 200) {
 		t.Fatal("consult changed ledger")
 	}
+	checkExpenseContinuation(t, send, restart, login, &client, plan)
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
@@ -299,4 +300,87 @@ func (f *fixturePlan) Next(_ context.Context, t consult.Turn) (string, error) {
 		return string(op), nil
 	}
 	return `{"Answer":"private-answer"}`, nil
+}
+
+// 同一の相談を端末間で引き継いでも、古い回答自体は確定できない。
+func checkExpenseContinuation(t *testing.T, send func(string, string, int) string, restart func(), login func(string, string, int), client *string, plan *fixturePlan) {
+	t.Helper()
+	encode := func(v any) string {
+		t.Helper()
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	decode := func(raw string, v any) {
+		t.Helper()
+		if err := json.Unmarshal([]byte(raw), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var thread struct{ ThreadID string }
+	decode(send("threads", "{}", 200), &thread)
+	calls := len(plan.turns)
+	ask := func(rev int, q string, closing string) consult.Reply {
+		t.Helper()
+		var r consult.Reply
+		decode(send("consult/chat", encode(map[string]any{"ThreadID": thread.ThreadID, "Question": q, "Revision": rev}), 200), &r)
+		if !r.LocalPreview || len(r.ExpensePlans) != 2 || !strings.Contains(r.Text, "2032-03-03") || !strings.Contains(r.Text, "2032-03-14") || !strings.Contains(r.Text, closing) || r.Revision != uint64(rev+1) {
+			t.Fatal("expense", r.Text)
+		}
+		return r
+	}
+	first := ask(0, "3月14日まで、3月3日に旅行費900円なら", "0円から-900円")
+	restart()
+	*client = "ios"
+	login(fixture.Subject, fixture.IOSClient, 204)
+	prior := ask(1, "700円なら", "0円から-700円")
+	if first.Version != prior.Version {
+		t.Fatal("unexpected ledger change")
+	}
+	*client = "web"
+	login(fixture.Subject, fixture.WebClient, 204)
+	var review consult.Review
+	value := int64(1100)
+	input := consult.Intake{Version: prior.Version, Rows: []consult.Candidate{{Select: true, Evidence: consult.Evidence{Source: "fixture"}, Fact: consult.Fact{ID: "credit", Category: "入金", Date: "2032-02-20", Confidence: "confirmed", Yen: &value}}}}
+	decode(send("facts/review", encode(input), 200), &review)
+	if review.ID == "" || review.Version != prior.Version {
+		t.Fatal("review")
+	}
+	var updated consult.Imported
+	decode(send("facts/confirm", encode(consult.ConfirmImport{ID: review.ID, Version: review.Version, OperationID: "fixture-credit"}), 200), &updated)
+	if updated.Version == prior.Version || updated.Count != 1 {
+		t.Fatal("import")
+	}
+	*client = "ios"
+	choice := consult.Choice{ThreadID: thread.ThreadID, Revision: prior.Revision, Version: prior.Version, Number: 1, OperationID: "recalculate"}
+	send("confirm", encode(choice), 409)
+	send("consult/chat", encode(map[string]any{"ThreadID": thread.ThreadID, "ExpectedVersion": prior.Version, "Revision": prior.Revision, "Question": "再計算"}), 409)
+	afterImport := send("cashflow", "", 200)
+	var fresh struct {
+		ThreadID string
+		Reply    consult.Reply
+	}
+	decode(send("recheck/expense", encode(choice), 200), &fresh)
+	if fresh.ThreadID == "" || fresh.ThreadID == thread.ThreadID || fresh.Reply.Version != updated.Version || !fresh.Reply.Rechecked || !strings.Contains(fresh.Reply.Text, "1100円から400円") {
+		t.Fatal("recheck", fresh.Reply.Text)
+	}
+	thread.ThreadID = fresh.ThreadID
+	restart()
+	*client = "web"
+	login(fixture.Subject, fixture.WebClient, 204)
+	send("recheck/expense", encode(choice), 409)
+	ask(1, "500円なら", "1100円から600円")
+	if afterImport != send("cashflow", "", 200) {
+		t.Fatal("trial modified ledger")
+	}
+	if len(plan.turns) != calls {
+		t.Fatal("trial sent to provider")
+	}
+	decode(send("threads", "{}", 200), &thread)
+	send("consult/chat", encode(map[string]any{"ThreadID": thread.ThreadID, "Question": "通常の残高"}), 200)
+	if len(plan.turns) != calls+1 || plan.turns[calls].ExpenseAvailable || len(plan.turns[calls].Previous) != 0 {
+		t.Fatal("expense crossed sessions")
+	}
 }
