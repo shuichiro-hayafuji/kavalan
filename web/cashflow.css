@@ -189,3 +189,23 @@
   border-top: 1px solid #d9e4df;
   font-weight: 700;
 }
+
+.flow .period-sources {
+  background: white;
+  border-radius: 10px;
+  padding: 6px 10px;
+  margin: 8px 0;
+}
+.flow .period-sources > details > div > button {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  background: #f2f7f4;
+  color: #174e43;
+  padding: 6px;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}

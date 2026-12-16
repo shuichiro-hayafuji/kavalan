@@ -79,3 +79,26 @@ func TestPeriodBalanceLargeTotals(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+func TestPeriodSources(t *testing.T) {
+	s := fundingFixture()
+	s.Budgets = []Budget{{"one", "共通", s.Start, "2032-02-15", 11, 1, "daily", ""}}
+	s.Facts = []Fact{
+		{"later", "共通", "2032-02-14", yen(-2), "estimated"},
+		{"early", "共通", s.Start, yen(-3), "confirmed"},
+		{"refund", "共通", s.Start, yen(2), "confirmed"},
+		{"excluded", "共通", s.Start, yen(-10), "unknown"},
+	}
+	o := checkPeriodBalances(t, s)
+	a := o.PeriodBalances[s.Start].Sources
+	if len(a) != 3 || a[0].Kind != "income" || a[0].Total != "2" || a[1].Kind != "expense" || a[1].Total != "-5" || a[2].Kind != "budget" || a[2].Total != "-7" {
+		t.Fatal(a)
+	}
+	if len(a[1].Lines) != 2 || a[1].Lines[0].Date != s.Start || a[1].Lines[1].Confidence != "estimated" || a[2].Lines[0].Mode != "daily" || a[2].Lines[0].Yen != "-4" {
+		t.Fatal(a)
+	}
+	b := o.PeriodBalances["2032-02-15"].Sources
+	if len(b) != 1 || b[0].Total != "-3" || len(b[0].Lines) != 1 || b[0].Lines[0].Date != "2032-02-15" || len(o.PeriodBalances["2032-03-15"].Sources) != 0 {
+		t.Fatal(b)
+	}
+}

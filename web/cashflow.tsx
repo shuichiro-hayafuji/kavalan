@@ -78,7 +78,14 @@ type Impact = {
   RequiredPrior: number;
   PlannedPrior: number;
 };
+type PeriodSource = {
+  Kind: "income" | "expense" | "budget";
+  Category: string;
+  Total: string;
+  Lines: { Date: string; Yen: string; Confidence: string; Mode: string }[];
+};
 type PeriodBalance = {
+  Sources?: PeriodSource[];
   End: string;
   RequiredOpening: string;
   PlannedOpening: string;
@@ -330,6 +337,54 @@ function PeriodBalanceRows({ balance: b, planned }: { balance: PeriodBalance; pl
   );
 }
 
+function PeriodSources({
+  sources, days, planned, breakdown,
+}: {
+  sources: PeriodSource[];
+  days: Day[];
+  planned: boolean;
+  breakdown: (day: Day) => React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [selected, select] = useState("");
+  const visible = sources.filter((s) => planned || s.Kind !== "budget");
+  if (!visible.length) return null;
+  const titles = { income: "入金", expense: "出金", budget: "予算" };
+  return (
+    <details className="period-sources" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>費目別の内訳</summary>
+      {open && <>
+        <small>合計に反映した分です。費目を開いて日付を選ぶと、その日の残高と入出金を確認できます。</small>
+        {visible.map((s, i) => (
+          <details key={JSON.stringify([s.Kind, s.Category])}>
+            <summary>
+              <div>{titles[s.Kind]} ・ {s.Category}<br />
+                <b>{BigInt(s.Total).toLocaleString("ja-JP")}円</b>
+              </div>
+            </summary>
+            {s.Lines.map((line, j) => {
+              const day = days.find((d) => d.Date === line.Date);
+              if (!day) return null;
+              const id = i + "-" + j;
+              const label = line.Mode === "daily" ? "日割り" : line.Mode === "dated" ? "一括"
+                : line.Mode === "hold" ? "確保分" : line.Confidence === "confirmed" ? "確定" : "見込み";
+              return (
+                <div key={id}>
+                  <button aria-expanded={selected === id} onClick={() => select(selected === id ? "" : id)}>
+                    {calendarDate(line.Date)} ・ {label}
+                    <b>{BigInt(line.Yen).toLocaleString("ja-JP")}円</b>
+                  </button>
+                  {selected === id && breakdown(day)}
+                </div>
+              );
+            })}
+          </details>
+        ))}
+      </>}
+    </details>
+  );
+}
+
 function PeriodWarnings({
   balances,
   planned,
@@ -415,6 +470,10 @@ function PeriodWarnings({
                 最大不足額
                 <b>{yen(period.MaxGap)}（{calendarDate(period.WorstDate)}）</b>
               </div>
+            )}
+            {balance?.End === period.End && balance.Sources && (
+              <PeriodSources key={String(planned)} sources={balance.Sources} days={days}
+                planned={planned} breakdown={breakdown} />
             )}
             {alerts.map((day) => (
               <WarningDay
@@ -694,6 +753,7 @@ export function Cashflow({
               </div>
             )}
             <PeriodWarnings
+              key={data.Version}
               balances={data.PeriodBalances}
               planned={planned}
               report={report}

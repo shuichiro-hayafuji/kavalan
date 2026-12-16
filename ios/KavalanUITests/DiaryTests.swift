@@ -832,6 +832,23 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.descendants(matching: .any)["日末残高　-2,700円"].firstMatch.waitForExistence(timeout: 8))
   }
 
+  @MainActor func testPeriodSources() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["cashNotice"], in: app)
+    reach(app.buttons["cashPeriods"], in: app)
+    func find(_ label: String) -> XCUIElement {
+      app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+    }
+    reach(find("2032-03-15 〜 04-14"), in: app)
+    reach(app.buttons["periodSources-2032-03-15"], in: app)
+    XCTAssertTrue(find("出金 ・ 固定費、-13,800円").waitForExistence(timeout: 6))
+    reach(find("予算 ・ 食費、-34,100円"), in: app)
+    reach(find("2032-03-15、日割り、-1,100円"), in: app)
+    XCTAssertTrue(app.staticTexts["日用品"].firstMatch.waitForExistence(timeout: 6))
+  }
+
   @MainActor func testCashPeriods() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

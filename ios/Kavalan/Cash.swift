@@ -201,7 +201,29 @@ struct Cash: Decodable {
       RequiredPrior, PlannedPrior: Int
   }
   let Impact: [String: ImpactRow]
+  struct PeriodSource: Decodable {
+    let Kind, Category, Total: String
+    let Lines: [Line]
+    var title: String {
+      (Kind == "budget" ? "予算" : Kind == "income" ? "入金" : "出金") + " ・ " + Category
+    }
+    struct Line: Decodable {
+      let Date, Yen, Confidence, Mode: String
+      var label: String {
+        switch Mode {
+        case "daily": return "日割り"
+        case "dated": return "一括"
+        case "hold": return "確保分"
+        default: return Confidence == "confirmed" ? "確定" : "見込み"
+        }
+      }
+    }
+  }
   struct PeriodBalance: Decodable {
+    let Sources: [PeriodSource]?
+    func sources(_ planned: Bool) -> [PeriodSource] {
+      (Sources ?? []).filter { planned || $0.Kind != "budget" }
+    }
     let End, RequiredOpening, PlannedOpening, Income, EstimatedIncome: String
     let Expense, EstimatedExpense, Allocation, RequiredClosing, PlannedClosing: String
     static func amount(_ value: String) -> String {

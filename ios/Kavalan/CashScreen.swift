@@ -292,6 +292,13 @@ private struct CashPeriods: View {
           DisclosureGroup {
             if let balance = cash.PeriodBalances?[p.Start], balance.End == p.End {
               PeriodBalanceRows(balance: balance, planned: planned)
+              let sources = balance.sources(planned)
+              if !sources.isEmpty {
+                NavigationLink("費目別の内訳") {
+                  PeriodSources(sources: sources, cash: cash, planned: planned,
+                                editPending: editPending, refresh: refresh)
+                }.accessibilityIdentifier("periodSources-" + p.Start)
+              }
             }
             LabeledContent("追加で必要な手取り", value: yen(p.Additional))
             if p.MaxGap > 0 {
@@ -936,5 +943,47 @@ private struct PeriodBalanceRows: View {
       Divider()
       row("補填前の期末残高", planned ? balance.PlannedClosing : balance.RequiredClosing).bold()
     }.padding(.vertical, 6)
+  }
+}
+
+private struct PeriodSources: View {
+  let sources: [Cash.PeriodSource]
+  let cash: Cash
+  let planned: Bool
+  let editPending: (String) -> Void
+  let refresh: () -> Void
+
+  var body: some View {
+    let days = planned ? cash.Planned.Days : cash.Required.Days
+    List {
+      Text("合計に反映した分です。費目を開いて日付を選ぶと、その日の残高とすべての入出金を確認できます。")
+        .font(.footnote)
+      ForEach(sources.indices, id: \.self) { i in
+        let source = sources[i]
+        DisclosureGroup {
+          ForEach(source.Lines.indices, id: \.self) { j in
+            let line = source.Lines[j]
+            if let day = days.first(where: { $0.Date == line.Date }) {
+              NavigationLink {
+                CashBreakdown(editPending: editPending, cash: cash, day: day,
+                              planned: planned, refresh: refresh)
+              } label: {
+                VStack(alignment: .leading) {
+                  Text(line.Date)
+                  LabeledContent(line.label, value: Cash.PeriodBalance.amount(line.Yen))
+                    .font(.subheadline).monospacedDigit()
+                }
+              }.accessibilityLabel(Text(line.Date + "、" + line.label + "、" + Cash.PeriodBalance.amount(line.Yen)))
+            }
+          }
+        } label: {
+          VStack(alignment: .leading) {
+            Text(source.title)
+            Text(Cash.PeriodBalance.amount(source.Total)).bold().monospacedDigit()
+          }.accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(source.title + "、" + Cash.PeriodBalance.amount(source.Total)))
+        }
+      }
+    }.navigationTitle("費目別の内訳")
   }
 }

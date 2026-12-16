@@ -31,6 +31,15 @@ import Foundation
       for item in periods {
         let b = cash.PeriodBalances![item.period.Start]!
         precondition(b.End == item.period.End)
+        let groups = b.sources(planned)
+        precondition(groups.contains { $0.Kind == "budget" } == planned)
+        for group in groups {
+          precondition(group.Lines.allSatisfy { item.period.contains($0.Date) })
+          precondition(group.Lines.reduce(0) { $0 + Int($1.Yen)! } == Int(group.Total))
+        }
+        for (kind, total) in [("income", b.Income), ("expense", b.Expense), ("budget", planned ? b.Allocation : "0")] {
+          precondition(groups.filter { $0.Kind == kind }.reduce(0) { $0 + Int($1.Total)! } == Int(total))
+        }
         precondition(Int(planned ? b.PlannedOpening : b.RequiredOpening) == opening)
         opening += Int(b.Income)! + Int(b.Expense)!
         if planned { opening += Int(b.Allocation)! }
