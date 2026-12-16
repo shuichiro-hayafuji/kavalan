@@ -1,9 +1,6 @@
 package consult
 
-import (
-	"math"
-	"time"
-)
+import "github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 
 // DailyPreview は対象予算の残り全日に同じ日額を指定する。利用済み額は保持する。
 type DailyPreview struct {
@@ -36,19 +33,10 @@ func (s Snapshot) dailyPreview(q DailyPreview) (Proposal, error) {
 			continue
 		}
 		start := max(b.Start, s.since())
-		if b.Mode != "daily" || b.End > s.End || b.Spent < 0 {
-			return Proposal{}, ErrChange
-		}
-		from, to, e := dates(start, b.End)
+		days, limit, e := s.projectionWindow().DailyLimit(domain.Budget(b), *q.Yen)
 		if e != nil {
-			return Proposal{}, ErrChange
+			return Proposal{}, e
 		}
-		days := int64(to.Sub(from)/(24*time.Hour)) + 1
-		if *q.Yen > (math.MaxInt64-b.Spent)/days {
-			return Proposal{}, ErrChange
-		}
-		rate := *q.Yen
-		limit := b.Spent + days*rate
 		p := Preview{Version: q.Version, Changes: []Change{{ID: b.ID, Limit: &limit}}}
 		result, e := s.Compare(p.Changes)
 		if e != nil {
@@ -77,19 +65,12 @@ func (s Snapshot) offsetBudget(p Proposal, daily Budget, id string) (Proposal, *
 		if b.ID != id {
 			continue
 		}
-		if b.Mode != "dated" || b.Start != daily.Start || b.End != daily.End || b.Payment > s.End || (b.Payment < s.since() && s.ForecastStart == "") {
-			return Proposal{}, nil, ErrChange
+		need := p.Result.Impact.Proposed
+		offset, err := s.projectionWindow().OffsetBudget(domain.Budget(daily), domain.Budget(b), p.Result.Proposed.Forecast.Days, need.Total)
+		if err != nil {
+			return Proposal{}, nil, err
 		}
-
-		o := &BudgetOffset{BudgetID: id, Category: b.Category, Payment: max(b.Payment, s.since()), DailyOnly: p.Result.Impact.Proposed}
-		for _, day := range p.Result.Proposed.Forecast.Days {
-			if day.Date >= o.Payment {
-				break
-			}
-			o.BeforePayment += day.Additional
-		}
-		o.Reduction = min(max(0, b.Limit-b.Spent), o.DailyOnly.Total-o.BeforePayment)
-
+		o := &BudgetOffset{BudgetID: id, Category: b.Category, Payment: offset.Payment, DailyOnly: need, BeforePayment: offset.BeforePayment, Reduction: offset.Reduction}
 		if o.Reduction == 0 {
 			return p, o, nil
 		}

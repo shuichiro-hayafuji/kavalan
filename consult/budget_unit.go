@@ -2,9 +2,10 @@ package consult
 
 import (
 	"fmt"
-	"math"
 	"regexp"
 	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // 金額だけの追質問を、同じ版の一つの日割り予算に結び付ける。
@@ -102,10 +103,10 @@ func (s Snapshot) calculateUnit(u budgetUnit, n int64, title string) (Reply, *bu
 			r.Text = fmt.Sprintf("%sの%sは日額%d円で試算しました。利用済み%d円に、%sからの%d日分を加えた期間総額は%d円です。", period, b.Category, n, d.Spent, start, d.Days, d.Limit)
 		} else {
 			if u.kind == remainingLimit {
-				if b.Spent > math.MaxInt64-n {
-					return Reply{}, nil, ErrChange
+				n, e = domain.Budget(b).RemainingLimit(n)
+				if e != nil {
+					return Reply{}, nil, e
 				}
-				n += b.Spent
 			}
 			if n < b.Spent {
 				r.Text = fmt.Sprintf("%sの%sはすでに%d円使っています。期間総額は利用済み額以上で指定してください。", period, b.Category, b.Spent)
