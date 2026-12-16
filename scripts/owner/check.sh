@@ -51,11 +51,14 @@ request() {
   curl --noproxy '*' --max-time 5 --connect-to owner.example.invalid:443:127.0.0.1:19444 --cacert "$tmp/root.crt" -sS -o "$tmp/body" -D "$tmp/head" -w '%{http_code}' "$@"
 }
 # 最初のCAだけを信頼する。再起動後は取得し直さない。
-for n in {1..35}; do
-  if compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt >"$tmp/root.crt" 2>/dev/null && [[ -s "$tmp/root.crt" ]]; then break; fi
-  sleep 1
-done
-openssl x509 -in "$tmp/root.crt" -noout
+read_ca() {
+  for n in {1..35}; do
+    if compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt >"$tmp/root.crt" 2>/dev/null && [[ -s "$tmp/root.crt" ]]; then break; fi
+    sleep 1
+  done
+  openssl x509 -in "$tmp/root.crt" -noout
+}
+read_ca
 ready() {
   for n in {1..35}; do
     if [[ "$(request "$base/v1/healthz")" == 204 ]]; then return; fi
@@ -275,3 +278,25 @@ login_fixture ios owner 204
 read_day ios 4 63500
 echo "Owner key rotation, outage and recovery OK"
 node scripts/owner/browser.mjs "$project" "$tmp"
+# 台帳作成の試験は空の別プロジェクトで始める。最初の一時環境はここで片付ける。
+compose down -v --timeout 6
+project="kavalan-owner-$(uuidgen | tr A-Z a-z)"
+compose up --pull never -d --wait --wait-timeout 90 db
+compose run --rm --no-deps prepare
+compose exec -T -u postgres db /pgmigrate
+compose up --pull never -d keys api proxy
+keys_ready
+read_ca
+ready
+node scripts/owner/browser.mjs "$project" "$tmp" opening
+compose restart api
+ready
+login_fixture ios owner 204
+ios_balance() {
+  test "$(client_request ios -b "$tmp/ios.jar" "$base/v1/cashflow")" = 200
+  python3 -c 'import json,sys; assert json.load(sys.stdin)["Balance"]==dict(AsOf="2032-02-13T12:00:00+09:00",Yen=49,Source="見本の口座")' <"$tmp/body"
+}
+ios_balance
+test "$(client_request ios -b "$tmp/ios.jar" -H 'Content-Type: application/json' -d '{"Balance":{"AsOf":"2032-02-13T12:00:00+09:00","Yen":1,"Source":"replacement"}}' "$base/v1/setup")" = 409
+ios_balance
+echo "Owner iOS initial balance and conflict OK"

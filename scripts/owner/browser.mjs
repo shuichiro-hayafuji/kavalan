@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 const [project, dir] = process.argv.slice(2);
 assert.match(project, /^kavalan-owner-[0-9a-f-]{36}$/);
 assert.equal(dir, process.env.OWNER_BUILD);
+const opening = process.argv[4] === "opening";
 const host = "owner.example.invalid";
 const origin = "https://" + host;
 const tls = connect({
@@ -33,7 +34,7 @@ const browser = spawn(
     "--no-default-browser-check",
     "--disable-background-networking",
     "--no-proxy-server",
-    "--user-data-dir=" + dir + "/browser",
+    "--user-data-dir=" + dir + (opening ? "/opening" : "/browser"),
     "--remote-debugging-pipe",
     "--host-resolver-rules=MAP " + host + " 127.0.0.1:19444, MAP * ~NOTFOUND",
     "--ignore-certificate-errors-spki-list=" + pin,
@@ -184,19 +185,68 @@ async function login(page, kind) {
   assert.equal(typeof JSON.parse(token), "string");
   await page("fixture.callback({credential:" + token + "})");
 }
+async function setup(page) {
+  await waitFor(
+    page,
+    "document.querySelectorAll('input:not([disabled])').length===3",
+    "opening form",
+  );
+  // Reactが実際の入力と同じ順で各値の変更を受け取る。
+  async function enter(i, value) {
+    await page(`(()=>{
+      const field=document.querySelectorAll("input")[${i}];
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,${JSON.stringify(value)});
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    })()`);
+  }
+  await enter(0, "2032-02-13T12:00");
+  await enter(1, "48");
+  await enter(2, "見本の口座");
+  await page(click("登録内容を確認"));
+  await waitFor(page, text("この残高で始める"), "preview");
+  await page(click("訂正する"));
+  assert.equal(
+    await page(
+      "fetch('/v1/cashflow',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.status)",
+    ),
+    409,
+  );
+  await enter(1, "49");
+  await page(click("登録内容を確認"));
+  await waitFor(page, text("この残高で始める"), "corrected preview");
+  const summary = await page(
+    "document.querySelector('.opening-summary').innerText",
+  );
+  for (const part of ["2032-02-13 12:00", "49", "見本の口座"])
+    assert.ok(summary.includes(part));
+  await page(click("この残高で始める"));
+  await waitFor(page, text("日々の記録と家計"), "created");
+  const fresh = await open();
+  await waitFor(fresh, text("日々の記録と家計"), "new tab");
+  assert.deepEqual(
+    await fresh(
+      "fetch('/v1/cashflow',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.json()).then(s=>s.Balance)",
+    ),
+    { AsOf: "2032-02-13T12:00:00+09:00", Yen: 49, Source: "見本の口座" },
+  );
+  console.log("Owner Web first balance OK");
+}
 const timeout = setTimeout(() => browser.kill("SIGKILL"), 60000);
 try {
   const page = await open();
-  await login(page, "other");
-  await waitFor(page, text("本人を確認できませんでした"), "reject other");
-  assert.equal(
-    await page(
-      "fetch('/v1/session',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.status)",
-    ),
-    401,
-  );
-  await page("location.replace('/')");
+  if (!opening) {
+    await login(page, "other");
+    await waitFor(page, text("本人を確認できませんでした"), "reject other");
+    assert.equal(
+      await page(
+        "fetch('/v1/session',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.status)",
+      ),
+      401,
+    );
+    await page("location.replace('/')");
+  }
   await login(page, "owner");
+  if (opening) await setup(page);
   await waitFor(page, text("日々の記録と家計"), "owner app");
   await waitFor(
     page,
@@ -208,7 +258,7 @@ try {
   const again = await open();
   await waitFor(again, loginLink, "logged out");
   assert.equal(await again(text("購入実績と予算残")), false);
-  assert.deepEqual(logins, [401, 204]);
+  assert.deepEqual(logins, opening ? [204] : [401, 204]);
   assert.equal(external, false);
   console.log("Owner isolated browser login and logout OK");
 } finally {
