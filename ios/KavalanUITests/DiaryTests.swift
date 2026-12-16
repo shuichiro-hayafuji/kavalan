@@ -495,6 +495,48 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.staticTexts["shared"].exists)
   }
 
+  @MainActor func testWeeklyPause() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["週の振り返り"], in: app)
+    reach(app.buttons["週のまとめ"], in: app)
+    reach(app.buttons["翌週を考える"], in: app)
+    let title = app.textFields["activityTitle"]
+    reach(title, in: app)
+    title.typeText("Reading")
+    reach(app.buttons["入力完了"], in: app)
+    let free = app.textFields["予定を除く空き時間"]
+    reach(free, in: app)
+    free.typeText(XCUIKeyboardKey.delete.rawValue + "90")
+    reach(app.buttons["入力完了"], in: app)
+    let policy = app.buttons["活動の優先期間・休止"]
+    reach(policy, in: app)
+    let toggle = app.switches["終了日を指定"].firstMatch
+    waitForAction(toggle)
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    reach(app.buttons["方針を保存"], in: app)
+    XCTAssertTrue(app.staticTexts["方針を更新しました。"].waitForExistence(timeout: 10))
+    func propose() {
+      app.navigationBars["活動の方針"].buttons.element(boundBy: 0).tap()
+      reach(app.buttons["翌週の案を作る"], in: app)
+    }
+    propose()
+    let paused = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "休止 7日")).firstMatch
+    if !paused.waitForExistence(timeout: 3) { app.swipeUp() }
+    XCTAssertTrue(paused.waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["採用する"].exists)
+    reach(policy, in: app, back: true)
+    reach(app.buttons["この方針を解除"], in: app)
+    XCTAssertTrue(app.staticTexts["方針を解除しました。"].waitForExistence(timeout: 10))
+    let empty = app.staticTexts["保存した方針はありません。"]
+    if !empty.waitForExistence(timeout: 2) { app.swipeUp() }
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    propose()
+    reach(app.buttons["採用する"], in: app)
+    XCTAssertTrue(app.staticTexts["Reading ・ 追加2回を採用"].waitForExistence(timeout: 10))
+  }
+
   @MainActor func testWeeklyFoodCoverage() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

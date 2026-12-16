@@ -44,5 +44,20 @@ import Foundation
     try await history.correct(activity, rule: policy)
     let applied = try await WeekOptions.read(.propose, activity)
     precondition(applied.Advice?.Rule == policy && applied.Advice?.Available == 60)
+    let book = try await ActivityPreferences.read()
+    let pause = ActivityPreferences.Rule(Title: activity.Title, Start: activity.Start, End: "2032-03-07", Mode: "pause")
+    let lower = ActivityPreferences.Rule(Title: activity.Title, Start: activity.Start, End: "", Mode: "low")
+    let changed = try await book.replacing([lower, pause])
+    do {
+      _ = try await book.replacing([])
+      fatalError("stale preference")
+    } catch let issue as API.Issue { precondition(issue.conflict) }
+    let restored = try await ActivityPreferences.read()
+    precondition(restored.Revision == changed.Revision && restored.Rules == [lower, pause])
+    let paused = try await WeekOptions.read(.propose, activity)
+    precondition(paused.Advice?.Paused == 7 && paused.Advice?.Suggested == 0)
+    _ = try await restored.replacing([lower])
+    let resumed = try await WeekOptions.read(.propose, activity)
+    precondition(resumed.Advice?.Paused == 0 && resumed.Advice?.Suggested == 2)
   }
 }
