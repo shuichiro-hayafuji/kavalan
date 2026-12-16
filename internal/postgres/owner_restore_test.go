@@ -66,3 +66,11 @@ func TestReadOwner(t *testing.T) {
 		t.Fatal("discussion")
 	}
 }
+
+func TestNextOwnerPhoto(t *testing.T) {
+	store, _ := drillStore(t)
+	b := openBook(t, store, nil)
+	if n, e := b.SaveDay(consult.DayChange{OperationID: "fixture-next", Date: "2032-02-14", Revision: 1, Photo: fakePhoto(t, 11)}); e != nil || n != 2 {
+		t.Fatal(n, e)
+	}
+}

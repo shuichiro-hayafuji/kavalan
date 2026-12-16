@@ -116,11 +116,25 @@ compose exec -T backup cat /witness/private/latest | cmp "$tmp/latest" -
 compose exec -T backup psql -U archivist -d kavalan -Atc "SELECT count(*) FROM record_photos" | grep -qx 1
 if compose exec -T backup psql -v ON_ERROR_STOP=1 -U archivist -d kavalan -c "UPDATE records SET payload=payload WHERE false" >"$tmp/deny" 2>&1; then exit 1; fi
 grep -q 'permission denied' "$tmp/deny"
+# 監視を止め、2枚目を含む別世代を単独で取得する。
+compose stop -t 3 backup
+compose exec -T -u nobody db /fixture.test -test.run '^TestNextOwnerPhoto$' -test.v | grep '^--- PASS: TestNextOwnerPhoto '
+compose run --rm --no-deps --entrypoint /pgbackup backup capture-owner
+first=$(python3 -c 'import sys;print(sys.stdin.buffer.read().hex())' <"$tmp/latest")
 compose up --pull never -d --wait --wait-timeout 90 drill
 test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q drill)")" = none
 compose exec -T drill sh -ec 'cp -R /source/archive /source/witness /; chown -R postgres:postgres /archive /witness'
 compose exec -T -u postgres drill /pgbackup restore
 if compose exec -T -u postgres drill /pgbackup restore; then exit 1; fi
+test "$(compose exec -T -u postgres drill psql -d restored -Atc 'SELECT count(*) FROM record_photos')" = 2
+compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE restored RENAME TO verified_latest'
+# 復元作業用のコピーだけを壊す。無指定では自動で前の世代を選ばない。
+compose exec -T -u postgres drill sh -ec 'printf broken > /witness/private/latest'
+if compose exec -T -u postgres drill /pgbackup restore; then exit 1; fi
+compose exec -T -u postgres drill /pgbackup restore "$first"
+if compose exec -T -u postgres drill /pgbackup restore "$first"; then exit 1; fi
+test "$(compose exec -T -u postgres drill psql -d restored -Atc 'SELECT count(*) FROM record_photos')" = 1
+test "$(compose exec -T api psql -U kavalan -d kavalan -Atc 'SELECT count(*) FROM record_photos')" = 2
 compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE restored RENAME TO kavalan'
 compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d kavalan -f /permissions.sql
 compose restart -t 6 drill
