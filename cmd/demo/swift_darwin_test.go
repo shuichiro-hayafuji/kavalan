@@ -131,6 +131,7 @@ func TestSwiftChecks(t *testing.T) {
 		{"FinanceJourney", statement}, {"Statement", statement}, {"WeeklyStatement", statement}, {"Billing", billing}, {"WeeklyCard", billing},
 		{"Recurrence", fact + " Billing"}, {"Monthly", billing + " Monthly"},
 		{"Purchase", statement + " Receipt Meals PurchaseBook"}, {"Receipt", "LocalAPI Meals Receipt"},
+		{"ReceiptTrial", "Receipt"},
 	} {
 		t.Run(check.name, func(t *testing.T) {
 			binary := filepath.Join(t.TempDir(), check.name)
@@ -139,6 +140,10 @@ func TestSwiftChecks(t *testing.T) {
 				args = append(args, "../../ios/Kavalan/"+name+".swift")
 			}
 			runCheckCommand(t, "", "xcrun", append(args, "../../ios/Checks/"+check.name+"Check.swift")...)
+			if check.name == "ReceiptTrial" {
+				t.Log(runCheckCommand(t, "", binary))
+				return
+			}
 			if check.name == "WeeklyCard" {
 				runSwiftCheck(t, binary, weeklyCardSamples(t)...)
 				return

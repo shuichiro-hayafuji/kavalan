@@ -64,6 +64,15 @@ struct ReceiptCheck {
         && r.items.map(\.name) == ["おにぎり", "食パン"])
     precondition(ReceiptReading.parse(["合計 490", "合計 500"]).total == nil)
     precondition(ReceiptReading.parse(["2032/02/30"]).date == nil)
+    for row in ["2033/05/0416:08", "２０３３－０５－０４１６：０８"] {
+      let joined = ReceiptReading.parse([row])
+      precondition(joined.date == "2033-05-04" && joined.clock == "16:08")
+    }
+    for row in ["2033/02/2916:08", "2033/05/0424:08", "2033/05/0416:60", "12345616:08",
+                "2033/5/416:08", "2033/05/0416:081"] {
+      precondition(ReceiptReading.parse([row]).clock == nil)
+    }
+    precondition(ReceiptReading.parse(["2033/05/0416:08", "17:08"]).clock == nil)
     let cases: [([String], Int, [String], [Int], CGFloat)] = [
       (
         ["サンプル商店", "2032/04/03 12:31", "おにぎり|¥180", "食パン|¥220", "合計|¥400"], 400, ["おにぎり", "食パン"],
