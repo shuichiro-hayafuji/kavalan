@@ -170,6 +170,9 @@ func (c *Connection) exchange(ctx context.Context, v url.Values) (grant, error) 
 	}
 	defer res.Body.Close()
 	var g grant
+	if res.StatusCode == http.StatusTooManyRequests {
+		return g, errQuota
+	}
 	if res.StatusCode >= 500 {
 		return g, errUpstream
 	}
