@@ -194,6 +194,8 @@ func TestOwnerDatabase(t *testing.T) {
 	}
 	route = "chatgpt"
 	send(chat, `{"Question":"test"}`, 404)
+	const sessions = "consult/sessions"
+	send(sessions, "", 404)
 	send("day/confirm", "{}", 404)
 	plan := &fixturePlan{}
 	_, graph, targets := msgraph.NewDemo()
@@ -210,6 +212,7 @@ func TestOwnerDatabase(t *testing.T) {
 	}
 	restart()
 	send("plan", "", 401)
+	send(sessions, "", 401)
 	login(fixture.Subject, fixture.IOSClient, 204)
 	if !strings.Contains(send("plan", "", 200), `"Connected":false`) {
 		t.Fatal("not linked")
@@ -235,6 +238,7 @@ func TestOwnerDatabase(t *testing.T) {
 	}
 	const question = "2032-02-13の予定を教えて"
 	ask(0, question, 401)
+	send(sessions, "", 409)
 	plan.active = true
 	route = ""
 	ask(0, question, 409)
@@ -257,6 +261,16 @@ func TestOwnerDatabase(t *testing.T) {
 	restart()
 	client = "web"
 	login(fixture.Subject, fixture.WebClient, 204)
+	send(sessions+"?owner=other", "", 400)
+	var cards []struct {
+		ThreadID, Version, Title string
+		Revision                 uint64
+	}
+	rawList := send(sessions, "", 200)
+	if json.Unmarshal([]byte(rawList), &cards) != nil || len(cards) != 1 || cards[0].ThreadID != thread || cards[0].Revision != 1 || cards[0].Version != result.Version || cards[0].Title != "日別記録の照会" || strings.Contains(rawList, "private-answer") {
+		t.Fatal("session list")
+	}
+	thread = cards[0].ThreadID
 	ask(0, "old", 409)
 	r := ask(1, "続けて", 200)
 	last := plan.turns[len(plan.turns)-1]
@@ -403,6 +417,9 @@ func checkExpenseContinuation(t *testing.T, send func(string, string, int) strin
 	send("confirm", encode(choice), 409)
 	send("consult/chat", encode(map[string]any{"ThreadID": thread.ThreadID, "ExpectedVersion": prior.Version, "Revision": prior.Revision, "Question": "再計算"}), 409)
 	afterImport := send("cashflow", "", 200)
+	if strings.TrimSpace(send("consult/sessions", "", 200)) != "[]" {
+		t.Fatal("stale thread visible")
+	}
 	var fresh struct {
 		ThreadID string
 		Reply    consult.Reply

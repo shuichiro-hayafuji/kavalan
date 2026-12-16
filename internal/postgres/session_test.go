@@ -140,3 +140,37 @@ func TestSessionDeadline(t *testing.T) {
 	}
 	ask(t, b, id, 1, "2万円なら？", 409, nil)
 }
+
+func TestRecentSessions(t *testing.T) {
+	ctx := t.Context()
+	c := database(t, "recent_check")
+	if err := Migrate(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	pool := testPool(t, "recent_check")
+	store := NewLedger(pool, owner)
+	seed := sampleBook()
+	b := openBook(t, store, &seed)
+	id, err := b.StartThread()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask(t, b, id, 0, "2月24日まで、2月15日に旅行費5万円なら？", 200, nil)
+	cards, err := store.RecentSessions(ctx, seed.Version)
+	if err != nil || len(cards) != 1 || cards[0].Title != "一度だけの支出" || cards[0].ThreadID != id || cards[0].Revision != 1 || cards[0].Version != seed.Version {
+		t.Fatal("metadata", err)
+	}
+	for _, inv := range []*Ledger{store, NewLedger(pool, "00000000-0000-0000-0000-000000000012")} {
+		version := seed.Version
+		if inv == store {
+			version = "changed"
+		}
+		if got, err := inv.RecentSessions(ctx, version); err != nil || len(got) != 0 {
+			t.Fatal("scope", err)
+		}
+	}
+	run(t, c, "UPDATE consultations SET expires_at=now()-interval '1 second'")
+	if got, err := store.RecentSessions(ctx, seed.Version); err != nil || len(got) != 0 {
+		t.Fatal("expired", err)
+	}
+}
