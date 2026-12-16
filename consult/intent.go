@@ -1,8 +1,6 @@
 package consult
 
 import (
-	"strings"
-
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
@@ -54,16 +52,13 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 	// 同じ費目でも別の予定の可能性がある。入出金の向きが矛盾しない未確認分を本人が選ぶ。
 	if !intent.Update && f.Date != "" && f.Yen != nil && *f.Yen != 0 {
 		if intent.NetIncome {
-			for _, old := range s.Facts {
-				if old.Category != f.Category || old.Date != f.Date || old.Confidence != "estimated" || old.Yen == nil || *old.Yen <= 0 ||
-					managedID(old.ID) || strings.HasPrefix(old.ID, "csv/") || s.Evidence[old.ID].Included || s.linked[old.ID] != "" {
-					continue
-				}
-				if len(rows) >= 40 {
-					return Suggested{}, ErrCandidate
-				}
+			ids, e := intent.EstimatedIncomeIDs(s.projectionEntries())
+			if e != nil {
+				return Suggested{}, e
+			}
+			for _, id := range ids {
 				choice := c
-				choice.Fact.ID = old.ID
+				choice.Fact.ID = id
 				rows = append(rows, choice)
 			}
 		}
