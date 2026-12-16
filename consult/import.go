@@ -333,7 +333,7 @@ func (b *Book) ReviewFacts(in Intake) (Review, error) {
 	defer b.mu.Unlock()
 	if in.Food != nil && in.Food.Lot != nil {
 		l := in.Food.Lot
-		if l.PhotoID != "" && b.daily.originals[l.PhotoID] == nil {
+		if l.PhotoID != "" && !b.daily.hasPhoto(l.PhotoID) {
 			return Review{}, ErrCandidate
 		}
 		if in.Purchase != nil && (l.PurchaseID != in.Purchase.Purchase.ID || in.Purchase.Remove) {

@@ -2,6 +2,7 @@ package consult
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"image"
@@ -35,13 +36,14 @@ type DayView struct {
 	Photos          []PhotoRef
 }
 type dayLog struct {
-	reflections map[string]string
-	goals       map[string]HealthGoal
-	revision    int
-	weights     map[string]int
-	photos      map[string][]PhotoRef
-	originals   map[string][]byte
-	operations  map[string]dayReceipt
+	reflections  map[string]string
+	goals        map[string]HealthGoal
+	revision     int
+	weights      map[string]int
+	photos       map[string][]PhotoRef
+	originals    map[string][]byte
+	photoRecords map[string]int
+	operations   map[string]dayReceipt
 }
 type dayReceipt struct {
 	digest   string
@@ -101,7 +103,7 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 			return 0, ErrCandidate
 		}
 		photo = PhotoRef{sum(d.Photo), "image/" + kind}
-		if log.originals[photo.ID] != nil {
+		if log.hasPhoto(photo.ID) {
 			return 0, ErrConflict
 		}
 	} else {
@@ -135,13 +137,42 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		log.goals[d.Date] = *d.Goal
 	} else if d.Photo != nil {
 		log.photos[d.Date] = append(log.photos[d.Date], photo)
-		log.originals[photo.ID] = bytes.Clone(d.Photo)
+		if b.records != nil && b.records.reader != nil {
+			if log.photoRecords == nil {
+				log.photoRecords = make(map[string]int)
+			}
+			log.photoRecords[photo.ID] = b.records.revision
+		} else {
+			log.originals[photo.ID] = bytes.Clone(d.Photo)
+		}
 	} else {
 		measurement.Apply(log.weights)
 	}
 	log.revision++
 	log.operations[d.OperationID] = dayReceipt{digest, log.revision}
 	return log.revision, nil
+}
+
+func (d *dayLog) hasPhoto(id string) bool {
+	return d.originals[id] != nil || d.photoRecords[id] > 0
+}
+
+// 原本は追記専用。DBの応答を待つ間は他の記録を止めない。
+func (b *Book) readPhoto(ctx context.Context, id string) ([]byte, error) {
+	b.mu.Lock()
+	data, rev := b.daily.originals[id], b.daily.photoRecords[id]
+	b.mu.Unlock()
+	if rev != 0 {
+		var err error
+		data, err = b.records.reader.ReadPhoto(ctx, rev)
+		if err != nil || len(data) == 0 {
+			return nil, ErrRecovery
+		}
+	}
+	if data != nil && sum(data) != id {
+		return nil, ErrRecovery
+	}
+	return data, nil
 }
 
 func (b *Book) dayHTTP(w http.ResponseWriter, r *http.Request) {
@@ -156,9 +187,11 @@ func (b *Book) dayHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if id := q.Get("photo"); id != "" {
-			b.mu.Lock()
-			data := b.daily.originals[id]
-			b.mu.Unlock()
+			data, err := b.readPhoto(r.Context(), id)
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
 			if data == nil {
 				w.WriteHeader(404)
 				return

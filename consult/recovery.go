@@ -1,6 +1,7 @@
 package consult
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 
@@ -14,7 +15,7 @@ type RecoveryPoint struct {
 	JournalSHA256, ContentSHA256                      string
 }
 
-func (b *Book) recoveryPoint() (RecoveryPoint, error) {
+func (b *Book) recoveryPoint(ctx context.Context) (RecoveryPoint, error) {
 	s, d := b.state, b.daily
 	cash, err := s.Cashflow()
 	if err != nil {
@@ -23,14 +24,14 @@ func (b *Book) recoveryPoint() (RecoveryPoint, error) {
 	photos := 0
 	for _, refs := range d.photos {
 		for _, ref := range refs {
-			raw, ok := d.originals[ref.ID]
-			if !ok || sum(raw) != ref.ID {
+			raw, err := b.readPhoto(ctx, ref.ID)
+			if err != nil || raw == nil {
 				return RecoveryPoint{}, ErrRecovery
 			}
 			photos++
 		}
 	}
-	if photos != len(d.originals) {
+	if photos != len(d.originals)+len(d.photoRecords) {
 		return RecoveryPoint{}, ErrRecovery
 	}
 	// 保存時のハッシュ連鎖に加えて、再構築した記録と再計算した日別残高を照合する。
@@ -74,7 +75,7 @@ func inspectJournal(path string) (RecoveryPoint, error) {
 	if e != nil {
 		return RecoveryPoint{}, ErrRecovery
 	}
-	return b.recoveryPoint()
+	return b.recoveryPoint(context.Background())
 }
 
 // LocalCheckpoint は両方を独立に再生する。片側の不足を自動補完しない。
@@ -140,7 +141,7 @@ func RestoreWitnessed(target, backup, witness string) (RecoveryPoint, error) {
 	if err != nil {
 		return RecoveryPoint{}, ErrRecovery
 	}
-	want, err := b.recoveryPoint()
+	want, err := b.recoveryPoint(context.Background())
 	if err != nil {
 		return RecoveryPoint{}, ErrRecovery
 	}

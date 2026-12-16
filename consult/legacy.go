@@ -58,7 +58,7 @@ func TransferLocal(ctx context.Context, primary, backup, witness string, dst Rec
 	if err != nil {
 		return fail, err
 	}
-	got, err := restored.recoveryPoint()
+	got, err := restored.recoveryPoint(ctx)
 	if err != nil {
 		return fail, err
 	}

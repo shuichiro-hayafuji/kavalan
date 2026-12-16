@@ -130,11 +130,23 @@ func TestLifeRecords(t *testing.T) {
 	if w := read(restored); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), original) {
 		t.Fatal("read photo")
 	}
-	run(t, c, "UPDATE record_photos SET original=$1", fakePhoto(t, 11))
+	if _, err = foreign.SaveDay(consult.DayChange{OperationID: "other", Date: day, Photo: fakePhoto(t, 13)}); err != nil {
+		t.Fatal(err)
+	}
+	if w := read(b); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), original) {
+		t.Fatal("owner revision")
+	}
+	run(t, c, "UPDATE record_photos SET original=$1 WHERE owner_id=$2", fakePhoto(t, 11), owner)
+	if w := read(restored); w.Code != 503 || w.Body.Len() != 0 {
+		t.Fatal("replaced live", w.Code)
+	}
 	if _, err = consult.OpenStoredBook(ctx, store, nil); !errors.Is(err, consult.ErrRecovery) {
 		t.Fatal("replaced", err)
 	}
-	run(t, c, "DELETE FROM record_photos")
+	run(t, c, "DELETE FROM record_photos WHERE owner_id=$1", owner)
+	if w := read(b); w.Code != 503 || w.Body.Len() != 0 {
+		t.Fatal("missing live", w.Code)
+	}
 	if _, err = consult.OpenStoredBook(ctx, store, nil); !errors.Is(err, consult.ErrRecovery) {
 		t.Fatal("missing", err)
 	}
