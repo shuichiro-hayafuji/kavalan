@@ -5,12 +5,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
-func checkOwnerIntake(t *testing.T, send func(string, string, int) string, reconnect func()) {
+func checkOwnerIntake(t *testing.T, send func(string, string, int) string, reconnect, web func()) {
 	t.Helper()
 	encode := func(v any) string {
 		t.Helper()
@@ -122,5 +123,60 @@ func checkOwnerIntake(t *testing.T, send func(string, string, int) string, recon
 	discard(m.ID)
 	if encode(snapshot()) != encode(after) {
 		t.Fatal("discard")
+	}
+
+	// 同じ支払元からのまとめ請求を分割し、銀行側を重ねて計上しない。
+	req.Choices[1].Parts = []consult.MonthlyPart{{Category: "audio", Amount: 2}, {Category: "video", Amount: 4}}
+	send("facts/monthly/review", encode(req), 422)
+	req.Choices[1].Parts[1].Amount = 5
+	var split consult.ScheduleReview
+	decode(send("facts/monthly/review", encode(req), 200), &split)
+	if split.ID == "" || len(split.Schedule.Lines) != 12 || encode(snapshot()) != encode(after) {
+		t.Fatal("まとめ請求の確認")
+	}
+	byDay := map[string]int64{}
+	for _, line := range split.Schedule.Lines {
+		if line.Card != "A" || line.Yen != map[string]int64{"audio": -2, "video": -5}[line.Category] {
+			t.Fatal(line)
+		}
+		byDay[line.Payment] += line.Yen
+	}
+	for i := 2; i <= 7; i++ {
+		if byDay[fmt.Sprintf("2032-%02d-15", i)] != -7 {
+			t.Fatal(byDay)
+		}
+	}
+	op := encode(consult.ConfirmImport{ID: split.ID, Version: split.Version, OperationID: "monthly-split"})
+	response := send("facts/confirm", op, 200)
+	accepted := snapshot()
+	var total int64
+	for i, d := range accepted.Required.Days {
+		total += byDay[d.Date]
+		if d.Closing != after.Required.Days[i].Closing+total {
+			t.Fatal(d.Date, d.Closing, total)
+		}
+	}
+	// 最終回の7月15日は予測終了日の翌日。予定には残し、期間内残高からは引かない。
+	last := accepted.Required.Days[len(accepted.Required.Days)-1].Date
+	if last != "2032-07-14" || total != -35 || total+byDay["2032-07-15"] != -42 {
+		t.Fatal(last, total, byDay)
+	}
+	web()
+	if send("facts/confirm", op, 200) != response || encode(snapshot()) != encode(accepted) {
+		t.Fatal("再送で引落予定が変わりました")
+	}
+	req.Version = accepted.Version
+	var again consult.MonthlyResult
+	decode(send("facts/monthly", encode(req.MonthlyInput), 200), &again)
+	if len(again.Candidates) != 2 || again.Candidates[0].Previous != "once" || again.Candidates[1].Previous != "continue" {
+		t.Fatal("前回の選択")
+	}
+	matches := again.Candidates[1].Matches
+	if len(matches) != 2 || !strings.Contains(strings.Join(matches, " "), "audio") || !strings.Contains(strings.Join(matches, " "), "video") {
+		t.Fatal(matches)
+	}
+	send("facts/monthly/review", encode(req), 422)
+	if encode(snapshot()) != encode(accepted) {
+		t.Fatal("再照合で予定が変わりました")
 	}
 }
