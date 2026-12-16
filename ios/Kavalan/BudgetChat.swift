@@ -385,6 +385,20 @@ struct BudgetChat {
     let ThreadID: String
     let Reply: BudgetChat.Reply
   }
+  func recheckExpense(_ index: Int) async throws -> BudgetChat {
+    guard let last, let rows = last.ExpensePlans, index > 0, rows.indices.contains(index),
+      rows[index].Amount > 0, !id.isEmpty else { throw API.Issue("支出案を選んでください。") }
+    let selection = Selection(ThreadID: id, Version: last.Version, OperationID: UUID().uuidString,
+      Revision: revision, Number: index)
+    let result: Recheck = try await API.request("recheck/expense", body: JSONEncoder().encode(selection))
+    let answer = result.Reply
+    guard answer.Rechecked == true, !answer.Version.isEmpty, answer.Version != last.Version,
+      (answer.Proposals ?? []).isEmpty,
+      (answer.ExpensePlans ?? []).map(\.Amount) == (result.ThreadID.isEmpty ? [] : [0, rows[index].Amount]),
+      result.ThreadID.isEmpty || answer.Revision == 1
+    else { throw API.Issue("最新の家計と照合できませんでした。") }
+    return BudgetChat(id: result.ThreadID, revision: answer.Revision, last: answer)
+  }
   static func recheck(_ selection: Selection) async throws -> BudgetChat {
     let result: Recheck = try await API.request("recheck", body: JSONEncoder().encode(selection))
     let answer = result.Reply

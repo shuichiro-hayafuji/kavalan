@@ -17,6 +17,7 @@ type dailyBasis struct {
 }
 
 type expiredProposal struct {
+	expenses        []expenseTrial
 	allocation      *AllocationRequest
 	localAllocation bool
 	daily           *dailyBasis
@@ -117,7 +118,9 @@ func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 		t.mu.Lock()
 		t.retired = true
 		t.forgetReply()
-		if t.version == b.state.Version && len(t.previous) > 0 && len(t.coverages) > 0 {
+		if t.version == b.state.Version && len(t.expenseOptions) > 0 {
+			prev.proposals[id] = expiredProposal{revision: t.revision, expenses: t.expenseOptions}
+		} else if t.version == b.state.Version && len(t.previous) > 0 && len(t.coverages) > 0 {
 			var item historyItem
 			if json.Unmarshal([]byte(t.previous[len(t.previous)-1]), &item) == nil && len(item.Alternatives) == len(t.coverages) {
 				old := expiredProposal{allocation: t.allocation, localAllocation: item.LocalAllocation, revision: t.revision, alternatives: item.Alternatives, coverage: t.coverages}
@@ -181,24 +184,14 @@ func (s Snapshot) recheckDaily(basis *dailyBasis, rows []Difference) (*DailyConv
 func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	old, err := b.previousChoice(c)
+	if err != nil {
+		return refreshedProposal{}, err
+	}
+	if c.Number > len(old.alternatives) {
+		return refreshedProposal{}, ErrStale
+	}
 	prev := b.previous
-	if prev == nil || !time.Now().Before(prev.expires) {
-		b.previous = nil
-		return refreshedProposal{}, ErrStale
-	}
-	if prev.version != c.Version || c.OperationID == "" || len(c.OperationID) > 128 {
-		return refreshedProposal{}, ErrStale
-	}
-	if _, ok := b.completed[c.OperationID]; ok {
-		return refreshedProposal{}, ErrConflict
-	}
-	if _, ok := b.imports[c.OperationID]; ok {
-		return refreshedProposal{}, ErrConflict
-	}
-	old, ok := prev.proposals[c.ThreadID]
-	if !ok || old.revision != c.Revision || c.Number <= 0 || c.Number > len(old.alternatives) {
-		return refreshedProposal{}, ErrStale
-	}
 	rows := old.alternatives[c.Number-1]
 	if len(rows) == 0 {
 		return refreshedProposal{}, ErrChange
@@ -263,4 +256,27 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	}
 	b.threads[id] = &Thread{recheckedBasis: old.daily, allocation: r.allocation, offset: review, version: s.Version, revision: 1, previous: []string{string(data)}, coverages: coverages}
 	return refreshedProposal{id, r}, nil
+}
+
+// 呼び出し側が家計のロックを保持し、案の種類ごとに番号の上限を照合する。
+func (b *Book) previousChoice(c Choice) (expiredProposal, error) {
+	prev := b.previous
+	if prev == nil || !time.Now().Before(prev.expires) {
+		b.previous = nil
+		return expiredProposal{}, ErrStale
+	}
+	if prev.version != c.Version || c.OperationID == "" || len(c.OperationID) > 128 {
+		return expiredProposal{}, ErrStale
+	}
+	if _, ok := b.completed[c.OperationID]; ok {
+		return expiredProposal{}, ErrConflict
+	}
+	if _, ok := b.imports[c.OperationID]; ok {
+		return expiredProposal{}, ErrConflict
+	}
+	old, ok := prev.proposals[c.ThreadID]
+	if !ok || old.revision != c.Revision || c.Number <= 0 {
+		return expiredProposal{}, ErrStale
+	}
+	return old, nil
 }

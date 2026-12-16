@@ -33,6 +33,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
 	expense        expenseTrial
+	expenseOptions []expenseTrial
 	balance        balanceContext
 	recheckedBasis *dailyBasis
 	unit           *budgetUnit
@@ -302,6 +303,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	t.stopView = reply.stopView
 	t.balance = reply.balance
 	t.expense = nextExpense
+	t.expenseOptions = nextExpense.options(reply.ExpensePlans)
 	t.invoice = reply.invoice
 	t.recurring = reply.recurring
 	t.spending = reply.spending

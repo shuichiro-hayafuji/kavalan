@@ -76,6 +76,12 @@ import Foundation
       let old = initial.Budgets!.first { $0.ID == b.ID }!
       precondition(b.Limit == (b.ID == preview.Differences[0].ID ? 15000 : old.Limit))
     }
+    let refreshed = try await alternatives.recheckExpense(2)
+    precondition(refreshed.last?.ExpensePlans?.map(\.Amount) == [0, 30000])
+    precondition(refreshed.last?.Version == after.Version)
+    let less = try await refreshed.ask("2万円なら？")
+    precondition(less.last?.Text.contains("2032-04-14") == true)
+    precondition(less.last?.ExpensePlans?.last?.Draft?.Row.Candidate.Fact.Date == "2032-04-05")
     let ambiguous = try await BudgetChat().ask("交際費と食費を12000円に")
     precondition(ambiguous.choose(0) == nil)
     let funding = try await BudgetChat().ask("副業はいつ必要？")
