@@ -208,6 +208,6 @@ export function usePlan(busy: boolean) {
     ready:
       !!state &&
       !pending &&
-      (!state.Enabled || (state.Connected && !state.Welcome)),
+      (!state.Enabled || (state.Connected === true && !state.Welcome)),
   };
 }
