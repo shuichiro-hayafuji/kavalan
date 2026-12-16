@@ -17,46 +17,19 @@ const proof = "/witness/private"
 func dumpPath(d recovery.Digest) string { return fmt.Sprintf("%s/%x.dump", store, d) }
 
 func publish(p recovery.Point) error {
-	id, err := p.SaveManifest(store)
-	if err != nil {
-		return err
+	id, err := savePoint(store, proof, p)
+	if err == nil {
+		log.Printf("照合済みの復元点 %x", id)
 	}
-	tmp, err := os.CreateTemp(proof, ".pending-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	if _, err = tmp.Write(id[:]); err != nil {
-		return err
-	}
-	if tmp.Sync() != nil || tmp.Close() != nil {
-		return recovery.ErrManifest
-	}
-	if err = os.Rename(tmp.Name(), proof+"/latest"); err != nil {
-		return err
-	}
-	dir, err := os.Open(proof)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	if dir.Sync() != nil {
-		return recovery.ErrManifest
-	}
-	log.Printf("照合済みの復元点 %x", id)
-	return nil
+	return err
 }
 
 func latest() (recovery.Point, error) {
-	b, err := os.ReadFile(proof + "/latest")
+	id, err := readProof(proof + "/latest")
 	if err != nil {
 		return recovery.Point{}, err
 	}
-	if len(b) != 32 {
-		return recovery.Point{}, recovery.ErrManifest
-	}
-	return recovery.LoadManifest(store, recovery.Digest(b))
+	return recovery.LoadManifest(store, id)
 }
 
 func report(s recovery.BackupStatus, err error) {
