@@ -12,6 +12,7 @@ work=$(mktemp -d)
 export KAVALAN_RUNTIME_DIR="$work/local"
 tmp=$KAVALAN_RUNTIME_DIR
 export OWNER_BUILD="$tmp"
+export OWNER_STATE="$tmp"
 runtime() { bash scripts/owner/runtime.sh "$@"; }
 compose() { docker compose -p "$(cat "$tmp/project")" -f scripts/owner/runtime.yaml "$@"; }
 cleanup() {
@@ -120,5 +121,38 @@ test -z "$(docker ps -aq --filter "label=kavalan.drill=$(cat "$tmp/project")")"
 compose exec -T backup cat "/witness/private/$key.proof" | cmp - "$work/latest"
 runtime health
 test "$before" = "$(fingerprint)"
-fixture TestReadOwner
 echo "Owner runtime isolated restore OK"
+runtime stage >"$work/stage"
+id=$(tail -1 "$work/stage")
+[[ $id =~ ^build-[0-9a-f-]{36}$ ]]
+if runtime select "$id" >"$work/rejected" 2>&1; then exit 1; fi
+grep -q '先にdown' "$work/rejected"
+runtime down
+cp "$tmp/$id/release.json" "$work/manifest"
+python3 - "$tmp/$id/release.json" <<'PY'
+import json,sys
+from pathlib import Path
+path=Path(sys.argv[1])
+data=json.loads(path.read_text())
+data["schema"]="0"*64
+path.write_text(json.dumps(data))
+PY
+if runtime select "$id" >"$work/rejected" 2>&1; then exit 1; fi
+grep -q 'スキーマ' "$work/rejected"
+test ! -e "$tmp/active"
+cp "$work/manifest" "$tmp/$id/release.json"
+runtime select "$id"
+runtime up
+test "$(cat "$tmp/active")" = "$id"
+test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/api"}}{{.Source}}{{end}}{{end}}' "$(compose ps -q api)")" = "$tmp/$id/api"
+test "$before" = "$(fingerprint)"
+runtime health
+runtime down
+runtime select initial
+runtime up
+test "$(cat "$tmp/active")" = initial
+test "$before" = "$(fingerprint)"
+compose exec -T backup cat "/witness/private/$key.proof" | cmp - "$work/latest"
+runtime health
+echo "Owner version switch and rollback OK"
+fixture TestReadOwner

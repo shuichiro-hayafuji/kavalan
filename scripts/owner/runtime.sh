@@ -22,29 +22,68 @@ case "$action" in
     (umask 022; bash scripts/owner/build.sh)
     python3 -B scripts/owner/release.py record "$root"
     ;;
-  up|down|status|health|drill) ;;
+  up|down|status|health|drill|stage|select) ;;
   *) exit 2 ;;
 esac
 project=$(cat "$root/project")
 [[ "$project" =~ ^kavalan-runtime-[0-9a-f-]{36}$ ]] || exit 1
 case "$action" in
-  init|up|drill) python3 -B scripts/owner/release.py verify "$root" ;;
+  up|down|select|stage|drill)
+    mkdir "$root/operation" || { echo '別の操作が進行中です' >&2; exit 1; }
+    trap 'rmdir "$root/operation"' EXIT ;;
+esac
+export OWNER_STATE="$root"
+release_dir() {
+  if [[ $1 = initial ]]; then
+    echo "$root"
+  else
+    [[ $1 =~ ^build-[0-9a-f-]{36}$ && -d "$root/$1" && ! -L "$root/$1" ]] || return 1
+    echo "$root/$1"
+  fi
+}
+active=initial
+if [[ -e "$root/active" ]]; then active=$(cat "$root/active"); fi
+# 成果物が欠けていても既存コンテナの停止・状態確認は可能にする。
+case "$action" in
+  down|status|health) ;;
+  *) OWNER_BUILD=$(release_dir "$active") ;;
+esac
+case "$action" in
+  init|up|drill) python3 -B scripts/owner/release.py verify "$OWNER_BUILD" ;;
 esac
 compose() { docker compose -p "$project" -f scripts/owner/runtime.yaml "$@"; }
 case "$action" in
+  stage)
+    id="build-$(uuidgen | tr A-Z a-z)"
+    mkdir "$root/$id"
+    (umask 022; OWNER_BUILD="$root/$id" bash scripts/owner/build.sh)
+    python3 -B scripts/owner/release.py record "$root/$id"
+    python3 -B scripts/owner/release.py verify "$root/$id"
+    echo "$id"
+    exit ;;
+  select)
+    [[ $# = 2 ]] || exit 2
+    candidate=$(release_dir "$2")
+    containers=$(compose ps -aq)
+    [[ -z "$containers" ]] || { echo "先にdownで停止してください" >&2; exit 1; }
+    python3 -B scripts/owner/release.py compatible "$OWNER_BUILD" "$candidate"
+    echo "$2" >"$root/operation/active"
+    mv "$root/operation/active" "$root/active"
+    echo "切り替え前 $active 切り替え後 $2"
+    exit ;;
   down) compose down --timeout 12; exit ;;
-  status) compose ps; exit ;;
+  status) echo "選択中 $active"; compose ps; exit ;;
   drill)
     # 復元元の取り違えと、存在しないボリュームの自動作成を防ぐ。
     [[ $# = 1 || ( $# = 2 && "$2" =~ ^[a-f0-9]{64}$ ) ]] || exit 2
     for name in archive witness; do
       test "$(docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}' "${project}_$name")" = "$project"
     done
-    test -x "$root/pgbackup"
+    test -x "$OWNER_BUILD/pgbackup"
     docker run --rm --pull never --network none --label kavalan.drill="$project" \
       --mount "type=volume,src=${project}_archive,dst=/archive,readonly,volume-nocopy" \
       --mount "type=volume,src=${project}_witness,dst=/witness,readonly,volume-nocopy" \
-      --mount "type=bind,src=$root/pgbackup,dst=/pgbackup,readonly" \
+      --mount "type=bind,src=$OWNER_BUILD/pgbackup,dst=/pgbackup,readonly" \
       --mount "type=bind,src=$PWD/scripts/owner/roles.sql,dst=/roles.sql,readonly" \
       --entrypoint sh postgres:16-alpine -ec '
         # DBは使い捨ての匿名ボリュームだけに作る。退避先はdaemonで読み取る。

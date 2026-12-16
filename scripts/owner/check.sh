@@ -12,6 +12,7 @@ arch=$(docker image inspect postgres:16-alpine --format '{{.Architecture}}')
 project="kavalan-owner-$(uuidgen | tr A-Z a-z)"
 tmp=$(mktemp -d)
 export OWNER_BUILD="$tmp"
+export OWNER_STATE="$tmp"
 compose() { docker compose -p "$project" -f scripts/owner/compose.yaml "$@"; }
 cleanup() {
   status=$?

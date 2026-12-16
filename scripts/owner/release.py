@@ -31,6 +31,17 @@ def inventory(root):
     return hashes
 
 
+def schema():
+    digest = hashlib.sha256()
+    files = sorted(Path("internal/postgres/migrations").glob("*.sql"))
+    if not files:
+        raise ValueError
+    for sql in files:
+        digest.update(sql.name.encode())
+        digest.update(hashlib.sha256(sql.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def main(action, root):
     path = root / "release.json"
     files = inventory(root)
@@ -39,26 +50,34 @@ def main(action, root):
         changed = subprocess.check_output(["git", "status", "--porcelain", "--", "cmd", "internal",
                                            "forecast", "consult", "web", "go.mod", "go.sum", "scripts/owner"])
         with path.open("x", encoding="utf-8") as f:
-            json.dump({"revision": revision, "dirty": bool(changed), "files": files}, f, sort_keys=True)
+            json.dump({"revision": revision, "dirty": bool(changed), "schema": schema(), "files": files}, f, sort_keys=True)
             f.write("\n")
     elif action == "verify":
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
             raise ValueError
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) != {"revision", "dirty", "files"}:
+        if not isinstance(data, dict) or set(data) - {"schema"} != {"revision", "dirty", "files"}:
             raise ValueError
         if data["files"] != files or not isinstance(data["dirty"], bool):
             raise ValueError
         if not isinstance(data["revision"], str) or not re.fullmatch("[a-f0-9]{40}", data["revision"]):
             raise ValueError
+        if "schema" in data and (not isinstance(data["schema"], str) or not re.fullmatch("[a-f0-9]{64}", data["schema"])):
+            raise ValueError
         print("ビルド元", data["revision"], "未コミットの変更あり" if data["dirty"] else "照合済み")
+        return data.get("schema")
     else:
         raise ValueError
 
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1], Path(sys.argv[2]))
+        if sys.argv[1] == "compatible":
+            current = main("verify", Path(sys.argv[2]))
+            if not current or current != main("verify", Path(sys.argv[3])):
+                sys.exit("スキーマの変更を含む版には切り替えられません。")
+        else:
+            main(sys.argv[1], Path(sys.argv[2]))
     except (OSError, ValueError, IndexError, subprocess.CalledProcessError):
         sys.exit("配布ファイルを照合できません。ビルド時の記録と成果物を確認してください。")
