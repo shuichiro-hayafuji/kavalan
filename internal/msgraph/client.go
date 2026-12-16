@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 )
 
 const (
@@ -21,20 +23,20 @@ const (
 	maxPages  = 100
 )
 
-type State string
+type State = dayplan.State
 
 const (
-	Unchecked   State = "unchecked"
-	Ready       State = "ready"
-	Confirmed   State = "confirmed"
-	Missing     State = "missing"
-	Ambiguous   State = "ambiguous"
-	Denied      State = "denied"
-	SignIn      State = "sign_in"
-	Unavailable State = "unavailable"
-	Invalid     State = "invalid"
-	Mismatch    State = "mismatch"
-	Unknown     State = "unknown"
+	Unchecked   = dayplan.Unchecked
+	Ready       = dayplan.Ready
+	Confirmed   = dayplan.Confirmed
+	Missing     = dayplan.Missing
+	Ambiguous   = dayplan.Ambiguous
+	Denied      = dayplan.Denied
+	SignIn      = dayplan.SignIn
+	Unavailable = dayplan.Unavailable
+	Invalid     = dayplan.Invalid
+	Mismatch    = dayplan.Mismatch
+	Unknown     = dayplan.Unknown
 )
 
 type Kind string

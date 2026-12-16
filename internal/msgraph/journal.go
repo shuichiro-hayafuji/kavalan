@@ -43,11 +43,7 @@ type record struct {
 	Deletes []State
 }
 
-type progress struct {
-	Outcome State
-	Detail  State
-	ID      string
-}
+type progress = dayplan.Progress
 
 // 初回だけ専用ディレクトリを作る。既存の記録が消えた場合は自動初期化しない。
 func InitQueue(dir string) (*Queue, error) {

@@ -44,3 +44,5 @@
 - consult.TestIntakeParity は ef90082 と移行後の両方で同じ架空取引をCSVと手入力から登録・訂正し、破棄、旧版、再送、再取込を検証する。TestIntakeAuthority と TestPendingResolve は本人権限と候補の版をHTTPなしで検査する。
 - M04では在庫、日別の食事、測定日の訂正、画像形式と寸法の検査を internal/health/domain に分けた。購入との関連付けは購入IDと利用日だけを受け取り、支出を作成しない。画像の復号、保管、HTTPは外側に残す。家計と健康の各層から相互の直接参照や画像処理、永続化への依存が生じた場合は必須チェックで拒否する。
 - consult.TestHealthParity は 563b266 と移行後で測定日、分割消費、未入力と欠食、購入の関連付け前後の家計を比較する。撮影中止は移行前のコールバックを独立実行し、移行後は DiaryCheck で中止時に候補を作らないことを検証する。カメラ実機と写真の復元は未検証。
+- M05は既存の internal/dayplan を予定の業務層として維持する。application は候補を作り、確定内容を照合し、登録・照合・削除の順番を制御する。internal/msgraph は通信、宛先の検査、保存、時刻を担当する。送信前に結果不明の状態を保存し、応答が失われた場合は照合を優先する。確定前や結果不明の間は元タスクを削除しない。
+- TestPreviewAndConfirm と TestResume はGraphなしで確認と再送を検査する。TestTwoDeviceReplay は 9a0dadd と移行後で、同じ操作記録を開いた二つのクライアントを交互に使って照合する。実機間の同期や実際のGraphへの登録は未検証。
