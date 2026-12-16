@@ -24,9 +24,10 @@ var (
 const maxJournal = 16 << 20
 
 type Queue struct {
-	dir  string
-	now  func() time.Time
-	demo *memoryJournal
+	store QueueStore
+	dir   string
+	now   func() time.Time
+	demo  *memoryJournal
 }
 
 type journal struct {
@@ -59,6 +60,9 @@ func OpenQueue(dir string) (*Queue, error) {
 }
 
 func (q *Queue) locked(init bool, fn func(*journal, func() error) error) error {
+	if q.store != nil {
+		return q.stored(fn)
+	}
 	if q.demo != nil {
 		return q.demo.locked(fn)
 	}

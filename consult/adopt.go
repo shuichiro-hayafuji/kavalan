@@ -12,6 +12,7 @@ import (
 
 // Book は本人一人分の家計。NewBook はメモリのみ、OpenLocalBook は復元用の記録を持つ。
 type Book struct {
+	sessions        SessionStore
 	previous        *previousBook
 	statementOrder  []string
 	statementDrafts map[string]statementDraft
@@ -100,7 +101,7 @@ func (b *Book) StartThread() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b.threads[id] = &Thread{}
+	b.threads[id] = &Thread{id: id, sessions: b.sessions}
 	return id, nil
 }
 
@@ -109,7 +110,7 @@ func (b *Book) thread(id string) (*Thread, error) {
 	defer b.mu.Unlock()
 	t := b.threads[id]
 	if t == nil {
-		return nil, ErrUnauthorized
+		return b.restoreThread(id)
 	}
 	return t, nil
 }
@@ -148,7 +149,7 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.revision != c.Revision || t.version != c.Version {
+	if t.expired() || t.retired || t.revision != c.Revision || t.version != c.Version {
 		return Adoption{}, ErrStale
 	}
 	var item historyItem

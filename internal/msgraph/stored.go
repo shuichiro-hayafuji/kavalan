@@ -1,0 +1,70 @@
+//go:build darwin || linux
+
+package msgraph
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+// QueueStore は所有者一人分の外部操作を版付きで保存する。
+type QueueStore interface {
+	ReadQueue(context.Context) (int64, []byte, error)
+	WriteQueue(context.Context, int64, []byte) (bool, error)
+}
+
+func OpenStoredQueue(store QueueStore) (*Queue, error) {
+	if store == nil {
+		return nil, ErrJournal
+	}
+	q := &Queue{store: store, now: time.Now}
+	return q, q.locked(false, func(*journal, func() error) error { return nil })
+}
+
+func (q *Queue) stored(fn func(*journal, func() error) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	revision, raw, err := q.store.ReadQueue(ctx)
+	cancel()
+	if err != nil {
+		return ErrJournal
+	}
+	j := journal{Version: 1, Batches: map[string]*record{}}
+	if revision < 0 || revision == 0 && len(raw) != 0 {
+		return ErrJournal
+	}
+	if revision != 0 {
+		if len(raw) > maxJournal || json.Unmarshal(raw, &j) != nil || j.Version != 1 || j.Batches == nil {
+			return ErrJournal
+		}
+		for key, r := range j.Batches {
+			if r == nil || r.Plan.Key != key || !r.Plan.valid() || len(r.Writes) != len(r.Plan.Entries) || len(r.Deletes) != len(r.Plan.Remove) {
+				return ErrJournal
+			}
+			for _, p := range r.Writes {
+				switch p.Outcome {
+				case Unchecked, Unknown, Confirmed, Skipped, Failed:
+				default:
+					return ErrJournal
+				}
+			}
+		}
+	}
+	return fn(&j, func() error {
+		data, err := json.Marshal(j)
+		if err != nil || len(data) > maxJournal {
+			return ErrJournal
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ok, err := q.store.WriteQueue(ctx, revision, data)
+		if err != nil {
+			return ErrJournal
+		}
+		if !ok {
+			return ErrConflict
+		}
+		revision++
+		return nil
+	})
+}

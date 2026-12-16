@@ -118,6 +118,10 @@ func (b *Book) retireThreads(updated Snapshot, adopted *Thread) {
 		t.mu.Lock()
 		t.retired = true
 		t.forgetReply()
+		if t.expired() {
+			t.mu.Unlock()
+			continue
+		}
 		if t.version == b.state.Version && len(t.expenseOptions) > 0 {
 			prev.proposals[id] = expiredProposal{revision: t.revision, expenses: t.expenseOptions}
 		} else if t.version == b.state.Version && len(t.previous) > 0 && len(t.coverages) > 0 {
@@ -254,7 +258,9 @@ func (b *Book) recheck(c Choice) (refreshedProposal, error) {
 	if e != nil {
 		return refreshedProposal{}, e
 	}
-	b.threads[id] = &Thread{recheckedBasis: old.daily, allocation: r.allocation, offset: review, version: s.Version, revision: 1, previous: []string{string(data)}, coverages: coverages}
+	if err := b.installFollowUp(id, &Thread{recheckedBasis: old.daily, allocation: r.allocation, offset: review, version: s.Version, revision: 1, previous: []string{string(data)}, coverages: coverages}); err != nil {
+		return refreshedProposal{}, err
+	}
 	return refreshedProposal{id, r}, nil
 }
 

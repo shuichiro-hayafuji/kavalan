@@ -54,6 +54,8 @@ func (b *Book) recheckExpense(c Choice) (refreshedProposal, error) {
 	if err != nil {
 		return refreshedProposal{}, err
 	}
-	b.threads[id] = &Thread{version: s.Version, revision: r.Revision, expense: x, expenseOptions: x.options(r.ExpensePlans), previous: []string{string(data)}}
+	if err := b.installFollowUp(id, &Thread{version: s.Version, revision: r.Revision, expense: x, expenseOptions: x.options(r.ExpensePlans), previous: []string{string(data)}}); err != nil {
+		return refreshedProposal{}, err
+	}
 	return refreshedProposal{id, r}, nil
 }

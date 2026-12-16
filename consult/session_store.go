@@ -1,0 +1,106 @@
+package consult
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+// SessionStore は家計の確定記録と期間限定の会話を別々に管理する。
+type SessionStore interface {
+	LoadSession(context.Context, string, string) (uint64, time.Time, []byte, error)
+	SaveSession(context.Context, string, string, uint64, []byte) (time.Time, error)
+}
+
+type sessionState struct {
+	History []string
+	Expense struct {
+		Held            bool
+		Label, Day, End string
+		Amount          int64
+	}
+}
+
+func (t *Thread) expired() bool { return !t.expires.IsZero() && !time.Now().Before(t.expires) }
+
+func (t *Thread) persist(ctx context.Context, version string, turn uint64, previous []string, x expenseTrial) error {
+	if t.sessions == nil {
+		return nil
+	}
+	state := sessionState{}
+	// 再起動後に過去の未採用案を確定できないよう、会話の要約と一時支出の条件だけを残す。
+	for _, raw := range previous {
+		var h historyItem
+		if json.Unmarshal([]byte(raw), &h) != nil {
+			return ErrRecovery
+		}
+		data, err := json.Marshal(historyItem{Question: h.Question, Answer: h.Answer, LocalHold: h.LocalHold, LocalAllocation: h.LocalAllocation})
+		if err != nil {
+			return err
+		}
+		state.History = append(state.History, string(data))
+	}
+	state.Expense.Held = x.held
+	state.Expense.Label, state.Expense.Day, state.Expense.End, state.Expense.Amount = x.label, x.day, x.end, x.amount
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	expiry, err := t.sessions.SaveSession(ctx, t.id, version, turn, data)
+	if err != nil {
+		return err
+	}
+	if expiry.IsZero() {
+		return ErrStale
+	}
+	t.expires = expiry
+	return nil
+}
+
+// b.mu を保持して呼び出す。相談の所有者は家計を開いた時点で決まる。
+func (b *Book) restoreThread(id string) (*Thread, error) {
+	if b.sessions == nil || id == "" {
+		return nil, ErrUnauthorized
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	turn, expiry, data, err := b.sessions.LoadSession(ctx, id, b.state.Version)
+	if err != nil {
+		return nil, err
+	}
+	if turn == 0 || !time.Now().Before(expiry) {
+		return nil, ErrUnauthorized
+	}
+	var state sessionState
+	if json.Unmarshal(data, &state) != nil || len(state.History) == 0 || len(state.History) > 8 {
+		return nil, ErrRecovery
+	}
+	for i, raw := range state.History {
+		var h historyItem
+		if json.Unmarshal([]byte(raw), &h) != nil || len(h.Alternatives) > 0 || h.Card != nil || h.Daily != nil {
+			return nil, ErrRecovery
+		}
+		clean, err := json.Marshal(h)
+		if err != nil {
+			return nil, ErrRecovery
+		}
+		state.History[i] = string(clean)
+	}
+	x := state.Expense
+	t := &Thread{id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
+		expense: expenseTrial{held: x.Held, label: x.Label, day: x.Day, end: x.End, amount: x.Amount}}
+	b.threads[id] = t
+	return t, nil
+}
+
+// 最新版で再計算した回答も、通常の相談と同じ期限と保存範囲を適用する。
+func (b *Book) installFollowUp(id string, t *Thread) error {
+	t.id, t.sessions = id, b.sessions
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := t.persist(ctx, t.version, t.revision, t.previous, t.expense); err != nil {
+		return err
+	}
+	b.threads[id] = t
+	return nil
+}
