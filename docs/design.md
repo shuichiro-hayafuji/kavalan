@@ -6,7 +6,7 @@
 
 **決定**　iPhoneはSwiftUIで開発し、TestFlightの内部テストで配布する。PCはReactとTypeScript、サーバーはGoを使う。両端末は同じ記録を参照する。Docker Composeでサービスを構成し、CaddyでHTTPSとWeb・APIの振り分けを扱う。
 
-**構成案**　東京のLightsail 1台でGo APIとPostgreSQLを動かす。Lambdaは必須としない。AI推論を除く月額の目安は1,000円前後。[公開IPv4付き1GBプラン](https://aws.amazon.com/lightsail/pricing/)は月7ドルで、1ドル150円・消費税10%換算で本体だけで月1,155円。写真やバックアップの費用、同時利用とバックアップ中のメモリ消費を検証してからプランを決める。以下は構築前の案。
+**構成案**　東京のLightsail 1台でGo APIとPostgreSQLを動かす。Lambdaは必須としない。AI推論を除く月額の目安は1,000円前後。[公開IPv4付き1GBプラン](https://aws.amazon.com/lightsail/pricing/)は月7ドルで、1ドル150円・消費税10%換算で本体だけで月1,155円。[月額試算とローカル負荷試験](lightsail.md)から1GBを検証の第一候補とする。実環境のメモリ、写真保存、復元にかかる時間を確かめてからプランを決める。以下は構築前の案。
 
 ```mermaid
 flowchart LR
