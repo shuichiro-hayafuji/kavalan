@@ -133,3 +133,82 @@ func TestBalanceEvidenceScope(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestReaskWithLatestFacts(t *testing.T) {
+	const end = "2032-04-14"
+	s := Snapshot{Version: "before", Start: "2032-03-15", End: "2032-04-30", Anchor: 15, Facts: []Fact{
+		{"selected", "private", end, yen(-15), "unknown"},
+		{"undated", "private", "", yen(23), "unknown"},
+		{"later", "private", "2032-04-15", yen(-300), "unknown"},
+	}}
+	c := balanceContext{ends: []string{end, s.End}}
+	prompt, _ := c.follow(s, "未確認の内訳は")
+	if prompt.ReaskQuestion != "" || len(prompt.DraftChoices) != 2 {
+		t.Fatal(prompt)
+	}
+	detail, ok := prompt.balance.follow(s, "4月14日まで")
+	if !ok || detail.ReaskQuestion != end+"までの未確認の内訳は？" {
+		t.Fatal(detail)
+	}
+	funding, ok := detail.balance.follow(s, expenseNeed)
+	if !ok || funding.ReaskQuestion != end+"までの"+expenseNeed+"？" || len(funding.Funding) != 1 || funding.Funding[0].PendingCount != 1 {
+		t.Fatal(funding)
+	}
+	s.Version = "after"
+	s.Facts[0].Confidence = "confirmed"
+	before := clone(s)
+	ask := func(q string) Reply {
+		t.Helper()
+		thread := new(Thread)
+		r, err := thread.Discuss(t.Context(), s, 0, q, func(context.Context, Turn) (string, error) { t.Fatal("外部照会"); return "", ErrStep })
+		if err != nil || !r.LocalPreview || r.Version != s.Version || len(r.Proposals) != 0 || strings.Contains(r.Text, "private") || strings.Contains(thread.previous[0], end) {
+			t.Fatal(err, r)
+		}
+		return r
+	}
+	r := ask(detail.ReaskQuestion)
+	if len(r.Sources) != 1 || r.Sources[0].FactQuery == nil || *r.Sources[0].FactQuery != *s.balanceEvidence(end) {
+		t.Fatal(r)
+	}
+	rows, err := s.evidenceRows(EvidenceRequest{Version: s.Version, Query: *r.Sources[0].FactQuery})
+	if err != nil || len(rows) != 1 || rows[0].Date != "" {
+		t.Fatal(err, rows)
+	}
+	r = ask(funding.ReaskQuestion)
+	if len(r.Funding) != 1 || r.Funding[0].Through != end || r.Funding[0].PendingCount != 0 || r.Funding[0].Current.Total != 15 || r.Funding[0].Proposed.Total != 15 {
+		t.Fatal(r)
+	}
+	if !reflect.DeepEqual(s, before) {
+		t.Fatal("再照会で家計が変化")
+	}
+	for _, q := range []string{"2032-05-01までの未確認の内訳は？", "2032-02-30までの" + expenseNeed + "？"} {
+		r := ask(q)
+		if len(r.Sources)+len(r.Funding) != 0 || !strings.Contains(r.Text, "年月日") {
+			t.Fatal(r)
+		}
+	}
+}
+
+func TestReaskDateSelection(t *testing.T) {
+	s := Snapshot{Version: "demo", Start: "2032-01-10", End: "2033-01-10", Anchor: 15}
+	var empty balanceContext
+	for _, q := range []string{"4月14日まで", "未確認の内訳は", "2032-04-14までの未確認の内訳と予算変更"} {
+		if _, ok := empty.follow(s, q); ok {
+			t.Fatal(q)
+		}
+	}
+	r, ok := empty.follow(s, "１月１０日までの未確認の内訳は")
+	if !ok || r.ReaskQuestion != "" || !strings.Contains(r.Text, "年月日") {
+		t.Fatal(r)
+	}
+	c := balanceContext{ends: []string{"2032-01-10", "2033-01-10"}, choosing: true, expenses: true}
+	r, ok = c.follow(s, "2032-01-10までの未確認の内訳は")
+	if !ok || len(r.Funding) != 0 || r.ReaskQuestion != "2032-01-10までの未確認の内訳は？" {
+		t.Fatal(r)
+	}
+	c.expenses = false
+	r, ok = c.follow(s, "2033-01-10までの"+expenseNeed)
+	if !ok || len(r.Funding) != 1 || r.Funding[0].Through != "2033-01-10" {
+		t.Fatal(r)
+	}
+}

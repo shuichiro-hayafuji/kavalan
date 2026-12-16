@@ -109,7 +109,7 @@ struct ChatScreen: View {
             }
         }
         if restoredQuestion {
-          Text("予定を更新しました。質問だけを引き継ぎました。前の会話で決めた条件は送信前に補ってください。")
+          Text("予定を更新しました。送信前に質問の期限を確認し、必要な条件を補ってください。")
             .font(.footnote).padding(.horizontal).accessibilityIdentifier("restoredQuestion")
         }
         HStack(alignment: .bottom) {
@@ -455,7 +455,7 @@ struct ChatScreen: View {
     return { key in
       pendingQuestion = ""
       if let lineID, let index = lines.firstIndex(where: { $0.id == lineID }), index > 0, lines[index - 1].user {
-        pendingQuestion = lines[index - 1].text
+        pendingQuestion = lines[index].reply?.ReaskQuestion ?? lines[index - 1].text
       }
       chatPending = .init(id: key, version: version, fromChat: true)
     }

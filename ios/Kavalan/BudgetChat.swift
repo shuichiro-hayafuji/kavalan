@@ -244,6 +244,7 @@ struct BudgetChat {
     var expense: String { "出金　確定 " + String(ConfirmedExpense) + "件 ・ 見込み " + String(EstimatedExpense) + "件" }
   }
   struct Reply: Decodable {
+    let ReaskQuestion: String?
     let FactWindows: [FactWindow]?
     let DelayIncome: BudgetChat.TrialIncome?
     let TrialIncome: BudgetChat.TrialIncome?

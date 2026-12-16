@@ -20,7 +20,7 @@ func (c *balanceContext) record(end string) {
 	}
 }
 
-var balanceDateChoice = regexp.MustCompile(`^(` + availabilityDate + `)(までの未確認の内訳(?:は)?|まで)?$`)
+var balanceDateChoice = regexp.MustCompile(`^(` + availabilityDate + `)(までの未確認の内訳(?:は)?|までの` + expenseNeed + `|まで)?$`)
 
 func balanceChoice(end string) string { return end + "までの未確認の内訳" }
 
@@ -41,8 +41,18 @@ func (s Snapshot) balanceEvidence(end string) *Query {
 }
 
 func (c balanceContext) follow(s Snapshot, raw string) (Reply, bool) {
+	// 訂正後は新しい相談になる。明示した期限だけを使い、前の家計版の結果は引き継がない。
 	if len(c.ends) == 0 {
-		return Reply{}, false
+		match := balanceDateChoice.FindStringSubmatch(narrowNumbers(raw))
+		if match == nil || !strings.HasPrefix(match[2], "までの") {
+			return Reply{}, false
+		}
+		end := s.availableDay(match[1])
+		if end == "" {
+			return Reply{Version: s.Version, LocalPreview: true, Text: "期限を特定できません。現在の見通し（" + sourcePeriod(s.since(), s.End) + "）の中から年月日を指定してください。"}, true
+		}
+		c.record(end)
+		raw = strings.TrimPrefix(match[2], "までの")
 	}
 	r := Reply{Version: s.Version, LocalPreview: true, balance: c}
 	end := ""
@@ -73,7 +83,12 @@ func (c balanceContext) follow(s Snapshot, raw string) (Reply, bool) {
 		if match == nil || !c.choosing && !strings.Contains(match[2], "未確認") {
 			return Reply{}, false
 		}
-		expenses = c.choosing && c.expenses
+		switch match[2] {
+		case "までの" + expenseNeed:
+			expenses = true
+		case "", "まで":
+			expenses = c.choosing && c.expenses
+		}
 		end = s.availableDay(match[1])
 		if !slices.Contains(c.ends, end) {
 			r.balance.choosing = true
@@ -84,9 +99,11 @@ func (c balanceContext) follow(s Snapshot, raw string) (Reply, bool) {
 	}
 	r.balance.choosing, r.balance.expenses, r.balance.selected = false, false, end
 	if expenses {
+		r.ReaskQuestion = end + "までの" + expenseNeed + "？"
 		s.compareBalanceExpenses(&r, end)
 		return r, true
 	}
+	r.ReaskQuestion = balanceChoice(end) + "は？"
 	count, u := s.unknownCountsThrough(end)
 	scope := sourcePeriod(s.since(), end)
 	r.Text = scope + "の残高から除いた未確認の入出金はありません。"
