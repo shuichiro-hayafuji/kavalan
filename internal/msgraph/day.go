@@ -1,0 +1,249 @@
+//go:build darwin || linux
+
+package msgraph
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+)
+
+// DayDraft はサーバーが保持する本人の入力と、提案時点の履歴を使う。
+// 再操作時に新しい履歴で初案を組み直さない。
+type DayDraft struct {
+	Key            string
+	Day            dayplan.Day
+	History        dayplan.History
+	Preferences    dayplan.Preferences
+	Calendar, List Destination
+	Selected       []string
+	Edits          *[]dayplan.Placement
+	Sources        map[string][]dayplan.Source
+	Keep           map[string]bool
+}
+
+type Preview struct {
+	Date    string
+	Review  dayplan.Review
+	Plan    dayplan.Plan
+	Digest  string
+	Applied []dayplan.Preference
+}
+type confirmedDay struct {
+	Preview Preview
+	Keys    []string
+	Missed  []string
+}
+
+func digest(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func (d DayDraft) prepare() (Preview, []Batch, error) {
+	if !operation.MatchString(d.Key) || !d.Calendar.valid() || d.Calendar.Kind != Event {
+		return Preview{}, nil, ErrConflict
+	}
+	day, applied, err := d.Preferences.Apply(d.Day)
+	if err != nil {
+		return Preview{}, nil, err
+	}
+	initial, err := day.Propose(nil, d.History)
+	if err != nil {
+		return Preview{}, nil, err
+	}
+	var final dayplan.Plan
+	if d.Edits == nil {
+		final, err = day.Propose(d.Selected, d.History)
+	} else {
+		final, err = day.Revise(d.Selected, *d.Edits, d.History)
+	}
+	if err != nil {
+		return Preview{}, nil, err
+	}
+	review, err := dayplan.ReviewChanges(initial, final, d.Sources, d.Keep)
+	if err != nil {
+		return Preview{}, nil, err
+	}
+	if len(review.Delete)+len(review.Create) > 0 && (!d.List.valid() || d.List.Kind != Task) {
+		return Preview{}, nil, ErrConflict
+	}
+	midnight, err := time.ParseInLocation(time.DateOnly, d.Day.Date, time.FixedZone("JST", 9*3600))
+	if err != nil {
+		return Preview{}, nil, err
+	}
+	makeID := func(kind Kind, id string) string { return digest([]string{d.Key, string(kind), id}) }
+	events := Batch{Key: makeID(Event, ""), Kind: Event, TargetID: d.Calendar.ID}
+	for _, v := range review.Events {
+		events.Entries = append(events.Entries, Entry{OperationID: makeID(Event, v.ID), Title: v.Title,
+			Start: midnight.Add(time.Duration(v.When.Start) * time.Minute), End: midnight.Add(time.Duration(v.When.End) * time.Minute)})
+	}
+	for _, s := range review.Delete {
+		if s.ListID != d.List.ID {
+			return Preview{}, nil, ErrConflict
+		}
+		events.Remove = append(events.Remove, Removal(s))
+	}
+	batches := []Batch{events}
+	if len(review.Create) > 0 {
+		tasks := Batch{Key: makeID(Task, ""), Kind: Task, TargetID: d.List.ID}
+		for _, v := range review.Create {
+			tasks.Entries = append(tasks.Entries, Entry{OperationID: makeID(Task, v.ID), Title: v.Title, Due: v.Due})
+		}
+		batches = append(batches, tasks)
+	}
+	for _, b := range batches {
+		if !b.valid() {
+			return Preview{}, nil, ErrConflict
+		}
+	}
+	p := Preview{Date: d.Day.Date, Review: review, Plan: final, Applied: applied}
+	p.Digest = digest(struct {
+		Preview Preview
+		Batches []Batch
+	}{p, batches})
+	if p.Digest == "" {
+		return Preview{}, nil, ErrConflict
+	}
+	return p, batches, nil
+}
+
+// Preview は本人用の確認内容を返す。元タスクの識別子を含むためログに出さない。
+func (d DayDraft) Preview() (Preview, error) {
+	p, _, err := d.prepare()
+	return p, err
+}
+
+// ConfirmDay は確認画面の内容、登録対象、履歴を一度のファイル置換で確定する。
+func (q *Queue) ConfirmDay(d DayDraft, expected string) error {
+	p, batches, err := d.prepare()
+	if err != nil {
+		return err
+	}
+	if expected != p.Digest {
+		return ErrConflict
+	}
+	return q.locked(false, func(j *journal, save func() error) error {
+		if old, ok := j.Days[d.Key]; ok {
+			if old.Preview.Digest != expected {
+				return ErrConflict
+			}
+			return nil
+		}
+		if digest(j.Preferences) != digest(d.Preferences) {
+			return ErrConflict
+		}
+		r := confirmedDay{Preview: p}
+		for _, b := range batches {
+			if j.Batches[b.Key] != nil {
+				return ErrConflict
+			}
+			if err := j.add(b); err != nil {
+				return err
+			}
+			r.Keys = append(r.Keys, b.Key)
+		}
+		if j.Days == nil {
+			j.Days = map[string]confirmedDay{}
+		}
+		j.Days[d.Key] = r
+		return save()
+	})
+}
+
+func (q *Queue) SetMissed(key, id string, missed bool) error {
+	return q.locked(false, func(j *journal, save func() error) error {
+		r, ok := j.Days[key]
+		if !ok || !slices.Contains(r.Preview.Review.History.Included, id) {
+			return ErrConflict
+		}
+		i := slices.Index(r.Missed, id)
+		if (i >= 0) == missed {
+			return nil
+		}
+		if missed {
+			r.Missed = append(r.Missed, id)
+		} else {
+			r.Missed = slices.Delete(r.Missed, i, i+1)
+		}
+		j.Days[key] = r
+		return save()
+	})
+}
+
+func (q *Queue) History() (dayplan.History, error) {
+	records := map[string]dayplan.Outcome{}
+	err := q.locked(false, func(j *journal, _ func() error) error {
+		for k, r := range j.Days {
+			o := r.Preview.Review.History
+			o.Missed = r.Missed
+			records[k] = o
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return dayplan.Summarize(records)
+}
+
+type DayStatus struct {
+	Preview Preview
+	Missed  []string
+	Events  Report
+	Tasks   *Report
+}
+
+func (q *Queue) Days() (map[string]DayStatus, error) {
+	out := map[string]DayStatus{}
+	err := q.locked(false, func(j *journal, _ func() error) error {
+		for k, r := range j.Days {
+			if len(r.Keys) < 1 || len(r.Keys) > 2 || j.Batches[r.Keys[0]] == nil {
+				return ErrJournal
+			}
+			s := DayStatus{Preview: r.Preview, Missed: r.Missed, Events: j.Batches[r.Keys[0]].report()}
+			if len(r.Keys) == 2 {
+				t := j.Batches[r.Keys[1]]
+				if t == nil {
+					return ErrJournal
+				}
+				report := t.report()
+				s.Tasks = &report
+			}
+			out[k] = s
+		}
+		return nil
+	})
+	return out, err
+}
+
+// Recover は起動時や通信復旧時に未完了の処理を1回ずつ進める。
+func (q *Queue) Recover(ctx context.Context, c *Client) error {
+	reports, err := q.Reports()
+	if err != nil {
+		return err
+	}
+	var keys []string
+	for key, r := range reports {
+		if slices.ContainsFunc(r.Writes, func(s Status) bool { return s.Outcome != Confirmed && s.Outcome != Skipped }) ||
+			slices.ContainsFunc(r.Deletes, func(s State) bool { return s != Confirmed }) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		if _, err := q.Resume(ctx, c, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}

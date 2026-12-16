@@ -1,0 +1,19 @@
+{
+  "name": "kavalan-web",
+  "private": true,
+  "scripts": {
+    "test": "esbuild daystatus.test.ts --bundle --platform=node --outfile=dist/daystatus.test.cjs && node dist/daystatus.test.cjs",
+    "build": "tsc --noEmit && esbuild main.tsx --bundle --minify --outfile=dist/app.js"
+  },
+  "dependencies": {
+    "react": "19.0.0",
+    "react-dom": "19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.0.1",
+    "@types/react-dom": "19.0.1",
+    "esbuild": "0.25.5",
+    "prettier": "3.6.1",
+    "typescript": "5.9.3"
+  }
+}

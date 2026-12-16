@@ -1,0 +1,5 @@
+{"Confirmed":true,"Payment":"2032-02-15","Amount":127,"Items":[
+{"Use":"2032-01-15","Kind":"charge","Yen":70},
+{"Use":"2032-01-18","Kind":"refund","Yen":-13},
+{"Use":"2032-01-13","Kind":"prior_payment","Yen":-100},
+{"Use":"2032-01-15","Kind":"charge","Yen":70}]}

@@ -1,0 +1,117 @@
+.day-planner fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.day-planner article {
+  margin: 14px 0;
+  padding: 14px;
+  background: #f4f8f6;
+  border-radius: 16px;
+}
+.day-planner h2 {
+  margin: 12px 0 6px;
+}
+.day-planner label,
+.day-planner small {
+  display: block;
+  font-size: 13px;
+  color: #52656c;
+}
+.day-planner label {
+  margin: 8px 0;
+}
+.day-planner input:not([type="checkbox"]),
+.day-planner select {
+  background: white;
+  color: #18262c;
+  border: 1px solid #cadcd4;
+  border-radius: 10px;
+  display: block;
+  padding: 9px;
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  min-width: 0;
+  margin-top: 3px;
+}
+.day-planner input[type="checkbox"] {
+  accent-color: #155d4c;
+  margin-right: 8px;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+.day-times,
+.day-pair {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.day-times label,
+.day-pair label {
+  flex: 1;
+  min-width: 0;
+}
+.day-pair button {
+  flex-shrink: 0;
+}
+.day-event {
+  padding: 10px 0;
+  border-top: 1px solid #d9e4df;
+}
+.day-planner article strong {
+  color: #155d4c;
+}
+.day-action {
+  padding: 12px 5% max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid #edf2ef;
+}
+.day-action button {
+  width: 100%;
+  background: #155d4c;
+  color: white;
+  padding: 13px;
+  font-size: 15px;
+}
+.day-planner [role="alert"] {
+  padding: 8px 5%;
+  font-size: 13px;
+  color: #953f21;
+}
+.day-planner .activity-budget button {
+  margin: 6px 5px 6px 0;
+}
+.day-planner .activity-budget strong {
+  display: block;
+  margin-top: 12px;
+}
+.day-source {
+  padding: 12px 14px;
+  border: 1px solid #d9e4df;
+  border-radius: 15px;
+}
+.day-source summary {
+  cursor: pointer;
+  color: #155d4c;
+  font-weight: 600;
+}
+.day-source textarea {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+  min-height: 120px;
+  max-height: 300px;
+  font: inherit;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid #cadcd4;
+  border-radius: 12px;
+}
+.day-source small {
+  margin-top: 10px;
+}
+.day-source button {
+  margin-top: 8px;
+}

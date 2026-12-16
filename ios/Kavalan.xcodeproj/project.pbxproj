@@ -1,0 +1,527 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		07DFBB174C581562883496E3 /* Statement.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBF9368279F644ADF0B9F490 /* Statement.swift */; };
+		0E02EB02442A06C19A642BF1 /* Kavalan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14CF1ABE8234ED4DC9F455F5 /* Kavalan.swift */; };
+		1D0CEA787E7A0F1D09A5C350 /* LocalAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7823BA70EB717AEB39A03F55 /* LocalAPI.swift */; };
+		1E4121ABE8F715FF34FF965D /* BudgetChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDC0C1FF27BF64E9D491FFA3 /* BudgetChat.swift */; };
+		1FCBF7C6F39A42C2661B2241 /* RecurrenceEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D53069D41BB11E6C011B30C7 /* RecurrenceEditor.swift */; };
+		32B7FF566C13986BF5462A5C /* Meals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8242C99939D9DECECAF51FE9 /* Meals.swift */; };
+		41B2C9828C2D941A18694AF5 /* FactScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAE2C942FF072C810342B2C6 /* FactScreen.swift */; };
+		4A4A2494E3EAECDF79A3C5A4 /* Receipt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 421388122124F44B2A22C920 /* Receipt.swift */; };
+		574A936C9AC3FE613F577643 /* StatementScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2492F5A1B823483772C244E /* StatementScreen.swift */; };
+		5D8F78C0E8993DE96FD4BACA /* FactInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1726CD4400ABBEAF0CFB1AE /* FactInput.swift */; };
+		6D149D60F90BF6FF8BFC28F9 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B95A5FDA55E1383BA8D527CB /* Foundation.framework */; };
+		6D75F243BBD85E59B9460E9B /* MatchHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 102D52605606F84E7F792BA6 /* MatchHistory.swift */; };
+		95BCF5744A5129BA03877A8F /* Billing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 524B1854A815CF9EEB28A37B /* Billing.swift */; };
+		9AD2945AD7D411BEFA41F80F /* PurchaseScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AA9BB20730C966FEC33F1B3 /* PurchaseScreen.swift */; };
+		A644A941F2B165E6D9E69508 /* PurchaseBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 788FA041BEDA98D4C5C70D7C /* PurchaseBook.swift */; };
+		AE2FF774897CBD507AB12703 /* Health.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2BAC5A5C0A6BBCC2729589 /* Health.swift */; };
+		BEA2CBB0FF3747206F4D892D /* DiaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0EA38D839690579CB7F4E2 /* DiaryTests.swift */; };
+		D112424635E69A1A49089E86 /* BillingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC35883BBDBDCA83D0BBF546 /* BillingScreen.swift */; };
+		DD359A878003572E221AD612 /* MonthlyEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC13C044C888E8DED6C8E2F /* MonthlyEditor.swift */; };
+		E4B5570469D03AE563711D1F /* ChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFD99AE5484D2CFC8B149C95 /* ChatScreen.swift */; };
+		E90D596E118CBC9B36D8E297 /* MealScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88E890DE9A131F354EF3A58D /* MealScreen.swift */; };
+		F8F4382580239F2B363B62F2 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B95A5FDA55E1383BA8D527CB /* Foundation.framework */; };
+		F8FDE5618B511639169F7278 /* Monthly.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F92212289226BB1FE2A3E85 /* Monthly.swift */; };
+		F9B458916EBF087E2EFF54C6 /* CashScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1609CA57FD647FA2A0942D /* CashScreen.swift */; };
+		FE4095CE18D0A6258DCF16D6 /* Cash.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B338440E0D12F8485DC022A /* Cash.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		48039925CE28BDDA75C0B320 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A648C50B6BF215AB21D80B05 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 05D5463C53D889833F24AC11;
+			remoteInfo = Kavalan;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0DC13C044C888E8DED6C8E2F /* MonthlyEditor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MonthlyEditor.swift; sourceTree = "<group>"; };
+		102D52605606F84E7F792BA6 /* MatchHistory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MatchHistory.swift; sourceTree = "<group>"; };
+		14CF1ABE8234ED4DC9F455F5 /* Kavalan.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Kavalan.swift; sourceTree = "<group>"; };
+		1AA9BB20730C966FEC33F1B3 /* PurchaseScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PurchaseScreen.swift; sourceTree = "<group>"; };
+		1C0EA38D839690579CB7F4E2 /* DiaryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DiaryTests.swift; sourceTree = "<group>"; };
+		2B338440E0D12F8485DC022A /* Cash.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Cash.swift; sourceTree = "<group>"; };
+		2F92212289226BB1FE2A3E85 /* Monthly.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Monthly.swift; sourceTree = "<group>"; };
+		421388122124F44B2A22C920 /* Receipt.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Receipt.swift; sourceTree = "<group>"; };
+		45FCA1A8A5EA22E7D5E3C5B8 /* Kavalan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kavalan.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		524B1854A815CF9EEB28A37B /* Billing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Billing.swift; sourceTree = "<group>"; };
+		5A2BAC5A5C0A6BBCC2729589 /* Health.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Health.swift; sourceTree = "<group>"; };
+		5D253FA5A1118E17344DCCF1 /* KavalanUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KavalanUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7823BA70EB717AEB39A03F55 /* LocalAPI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocalAPI.swift; sourceTree = "<group>"; };
+		788FA041BEDA98D4C5C70D7C /* PurchaseBook.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PurchaseBook.swift; sourceTree = "<group>"; };
+		8242C99939D9DECECAF51FE9 /* Meals.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Meals.swift; sourceTree = "<group>"; };
+		88E890DE9A131F354EF3A58D /* MealScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MealScreen.swift; sourceTree = "<group>"; };
+		AC35883BBDBDCA83D0BBF546 /* BillingScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BillingScreen.swift; sourceTree = "<group>"; };
+		B95A5FDA55E1383BA8D527CB /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS14.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		BC1609CA57FD647FA2A0942D /* CashScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CashScreen.swift; sourceTree = "<group>"; };
+		CAE2C942FF072C810342B2C6 /* FactScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FactScreen.swift; sourceTree = "<group>"; };
+		CDC0C1FF27BF64E9D491FFA3 /* BudgetChat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BudgetChat.swift; sourceTree = "<group>"; };
+		D53069D41BB11E6C011B30C7 /* RecurrenceEditor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecurrenceEditor.swift; sourceTree = "<group>"; };
+		DBF9368279F644ADF0B9F490 /* Statement.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Statement.swift; sourceTree = "<group>"; };
+		F1726CD4400ABBEAF0CFB1AE /* FactInput.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FactInput.swift; sourceTree = "<group>"; };
+		F2492F5A1B823483772C244E /* StatementScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StatementScreen.swift; sourceTree = "<group>"; };
+		FFD99AE5484D2CFC8B149C95 /* ChatScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatScreen.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		2929469D43C9D0238B70ECC7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D149D60F90BF6FF8BFC28F9 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5815AB7AE4DF3DCFBD32FD68 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F8F4382580239F2B363B62F2 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		07BA3BD60A4C0AFE0D00BBA4 /* Kavalan */ = {
+			isa = PBXGroup;
+			children = (
+				14CF1ABE8234ED4DC9F455F5 /* Kavalan.swift */,
+				421388122124F44B2A22C920 /* Receipt.swift */,
+				8242C99939D9DECECAF51FE9 /* Meals.swift */,
+				88E890DE9A131F354EF3A58D /* MealScreen.swift */,
+				7823BA70EB717AEB39A03F55 /* LocalAPI.swift */,
+				5A2BAC5A5C0A6BBCC2729589 /* Health.swift */,
+				2B338440E0D12F8485DC022A /* Cash.swift */,
+				BC1609CA57FD647FA2A0942D /* CashScreen.swift */,
+				CDC0C1FF27BF64E9D491FFA3 /* BudgetChat.swift */,
+				FFD99AE5484D2CFC8B149C95 /* ChatScreen.swift */,
+				F1726CD4400ABBEAF0CFB1AE /* FactInput.swift */,
+				CAE2C942FF072C810342B2C6 /* FactScreen.swift */,
+				DBF9368279F644ADF0B9F490 /* Statement.swift */,
+				F2492F5A1B823483772C244E /* StatementScreen.swift */,
+				524B1854A815CF9EEB28A37B /* Billing.swift */,
+				AC35883BBDBDCA83D0BBF546 /* BillingScreen.swift */,
+				D53069D41BB11E6C011B30C7 /* RecurrenceEditor.swift */,
+				2F92212289226BB1FE2A3E85 /* Monthly.swift */,
+				0DC13C044C888E8DED6C8E2F /* MonthlyEditor.swift */,
+				788FA041BEDA98D4C5C70D7C /* PurchaseBook.swift */,
+				1AA9BB20730C966FEC33F1B3 /* PurchaseScreen.swift */,
+				102D52605606F84E7F792BA6 /* MatchHistory.swift */,
+			);
+			name = Kavalan;
+			path = Kavalan;
+			sourceTree = "<group>";
+		};
+		37E6F8FA5EFBCF675360ABCB /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				B95A5FDA55E1383BA8D527CB /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		47D16A4D07E0F519FF3AF36E /* KavalanUITests */ = {
+			isa = PBXGroup;
+			children = (
+				1C0EA38D839690579CB7F4E2 /* DiaryTests.swift */,
+			);
+			name = KavalanUITests;
+			path = KavalanUITests;
+			sourceTree = "<group>";
+		};
+		5729B68E9729D19EB32CDAB6 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				37E6F8FA5EFBCF675360ABCB /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		5C0EC3D3EA6810B5BC7C7192 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				45FCA1A8A5EA22E7D5E3C5B8 /* Kavalan.app */,
+				5D253FA5A1118E17344DCCF1 /* KavalanUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		EEF28187FF785C688A90FBAA = {
+			isa = PBXGroup;
+			children = (
+				5C0EC3D3EA6810B5BC7C7192 /* Products */,
+				5729B68E9729D19EB32CDAB6 /* Frameworks */,
+				07BA3BD60A4C0AFE0D00BBA4 /* Kavalan */,
+				47D16A4D07E0F519FF3AF36E /* KavalanUITests */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		05D5463C53D889833F24AC11 /* Kavalan */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0E0A88EE86DF873084DF3CEF /* Build configuration list for PBXNativeTarget "Kavalan" */;
+			buildPhases = (
+				1921D8179E40B4D672F76162 /* Sources */,
+				2929469D43C9D0238B70ECC7 /* Frameworks */,
+				BD604530AE844E4FFF2EDC5B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Kavalan;
+			productName = Kavalan;
+			productReference = 45FCA1A8A5EA22E7D5E3C5B8 /* Kavalan.app */;
+			productType = "com.apple.product-type.application";
+		};
+		174CF8835096CFAAFDB16C70 /* KavalanUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6FE4B9D250E955305BB5C572 /* Build configuration list for PBXNativeTarget "KavalanUITests" */;
+			buildPhases = (
+				E051DC4BC54A6428C4C52242 /* Sources */,
+				5815AB7AE4DF3DCFBD32FD68 /* Frameworks */,
+				5FD10DA50431F397378F3ED4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4D15A220E2A2509C8432FC64 /* PBXTargetDependency */,
+			);
+			name = KavalanUITests;
+			productName = KavalanUITests;
+			productReference = 5D253FA5A1118E17344DCCF1 /* KavalanUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A648C50B6BF215AB21D80B05 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+			};
+			buildConfigurationList = AEF9E351880DAE5BFE6E49FC /* Build configuration list for PBXProject "Kavalan" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = EEF28187FF785C688A90FBAA;
+			productRefGroup = 5C0EC3D3EA6810B5BC7C7192 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				05D5463C53D889833F24AC11 /* Kavalan */,
+				174CF8835096CFAAFDB16C70 /* KavalanUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		5FD10DA50431F397378F3ED4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BD604530AE844E4FFF2EDC5B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1921D8179E40B4D672F76162 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0E02EB02442A06C19A642BF1 /* Kavalan.swift in Sources */,
+				4A4A2494E3EAECDF79A3C5A4 /* Receipt.swift in Sources */,
+				32B7FF566C13986BF5462A5C /* Meals.swift in Sources */,
+				E90D596E118CBC9B36D8E297 /* MealScreen.swift in Sources */,
+				1D0CEA787E7A0F1D09A5C350 /* LocalAPI.swift in Sources */,
+				AE2FF774897CBD507AB12703 /* Health.swift in Sources */,
+				FE4095CE18D0A6258DCF16D6 /* Cash.swift in Sources */,
+				F9B458916EBF087E2EFF54C6 /* CashScreen.swift in Sources */,
+				1E4121ABE8F715FF34FF965D /* BudgetChat.swift in Sources */,
+				E4B5570469D03AE563711D1F /* ChatScreen.swift in Sources */,
+				5D8F78C0E8993DE96FD4BACA /* FactInput.swift in Sources */,
+				41B2C9828C2D941A18694AF5 /* FactScreen.swift in Sources */,
+				07DFBB174C581562883496E3 /* Statement.swift in Sources */,
+				574A936C9AC3FE613F577643 /* StatementScreen.swift in Sources */,
+				95BCF5744A5129BA03877A8F /* Billing.swift in Sources */,
+				D112424635E69A1A49089E86 /* BillingScreen.swift in Sources */,
+				1FCBF7C6F39A42C2661B2241 /* RecurrenceEditor.swift in Sources */,
+				F8FDE5618B511639169F7278 /* Monthly.swift in Sources */,
+				DD359A878003572E221AD612 /* MonthlyEditor.swift in Sources */,
+				A644A941F2B165E6D9E69508 /* PurchaseBook.swift in Sources */,
+				9AD2945AD7D411BEFA41F80F /* PurchaseScreen.swift in Sources */,
+				6D75F243BBD85E59B9460E9B /* MatchHistory.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E051DC4BC54A6428C4C52242 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BEA2CBB0FF3747206F4D892D /* DiaryTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4D15A220E2A2509C8432FC64 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Kavalan;
+			target = 05D5463C53D889833F24AC11 /* Kavalan */;
+			targetProxy = 48039925CE28BDDA75C0B320 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0F809A501861F8AB3088EEAD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kavalan.demo.KavalanUITests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Kavalan;
+			};
+			name = Debug;
+		};
+		26A70650E2E9E4AF254818C7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		2FBE3E5464C8F9E4F3A36052 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		30E7C8190CEDCB2D537360AA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "レシートを撮影し、選択した日の記録に保存します。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kavalan.demo.Kavalan;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		B802FAAA8B1DD6DEE85EA4BF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "レシートを撮影し、選択した日の記録に保存します。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kavalan.demo.Kavalan;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		DD06F6C6F13759F4677C17A0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kavalan.demo.KavalanUITests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Kavalan;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0E0A88EE86DF873084DF3CEF /* Build configuration list for PBXNativeTarget "Kavalan" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				30E7C8190CEDCB2D537360AA /* Release */,
+				B802FAAA8B1DD6DEE85EA4BF /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6FE4B9D250E955305BB5C572 /* Build configuration list for PBXNativeTarget "KavalanUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DD06F6C6F13759F4677C17A0 /* Release */,
+				0F809A501861F8AB3088EEAD /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AEF9E351880DAE5BFE6E49FC /* Build configuration list for PBXProject "Kavalan" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				26A70650E2E9E4AF254818C7 /* Debug */,
+				2FBE3E5464C8F9E4F3A36052 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A648C50B6BF215AB21D80B05 /* Project object */;
+}

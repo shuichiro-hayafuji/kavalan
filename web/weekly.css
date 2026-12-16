@@ -1,0 +1,86 @@
+.weekly article {
+  border-bottom: 1px solid #e1ebe5;
+  padding: 12px 0;
+}
+.weekly article button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: none;
+  padding: 6px 0;
+}
+.weekly article button span {
+  font-size: 12px;
+}
+.weekly-detail {
+  font-size: 14px;
+  margin: 10px 0;
+  padding: 12px;
+  background: #f3f8f5;
+  border-radius: 12px;
+}
+.weekly-detail div,
+.weekly-detail p {
+  margin: 5px 0;
+}
+.weekly label {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  margin: 20px 0 6px;
+}
+.weekly textarea {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  min-height: 100px;
+  border-radius: 12px;
+  border: 1px solid #cfddd7;
+  font: inherit;
+  font-weight: 400;
+  padding: 12px;
+}
+.weekly section > button {
+  margin: 9px 5px 9px 0;
+}
+.weekly section > button:first-of-type {
+  background: #155d4c;
+  color: white;
+}
+.weekly section > small {
+  display: block;
+}
+.weekly .context button {
+  padding: 8px 10px;
+}
+.week-choice {
+  padding: 14px;
+  border: 1px solid #d9e4df;
+  border-radius: 16px;
+  margin: 18px 0;
+}
+.week-choice fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.week-choice label {
+  font-size: 14px;
+  margin: 10px 0;
+}
+.week-choice input:not([type="checkbox"]),
+.week-choice select {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #cadcd4;
+  border-radius: 10px;
+  font-size: 16px;
+  background: white;
+  color: inherit;
+}
+.week-choice button {
+  margin: 6px 5px 6px 0;
+}

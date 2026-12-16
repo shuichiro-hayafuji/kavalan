@@ -1,0 +1,110 @@
+.diary .when {
+  grid-template-columns: 1fr auto auto;
+  align-items: end;
+  padding-bottom: 12px;
+}
+.diary .when label {
+  min-width: 0;
+}
+.diary .when button {
+  padding-inline: 10px;
+}
+.diary article strong {
+  display: block;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.diary article img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 10px auto;
+}
+.diary fieldset div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.diary summary {
+  cursor: pointer;
+  padding-block: 12px;
+  color: #155d4c;
+}
+.health .summary {
+  margin: 8px 0 18px;
+}
+.health section > details {
+  border-bottom: 1px solid #edf2ef;
+  font-variant-numeric: tabular-nums;
+}
+.health section > details summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.25fr auto;
+  align-items: center;
+  font-size: 14px;
+}
+.health section > details summary span:not(:first-child) {
+  text-align: right;
+}
+.health section > details summary:after {
+  content: "＋";
+  margin-left: 6px;
+}
+.health section > details[open] summary:after {
+  content: "−";
+}
+.health section > details button {
+  margin: 10px 0;
+}
+.health .proposal {
+  display: block;
+  background: #f3f7f5;
+  padding: 10px;
+  border-radius: 12px;
+}
+.health .finding {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin-top: 14px;
+  align-items: center;
+  font-size: 14px;
+}
+.health .finding progress {
+  width: 100%;
+  height: 9px;
+  accent-color: #19735c;
+}
+.health .finding small {
+  text-align: right;
+}
+.diary .receipt-choice {
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+}
+.diary .receipt-choice[aria-pressed="true"] {
+  background: #e8f3ed;
+  border-color: #155d4c;
+}
+.diary .receipt-choice:disabled {
+  color: #52656c;
+  background: #f6f9f7;
+  opacity: 1;
+}
+
+.diary .diary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.diary .correction button {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

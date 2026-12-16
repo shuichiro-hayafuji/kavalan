@@ -17,6 +17,7 @@ type Event struct {
 type Day struct {
 	Date                               string
 	Closing, DebitFirstGap, Additional int64
+	Cumulative                         int64 // 予測開始日から当日までに必要な追加手取りの合計
 }
 
 type Period struct {
@@ -30,7 +31,7 @@ type Report struct {
 	Excluded map[string]string
 }
 
-type totals struct{ in, out int64 }
+type totals struct{ in, out, hold, allocation int64 }
 
 func add(a, b int64) (int64, error) {
 	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) || a+b == math.MinInt64 {
@@ -42,6 +43,20 @@ func add(a, b int64) (int64, error) {
 // Project は両端を含む期間を試算する。期間の初日は1～28日から選ぶ。
 // 期間外の行も呼び出し元で追跡できるように除外理由を返す。
 func Project(start, end string, anchor int, opening int64, events []Event, withBudget bool) (Report, error) {
+	return project(start, end, anchor, opening, events, withBudget, nil)
+}
+
+// Hold は支払日を指定していない予算の確保額。実際の引落順序には含めない。
+type Hold struct {
+	Date string
+	Yen  int64
+}
+
+func ProjectWithHolds(start, end string, anchor int, opening int64, events []Event, holds []Hold) (Report, error) {
+	return project(start, end, anchor, opening, events, true, holds)
+}
+
+func project(start, end string, anchor int, opening int64, events []Event, withBudget bool, holds []Hold) (Report, error) {
 	from, e1 := time.Parse(time.DateOnly, start)
 	to, e2 := time.Parse(time.DateOnly, end)
 	if e1 != nil || e2 != nil || from.After(to) || to.After(from.AddDate(1, 0, 0)) || anchor < 1 || anchor > 28 || opening == math.MinInt64 {
@@ -50,6 +65,19 @@ func Project(start, end string, anchor int, opening int64, events []Event, withB
 	r := Report{Excluded: map[string]string{}}
 	seen := map[string]bool{}
 	amounts := map[string]totals{}
+	for _, h := range holds {
+		if _, err := time.Parse(time.DateOnly, h.Date); err != nil || h.Date < start || h.Date > end || h.Yen < 0 {
+			return Report{}, fmt.Errorf("予算の確保日または金額が不正です")
+		}
+		t := amounts[h.Date]
+		var err error
+		t.hold, err = add(t.hold, h.Yen)
+		if err != nil {
+			return Report{}, err
+		}
+		t.allocation = -t.hold
+		amounts[h.Date] = t
+	}
 	for _, e := range events {
 		if e.ID == "" || seen[e.ID] {
 			return Report{}, fmt.Errorf("明細IDの欠落または重複")
@@ -80,6 +108,13 @@ func Project(start, end string, anchor int, opening int64, events []Event, withB
 			if err != nil {
 				return Report{}, err
 			}
+			// 日別の予算合計には、引落順序から外した確保額も含む。
+			if e.Budget {
+				t.allocation, err = add(t.allocation, *e.Yen)
+				if err != nil {
+					return Report{}, err
+				}
+			}
 			amounts[e.Date] = t
 		}
 	}
@@ -97,6 +132,10 @@ func Project(start, end string, anchor int, opening int64, events []Event, withB
 			return Report{}, err
 		}
 		balance, err = add(low, t.in)
+		if err != nil {
+			return Report{}, err
+		}
+		balance, err = add(balance, -t.hold)
 		if err != nil {
 			return Report{}, err
 		}
@@ -119,6 +158,7 @@ func Project(start, end string, anchor int, opening int64, events []Event, withB
 				p.Additional += day.Additional
 			}
 		}
+		day.Cumulative = covered
 		r.Days = append(r.Days, day)
 	}
 	return r, nil

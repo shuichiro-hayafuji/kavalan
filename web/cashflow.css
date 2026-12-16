@@ -1,0 +1,211 @@
+.flow .mode,
+.flow .period,
+.flow .entry,
+.flow summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.flow .mode,
+.flow .period {
+  margin: 10px 5% 0;
+}
+.flow .mode {
+  background: #eff4f1;
+  padding: 4px;
+  border-radius: 14px;
+}
+.flow .mode button {
+  flex: 1;
+  border: 0;
+  background: none;
+  border-radius: 10px;
+  padding: 10px 4px;
+}
+.flow .mode [aria-pressed="true"] {
+  background: #155d4c;
+  color: white;
+}
+.flow .period button {
+  font-size: 22px;
+  padding: 4px 14px;
+}
+.flow section {
+  font-variant-numeric: tabular-nums;
+}
+.flow .overview {
+  background: #f2f7f4;
+  border-radius: 16px;
+  padding: 14px 18px;
+}
+.flow .overview h2 {
+  font-size: 28px;
+}
+.flow .loss {
+  color: #9b3c22;
+}
+.flow .entry {
+  font-size: 14px;
+  padding: 5px 0;
+  flex-wrap: wrap;
+}
+.flow .entry small {
+  display: block;
+}
+.flow details {
+  font-size: 14px;
+  border-bottom: 1px solid #e0e9e4;
+  padding: 10px 4px;
+}
+.flow summary {
+  justify-content: flex-start;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 32px;
+  flex-wrap: wrap;
+}
+.flow summary span + span {
+  margin-left: auto;
+}
+.flow summary::before {
+  content: "›";
+  color: #155d4c;
+  font-size: 18px;
+}
+.flow details[open] > summary::before {
+  transform: rotate(90deg);
+}
+.flow details[open] {
+  padding-bottom: 14px;
+}
+.flow details p {
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.flow .due {
+  color: #155d4c;
+}
+.flow details + h2 {
+  margin-top: 18px;
+}
+.flow section > small {
+  display: block;
+  margin: 14px 0;
+}
+.risk,
+.home-warning {
+  padding: 12px 14px;
+  background: #fff1e8;
+  color: #86371e;
+  border-radius: 14px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.home-warning {
+  display: block;
+  width: 100%;
+  margin: 0 0 12px;
+  border: none;
+  text-align: left;
+}
+.flow .balance-dates .mode {
+  margin: 8px 0 14px;
+}
+.flow .balance-dates table {
+  font-size: 13px;
+}
+.flow .balance-dates .salary-info {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 400;
+  background: #f4f8f6;
+}
+
+.flow .day-impact {
+  padding: 8px 2px;
+  color: #203a33;
+  overflow-wrap: anywhere;
+}
+.flow .day-impact .lines:not(:empty) {
+  border-left: 3px solid #b7dacf;
+  margin: 4px 0 8px 6px;
+  padding-left: 10px;
+  color: #3a5c50;
+}
+.flow .shortfall {
+  padding: 10px;
+  border-radius: 12px;
+  background: #fff3e9;
+  color: #79351d;
+  margin-top: 8px;
+}
+.flow .shortfall small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.6;
+}
+
+.flow .period-card {
+  background: #f2f7f4;
+  padding: 8px 12px;
+  border-radius: 12px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.flow .period-card summary > div {
+  flex: 1;
+  min-width: 0;
+}
+.flow .period-card summary small {
+  display: block;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.flow .period-card .alert-day {
+  background: white;
+  border-radius: 10px;
+  margin-top: 6px;
+  padding: 6px 10px;
+}
+
+.flow .period-balance {
+  padding: 8px 10px;
+  margin: 8px 0;
+  background: white;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.flow .period-balance .entry {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.flow .period-balance .subtotal {
+  padding-left: 10px;
+  color: #52656c;
+  font-size: 12px;
+}
+.flow .period-balance .entry:last-child {
+  border-top: 1px solid #d9e4df;
+  font-weight: 700;
+}
+
+.flow .period-sources {
+  background: white;
+  border-radius: 10px;
+  padding: 6px 10px;
+  margin: 8px 0;
+}
+.flow .period-sources > details > div > button {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  background: #f2f7f4;
+  color: #174e43;
+  padding: 6px;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
