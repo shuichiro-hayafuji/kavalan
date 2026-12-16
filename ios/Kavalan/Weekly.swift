@@ -111,3 +111,68 @@ struct ActivityPreferences: Codable {
     return try await API.request("day/save-preferences", body: JSONEncoder().encode(["Preferences": change]))
   }
 }
+
+struct DayTrial: Decodable {
+  struct Slot: Codable {
+    let Start, End: Int
+  }
+  struct ReviewData: Decodable {
+    struct Event: Decodable {
+      let ID, Title: String
+      let When: Slot
+    }
+    let Events: [Event]
+  }
+  struct Assessment: Decodable {
+    struct Values: Decodable { let Remaining, Estimate, Over: Int }
+    let Category: String
+    let Exceeds: Bool
+    let Amounts: Values
+  }
+  let Date: String
+  let ExternalCalendarRead: Bool
+  let Review: ReviewData
+  let Budget: [Assessment]?
+
+  private struct Input: Encodable {
+    struct DayData: Encodable {
+      struct Activity: Encodable {
+        let Title: String
+        let Minutes: Int
+        let Priority = "medium"
+      }
+      let Date: String
+      let Free: [Slot]
+      let Activities: [Activity]
+    }
+    struct Cost: Encodable {
+      let ID, Category: String
+      let Yen: Int
+    }
+    let Day: DayData
+    var Costs: [Cost]?
+    let Details = true
+  }
+
+  static func check(_ choice: WeekDecision, revision: Int, date: String, free: Slot) async throws -> Self {
+    let activity = choice.Advice.Input
+    guard choice.Count > 0, date >= activity.Start, date <= choice.Advice.End,
+          diaryDate(date) != nil else { throw API.Issue("採用した活動と対象日を確認してください。") }
+    let history = try await WeekOptions.read(.choices, activity)
+    guard history.Revision == revision,
+          history.Past?.last(where: { $0.Advice.Input.Title == activity.Title })?.Count == choice.Count
+    else { throw API.Issue("判断履歴が変わりました。最新の履歴を確認してください。", conflict: true) }
+    let item = Input.DayData.Activity(Title: activity.Title, Minutes: activity.Minutes)
+    var request = Input(Day: .init(Date: date, Free: [free], Activities: [item]))
+    func run() async throws -> Self {
+      let result: DayTrial = try await API.request("day/trial", body: JSONEncoder().encode(request))
+      guard result.Date == date, result.Review.Events.count == 1,
+            result.Review.Events.first?.Title == activity.Title else { throw API.Issue("対象日と活動を確認してください。") }
+      return result
+    }
+    let initial = try await run()
+    guard activity.Cost > 0 else { return initial }
+    request.Costs = [.init(ID: initial.Review.Events[0].ID, Category: activity.Category, Yen: activity.Cost)]
+    return try await run()
+  }
+}

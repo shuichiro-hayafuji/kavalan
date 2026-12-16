@@ -464,6 +464,18 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["翌週を考える"], in: app)
     XCTAssertTrue(history.waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["採用する"].exists)
+    reach(app.buttons["1日分を試算"], in: app)
+    for (name, value) in [("開始時刻", "0900"), ("終了時刻", "1000")] {
+      let field = app.textFields[name]
+      reach(field, in: app)
+      field.typeText(value)
+      reach(app.buttons["入力完了"], in: app)
+    }
+    reach(app.buttons["この日の予定を試算"], in: app)
+    let result = app.staticTexts["09:00 〜 09:30　Reading"]
+    if !result.waitForExistence(timeout: 3) { app.swipeUp() }
+    XCTAssertTrue(result.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["確定"].exists)
   }
 
   @MainActor func testOwnerWeekConflict() throws {

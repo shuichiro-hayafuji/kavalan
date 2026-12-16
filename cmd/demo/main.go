@@ -17,6 +17,7 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/httpapi"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
+	dayapi "github.com/shuichiro-hayafuji/kavalan/internal/msgraph/httpapi"
 	"github.com/shuichiro-hayafuji/kavalan/internal/plan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/weekly"
 )
@@ -248,6 +249,7 @@ func apiRoutes(b *consult.Book, c *plan.Connection, persistent bool, q *msgraph.
 		next = c.Next
 	}
 	mux := http.NewServeMux()
+	mux.Handle("POST /v1/day/trial", dayapi.Trial(q, b.ActivityBudgets))
 	mux.Handle("POST /v1/day/", newDayHandler(b.ActivityBudgets, q, graph, targets))
 	mux.HandleFunc("POST /v1/week/", weekly.ChoiceHandler(b, q))
 	mux.HandleFunc("POST /v1/week/review", weeklyHandler(b, q))
