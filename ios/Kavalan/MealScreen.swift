@@ -125,13 +125,7 @@ struct MealScreen: View {
         .task { await load() }
         .sheet(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
           NavigationStack {
-            AsyncImage(url: viewing) { phase in
-              switch phase {
-              case .success(let image): image.resizable().scaledToFit()
-              case .failure: Text("原本を開けませんでした。")
-              default: ProgressView()
-              }
-            }.toolbar { Button("閉じる") { viewing = nil } }
+            ReceiptPreview(url: viewing).toolbar { Button("閉じる") { viewing = nil } }
           }
         }
     }
@@ -673,11 +667,7 @@ struct MealScreen: View {
         linked = w.Lots?.first { $0.PhotoID == route.photo }
         saved = linked != nil
         do {
-          let (data, response) = try await URLSession.shared.data(
-            from: URL(string: API.endpoint + "?photo=" + route.photo)!)
-          guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw URLError(.badServerResponse)
-          }
+          let data = try await API.photo(URL(string: API.endpoint + "?photo=" + route.photo)!)
           image = data
           if saved {
             note = "残っている食品は購入済みの一覧から選べます。"

@@ -35,6 +35,37 @@ enum API {
   #else
     static let origin = "http://127.0.0.1:18471"
   #endif
+  #if DEBUG && targetEnvironment(simulator)
+    static let ownerDemo = ProcessInfo.processInfo.arguments.contains("-owner-demo")
+  #else
+    static let ownerDemo = false
+  #endif
+  static let sessionEnded = Notification.Name("KavalanOwnerSessionEnded")
+  private static let ownerClient: URLSession = {
+    let config = URLSessionConfiguration.ephemeral
+    config.urlCache = nil
+    config.timeoutIntervalForRequest = 15
+    return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+  }()
+
+  static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+    guard ownerDemo else { return try await URLSession.shared.data(for: request) }
+    guard request.url?.absoluteString.hasPrefix(origin + "/v1/") == true else { throw Issue("接続先を確認してください。") }
+    var req = request
+    req.setValue("ios", forHTTPHeaderField: "X-Kavalan-Client")
+    let result = try await ownerClient.data(for: req)
+    if let response = result.1 as? HTTPURLResponse, response.statusCode == 401,
+      response.value(forHTTPHeaderField: "X-Kavalan-Session") == "required" {
+      await MainActor.run { NotificationCenter.default.post(name: sessionEnded, object: nil) }
+    }
+    return result
+  }
+
+  static func photo(_ url: URL) async throws -> Data {
+    let (bytes, response) = try await data(for: URLRequest(url: url))
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Issue("写真を開けませんでした。") }
+    return bytes
+  }
   static let endpoint = origin + "/v1/day"
   struct Issue: LocalizedError {
     let errorDescription: String?
@@ -45,8 +76,7 @@ enum API {
     }
   }
   static func read(_ date: String) async throws -> Day {
-    let (data, response) = try await URLSession.shared.data(
-      from: URL(string: endpoint + "?date=" + date)!)
+    let (data, response) = try await API.data(for: URLRequest(url: URL(string: endpoint + "?date=" + date)!))
     guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Issue("記録を読み込めませんでした。") }
     return try JSONDecoder().decode(Day.self, from: data)
   }
@@ -56,7 +86,7 @@ enum API {
     req.setValue(origin, forHTTPHeaderField: "Origin")
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = try JSONEncoder().encode(change)
-    let (_, response) = try await URLSession.shared.data(for: req)
+    let (_, response) = try await API.data(for: req)
     switch (response as? HTTPURLResponse)?.statusCode {
     case 200: return
     case 409: throw Issue("記録が更新されたか、登録済みです。最新の記録を確認してください。")
@@ -136,7 +166,7 @@ extension API {
         throw Issue(pairing ? "コードを確認するか、Macで再発行してください。" : "接続が切れました。Macでコードを再発行してください。")
       }
     } else {
-      (data, response) = try await URLSession.shared.data(for: request)
+      (data, response) = try await API.data(for: request)
     }
     switch (response as? HTTPURLResponse)?.statusCode {
     case 200: return try JSONDecoder().decode(T.self, from: data)
