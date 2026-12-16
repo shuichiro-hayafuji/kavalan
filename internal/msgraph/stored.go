@@ -22,7 +22,7 @@ func OpenStoredQueue(store QueueStore) (*Queue, error) {
 	return q, q.locked(false, func(*journal, func() error) error { return nil })
 }
 
-func (q *Queue) stored(fn func(*journal, func() error) error) error {
+func (q *Queue) storedAt(version string, fn func(*journal, func() error) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	revision, raw, err := q.store.ReadQueue(ctx)
 	cancel()
@@ -57,7 +57,18 @@ func (q *Queue) stored(fn func(*journal, func() error) error) error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		ok, err := q.store.WriteQueue(ctx, revision, data)
+		var ok bool
+		if version == "" {
+			ok, err = q.store.WriteQueue(ctx, revision, data)
+		} else {
+			guarded, supported := q.store.(interface {
+				WriteQueueAtBook(context.Context, int64, []byte, string) (bool, error)
+			})
+			if !supported {
+				return ErrJournal
+			}
+			ok, err = guarded.WriteQueueAtBook(ctx, revision, data, version)
+		}
 		if err != nil {
 			return ErrJournal
 		}

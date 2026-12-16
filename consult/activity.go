@@ -4,7 +4,10 @@ package consult
 func (b *Book) ActivityBudgets(date string) map[string]int64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	s := &b.state
+	return b.state.activityBudgets(date)
+}
+
+func (s *Snapshot) activityBudgets(date string) map[string]int64 {
 	if !validDay(date) || date < s.since() || date > s.End {
 		return nil
 	}
@@ -22,4 +25,12 @@ func (b *Book) ActivityBudgets(date string) map[string]int64 {
 		balances[v.Category] = v.Limit - v.Spent
 	}
 	return balances
+}
+
+// WithActivityBudgets は同じ版の予算で翌週案を再計算し、選択を保存するまで更新を待たせる。
+// 関数内からBookを再度呼ばず、日別の読み取り関数は終了後に保持しない。
+func (b *Book) WithActivityBudgets(run func(string, func(string) map[string]int64) error) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return run(b.state.Version, b.state.activityBudgets)
 }

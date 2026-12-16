@@ -61,7 +61,7 @@ func OpenQueue(dir string) (*Queue, error) {
 
 func (q *Queue) locked(init bool, fn func(*journal, func() error) error) error {
 	if q.store != nil {
-		return q.stored(fn)
+		return q.storedAt("", fn)
 	}
 	if q.demo != nil {
 		return q.demo.locked(fn)

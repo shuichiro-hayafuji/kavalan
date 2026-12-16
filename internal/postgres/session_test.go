@@ -174,3 +174,33 @@ func TestRecentSessions(t *testing.T) {
 		t.Fatal("expired", err)
 	}
 }
+
+func TestWeekQueueCheckBothVersions(t *testing.T) {
+	c := database(t, "weekly_revision")
+	ctx := t.Context()
+	if err := Migrate(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	pool := testPool(t, "weekly_revision")
+	store := NewLedger(pool, owner)
+	seed := sampleBook()
+	b := openBook(t, store, &seed)
+	data := []byte(`{"Version":1,"Batches":{}}`)
+	cmd := stageBalance(t, b, 12, "new-balance")
+	if _, e := b.Import(cmd); e != nil {
+		t.Fatal(e)
+	}
+	if ok, e := store.WriteQueueAtBook(ctx, 0, data, seed.Version); e != nil || ok {
+		t.Fatal("stale household", ok, e)
+	}
+	v := b.Snapshot().Version
+	if ok, e := store.WriteQueueAtBook(ctx, 0, data, v); e != nil || !ok {
+		t.Fatal(ok, e)
+	}
+	if ok, e := store.WriteQueueAtBook(ctx, 0, data, v); e != nil || ok {
+		t.Fatal("stale queue", ok, e)
+	}
+	if n, _, e := store.ReadQueue(ctx); e != nil || n != 1 {
+		t.Fatal(n, e)
+	}
+}

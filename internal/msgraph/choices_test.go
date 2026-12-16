@@ -21,12 +21,20 @@ func TestChoices(t *testing.T) {
 		}
 		return a
 	}
+	save := func(revision int, c dayplan.WeekChoice) error {
+		return q.WeekDecision("fixture", func(state WeekState) (*dayplan.WeekChoice, error) {
+			if state.Choices.Revision != revision {
+				return nil, ErrConflict
+			}
+			return &c, nil
+		})
+	}
 	choice := dayplan.WeekChoice{Advice: advise(), Action: "skip", Reason: "今回の事情"}
-	if q.SaveChoice(0, choice) != nil || q.SaveChoice(1, choice) != nil || advise().Rule != nil {
+	if save(0, choice) != nil || save(1, choice) != nil || advise().Rule != nil {
 		t.Fatal("implicit preference")
 	}
 	choice.Shared = &dayplan.WeekRule{From: v.Start, Window: "avoid", Reason: choice.Reason, Limit: 3}
-	if q.SaveChoice(2, choice) != nil || q.SaveChoice(2, choice) != ErrConflict {
+	if save(2, choice) != nil || save(2, choice) != ErrConflict {
 		t.Fatal("conflict")
 	}
 	restored, e := OpenQueue(q.dir)
@@ -52,5 +60,26 @@ func TestChoices(t *testing.T) {
 	}
 	if r, e := q.Reports(); e != nil || len(r) != 0 {
 		t.Fatal("external effect")
+	}
+}
+
+func TestWeekDecisionUsesRecordedPlan(t *testing.T) {
+	q, _ := fixture(t, Event)
+	d := draft()
+	p, _, e := d.prepare()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = q.ConfirmDay(d, p.Digest); e != nil {
+		t.Fatal(e)
+	}
+	if e = q.WeekDecision("fixture", func(state WeekState) (*dayplan.WeekChoice, error) {
+		ids, titles := state.Digests[p.Date], state.Booked[p.Date]
+		if len(ids) != 1 || ids[0] != p.Digest || len(titles) != 1 || titles[0] != p.Review.Events[0].Title {
+			t.Fatal("recorded plan")
+		}
+		return nil, nil
+	}); e != nil {
+		t.Fatal(e)
 	}
 }
