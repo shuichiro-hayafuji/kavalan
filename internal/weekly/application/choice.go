@@ -66,9 +66,9 @@ func Categories(start time.Time, budget func(string) map[string]int64) []string 
 }
 
 type ChoiceBasis struct {
-	Choices     dayplan.Choices
-	Preferences dayplan.Preferences
-	Booked      map[string][]string
+	Choices         dayplan.Choices
+	Preferences     dayplan.Preferences
+	Booked, Digests map[string][]string
 }
 
 func (basis ChoiceBasis) Propose(v dayplan.WeekInput, budget func(string) map[string]int64) (ChoiceView, error) {
