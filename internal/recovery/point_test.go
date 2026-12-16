@@ -36,6 +36,9 @@ func TestArchive(t *testing.T) {
 }
 
 func TestRestored(t *testing.T) {
+	if (Point{}).CheckRestored(Inventory{Photos: map[string]Digest{}}, nil) != ErrIncomplete {
+		t.Fatal("missing point")
+	}
 	p := sample()
 	for _, got := range []Inventory{
 		{0, p.Inventory.Rows, p.Inventory.Photos}, {1, digest("other"), p.Inventory.Photos},
@@ -47,7 +50,7 @@ func TestRestored(t *testing.T) {
 		}
 	}
 	for _, v := range []string{"missing", "", "replacement", "original"} {
-		err := p.CheckRestored(p.Inventory, func(id string) (io.ReadCloser, error) {
+		err := p.CheckRestored(p.Inventory, func(id string, _ Digest) (io.ReadCloser, error) {
 			if id != "photo" {
 				t.Fatal(id)
 			}
@@ -88,6 +91,45 @@ func TestPhotoRetention(t *testing.T) {
 	for _, bad := range [][]Point{nil, {month}, {point(day+time.Second, "late")}, {recent, {}}, {point(0, "future")}} {
 		if got, err := ProtectedPhotos(now, 7*day, current, bad); err == nil || got != nil {
 			t.Fatal("incomplete retention plan")
+		}
+	}
+}
+
+func TestSeal(t *testing.T) {
+	p := sample()
+	for _, tc := range []struct {
+		dump, photo string
+		want        error
+	}{
+		{"bad", "original", ErrDump}, {"dump", "changed", ErrPhoto}, {"dump", "", ErrPhoto}, {"dump", "original", nil},
+	} {
+		inv := sample().Inventory
+		read, completed := false, false
+		got, err := Seal(p.Captured, inv, p.Dump, strings.NewReader(tc.dump), func(id string, hash Digest) (io.ReadCloser, error) {
+			if id != "photo" || hash != digest("original") {
+				t.Fatal("wrong photo generation")
+			}
+			read = true
+			return io.NopCloser(strings.NewReader(tc.photo)), nil
+		}, func() time.Time {
+			if !read {
+				t.Fatal("completed before verification")
+			}
+			completed = true
+			return p.Completed
+		})
+		if err != tc.want || completed != (err == nil) {
+			t.Fatal(err, completed)
+		}
+		if err != nil {
+			if !got.Completed.IsZero() {
+				t.Fatal("incomplete point marked complete")
+			}
+			continue
+		}
+		inv.Photos["photo"] = digest("changed")
+		if got.Inventory.Photos["photo"] != digest("original") {
+			t.Fatal("mutable inventory")
 		}
 	}
 }
