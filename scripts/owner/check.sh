@@ -159,6 +159,11 @@ grep -q 'permission denied' "$tmp/deny"
 # 監視を止め、2枚目を含む別世代を単独で取得する。
 compose stop -t 3 backup
 compose exec -T -u nobody db /fixture.test -test.run '^TestNextOwnerPhoto$' -test.v | grep '^--- PASS: TestNextOwnerPhoto '
+compose exec -T -u nobody db /fixture.test -test.run '^TestOwnerRegistration$' -test.v | grep '^--- PASS: TestOwnerRegistration '
+owner_digest() {
+  compose exec -T api psql -U kavalan -d kavalan -XAt -v ON_ERROR_STOP=1 -c 'SELECT sha256(convert_to(to_jsonb(t)::text, $$UTF8$$)) FROM records t ORDER BY owner_id,revision' | shasum -a 256
+}
+original=$(owner_digest)
 compose run --rm --no-deps --entrypoint /pgbackup backup capture-owner
 first=$(python3 -c 'import sys;print(sys.stdin.buffer.read().hex())' <"$tmp/latest")
 compose up --pull never -d --wait --wait-timeout 90 drill
@@ -183,6 +188,13 @@ compose exec -T -u nobody drill /fixture.test -test.run '^TestReadOwner$' -test.
 if compose exec -T -u nobody drill psql -v ON_ERROR_STOP=1 -U kavalan -d kavalan -c 'DELETE FROM records WHERE false' >"$tmp/deny" 2>&1; then exit 1; fi
 grep -q 'permission denied' "$tmp/deny"
 test "$(compose exec -T api psql -U kavalan -d kavalan -Atc 'SELECT turn FROM consultations')" = 1
+# 元DBに接続できない復元環境で、訂正済みの世代を同じアプリ権限で開く。
+compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE kavalan RENAME TO verified_first'
+compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE verified_latest RENAME TO kavalan'
+compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d kavalan -f /permissions.sql
+compose exec -T -u nobody drill /fixture.test -test.run '^TestReadCorrectedOwner$' -test.v | tee "$tmp/corrected-result"
+grep -q '^--- PASS: TestReadCorrectedOwner ' "$tmp/corrected-result"
+test "$original" = "$(owner_digest)"
 echo "Owner read-only backup and independent restore OK"
 
 # 署名鍵のあるコンテナは外部通信なし。APIには公開鍵専用ソケットだけを渡す。

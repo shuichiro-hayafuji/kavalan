@@ -53,6 +53,19 @@ func TestReadOwner(t *testing.T) {
 	if s.Version != sampleBook().Version || s.Opening != sampleBook().Opening || len(s.Facts) != 1 {
 		t.Fatal("ledger")
 	}
+	cash, err := s.Cashflow()
+	if err != nil || len(cash.Required.Days) != 29 {
+		t.Fatal(err)
+	}
+	for _, d := range cash.Required.Days {
+		want := int64(100)
+		if d.Date >= "2032-02-20" {
+			want -= 20
+		}
+		if d.Closing != want {
+			t.Fatal(d.Date, d.Closing, want)
+		}
+	}
 	day, err := b.Day("2032-02-14")
 	if err != nil || len(day.Photos) != 1 || day.Photos[0].ID != fmt.Sprintf("%x", sha256.Sum256(fakePhoto(t, 10))) {
 		t.Fatal("photo")
@@ -72,5 +85,91 @@ func TestNextOwnerPhoto(t *testing.T) {
 	b := openBook(t, store, nil)
 	if n, e := b.SaveDay(consult.DayChange{OperationID: "fixture-next", Date: "2032-02-14", Revision: 1, Photo: fakePhoto(t, 11)}); e != nil || n != 2 {
 		t.Fatal(n, e)
+	}
+}
+
+// 二つ目の復元点には追加と訂正を含める。最初の復元点にはどちらもない。
+func TestOwnerRegistration(t *testing.T) {
+	store, _ := drillStore(t)
+	b := openBook(t, store, nil)
+	for _, step := range []struct {
+		key, date string
+		amount    int64
+	}{{"fixture-add", "2032-02-18", 30}, {"fixture-change", "2032-02-19", 25}} {
+		row := consult.Candidate{Select: true, Fact: consult.Fact{ID: "manual/fixture", Category: "報酬", Date: step.date, Yen: &step.amount, Confidence: "estimated"}, Evidence: consult.Evidence{Source: "fixture"}}
+		r, err := b.ReviewFacts(consult.Intake{Version: b.Snapshot().Version, Rows: []consult.Candidate{row}})
+		if err != nil || r.ID == "" {
+			t.Fatal(step.key, err)
+		}
+		saved, err := b.Import(consult.ConfirmImport{ID: r.ID, Version: r.Version, OperationID: step.key})
+		if err != nil || saved.Count != 1 {
+			t.Fatal(step.key, err)
+		}
+	}
+}
+
+func TestReadCorrectedOwner(t *testing.T) {
+	store, pool := drillStore(t)
+	b := openBook(t, store, nil)
+	s := b.Snapshot()
+	// Cashflowには日割り予算も含まれる。入出金の件数は台帳で照合する。
+	if len(s.Facts) != 2 {
+		t.Fatal("restored facts", len(s.Facts))
+	}
+	var matched int
+	for _, f := range s.Facts {
+		if f.ID == "manual/fixture" && f.Category == "報酬" && f.Date == "2032-02-19" && f.Yen != nil && *f.Yen == 25 {
+			matched++
+		}
+	}
+	if matched != 1 {
+		t.Fatal("corrected payment", matched)
+	}
+	cash, err := s.Cashflow()
+	if err != nil || len(cash.Required.Days) != 29 {
+		t.Fatal("restored entries", err)
+	}
+	for _, d := range cash.Required.Days {
+		want := int64(100)
+		if d.Date >= "2032-02-19" {
+			want += 25
+		}
+		if d.Date >= "2032-02-20" {
+			want -= 20
+		}
+		if d.Closing != want {
+			t.Fatal(d.Date, d.Closing, want)
+		}
+	}
+	day, e := b.Day("2032-02-14")
+	if e != nil || len(day.Photos) != 2 {
+		t.Fatal("restored photos", e)
+	}
+	for i, photo := range day.Photos {
+		if photo.ID != fmt.Sprintf("%x", sha256.Sum256(fakePhoto(t, 10+i))) {
+			t.Fatal("photo digest", i)
+		}
+	}
+	base, err := sampleBook().Cashflow()
+	if err != nil || len(base.Planned.Days) != 29 {
+		t.Fatal(err)
+	}
+	for i, key := range []string{"fixture-add", "fixture-change"} {
+		var op consult.ConfirmImport
+		if err := pool.QueryRow(t.Context(), "SELECT payload->'Import' FROM records WHERE operation_id=$1", key).Scan(&op); err != nil || op.OperationID != key {
+			t.Fatal(key, err)
+		}
+		result, err := b.Import(op)
+		if err != nil || result.Count != 1 || len(result.Current.Forecast.Days) != 29 {
+			t.Fatal(key, err)
+		}
+		want := base.Planned.Days[17].Closing + []int64{30, 0}[i]
+		if result.Current.Forecast.Days[17].Closing != want {
+			t.Fatal(key, "replayed amount")
+		}
+	}
+	var count int
+	if e := pool.QueryRow(t.Context(), "SELECT count(*) FROM records").Scan(&count); e != nil || count != 5 || b.Snapshot().Version != cash.Version {
+		t.Fatal("duplicate", e, count)
 	}
 }
