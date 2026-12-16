@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/consult"
-	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
@@ -134,7 +133,7 @@ func TestOwnerDatabase(t *testing.T) {
 		t.Fatal("different ledger after web login")
 	}
 	const lines = `{"Text":"2月18日に交通費を700円支払い\n\n2月20日の給与は額面1000円"}`
-	var choices input.Groups
+	var choices consult.Groups
 	if json.Unmarshal([]byte(send("facts/lines", lines, 200)), &choices) != nil || len(choices.Groups) != 2 || len(choices.Groups[0].Choices) != 1 || choices.Groups[1].Line != 3 || choices.Groups[1].Problem == "" || len(choices.Groups[1].Choices) > 0 {
 		t.Fatal("unexpected suggestions")
 	}
