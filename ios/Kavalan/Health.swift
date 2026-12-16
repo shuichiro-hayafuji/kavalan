@@ -118,7 +118,12 @@ struct HealthScreen: View {
           Button("再読み込み") { Task { await load() } }
         }
       }.navigationTitle("週の振り返り").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("閉じる") { dismiss() } }
+        .toolbar {
+          ToolbarItem(placement: .topBarLeading) {
+            NavigationLink("週のまとめ") { WeekScreen(date: stamp(date)).id(stamp(date)) }
+          }
+          ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+        }
         .task(id: stamp(date)) { await load() }
         .sheet(isPresented: $edit, onDismiss: { Task { await load() } }) {
           if let h = week { GoalScreen(h: h) }

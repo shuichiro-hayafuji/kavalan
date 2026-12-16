@@ -417,6 +417,30 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(skip.exists)
   }
 
+  @MainActor func testWeeklyNote() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["週の振り返り"], in: app)
+    reach(app.buttons["週のまとめ"], in: app)
+    let note = app.descendants(matching: .any)["weekNote"]
+    reach(note, in: app)
+    note.typeText("sample week")
+    reach(app.buttons["入力完了"], in: app)
+    reach(app.buttons["メモを保存"], in: app)
+    XCTAssertTrue(app.staticTexts["メモを保存しました。"].waitForExistence(timeout: 10))
+    func move(_ label: String) {
+      app.navigationBars["週のまとめ"].buttons.element(boundBy: 0).tap()
+      reach(app.buttons[label], in: app)
+      reach(app.buttons["週のまとめ"], in: app)
+      waitForAction(note)
+    }
+    move("前週")
+    XCTAssertNotEqual(note.value as? String, "sample week")
+    move("翌週")
+    XCTAssertEqual(note.value as? String, "sample week")
+  }
+
   @MainActor func testWeeklyFoodCoverage() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
