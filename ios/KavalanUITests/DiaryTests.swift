@@ -43,6 +43,61 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["予算を相談"].waitForExistence(timeout: 8))
   }
 
+  @MainActor private func ownerApp() -> XCUIApplication {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-owner-demo"]
+    app.launch()
+    waitForAction(app.buttons["本人として試す"])
+    XCTAssertFalse(app.buttons["体重を入力"].exists)
+    return app
+  }
+
+  @MainActor func testOwnerLogout() throws {
+    let app = ownerApp()
+    reach(app.buttons["別のアカウントで試す"], in: app)
+    XCTAssertTrue(app.staticTexts["ownerNotice"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["cashNotice"].exists)
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["体重を入力"], in: app)
+    let field = app.textFields["kg"]
+    reach(field, in: app)
+    field.typeText("63.75")
+    reach(app.buttons["体重を保存"], in: app)
+    waitForAction(app.buttons["体重を訂正"])
+    reach(app.buttons["ログアウト"], in: app)
+    waitForAction(app.buttons["本人として試す"])
+    XCTAssertEqual(app.staticTexts["ownerNotice"].label, "ログアウトしました。")
+    XCTAssertFalse(app.staticTexts["measurement"].exists)
+    XCTAssertFalse(app.buttons["cashNotice"].exists)
+  }
+
+  @MainActor func testOwnerInputExpiry() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["体重を入力"], in: app)
+    let field = app.textFields["kg"]
+    reach(field, in: app)
+    field.typeText("63.75")
+    reach(app.buttons["体重を保存"], in: app)
+    waitForAction(app.buttons["本人として試す"])
+    XCTAssertFalse(field.exists)
+    XCTAssertFalse(app.buttons["cashNotice"].exists)
+    reach(app.buttons["本人として試す"], in: app)
+    waitForAction(app.buttons["体重を入力"])
+    XCTAssertFalse(field.exists)
+  }
+
+  @MainActor func testOwnerPhotoExpiry() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["レシート 1 を開く"], in: app)
+    XCTAssertTrue(app.images["レシートの原本"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["本人として試す"].waitForExistence(timeout: 24))
+    XCTAssertFalse(app.images["レシートの原本"].exists)
+    XCTAssertFalse(app.buttons["cashNotice"].exists)
+  }
+
   @MainActor func testSaveAndReopen() throws {
     let app = XCUIApplication()
     app.launch()

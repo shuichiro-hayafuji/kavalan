@@ -4,7 +4,15 @@ import SwiftUI
 @main
 struct KavalanApp: App {
   var body: some Scene {
-    WindowGroup { OpeningBalance().environment(\.locale, Locale(identifier: "ja_JP")).tint(.teal) }
+    WindowGroup {
+      Group {
+        #if DEBUG && targetEnvironment(simulator)
+          if API.ownerDemo { OwnerDemo() } else { OpeningBalance() }
+        #else
+          OpeningBalance()
+        #endif
+      }.environment(\.locale, Locale(identifier: "ja_JP")).tint(.teal)
+    }
   }
 }
 
@@ -219,13 +227,7 @@ struct Diary: View {
         }
         .sheet(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
           NavigationStack {
-            AsyncImage(url: viewing) { phase in
-              switch phase {
-              case .success(let image): image.resizable().scaledToFit()
-              case .failure: Text("写真を開けませんでした。")
-              default: ProgressView()
-              }
-            }.toolbar { Button("閉じる") { viewing = nil } }
+            ReceiptPreview(url: viewing).toolbar { Button("閉じる") { viewing = nil } }
           }
         }
     }
@@ -451,3 +453,156 @@ private struct OpeningBalance: View {
     }
   }
 }
+
+struct ReceiptPreview: View {
+  let url: URL?
+  @State private var image: UIImage?
+  @State private var failed = false
+
+  var body: some View {
+    Group {
+      if let image {
+        Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("レシートの原本")
+      } else if failed {
+        Text("写真を開けませんでした。")
+      } else {
+        ProgressView()
+      }
+    }.task(id: url) {
+      image = nil
+      failed = false
+      guard let url, let data = try? await API.photo(url), let decoded = UIImage(data: data) else {
+        if !Task.isCancelled { failed = true }
+        return
+      }
+      if !Task.isCancelled { image = decoded }
+    }
+  }
+}
+
+#if DEBUG && targetEnvironment(simulator)
+private struct OwnerDemo: View {
+  private struct Start: Decodable { let Nonce: String }
+  private struct Account: Encodable { let nonce, account: String }
+  private struct Session: Decodable { let RemainingMS: Int }
+  private enum Phase: Equatable { case checking, login, active(Date), retryLogout, retryCheck }
+  @Environment(\.scenePhase) private var scene
+  @State private var phase = Phase.checking
+  @State private var notice = ""
+  @State private var revision = UUID()
+
+  var body: some View {
+    VStack(spacing: 12) {
+      if case .active = phase {
+        HStack {
+          Text("認証テスト用の架空データ").font(.caption)
+          Spacer()
+          Button("ログアウト") { Task { await logout() } }
+        }.padding(.horizontal)
+        Diary()
+      } else if phase == .checking {
+        ProgressView("確認しています…")
+      } else {
+        Text("KAVALAN").font(.caption).tracking(3).foregroundStyle(.teal)
+        Text("自分の記録を開く").font(.title.bold())
+        Text("架空のアカウントで試します。Googleには接続しません。").font(.footnote)
+        if !notice.isEmpty { Text(notice).accessibilityIdentifier("ownerNotice") }
+        if phase == .login {
+          Button("本人として試す") { Task { await login("owner") } }.buttonStyle(.borderedProminent)
+          Button("別のアカウントで試す") { Task { await login("other") } }.buttonStyle(.bordered)
+        } else if phase == .retryLogout {
+          Button("ログアウトを再試行") { Task { await logout() } }
+        } else {
+          Button("もう一度確認") { Task { await check() } }
+        }
+      }
+    }.multilineTextAlignment(.center)
+      .task { if phase == .checking { await check() } }
+      .task(id: phase) {
+        guard case .active(let deadline) = phase else { return }
+        let remaining = max(0, deadline.timeIntervalSinceNow)
+        try? await Task.sleep(nanoseconds: UInt64(min(30, remaining) * 1_000_000_000))
+        guard !Task.isCancelled, phase == .active(deadline) else { return }
+        if deadline <= Date() { expire() } else { await check() }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: API.sessionEnded)) { _ in expire() }
+      .onChange(of: scene) { _, value in
+        if value == .active, case .active(let deadline) = phase {
+          if deadline <= Date() { expire() } else { Task { await check() } }
+        }
+      }
+  }
+
+  private func expire() {
+    guard case .active = phase else { return }
+    revision = UUID()
+    phase = .login
+    notice = "ログインの有効期限が切れました。もう一度ログインしてください。"
+  }
+
+  private func check() async {
+    let id = UUID()
+    revision = id
+    let start = Date()
+    do {
+      let (data, response) = try await API.data(for: URLRequest(url: URL(string: API.origin + "/v1/session")!))
+      guard revision == id else { return }
+      let status = (response as? HTTPURLResponse)?.statusCode
+      if status == 401 {
+        if case .active = phase { expire() } else { phase = .login }
+        return
+      }
+      guard status == 200 else { throw URLError(.badServerResponse) }
+      let session = try JSONDecoder().decode(Session.self, from: data)
+      let deadline = start.addingTimeInterval(Double(session.RemainingMS) / 1000)
+      guard deadline > Date() else { phase = .login; return }
+      phase = .active(deadline)
+    } catch {
+      guard revision == id else { return }
+      phase = .retryCheck
+      notice = "ログイン状態を確認できません。"
+    }
+  }
+
+  private func submit(_ path: String, _ body: Data) async throws -> Data {
+    var request = URLRequest(url: URL(string: API.origin + "/v1/" + path)!)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue(API.origin, forHTTPHeaderField: "Origin")
+    request.httpBody = body
+    let (data, response) = try await API.data(for: request)
+    guard (response as? HTTPURLResponse)?.statusCode == (path == "mock-account" ? 200 : 204)
+    else { throw URLError(.badServerResponse) }
+    return data
+  }
+
+  private func login(_ account: String) async {
+    guard phase == .login else { return }
+    phase = .checking
+    do {
+      let start: Start = try await API.request("login/start", body: Data("{}".utf8))
+      let body = try JSONEncoder().encode(Account(nonce: start.Nonce, account: account))
+      let credential = try await submit("mock-account", body)
+      let token = String(decoding: credential, as: UTF8.self)
+      _ = try await submit("login/finish", JSONEncoder().encode(token))
+      await check()
+    } catch {
+      phase = .login
+      notice = "本人を確認できませんでした。"
+    }
+  }
+
+  private func logout() async {
+    revision = UUID()
+    phase = .checking
+    do {
+      _ = try await submit("logout", Data("{}".utf8))
+      phase = .login
+      notice = "ログアウトしました。"
+    } catch {
+      phase = .retryLogout
+      notice = "ログアウトを確認できません。"
+    }
+  }
+}
+#endif

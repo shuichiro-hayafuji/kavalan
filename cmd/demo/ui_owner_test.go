@@ -1,0 +1,116 @@
+//go:build uichecks
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/png"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/consult"
+)
+
+// ループバックの画面テストだけで認証応答を再現する。署名とSecure Cookieはidentity側で検証する。
+func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
+	t.Helper()
+	next := localHandler(book, nil)
+	var mu sync.Mutex
+	var active bool
+	var started bool
+	var reads int
+	var ends time.Time
+	const cookie = "kavalan_ui_test"
+	if name == "testOwnerPhotoExpiry" {
+		now := time.Now()
+		for i := -1; i <= 1; i++ {
+			day := now.AddDate(0, 0, i).Format(time.DateOnly)
+			var imageData bytes.Buffer
+			if err := png.Encode(&imageData, image.NewGray(image.Rect(0, 0, 18+i, 24))); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := book.SaveDay(consult.DayChange{Date: day, OperationID: "sample-" + day, Revision: i + 1, Photo: imageData.Bytes()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if reads == 0 {
+			t.Error("本人確認後に記録を取得していません")
+		}
+		if name == "testOwnerLogout" && active {
+			t.Error("ログアウト未完了")
+		}
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Host != addr || r.Header.Get("X-Kavalan-Client") != "ios" || r.Method == "POST" && r.Header.Get("Origin") != "http://"+addr {
+			w.WriteHeader(403)
+			return
+		}
+		c, _ := r.Cookie(cookie)
+		valid := c != nil && c.Value == "active" && active && time.Now().Before(ends)
+		switch r.URL.Path {
+		case "/v1/session":
+			if !valid {
+				w.WriteHeader(401)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]int64{"RemainingMS": time.Until(ends).Milliseconds()})
+		case "/v1/login/start":
+			started = true
+			http.SetCookie(w, &http.Cookie{Name: cookie, Value: "trial", Path: "/", HttpOnly: true})
+			_, _ = w.Write([]byte(`{"Nonce":"sample"}`))
+		case "/v1/mock-account":
+			var input struct{ Nonce, Account string }
+			if !started || json.NewDecoder(r.Body).Decode(&input) != nil || input.Nonce != "sample" {
+				w.WriteHeader(400)
+				return
+			}
+			_, _ = w.Write([]byte(input.Account))
+		case "/v1/login/finish":
+			var account string
+			ok := started && c != nil && c.Value == "trial" && json.NewDecoder(r.Body).Decode(&account) == nil && account == "owner"
+			started = false
+			if !ok {
+				w.WriteHeader(401)
+				return
+			}
+			active = true
+			ends = time.Now().Add(time.Hour)
+			if name == "testOwnerPhotoExpiry" {
+				ends = time.Now().Add(20 * time.Second)
+			}
+			http.SetCookie(w, &http.Cookie{Name: cookie, Value: "active", Path: "/", HttpOnly: true})
+			w.WriteHeader(204)
+		case "/v1/logout":
+			if !valid {
+				w.WriteHeader(401)
+				return
+			}
+			active = false
+			http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1})
+			w.WriteHeader(204)
+		default:
+			if !valid || name == "testOwnerInputExpiry" && r.URL.Path == "/v1/day" && r.Method == "POST" {
+				active = false
+				w.Header().Set("X-Kavalan-Session", "required")
+				w.WriteHeader(401)
+				return
+			}
+			if r.URL.Path == "/v1/day" && strings.HasPrefix(r.URL.RawQuery, "date=") {
+				reads++
+			}
+			next.ServeHTTP(w, r)
+		}
+	})
+}
