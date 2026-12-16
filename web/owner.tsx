@@ -14,7 +14,7 @@ export function OwnerAccess({
   description,
 }: {
   children: ReactNode;
-  providers: Provider[];
+  providers?: Provider[];
   description: string;
 }) {
   const [phase, setPhase] = useState<Phase>("checking");
@@ -168,10 +168,14 @@ export function OwnerAccess({
         {notice && <p role="status">{notice}</p>}
         {phase === "checking" && <p role="status">確認しています…</p>}
         {phase === "login" &&
-          providers.map((provider) => (
-            <button key={provider.label} onClick={() => login(provider)}>
-              {provider.label}
-            </button>
+          (providers ? (
+            providers.map((provider) => (
+              <button key={provider.label} onClick={() => login(provider)}>
+                {provider.label}
+              </button>
+            ))
+          ) : (
+            <a href="/login.html">Googleで本人確認</a>
           ))}
         {phase === "unavailable" && (
           <button onClick={() => check()}>もう一度確認</button>

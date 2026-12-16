@@ -10,7 +10,7 @@ type Review = Status & {
   Balance: { AsOf: string; Yen: number; Source: string };
 };
 
-export function Opening({ children }: { children: ReactNode }) {
+export function Opening({ children, owner = false }: { children: ReactNode; owner?: boolean }) {
   const [status, setStatus] = useState<Status>();
   const [time, setTime] = useState("");
   const [amount, setAmount] = useState("");
@@ -26,11 +26,12 @@ export function Opening({ children }: { children: ReactNode }) {
       const r = await apiFetch("/v1/setup", { cache: "no-store" });
       if (!r.ok) throw new Error();
       const next: Status = await r.json();
+      if (owner && next.Persistent !== true) throw new Error();
       setStatus(next);
       setUncertain(false);
       setReview(undefined);
     } catch {
-      setError("開始状態を取得できません。Macのデモに接続してください。");
+      setError(owner ? "記録を開けません。接続先と保存設定を確認してください。" : "開始状態を取得できません。Macのデモに接続してください。");
     } finally {
       setBusy(false);
     }
@@ -47,7 +48,7 @@ export function Opening({ children }: { children: ReactNode }) {
     try {
       if (review) {
         const next = await post<Status>("setup", { ReviewID: review.ReviewID });
-        if (!next.Ready) throw new Error();
+        if (!next.Ready || (owner && next.Persistent !== true)) throw new Error();
         setStatus(next);
       } else {
         setReview(await post<Review>("setup", {
@@ -63,10 +64,10 @@ export function Opening({ children }: { children: ReactNode }) {
     }
   }
   return <main className="opening">
-    <header><div><small>KAVALAN　/　DEMO</small><h1>基準残高から始める</h1></div></header>
+    <header><div><small>KAVALAN{!owner && "　/　DEMO"}</small><h1>基準残高から始める</h1></div></header>
     <section>
       {status && <>
-        <p>架空のデータ専用です。{status.Persistent ? "確定後はMacに保存します。" : "サーバーを停止すると記録は消えます。"}</p>
+        {owner ? <p>登録内容を確認して確定すると、同じアカウントの端末で残高を共有できます。</p> : <p>架空のデータ専用です。{status.Persistent ? "確定後はMacに保存します。" : "サーバーを停止すると記録は消えます。"}</p>}
         {review ? <>
           <div className="opening-summary">
             <small>{review.Balance.AsOf.slice(0, 16).replace("T", " ")}（日本時間）</small>

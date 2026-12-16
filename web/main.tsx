@@ -454,7 +454,7 @@ function pendingLabel(p: PendingSummary) {
   ].filter(Boolean).join(" ・ ");
 }
 
-export function App() {
+export function App({ owner = false }: { owner?: boolean } = {}) {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
@@ -624,7 +624,7 @@ export function App() {
   }
   async function send(q: string, keepInput = false) {
     if (outdatedExpense) return;
-    if (!plan.ready || busy || !q.trim() || retry || error) return;
+    if (owner || !plan.ready || busy || !q.trim() || retry || error) return;
     if (!version) {
       if (!keepInput) setInput(q);
       setRecoverQuestion(true);
@@ -852,7 +852,7 @@ export function App() {
         pendingTarget={chatPending}
         startPending={importing === "pending"}
         trialDraft={trialDraft}
-        ai={plan.enabled && plan.ready}
+        ai={!owner && plan.enabled && plan.ready}
         refreshConnection={plan.refresh}
         start={period.Start}
         end={period.Through}
@@ -873,12 +873,12 @@ export function App() {
     <main>
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
-          <h1>予算を相談</h1>
+          <small>KAVALAN{!owner && "　/　DEMO"}</small>
+          <h1>{owner ? "日々の記録と家計" : "予算を相談"}</h1>
         </div>
-        <button disabled={busy || !!retry} onClick={() => reset()}>
+        {!owner && <button disabled={busy || !!retry} onClick={() => reset()}>
           ＋ 新しい相談
-        </button>
+        </button>}
       </header>
       <div className="context">
         <strong>
@@ -887,7 +887,7 @@ export function App() {
             : "期間を取得中"}
         </strong>
         <span>
-          {plan.enabled === undefined
+          {owner ? "本人用・外部AI未接続" : plan.enabled === undefined
             ? "接続を確認中"
             : plan.enabled
               ? "架空データ・ChatGPT"
@@ -896,15 +896,14 @@ export function App() {
         <button disabled={busy || !!retry} onClick={() => setDiary(true)}>
           日々の記録
         </button>
-        <button
-          disabled={busy || !!retry || !version}
-          onClick={() => setWeekly(true)}
-        >
-          週の振り返り
-        </button>
-        <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
+        {!owner && (
+          <button disabled={busy || !!retry || !version} onClick={() => setWeekly(true)}>
+            週の振り返り
+          </button>
+        )}
+        {!owner && <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
           予定を組む
-        </button>
+        </button>}
         <button
           disabled={busy || !!retry}
           onClick={() => setFlow({ date: "", planned: true })}
@@ -919,7 +918,7 @@ export function App() {
         </button>
       </div>
       <section aria-live="polite">
-        {plan.controls}
+        {!owner && plan.controls}
         {refreshFailed && (
           <button
             className="home-warning"
@@ -948,7 +947,7 @@ export function App() {
                 入出金を追加
               </button>
             )}
-            {inputNotice.CheckBudgets && (
+            {!owner && inputNotice.CheckBudgets && (
               <button disabled={busy || !!retry || !plan.ready || recoverQuestion}
                 onClick={() => composer.current?.focus()}>
                 生活費を相談
@@ -979,6 +978,7 @@ export function App() {
             購入実績と予算残
           </button>
         </div>
+        {!owner && <>
         <p>
           予算の変更や買い物について相談できます。
           <br />
@@ -1458,9 +1458,10 @@ export function App() {
             </button>
           </div>
         )}
+        </>}
         <div ref={bottom} />
       </section>
-      <footer>
+      {!owner && <footer>
         {restoredQuestion && (
           <div role="status">質問を入力欄に戻しました。送信前に質問の期限を確認し、必要な条件を補ってください。</div>
         )}
@@ -1491,7 +1492,7 @@ export function App() {
             ? "デモ用の数字を入力してください。外部AIには送信しません。"
             : "相談時に質問・会話と関連する家計情報をOpenAIに送ります。架空データ専用です。"}
         </small>
-      </footer>
+      </footer>}
     </main>
   );
 }
