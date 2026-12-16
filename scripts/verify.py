@@ -106,6 +106,10 @@ def domain_dependencies(lines):
     delivery = plan + "/application"
     allowed[plan] = set()
     allowed[delivery] = {plan}
+    consultation = module + "internal/consultation/domain"
+    session = module + "internal/consultation/application"
+    allowed[consultation] = set()
+    allowed[session] = {consultation}
     pure = {"errors", "fmt", "math", "math/big", "sort", "slices", "strings", "time"}
     seen = set()
     for line in lines:
@@ -116,6 +120,10 @@ def domain_dependencies(lines):
             raise ValueError("Unexpected package " + package)
         seen.add(package)
         for dep in imports:
+            if root == domain and dep == "unicode/utf8":
+                continue
+            if root == session and dep in ("encoding/json", "io"):
+                continue
             if root in (plan, delivery):
                 if dep in pure or dep == "unicode/utf8" or root == delivery and dep in (plan, "context"):
                     continue
@@ -131,7 +139,8 @@ def check_domains():
     lines = read("go", "list", "-f", '{{.ImportPath}} {{join .Imports " "}}',
                  "./forecast/...", "./internal/finance/domain/...",
                  "./internal/finance/application/...", "./internal/health/domain/...",
-                 "./internal/health/application/...", "./internal/dayplan/...").splitlines()
+                 "./internal/health/application/...", "./internal/dayplan/...",
+                 "./internal/consultation/...").splitlines()
     domain_dependencies(lines)
 
 

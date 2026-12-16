@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	session "github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
@@ -131,74 +132,7 @@ func parseStep(raw string) (step, error) {
 	if d.Decode(&op) != nil || d.Decode(new(any)) != io.EOF {
 		return step{}, ErrStep
 	}
-	n := 0
-	if op.ExpenseTrial != nil {
-		n++
-	}
-	if op.BalanceExpenses != nil {
-		n++
-	}
-	if op.IncreaseFunding != nil {
-		n++
-	}
-	if op.HoldPreview != nil {
-		n++
-	}
-	if op.Allocation != nil {
-		n++
-	}
-	if op.StopRoom != nil {
-		n++
-	}
-	if op.StopTogether != nil {
-		n++
-	}
-	if op.ProposalFunding != nil {
-		n++
-	}
-	if op.ReviseNewBudget != nil {
-		n++
-	}
-	if op.NewBudgetPreview != nil {
-		n++
-	}
-	if op.ReviseCard != nil {
-		n++
-	}
-	if op.CardPreview != nil {
-		n++
-	}
-	if op.PeriodPreview != nil {
-		n++
-	}
-	if op.DailyPreview != nil {
-		n++
-	}
-	if op.ChooseBudgetPeriods != nil {
-		n++
-	}
-	if op.DraftRoom != nil {
-		n++
-	}
-	if op.Room != nil {
-		n++
-	}
-	if op.Funding != nil {
-		n++
-	}
-	if op.Shopping != nil {
-		n++
-	}
-	if op.Query != nil {
-		n++
-	}
-	if op.Preview != nil {
-		n++
-	}
-	if strings.TrimSpace(op.Answer) != "" {
-		n++
-	}
-	if n != 1 {
+	if !session.Allowed(raw) {
 		return step{}, ErrStep
 	}
 	return op, nil
