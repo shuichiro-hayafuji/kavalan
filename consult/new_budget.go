@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"regexp"
 	"strings"
 
@@ -33,66 +32,19 @@ func (s Snapshot) newDifference(row NewBudgetRow) (Difference, error) {
 
 // 予算額の変更に先立ち、新規行と未配分からの切り替えを複製上で検証する。
 func (s Snapshot) prepareProposal(diffs []Difference) (Snapshot, error) {
-	copied := false
-	for index, d := range diffs {
-		if d.Hold != nil {
-			if index != 0 {
-				return Snapshot{}, ErrChange
-			}
-			found := false
-			for i, b := range s.Budgets {
-				if b.ID != d.ID {
-					continue
-				}
-				expected, e := s.holdDifference(b, HoldPreview{Scheduled: d.Hold.PreviousMode != "", Mode: d.Hold.Mode, Payment: d.Hold.Payment})
-				if e == nil && d.After != expected.Before && d.After >= b.Spent && d.After <= 999999999 {
-					expected.After = d.After
-					expected.Delta = d.After - b.Limit
-					expected.Hold.Remaining = d.After - b.Spent
-				}
-				if e != nil || !reflect.DeepEqual(d, expected) {
-					return Snapshot{}, ErrStale
-				}
-				s.Budgets = append([]Budget(nil), s.Budgets...)
-				mode := d.Hold.Mode
-				if mode == "" {
-					mode = "hold"
-				} else if !s.validRedistribution(d) {
-					return Snapshot{}, ErrChange
-				}
-				s.Budgets[i].Mode, s.Budgets[i].Payment = mode, d.Hold.Payment
-				copied, found = true, true
-				break
-			}
-			if !found {
-				return Snapshot{}, ErrStale
-			}
-			continue
+	// 永続化済みのID規則は照会・提案時と共通にする。
+	budgets, err := s.budgetWindow().Prepare(diffs, newBudgetID)
+	if err == domain.ErrBudgetChanged {
+		return Snapshot{}, ErrStale
+	}
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if len(budgets) > 0 {
+		s.Budgets = make([]Budget, len(budgets))
+		for i, b := range budgets {
+			s.Budgets[i] = Budget(b)
 		}
-		if d.New == nil {
-			continue
-		}
-		if diffs[0].Hold != nil {
-			return Snapshot{}, ErrChange
-		}
-		valid, e := s.newDifference(*d.New)
-		if e != nil || !reflect.DeepEqual(valid, d) {
-			return Snapshot{}, ErrChange
-		}
-		if !copied {
-			s.Budgets = append([]Budget(nil), s.Budgets...)
-			copied = true
-		}
-		for _, b := range s.Budgets {
-			if b.ID == d.ID {
-				return Snapshot{}, ErrChange
-			}
-		}
-		mode := d.New.Mode
-		if mode == "rate" {
-			mode = "daily"
-		}
-		s.Budgets = append(s.Budgets, Budget{ID: d.ID, Category: d.Category, Start: d.Start, End: d.End, Mode: mode, Payment: d.New.Payment})
 	}
 	return s, nil
 }
