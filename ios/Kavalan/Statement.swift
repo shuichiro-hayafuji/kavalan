@@ -26,12 +26,14 @@ struct Statement: Decodable {
   let Income, Expense, Unknown: Int
   static let statuses = ["new", "updated", "registered", "review"]
   static let labels = ["new": "新規", "updated": "更新", "registered": "登録済み", "review": "要確認"]
-  static let example = """
-    kind,source,id,date,yen,category,confidence,included
-    bank,見本銀行,one,2032-04-16,5600,返金,confirmed,false
-    card_payment,見本カード,two,2032-04-20,-3210,カード引落,estimated,false
-    bank,見本銀行,,2032-04-22,-7600,IDなし,confirmed,false
-    """
+  #if KAVALAN_SWIFT_CHECK || (DEBUG && targetEnvironment(simulator))
+    static let example = """
+      kind,source,id,date,yen,category,confidence,included
+      bank,見本銀行,one,2032-04-16,5600,返金,confirmed,false
+      card_payment,見本カード,two,2032-04-20,-3210,カード引落,estimated,false
+      bank,見本銀行,,2032-04-22,-7600,IDなし,confirmed,false
+      """
+  #endif
   static let limit = 256 * 1024
   static func read(_ url: URL, maximum: Int = limit) async throws -> String {
     let data = try await readBytes(url, maximum: maximum)

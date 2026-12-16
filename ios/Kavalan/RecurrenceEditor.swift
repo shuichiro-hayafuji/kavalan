@@ -71,18 +71,20 @@ struct RecurrenceEditor: View {
       Section("継続する入出金") {
         Button("月額支出を探す", action: findMonthly)
         Button("継続予定を追加") { series = Billing.Recurrence(nil, start: start) }
-        if start == "2032-03-15" && (desk.Rules ?? []).isEmpty {
-          Button("架空の定期券で試す") {
-            var sample = Billing.Recurrence(nil, start: "2032-03-31")
-            sample.category = "見本定期券"
-            sample.amount = "-5678"
-            sample.every = 3
-            sample.card = "見本カード"
-            sample.byMonth = ["6": "-5790"]
-            sample.last = "2032-06-30"
-            series = sample
+        #if DEBUG && targetEnvironment(simulator)
+          if start == "2032-03-15" && (desk.Rules ?? []).isEmpty {
+            Button("架空の定期券で試す") {
+              var sample = Billing.Recurrence(nil, start: "2032-03-31")
+              sample.category = "見本定期券"
+              sample.amount = "-5678"
+              sample.every = 3
+              sample.card = "見本カード"
+              sample.byMonth = ["6": "-5790"]
+              sample.last = "2032-06-30"
+              series = sample
+            }
           }
-        }
+        #endif
         Text("既存の予定を選ぶと、金額・引落日・終了日を変更できます。すべて見込みとして登録します。").font(.footnote)
       }
       if let lines = desk.Lines, !lines.isEmpty {
@@ -134,19 +136,21 @@ struct RecurrenceEditor: View {
           }
         }
         Button("説明から候補を作る") { editingExplanation = false; suggest() }.disabled(explanation.isEmpty)
-        Button("架空の教材費を入力") { clarification = nil; explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
-        Button("架空の定期券を入力") {
-          clarification = nil
-          let first = start == "2032-03-15" ? "2032年3月31日" : start
-          explanation = "見本定期券は" + first + "から3か月ごとに5,678円を見本カードで購入、翌月10日に引落"
-        }
-        if start == "2032-03-15" {
-          Button("架空の給与を入力") {
+        #if DEBUG && targetEnvironment(simulator)
+          Button("架空の教材費を入力") { clarification = nil; explanation = "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円" }
+          Button("架空の定期券を入力") {
             clarification = nil
-            explanation = "給与は2032年4月15日から2032年5月15日まで毎月手取り82000円入金"
+            let first = start == "2032-03-15" ? "2032年3月31日" : start
+            explanation = "見本定期券は" + first + "から3か月ごとに5,678円を見本カードで購入、翌月10日に引落"
           }
-          Button("架空の最終入金日を入力") { clarification = nil; explanation = "給与は2032年6月15日が最終入金日" }
-        }
+          if start == "2032-03-15" {
+            Button("架空の給与を入力") {
+              clarification = nil
+              explanation = "給与は2032年4月15日から2032年5月15日まで毎月手取り82000円入金"
+            }
+            Button("架空の最終入金日を入力") { clarification = nil; explanation = "給与は2032年6月15日が最終入金日" }
+          }
+        #endif
         Text("勤務日と入金日は分けて、給与は初回入金日から毎月の手取りを指定します。登録済みなら「給与は2032年6月15日が最終入金日」と入力できます。").font(.caption)
         Text("登録済みの支出を終了するときは「動画は2032年3月31日が最終利用日」のように入力します。").font(.caption)
         Text("カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。").font(.caption)

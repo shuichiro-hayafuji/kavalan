@@ -74,7 +74,7 @@ struct FactScreen: View {
                 Text("入出金予定").tag(false)
                 Text("基準残高").tag(true)
               }.pickerStyle(.segmented).onChange(of: balanceMode) { _, _ in warning = "" }
-              Text("架空データ専用 ・ " + basis.Start + " 〜 " + basis.End).font(.footnote)
+              Text((API.ownerBuild ? "本人用の記録 ・ " : "架空データ専用 ・ ") + basis.Start + " 〜 " + basis.End).font(.footnote)
             }
             if !pairs.isEmpty {
               if balanceMode {
@@ -220,23 +220,25 @@ struct FactScreen: View {
       }.buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
     }
     Section("1行に1件、最大10件") {
-      TextField("例　4月3日に交通費を2400円支払い", text: $text, axis: .vertical).lineLimit(3...10)
+      TextField("日付、費目、金額、入金か支払いかを入力", text: $text, axis: .vertical).lineLimit(3...10)
         .accessibilityIdentifier("explanation")
       Text("空行は読み飛ばします。年は予測期間内で一つに決まる場合だけ補います。「候補を作る」は外部AIに送信しません。給与や賞与は手取り額を入力してください。額面からの換算は行いません。").font(.footnote)
     }
     aiSupport(nil)
-    Section("例を入力欄に入れる") {
-      ForEach(
-        [
-          "3月27日の固定費を翌月10日に変更", "4月3日に交通費を2400円支払い", "副業で8000円入金", "固定費を4月2日に変更", "固定費を翌月10日に変更",
-          "4月15日の給与は4月16日に82000円入金で確定", "4月5日に追加収入で7000円入金",
-          "4月15日の給与は額面10万円、手取り82000円",
-          "4月3日にStudio 365を900円支払い",
-        ], id: \.self
-      ) { example in
-        Button(example) { text += (text.isEmpty ? "" : "\n") + example }
+    #if DEBUG && targetEnvironment(simulator)
+      Section("例を入力欄に入れる") {
+        ForEach(
+          [
+            "3月27日の固定費を翌月10日に変更", "4月3日に交通費を2400円支払い", "副業で8000円入金", "固定費を4月2日に変更", "固定費を翌月10日に変更",
+            "4月15日の給与は4月16日に82000円入金で確定", "4月5日に追加収入で7000円入金",
+            "4月15日の給与は額面10万円、手取り82000円",
+            "4月3日にStudio 365を900円支払い",
+          ], id: \.self
+        ) { example in
+          Button(example) { text += (text.isEmpty ? "" : "\n") + example }
+        }
       }
-    }
+    #endif
   }
   @ViewBuilder private func pick(_ b: FactInput.Batch) -> some View {
     Button("説明を修正") {
@@ -319,11 +321,13 @@ struct FactScreen: View {
           warning = ""
         }
       Text("日本時間で残高1件と取得元を入力してください。「残高の候補を作る」は外部AIに送信しません。").font(.footnote)
-      if !hasNote {
-        Button("架空の残高例を入力") {
-          balanceNote = "3月27日 10:20時点の残高は12,345円、取得元：銀行アプリ"
+      #if DEBUG && targetEnvironment(simulator)
+        if !hasNote {
+          Button("架空の残高例を入力") {
+            balanceNote = "3月27日 10:20時点の残高は12,345円、取得元：銀行アプリ"
+          }
         }
-      }
+      #endif
       Button("残高の候補を作る") { Task { await suggestBalance(b) } }.disabled(!hasNote)
       if let suggestion {
         Text(

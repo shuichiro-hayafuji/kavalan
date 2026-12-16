@@ -246,17 +246,19 @@ struct BillingScreen: View {
       Section("更新する請求を選択") {
         Text("カード別に、引落月ごとの総額を入力します。複数月をまとめて反映できます。").font(.footnote)
         Button("請求を追加") { drafts.append(.init(nil, date: basis.Start)) }
-        if drafts.isEmpty && (desk.Bills ?? []).isEmpty && basis.Start == "2032-03-15" {
-          Button("架空の2か月分を入力") {
-            drafts = ["2032-06-18", "2032-07-18"].enumerated().map { i, day in
-              var d = Billing.Draft(nil, date: day)
-              d.name = "デモカード"
-              d.amount = i == 0 ? "6100" : "4321"
-              d.confirmed = i == 0
-              return d
+        #if DEBUG && targetEnvironment(simulator)
+          if drafts.isEmpty && (desk.Bills ?? []).isEmpty && basis.Start == "2032-03-15" {
+            Button("架空の2か月分を入力") {
+              drafts = ["2032-06-18", "2032-07-18"].enumerated().map { i, day in
+                var d = Billing.Draft(nil, date: day)
+                d.name = "デモカード"
+                d.amount = i == 0 ? "6100" : "4321"
+                d.confirmed = i == 0
+                return d
+              }
             }
           }
-        }
+        #endif
         ForEach((desk.Bills ?? []).sorted { $0.Payment < $1.Payment }) { bill in
           VStack(alignment: .leading) {
             Button(bill.label) { drafts.append(.init(bill, date: bill.Payment)) }

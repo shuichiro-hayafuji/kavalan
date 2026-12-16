@@ -116,7 +116,7 @@ struct CashScreen: View {
           }.pickerStyle(.segmented)
           LabeledContent("基準残高", value: yen(cash.Balance.Yen))
           Text(cash.Balance.AsOf + "　" + cash.Balance.Source).font(.caption)
-          Text("架空の記録 ・ 見込みの入金を含みます。未確認の予定は除いています。").font(.footnote)
+          Text((API.ownerBuild ? "本人用の記録" : "架空の記録") + " ・ 見込みの入金を含みます。未確認の予定は除いています。").font(.footnote)
           if planned { BudgetGapNotice(gaps: cash.BudgetGaps) }
           Picker("期間", selection: $selected) {
             ForEach(plan.Periods, id: \.Start) { p in
