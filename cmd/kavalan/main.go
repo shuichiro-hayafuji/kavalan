@@ -131,7 +131,12 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 			if !plan.Connected() {
 				return "", consult.ErrUnauthorized
 			}
-			return plan.Next(ctx, t)
+			answer, err := plan.Next(ctx, t)
+			// 最後の応答でも、連携が切れていれば会話に保存しない。
+			if !plan.Connected() {
+				return "", consult.ErrUnauthorized
+			}
+			return answer, err
 		}, plans)
 		mux.HandleFunc("POST /v1/consult/chat", func(w http.ResponseWriter, r *http.Request) {
 			choice := r.Header.Values("X-Kavalan-Plan")

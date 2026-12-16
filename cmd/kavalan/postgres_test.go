@@ -350,6 +350,66 @@ func TestOwnerDatabase(t *testing.T) {
 	login(fixture.Subject, fixture.WebClient, 204)
 	thread = start()
 	ask(0, question, 200)
+	// 相談中の最後のモデル応答で連携が切れても、確定済みの会話だけを引き継ぐ。
+	for _, target := range []string{"ios", "web"} {
+		// 最初はWebからiPhoneへ、次は逆方向に引き継ぐ。
+		thread = start()
+		first := ask(0, question, 200)
+		previous := len(plan.turns)
+		plan.expireAnswer = true
+		ask(1, question, 401)
+		if plan.active || plan.expireAnswer || len(plan.turns) != previous+2 {
+			t.Fatal("unexpected calls after disconnect", len(plan.turns)-previous)
+		}
+		send(sessions, "", 409)
+		ask(1, question, 401)
+		if len(plan.turns) != previous+2 {
+			t.Fatal("retried while disconnected")
+		}
+		send("cashflow", "", 200)
+		restart()
+		client = target
+		presenter := fixture.WebClient
+		if client == "ios" {
+			presenter = fixture.IOSClient
+		}
+		login(fixture.Subject, presenter, 204)
+		plan.active = true
+		cards = nil
+		if err := json.Unmarshal([]byte(send(sessions, "", 200)), &cards); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, card := range cards {
+			if card.ThreadID == thread {
+				found = true
+				if card.Revision != first.Revision || card.Version != first.Version {
+					t.Fatal("partial reply persisted")
+				}
+			}
+		}
+		if !found {
+			t.Fatal("lost previous reply")
+		}
+		resumed := ask(1, question, 200)
+		if resumed.PreviousCount != 1 {
+			t.Fatal("history after reconnect")
+		}
+	}
+	// AIとの接続がなくても、本人は記録を追加できる。
+	plan.active = false
+	var current struct{ Revision int }
+	if err := json.Unmarshal([]byte(send("day?date=2032-02-21", "", 200)), &current); err != nil {
+		t.Fatal(err)
+	}
+	bodyWeight, err := json.Marshal(consult.DayChange{OperationID: "offline-weight", Date: "2032-02-21", Grams: 52300, Revision: current.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send("day", string(bodyWeight), 200)
+	if !strings.Contains(send("day?date=2032-02-21", "", 200), `"Grams":52300`) {
+		t.Fatal("offline write")
+	}
 	route = ""
 	other := fixture
 	other.Subject = "other"
@@ -366,9 +426,9 @@ func TestOwnerDatabase(t *testing.T) {
 
 // 失効はスキルの実行を挟む2回の呼び出しの間にも起きる。
 type fixturePlan struct {
-	onNext         func()
-	active, expire bool
-	turns          []consult.Turn
+	onNext                       func()
+	active, expire, expireAnswer bool
+	turns                        []consult.Turn
 }
 
 func (f *fixturePlan) Connected() bool { return f.active }
@@ -385,6 +445,10 @@ func (f *fixturePlan) Next(_ context.Context, t consult.Turn) (string, error) {
 	if len(t.DaySkills) > 0 && len(t.History) == 0 {
 		op, _ := json.Marshal(map[string]any{"DayRead": t.DaySkills[0]})
 		return string(op), nil
+	}
+	if f.expireAnswer {
+		f.expireAnswer = false
+		f.active = false
 	}
 	return `{"Answer":"private-answer"}`, nil
 }
