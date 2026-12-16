@@ -2,12 +2,13 @@ package consult
 
 import (
 	"fmt"
-	"math"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 type AllocationRequest struct {
@@ -104,10 +105,7 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 	if q.Priority == "" {
 		q.Priority = "日用品"
 	}
-	second := "交際費"
-	if q.Priority == "交際費" {
-		second = "日用品"
-	} else if q.Priority != "日用品" {
+	if q.Priority != "日用品" && q.Priority != "交際費" {
 		return Reply{}, ErrStep
 	}
 	if q.Start != "" {
@@ -116,30 +114,21 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		}
 	}
 	r := Reply{Version: s.Version, LocalPreview: true, allocation: &q, stopView: stop}
-	indexes := [3]int{-1, -1, -1}
-	for j, cat := range []string{"食費", q.Priority, second} {
-		for i, b := range s.Budgets {
-			if b.Category != cat || b.End < s.since() || b.Start > s.End || (q.Start != "" && b.Start != q.Start) || (q.Start == "" && b.Start > s.since()) {
-				continue
-			}
-			if indexes[j] >= 0 {
-				r.Text = cat + "の予算が複数あります。対象期間を確認してください。"
-				return r, nil
-			}
-			indexes[j] = i
+	budgets := s.projectionBudgets()
+	indexes, issue := s.projectionWindow().LivingCosts(budgets, q.Start, q.Priority)
+	if issue != nil {
+		switch issue.Reason {
+		case domain.ErrAmbiguousBudget:
+			r.Text = issue.Category + "の予算が複数あります。対象期間を確認してください。"
+		case domain.ErrMissingBudget:
+			r.Text = issue.Category + "の予算が見つかりません。3費目に同じ期間を設定してください。"
+		default:
+			r.Text = issue.Category + "の期間と支払日を確認してください。3費目の期間をそろえ、見通しの範囲で日割りか支払日を指定してください。"
 		}
-		if indexes[j] < 0 {
-			r.Text = cat + "の予算が見つかりません。3費目に同じ期間を設定してください。"
-			return r, nil
-		}
-		b := s.Budgets[indexes[j]]
-		food := s.Budgets[indexes[0]]
-		if b.Start != food.Start || b.End != food.End || b.End > s.End || !(b.Mode == "daily" || b.Mode == "hold" || b.Mode == "dated" && b.Payment <= s.End && (b.Payment >= s.since() || s.ForecastStart != "")) {
-			r.Text = cat + "の期間と支払日を確認してください。3費目の期間をそろえ、見通しの範囲で日割りか支払日を指定してください。"
-			return r, nil
-		}
+		return r, nil
 	}
-	food := s.Budgets[indexes[0]]
+	food := budgets[indexes[0]]
+	second := budgets[indexes[2]].Category
 	q.Start = food.Start
 	opts := &fundingSelection{exclude: q.ExcludeEstimatedIncome}
 	if stop != nil {
@@ -162,25 +151,12 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		scope = "見込み入金を除外"
 	}
 	r.Text += fmt.Sprintf("%s（%s）\n食費の残り%d円とほかの予算を維持し、%sを優先します。", sourcePeriod(food.Start, food.End), scope, max(0, food.Limit-food.Spent), q.Priority)
-	// 後順位の残額をいったんゼロにし、先に確保した額を次の計算に含める。
-	trial := s
-	trial.Budgets = slices.Clone(s.Budgets)
-	trial.Budgets[indexes[2]].Limit = trial.Budgets[indexes[2]].Spent
-	for _, i := range indexes[1:] {
-		b := s.Budgets[i]
-		trial.Budgets[i] = b
-		room, e := trial.spendingLimit(RoomRequest{s.Version, b.ID}, opts)
-		if e != nil {
-			return Reply{}, e
-		}
-		amount := room.WithinBudget
-		if i == indexes[1] && q.Reserve != nil {
-			amount = *q.Reserve
-			if amount > math.MaxInt64-b.Spent {
-				return Reply{}, ErrChange
-			}
-		}
-		trial.Budgets[i].Limit = b.Spent + amount
+	allocation, e := application.AllocateSpending(s.projectionWindow(), base, budgets, budgets[indexes[1]].ID, budgets[indexes[2]].ID, q.Reserve)
+	if e != nil {
+		return Reply{}, e
+	}
+	for j, room := range allocation.Shares {
+		b, amount := room.Budget, room.Amount
 		payment := b.Payment
 		if b.Mode == "daily" {
 			payment = "日割り"
@@ -189,7 +165,7 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		} else {
 			payment = max(payment, s.since())
 		}
-		if i == indexes[1] && q.Reserve != nil {
+		if j == 0 && q.Reserve != nil {
 			r.Text += fmt.Sprintf("\n%sにこれから%d円を確保する想定です（%s）。使用済み%d円、予算残%d円。", b.Category, amount, payment, b.Spent, room.Remaining)
 			if amount > room.Remaining {
 				r.Text += fmt.Sprintf("予算残を%d円超えます。", amount-room.Remaining)
@@ -202,15 +178,11 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 			continue
 		}
 		r.Text += fmt.Sprintf("\n%sはあと%d円（%s）。使用済み%d円、予算残%d円。", b.Category, amount, payment, b.Spent, room.Remaining)
-		if cut := room.Remaining - room.WithinBudget; cut > 0 {
+		if cut := room.Remaining - room.Amount; cut > 0 {
 			r.Text += fmt.Sprintf("残りの支出を%d円抑えます。", cut)
 		}
 	}
-	final, e := trial.scenario(base, nil, nil)
-	if e != nil {
-		return Reply{}, e
-	}
-	plan := summarizeFunding(final.Forecast, "")
+	plan := allocation.Funding
 	if plan.Total > 0 {
 		d := plan.Deadlines[0]
 		if d.Date < q.Start {
@@ -229,40 +201,24 @@ func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
 		d := plan.DebitRisks[0]
 		r.Text += fmt.Sprintf("%sに出金が先だと%d円不足します。", d.Date, d.Additional)
 	}
-	// 使用済み分を含む予算総額を保存候補にする。超過済みの予算は、残額ゼロなら変更しない。
-	for _, i := range indexes[1:] {
-		b := s.Budgets[i]
-		limit := trial.Budgets[i].Limit
-		if limit == max(b.Limit, b.Spent) {
-			continue
-		}
-		if limit > 999999999 {
-			r.allocationChanges = nil
-			r.Text += "変更後の予算総額が入力上限を超えるため、予算案にはできません。"
-			break
-		}
-		r.allocationChanges = append(r.allocationChanges, Change{ID: b.ID, Limit: &limit})
+	for _, c := range allocation.Changes {
+		r.allocationChanges = append(r.allocationChanges, Change(c))
 	}
-	// 比較側でも指定額を維持する。元の予算残に戻すのはもう一方だけ。
+	if allocation.OverLimit {
+		r.Text += "変更後の予算総額が入力上限を超えるため、予算案にはできません。"
+	}
 	comparison := "両方の予算残を使い切ると"
-	trial.Budgets[indexes[2]] = s.Budgets[indexes[2]]
-	if q.Reserve == nil {
-		trial.Budgets[indexes[1]] = s.Budgets[indexes[1]]
-	} else {
+	if q.Reserve != nil {
 		comparison = "指定額を確保して" + second + "の予算残を使い切ると"
 	}
-	full, e := trial.scenario(base, nil, nil)
-	if e != nil {
-		return Reply{}, e
-	}
-	if f := summarizeFunding(full.Forecast, ""); f.Total > 0 && (q.Reserve == nil || f.Total > plan.Total) {
+	if f := allocation.Full; f.Total > 0 && (q.Reserve == nil || f.Total > plan.Total) {
 		r.Text += fmt.Sprintf("\n%s、最初の不足日は%sで、%sまでに累計%d円の追加手取りが必要です。", comparison, f.Deadlines[0].Date, s.End, f.Total)
 	}
 	if n, _ := s.unknownCounts(); n > 0 {
 		r.Text += fmt.Sprintf("未確認の入出金%d件は計算外です。", n)
 	}
-	if len(final.Undated) > 0 {
-		r.Text += fmt.Sprintf("未配分の予算%d件は計算外です。", len(final.Undated))
+	if allocation.Undated > 0 {
+		r.Text += fmt.Sprintf("未配分の予算%d件は計算外です。", allocation.Undated)
 	}
 	r.Text += "予算や予定は変更していません。"
 	r.Sources = []Source{source("生活費の配分", sourcePeriod(s.since(), s.End), r.Text)}
