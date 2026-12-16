@@ -39,13 +39,14 @@ func TestExtract(t *testing.T) {
 		}
 		return out
 	}
-	for _, line := range []string{"", "a\n\nb", strings.Repeat("a", 301), strings.Repeat("x\n", 11)} {
+	for _, line := range []string{"", " \n　\r\n", strings.Repeat("\n", 1500) + "x", strings.Repeat("a", 301), strings.Repeat("x\n", 11)} {
 		invoke(line, "", nil, 422)
 	}
 	if called != 0 {
 		t.Fatal("invalid request sent")
 	}
-	result := invoke(lines, `[
+	spaced := "\r\n" + strings.ReplaceAll(lines, "\n", "\r\n　\r") + "\n"
+	result := invoke(spaced, `[
  {"Action":"add","Category":"交通費","Date":"4月3日","Amount":"２，４００円","Direction":"out"},
  {"Action":"add","Category":"副業","Amount":"2万円","Direction":"in"},
  {"Action":"update","Category":"固定費","Date":"4月2日"},null]`, nil, 200)
@@ -53,6 +54,11 @@ func TestExtract(t *testing.T) {
 		t.Fatal("groups")
 	}
 	g := result.Groups
+	for i, row := range g {
+		if row.Line != 2+i*2 {
+			t.Fatal(row.Line)
+		}
+	}
 	if len(g[0].Choices) != 1 || len(g[1].Choices) != 1 || len(g[2].Choices) != 6 || g[3].Problem == "" || len(g[3].Choices) != 0 {
 		t.Fatal("ambiguous rows")
 	}
@@ -201,6 +207,36 @@ func TestPendingChoicesLocalAndModel(t *testing.T) {
 			}
 			if _, e = b.ReviewFacts(in); e != consult.ErrStale {
 				t.Fatal(e)
+			}
+		}
+	}
+}
+
+func TestFactSourceLines(t *testing.T) {
+	b, err := consult.NewBook(sample())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := extractHandler(b, nil)
+	for _, n := range []int{1, 10, 11} {
+		raw, _ := json.Marshal(map[string]string{"Text": strings.Repeat("\n\t\n4月3日に交通費を2400円支払い\n", n)})
+		r := httptest.NewRequest("POST", "/v1/facts/lines", strings.NewReader(string(raw)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if n > 10 {
+			if w.Code != 422 {
+				t.Fatal(w.Code)
+			}
+			continue
+		}
+		var out groups
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Groups) != n {
+			t.Fatal(w.Code)
+		}
+		for i, g := range out.Groups {
+			if g.Line != 3*i+3 || len(g.Choices) != 1 || g.Choices[0].Candidate.Select {
+				t.Fatal(i, g.Line)
 			}
 		}
 	}

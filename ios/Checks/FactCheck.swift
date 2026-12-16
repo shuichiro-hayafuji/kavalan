@@ -38,6 +38,11 @@ import Foundation
       _ = try await FactInput.balanceCandidate("3月27日の残高は12,345円、取得元：銀行アプリ", version: first.Version)
       preconditionFailure("時刻不足")
     } catch is API.Issue {}
+    let explanation = "\r\n3月27日の固定費を翌月10日に変更\r\n　\r副業で8000円入金\n"
+    let spaced = try await FactInput.extract(explanation)
+    precondition(spaced.Groups.map(\.Line) == [2, 4])
+    let lines = FactInput.sourceLines(explanation)
+    precondition(lines[spaced.Groups[1].Line - 1] == "副業で8000円入金")
     let batch = try await FactInput.extract(
       "3月27日の固定費を翌月10日に変更\n副業で8000円入金\n4月3日に交通費を2400円支払い\n固定費を5月1日に移動\n未解決")
     precondition(batch.Groups[3].Choices?.count == 6 && !batch.Groups[4].Problem.isEmpty)

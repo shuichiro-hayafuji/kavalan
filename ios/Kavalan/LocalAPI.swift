@@ -188,7 +188,7 @@ extension API {
       }
       if path == "facts/recurring-extract" { throw Issue("継続予定を1件、短い1行で入力してください。") }
       if path == "facts/lines" || path == "facts/extract" {
-        throw Issue("空行を除き、1行300文字、合計10行・1500文字以内で入力してください。")
+        throw Issue("1行300文字、空行を除いて10件まで入力できます。全体は空行を含めて1500文字以内にしてください。")
       }
       if path == "facts/rematch" { throw Issue("ほかの照合や購入の支払元と矛盾します。明細を確認してください。") }
       if path == "facts/balance-input" || path == "facts/balance-extract" {
