@@ -94,3 +94,20 @@ struct WeekOptions: Decodable {
     let _: WeekOptions = try await API.request("week/rule", body: JSONEncoder().encode(change))
   }
 }
+
+struct ActivityPreferences: Codable {
+  struct Rule: Codable, Equatable {
+    let Title, Start, End, Mode: String
+  }
+  let Revision: Int
+  let Rules: [Rule]?
+
+  static func read() async throws -> Self {
+    try await API.request("day/preferences", body: Data("{}".utf8))
+  }
+
+  func replacing(_ rules: [Rule]) async throws -> Self {
+    let change = ActivityPreferences(Revision: Revision, Rules: rules)
+    return try await API.request("day/save-preferences", body: JSONEncoder().encode(["Preferences": change]))
+  }
+}

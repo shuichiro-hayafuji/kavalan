@@ -58,6 +58,14 @@ struct WeekChoiceScreen: View {
           if categories.isEmpty { Text("対象週の予算を確認してください。") }
         }
         Text("外部カレンダーは未接続です。予定やタスクは登録しません。").font(.footnote)
+        if let date = diaryDate(input.Start) {
+          NavigationLink("活動の優先期間・休止") {
+            ActivityPreferenceScreen(date: date, title: input.Title) {
+              proposal = nil
+              message = ""
+            }
+          }
+        }
         Button("翌週の案を作る") { Task { await propose() } }
           .disabled(activity == nil)
         Button("履歴と方針を読み直す") { Task { await refresh() } }
