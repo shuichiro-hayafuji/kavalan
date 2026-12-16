@@ -26,6 +26,7 @@ type budgetQuestion struct {
 }
 
 type budgetFunding struct {
+	Delays                 []IncomeDelay `json:",omitempty"`
 	ExcludeEstimatedIncome bool
 	AvailableFrom          string
 }
@@ -34,7 +35,7 @@ func (q *budgetQuestion) funding() *fundingSelection {
 	if q == nil || q.Funding == nil {
 		return nil
 	}
-	return &fundingSelection{exclude: q.Funding.ExcludeEstimatedIncome, available: q.Funding.AvailableFrom, keepFood: q.KeepFood}
+	return &fundingSelection{delays: q.Funding.Delays, exclude: q.Funding.ExcludeEstimatedIncome, available: q.Funding.AvailableFrom, keepFood: q.KeepFood}
 }
 
 func pendingBudget(wait *newClarification, funding *fundingSelection) *budgetQuestion {
@@ -44,12 +45,12 @@ func pendingBudget(wait *newClarification, funding *fundingSelection) *budgetQue
 	q := &budgetQuestion{Amount: *wait.amount, KeepFood: wait.keepFood}
 	if f := funding; f != nil {
 		// 一部の条件だけで試算し直すと不足額が変わるため、復元できない組み合わせは保存しない。
-		if len(f.stopOmit) != 0 || f.roomBasis != "" || len(f.moves) != 0 || len(f.delays) != 0 ||
+		if len(f.stopOmit) != 0 || f.roomBasis != "" || len(f.moves) != 0 ||
 			f.trial != nil || f.held || f.distinct || f.choiceKind != "" || f.choiceValue != "" ||
 			f.waitingDate || f.shift != nil {
 			return nil
 		}
-		q.Funding = &budgetFunding{ExcludeEstimatedIncome: f.exclude, AvailableFrom: f.available}
+		q.Funding = &budgetFunding{Delays: append([]IncomeDelay(nil), f.delays...), ExcludeEstimatedIncome: f.exclude, AvailableFrom: f.available}
 	}
 	for _, row := range wait.rows {
 		if row.New == nil {
@@ -66,6 +67,16 @@ func (q *budgetQuestion) restore(s Snapshot) (*newClarification, error) {
 	}
 	if f := q.Funding; f != nil && f.AvailableFrom != "" && s.availableDay(f.AvailableFrom) != f.AvailableFrom {
 		return nil, ErrRecovery
+	}
+	if f := q.Funding; f != nil && len(f.Delays) != 0 {
+		// 保存した照会条件を現在の見込み入金と照合し、変更は試算用の複製に限る。
+		base, err := s.base()
+		if err != nil {
+			return nil, ErrRecovery
+		}
+		if _, _, err = s.applyIncomeTiming(base, FundingRequest{Delays: f.Delays, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome}); err != nil {
+			return nil, ErrRecovery
+		}
 	}
 	if q.Amount < 0 || q.Amount > 999999999 {
 		return nil, ErrRecovery
