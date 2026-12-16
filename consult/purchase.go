@@ -43,7 +43,14 @@ type PaymentCapacity struct {
 	Bill                bool
 }
 
+// PurchaseBill は銀行明細との照合後も請求の識別子を維持する。
+type PurchaseBill struct {
+	ID, Card, Payment string
+	Remaining         int64
+	Confirmed         bool
+}
 type Ledger struct {
+	BillOptions     []PurchaseBill             `json:",omitempty"`
 	Capacity        map[string]PaymentCapacity `json:",omitempty"`
 	ForecastStart   string
 	Linked          map[string]string `json:",omitempty"`
@@ -259,6 +266,10 @@ func (s Snapshot) Ledger() (Ledger, error) {
 	}
 	for _, b := range s.Schedule.Bills {
 		out.BillDates = append(out.BillDates, b.Payment)
+		id := billKey(b)
+		if capacity, ok := out.Capacity[s.paymentID(id)]; ok && capacity.Bill {
+			out.BillOptions = append(out.BillOptions, PurchaseBill{ID: id, Card: b.Card, Payment: b.Payment, Remaining: capacity.Remaining, Confirmed: b.Confirmed})
+		}
 	}
 	payments := make(map[string]Fact)
 	for _, f := range s.Facts {

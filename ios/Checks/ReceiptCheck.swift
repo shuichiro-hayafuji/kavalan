@@ -237,6 +237,39 @@ struct ReceiptCheck {
     draft.distinct = true
     let distinct = try draft.build(week(["a", "b"]), ledger)
     precondition(distinct.Purchase?.Distinct == true)
+
+    var withBills = ledger
+    withBills.BillOptions = [
+      .init(ID: "bill/A/2035-01", Card: "A", Payment: "2035-01-10", Remaining: 110, Confirmed: true)
+    ]
+    withBills.BillDates = ["2035-01-10"]
+    var card = draft
+    card.total = "111"
+    card.method = "card"
+    card.billID = "bill/A/2035-01"
+    card.payment = f.date(from: "2035-01-12")
+    card.useReference = true
+    card.separateBill = true
+    do {
+      _ = try card.build(week([]), withBills)
+      preconditionFailure("上限超過")
+    } catch is API.Issue {}
+    card.total = "110"
+    let assigned = try card.build(week([]), withBills)
+    precondition(assigned.Purchase?.Purchase.PaymentID == card.billID)
+    precondition(assigned.Purchase?.PaymentDate == "" && assigned.Food.Reference == nil)
+    precondition(assigned.Purchase?.SeparateBill == false)
+    card.billID = ""
+    card.useReference = false
+    card.separateBill = false
+    do {
+      _ = try card.build(week([]), withBills)
+      preconditionFailure("同月の別払いには確認が必要")
+    } catch is API.Issue {}
+    card.separateBill = true
+    let standalone = try card.build(week([]), withBills)
+    precondition(standalone.Purchase?.SeparateBill == true)
+    precondition(standalone.Purchase?.PaymentDate == "2035-01-12")
   }
 
   static func verify(_ image: Data) async throws {

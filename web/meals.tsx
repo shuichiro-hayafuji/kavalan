@@ -69,6 +69,8 @@ type Purchase = {
   BudgetID: string;
 };
 type Ledger = {
+  BillDates?: string[] | null;
+  BillOptions?: { ID: string; Card: string; Payment: string; Remaining: number; Confirmed: boolean }[];
   Capacity?: Record<string, Capacity>;
   Linked?: Record<string, string>;
   Automatic: Record<string, Payment>;
@@ -137,6 +139,9 @@ export function Meals({
   const [mealOnly, setMealOnly] = useState(false);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("debit");
+  const [billID, setBillID] = useState("");
+  const [separateBill, setSeparateBill] = useState(false);
+  const resetBill = () => { setBillID(""); setSeparateBill(false); };
   const [transferID, setTransferID] = useState("");
   const [payment, setPayment] = useState("");
   const [existing, setExisting] = useState("");
@@ -199,7 +204,13 @@ export function Meals({
     return [{ ...f, limit: a.Remaining }];
   });
   const transfer = transfers.find(f => f.ID === transferID);
-  const paymentDay = usesTransfer ? "" : method === "card" ? payment : bought;
+  const bills = (ledger?.BillOptions ?? []).filter(b => b.Payment >= bought &&
+    Number.isSafeInteger(b.Remaining) && b.Remaining > 0);
+  const useBill = method === "card" && !!billID;
+  const bill = useBill ? bills.find(b => b.ID === billID) : undefined;
+  const separateRequired = method === "card" && !useBill && !!payment &&
+    !!ledger?.BillDates?.some(day => day >= bought && day.slice(0, 7) === payment.slice(0, 7));
+  const paymentDay = usesTransfer || useBill ? "" : method === "card" ? payment : bought;
   const outside =
     ledger &&
     end &&
@@ -275,8 +286,10 @@ export function Meals({
               (!budget ||
                 (usesTransfer
                   ? !transfer || Number(amount) > transfer.limit
+                  : useBill ? !bill || Number(amount) > bill.Remaining
                   : !!source.trim() !== !!ref.trim()) ||
-                (method === "card" && payment < bought) ||
+                (method === "card" && !useBill && payment < bought) ||
+                (separateRequired && !separateBill) ||
                 (!!matches.length && !distinct)))))
       : mode === "skip"
         ? false
@@ -298,6 +311,7 @@ export function Meals({
     setRef("");
     setKind("bank");
     setPayment("");
+    resetBill();
     setMethod("debit");
     setTransferID("");
     setExisting("");
@@ -390,12 +404,13 @@ export function Meals({
             ID: lotID,
             Use: bought,
             BudgetID: budget?.ID,
-            PaymentID: usesTransfer ? transferID : "purchase/" + lotID,
+            PaymentID: useBill ? billID : usesTransfer ? transferID : "purchase/" + lotID,
             Label: "食費",
             Method: method,
             Amount: Number(amount),
           },
-          PaymentDate: method === "card" ? payment : "",
+          PaymentDate: method === "card" && !useBill ? payment : "",
+          SeparateBill: separateRequired && separateBill,
           Distinct: distinct,
         };
     } else {
@@ -413,7 +428,7 @@ export function Meals({
       Version: week.Version,
       Food: {
         ...food,
-        ...(purchase && !usesTransfer && ref.trim()
+        ...(purchase && !usesTransfer && !useBill && ref.trim()
           ? { Reference: { Kind: kind, Source: source, ID: ref } }
           : {}),
       },
@@ -597,7 +612,12 @@ export function Meals({
                     支出の追加なし
                   </p>
                 )}
-                {paid && !existing && method === "card" && !outside && (
+                {paid && !existing && bill && <p>
+                  登録済みの請求　{bill.Card} {bill.Payment}（{bill.Confirmed ? "確定" : "見込み"}）<br />
+                  請求総額を変えずに食費を内訳に加えます。
+                </p>}
+                {paid && !existing && separateRequired && separateBill && <p>同月の請求とは別に引き落とします。</p>}
+                {paid && !existing && method === "card" && !useBill && !outside && (
                   <p>引落日　{payment}</p>
                 )}
                 {paid && !existing && transfer && (
@@ -808,6 +828,7 @@ export function Meals({
                         type="date"
                         value={bought}
                         onChange={(e) => {
+                          resetBill();
                           setBought(e.target.value);
                           setTransferID("");
                           setExisting("");
@@ -1054,6 +1075,7 @@ export function Meals({
                               <select
                                 value={method}
                                 onChange={(e) => {
+                                  resetBill();
                                   setMethod(e.target.value);
                                   setTransferID("");
                                   match.reset();
@@ -1065,7 +1087,24 @@ export function Meals({
                                 <option value="atm">現金（ATM）</option>
                               </select>
                             </label>
-                            {usesTransfer ? <>
+                            {method === "card" && bills.length > 0 && <label>カード請求
+                              <select value={billID} onChange={e => {
+                                setBillID(e.target.value);
+                                setSeparateBill(false);
+                                match.reset();
+                              }}>
+                                <option value="">引落日を指定して新規登録</option>
+                                {bills.map(b => <option key={b.ID} value={b.ID}>
+                                  {b.Card} {b.Payment}（{b.Confirmed ? "確定" : "見込み"}） ・ 上限 {yen(b.Remaining)}
+                                </option>)}
+                              </select>
+                            </label>}
+                            {useBill ? <p>
+                              今回の上限 {bill && yen(bill.Remaining)}
+                              {bill && Number(amount) > bill.Remaining &&
+                                <span role="alert">　上限を{yen(Number(amount) - bill.Remaining)}超えています。</span>}
+                              <br />請求総額を変えずに食費を内訳に加えます。
+                            </p> : usesTransfer ? <>
                               <label>登録済みの出金
                                 <select value={transferID} onChange={e => setTransferID(e.target.value)}>
                                   <option value="">選択してください</option>
@@ -1112,16 +1151,20 @@ export function Meals({
                                 />
                               </label>
                             </details>}
-                            {method === "card" && (
+                            {method === "card" && !useBill && (
                               <label>
                                 引落日
                                 <input
                                   type="date"
                                   value={payment}
-                                  onChange={(e) => setPayment(e.target.value)}
+                                  onChange={(e) => { setPayment(e.target.value); setSeparateBill(false); }}
                                 />
                               </label>
                             )}
+                            {separateRequired && <label>
+                              <input type="checkbox" checked={separateBill} onChange={e => setSeparateBill(e.target.checked)} />
+                              同月の登録済み請求には含まれない
+                            </label>}
                           </>
                         )}
                       </>

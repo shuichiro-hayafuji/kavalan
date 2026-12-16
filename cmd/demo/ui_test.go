@@ -71,6 +71,15 @@ func uiServer(t *testing.T, name string) *atomic.Int64 {
 			}
 		})
 	}
+	if name == "testMealBill" {
+		t.Cleanup(func() {
+			s := book.Snapshot()
+			ledger, e := s.Ledger()
+			if e != nil || len(s.Facts) != 1 || len(s.Purchases) != 1 || len(s.Food.Meals) != 1 || len(ledger.BillOptions) != 1 || ledger.BillOptions[0].Remaining != 473 || s.Budgets[0].Spent != 427 || s.Purchases[0].PaymentID != ledger.BillOptions[0].ID {
+				t.Error("購入、食事または請求の割当が一致しません")
+			}
+		})
+	}
 	if name == "testReceiptReference" || name == "testReceiptPairs" {
 		t.Cleanup(func() {
 			state := book.Snapshot()

@@ -305,6 +305,8 @@ struct MealScreen: View {
         DatePicker("購入日", selection: $draft.bought, displayedComponents: .date).onChange(
           of: draft.bought
         ) { _, _ in
+          draft.billID = ""
+          draft.separateBill = false
           draft.transferID = ""
           draft.existing = ""
           draft.distinct = false
@@ -427,31 +429,63 @@ struct MealScreen: View {
             Text("チャージ残高").tag("charge")
             Text("現金（ATM）").tag("atm")
           }.onChange(of: draft.method) { _, _ in
+            draft.billID = ""
+            draft.separateBill = false
             draft.transferID = ""
             draft.useReference = false
           }
           if draft.usesTransfer {
             transferFields(basket)
           } else {
-            if draft.method == "card" {
-              if let payment = draft.payment {
-                DatePicker(
-                  "引落日", selection: Binding(get: { payment }, set: { draft.payment = $0 }),
-                  displayedComponents: .date)
-              } else {
-                Button("引落日を指定") { draft.payment = draft.bought }
+            if draft.method == "card" { billFields(basket) }
+            if !draft.usesBill {
+              referenceFields
+              let day = draft.method == "card" ? draft.payment.map(stamp) ?? "" : stamp(draft.bought)
+              if basket.outsideForecast(day) {
+                Text("支払日が予測期間外のため、この出金は予測残高に含みません。").font(.caption)
               }
-            }
-            referenceFields
-            let day = draft.method == "card" ? draft.payment.map(stamp) ?? "" : stamp(draft.bought)
-            if basket.outsideForecast(day) {
-              Text("支払日が予測期間外のため、この出金は予測残高に含みません。").font(.caption)
             }
           }
         }
       }
     }
   }
+  @ViewBuilder private func billFields(_ basket: Basket) -> some View {
+    let bills = basket.bills(on: stamp(draft.bought))
+    if !bills.isEmpty {
+      Picker("カード請求", selection: $draft.billID) {
+        Text("引落日を指定して新規登録").tag("")
+        ForEach(bills, id: \.ID) { bill in
+          Text(bill.label + " ・ 上限 " + yen(bill.Remaining)).tag(bill.ID)
+        }
+      }.onChange(of: draft.billID) { _, _ in
+        draft.separateBill = false
+        draft.useReference = false
+      }
+    }
+    if draft.usesBill {
+      if let bill = bills.first(where: { $0.ID == draft.billID }) {
+        Text("今回の上限 " + yen(bill.Remaining))
+        if let amount = Int(draft.total), amount > bill.Remaining {
+          Text("上限を" + yen(amount - bill.Remaining) + "超えています。").foregroundStyle(.red)
+        }
+      }
+      Text("請求総額を変えずに食費を内訳に加えます。").font(.caption)
+    } else {
+      if let payment = draft.payment {
+        DatePicker("引落日", selection: Binding(get: { payment }, set: {
+          draft.payment = $0
+          draft.separateBill = false
+        }), displayedComponents: .date)
+      } else {
+        Button("引落日を指定") { draft.payment = draft.bought }
+      }
+      if draft.overlapsBill(basket) {
+        Toggle("同月の登録済み請求には含まれない", isOn: $draft.separateBill)
+      }
+    }
+  }
+
   @ViewBuilder private func transferFields(_ basket: Basket) -> some View {
     let rows = basket.transfers(draft.method, on: stamp(draft.bought))
     if rows.isEmpty {
@@ -595,7 +629,11 @@ struct MealScreen: View {
               }
             }
             if !p.PaymentDate.isEmpty { Text("引落日　" + p.PaymentDate) }
-            if p.Purchase.Method == "charge" || p.Purchase.Method == "atm" {
+            if p.SeparateBill { Text("同月の請求とは別に引き落とします。") }
+            if let bill = basket?.BillOptions?.first(where: { $0.ID == p.Purchase.PaymentID }) {
+              Text("登録済みの請求　" + bill.label)
+              Text("請求総額を変えずに食費を内訳に加えます。")
+            } else if p.Purchase.Method == "charge" || p.Purchase.Method == "atm" {
               if let row = basket?.Payments?.first(where: { $0.ID == p.Purchase.PaymentID }) {
                 Text("登録済みの出金　" + row.Date + " " + row.Category)
               }

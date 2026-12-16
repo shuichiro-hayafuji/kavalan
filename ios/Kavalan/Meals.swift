@@ -80,6 +80,17 @@ struct Basket: Decodable {
     let Method: String
     let Bill: Bool
   }
+  struct Bill: Decodable {
+    let ID, Card, Payment: String
+    let Remaining: Int
+    let Confirmed: Bool
+    var label: String { Card + " " + Payment + (Confirmed ? "（確定）" : "（見込み）") }
+  }
+  var BillOptions: [Bill]? = nil
+  var BillDates: [String]? = nil
+  func bills(on day: String) -> [Bill] {
+    (BillOptions ?? []).filter { $0.Payment >= day && $0.Remaining > 0 }
+  }
   var Capacity: [String: Allocation]? = nil
   func transfers(_ method: String, on day: String) -> [Payment] {
     guard method == "charge" || method == "atm" else { return [] }
@@ -207,6 +218,7 @@ struct MealRequest: Encodable {
     let Purchase: Basket.Purchase
     let PaymentDate: String
     let Distinct: Bool
+    var SeparateBill = false
   }
   struct Answer: Encodable { let CSV, Scheduled, Choice: String }
   let Version: String
@@ -299,7 +311,14 @@ struct MealDraft {
   var bought: Date
   var eaten: Date
   var clock = "", slot = "昼", total = "", stockID = "", portion = "1", existing = ""
-  var method = "debit", transferID = ""
+  var method = "debit", transferID = "", billID = ""
+  var separateBill = false
+  var usesBill: Bool { method == "card" && !billID.isEmpty }
+  func overlapsBill(_ basket: Basket) -> Bool {
+    guard method == "card", !usesBill, let payment else { return false }
+    let month = stamp(payment).prefix(7)
+    return (basket.BillDates ?? []).contains { $0 >= stamp(bought) && $0.prefix(7) == month }
+  }
   var usesTransfer: Bool { method == "charge" || method == "atm" }
   var distinct = false, mealOnly = false
   var useReference = false
@@ -313,6 +332,8 @@ struct MealDraft {
   }
   mutating func fill(_ r: ReceiptReading, estimates: [String: Int]) {
     transferID = ""
+    billID = ""
+    separateBill = false
     if let date = r.date {
       let f = DateFormatter()
       f.locale = Locale(identifier: "en_US_POSIX")
@@ -394,15 +415,26 @@ struct MealDraft {
               throw API.Issue("この出金に割り当てられるのは" + String(a.Remaining) + "円までです。")
             }
           }
-          if method == "card" && (payment.map(stamp) ?? "") < stamp(bought) {
+          if usesBill {
+            guard let bill = basket.bills(on: day).first(where: { $0.ID == billID }) else {
+              throw API.Issue("購入日以降のカード請求を選び直してください。")
+            }
+            guard value <= bill.Remaining else {
+              throw API.Issue("この請求に割り当てられるのは" + String(bill.Remaining) + "円までです。")
+            }
+          } else if method == "card" && (payment.map(stamp) ?? "") < stamp(bought) {
             throw API.Issue("カードの引落日を選んでください。")
+          }
+          if overlapsBill(basket) && !separateBill {
+            throw API.Issue("同月の請求に含まれていないか確認してください。")
           }
           purchaseID = id
           let p = Basket.Purchase(
             ID: id, Use: stamp(bought), Label: "食費", BudgetID: budget.ID,
-            Method: method, PaymentID: usesTransfer ? transferID : "purchase/" + id, Amount: value)
+            Method: method, PaymentID: usesBill ? billID : usesTransfer ? transferID : "purchase/" + id, Amount: value)
           purchase = MealRequest.Payment(
-            Purchase: p, PaymentDate: method == "card" ? payment.map(stamp) ?? "" : "", Distinct: distinct)
+            Purchase: p, PaymentDate: method == "card" && !usesBill ? payment.map(stamp) ?? "" : "",
+            Distinct: distinct, SeparateBill: overlapsBill(basket) && separateBill)
         }
       }
       lot = FoodLot(
@@ -410,7 +442,7 @@ struct MealDraft {
         Items: foods, Prices: prices)
     }
     var change = MealRequest.Change(Lot: lot, Meals: meals)
-    if purchase != nil && !usesTransfer && useReference {
+    if purchase != nil && !usesTransfer && !usesBill && useReference {
       let source = csvSource.trimmingCharacters(in: .whitespacesAndNewlines)
       let ref = transactionID.trimmingCharacters(in: .whitespacesAndNewlines)
       guard ["bank", "card_payment"].contains(csvKind), !source.isEmpty, !ref.isEmpty,

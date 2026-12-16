@@ -546,3 +546,75 @@ func TestMealTransfer(t *testing.T) {
 		})
 	}
 }
+
+func mealBillFixture(t *testing.T) Snapshot {
+	t.Helper()
+	s := splitInvoiceFixture(t)
+	s.linked = nil
+	s.Facts[len(s.Facts)-1].ID = "csv/bank"
+	if pairs, e := s.reconcileRows([]Decision{{"csv/bank", s.Facts[0].ID, "same"}}, map[string]bool{"csv/bank": true}); e != nil || len(pairs) > 0 {
+		t.Fatal(e, pairs)
+	}
+	return s
+}
+func TestMealBill(t *testing.T) {
+	s := mealBillFixture(t)
+	s.Budgets[0].Category = "食費"
+	s.Schedule.PostponementFees = map[string]int64{s.Facts[0].ID: 2}
+	ledger, e := s.Ledger()
+	if e != nil || len(ledger.BillOptions) != 2 {
+		t.Fatal(e, ledger.BillOptions)
+	}
+	first, second := ledger.BillOptions[0], ledger.BillOptions[1]
+	if first.ID != s.Facts[0].ID || first.Remaining != 29 || second.Remaining != 0 {
+		t.Fatal(first, second)
+	}
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	flow, e := s.Cashflow()
+	if e != nil {
+		t.Fatal(e)
+	}
+	in := lunch("")
+	in.Version = s.Version
+	in.Purchase.PaymentDate = ""
+	in.Purchase.Purchase.PaymentID = second.ID
+	if _, e = b.ReviewFacts(in); !errors.Is(e, ErrCandidate) {
+		t.Fatal("割当済み", e)
+	}
+	in.Purchase.Purchase.PaymentID = first.ID
+	mealCommit(t, b, in)
+	saved := b.Snapshot()
+	after, e := saved.Cashflow()
+	if e != nil || !reflect.DeepEqual(flow.Required.Days, after.Required.Days) || !reflect.DeepEqual(saved.Facts, s.Facts) || saved.Budgets[0].Spent != s.Budgets[0].Spent+12 {
+		t.Fatal("二重の出金", e)
+	}
+	updated, e := saved.Ledger()
+	if e != nil || updated.BillOptions[0].Remaining != 17 || updated.Linked[first.ID] != "csv/bank" || saved.Food.Lots[0].PurchaseID != "lunch" {
+		t.Fatal(e, updated.BillOptions)
+	}
+}
+
+func TestMealSeparateBill(t *testing.T) {
+	s := mealBillFixture(t)
+	s.Budgets[0].Category = "食費"
+	b, e := NewBook(s)
+	if e != nil {
+		t.Fatal(e)
+	}
+	in := lunch("")
+	in.Version = s.Version
+	in.Purchase.PaymentDate = "2032-02-18"
+	if _, e = b.ReviewFacts(in); !errors.Is(e, ErrCandidate) {
+		t.Fatal("同月の確認なし", e)
+	}
+	in.Purchase.SeparateBill = true
+	mealCommit(t, b, in)
+	after := b.Snapshot()
+	ledger, e := after.Ledger()
+	if e != nil || ledger.BillOptions[0].Remaining != 31 || len(after.Facts) != len(s.Facts)+1 || ledger.Automatic["purchase/lunch"].Date != "2032-02-18" {
+		t.Fatal(e, ledger.BillOptions)
+	}
+}

@@ -123,6 +123,23 @@ func uiBook(t *testing.T, name string) *consult.Book {
 	if name == "testPendingAmountChoice" {
 		s.Facts = append(s.Facts, consult.Fact{ID: "missing-amount", Category: "追加収入", Date: "2032-04-05", Confidence: "unknown"})
 	}
+	if name == "testMealBill" {
+		today := time.Now()
+		start, end := today.AddDate(0, 0, -10).Format(time.DateOnly), today.AddDate(0, 0, 12).Format(time.DateOnly)
+		s = consult.Snapshot{Version: "demo", Start: start, End: end, Anchor: 15, Opening: 5000, Budgets: []consult.Budget{{ID: "food", Category: "食費", Start: start, End: end, Mode: "daily", Limit: 2000}}}
+		b, e := consult.NewBook(s)
+		if e != nil {
+			t.Fatal(e)
+		}
+		review, e := b.ReviewSchedule(consult.ScheduleInput{Version: s.Version, Bills: []consult.Bill{{Card: "見本カード", Payment: end, Amount: 900, Confirmed: true}}})
+		if e != nil || review.ID == "" {
+			t.Fatal(e)
+		}
+		if _, e = b.Import(consult.ConfirmImport{ID: review.ID, Version: review.Version, OperationID: "bill"}); e != nil {
+			t.Fatal(e)
+		}
+		return b
+	}
 	if name == "testReceiptReference" || name == "testReceiptPairs" || name == "testMealTransfer" {
 		today := time.Now()
 		start, end := today.AddDate(0, 0, -10).Format(time.DateOnly), today.AddDate(0, 0, 12).Format(time.DateOnly)

@@ -175,19 +175,31 @@ final class DiaryTests: XCTestCase {
     return app
   }
 
+  @MainActor private func chooseReceipt(_ app: XCUIApplication, _ name: String, _ option: String) {
+    let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+    if !picker.isHittable { app.swipeUp(velocity: .slow) }
+    waitForAction(picker)
+    picker.tap()
+    let item = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", option)).firstMatch
+    waitForAction(item)
+    item.tap()
+  }
+
+  @MainActor func testMealBill() throws {
+    let app = openReceipt()
+    chooseReceipt(app, "支払方法", "カード")
+    chooseReceipt(app, "カード請求", "上限 900円")
+    XCTAssertTrue(app.staticTexts["今回の上限 900円"].waitForExistence(timeout: 5))
+    app.buttons["反映結果を確認"].tap()
+    XCTAssertTrue(app.staticTexts["請求総額を変えずに食費を内訳に加えます。"].waitForExistence(timeout: 8))
+    app.buttons["記録を保存"].tap()
+    XCTAssertTrue(app.staticTexts["昼 ・ fruit"].waitForExistence(timeout: 8))
+  }
+
   @MainActor func testMealTransfer() throws {
     let app = openReceipt()
-    func choose(_ name: String, _ option: String) {
-      let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
-      if !picker.isHittable { app.swipeUp(velocity: .slow) }
-      waitForAction(picker)
-      picker.tap()
-      let item = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", option)).firstMatch
-      waitForAction(item)
-      item.tap()
-    }
-    choose("支払方法", "チャージ残高")
-    choose("登録済みの出金", "上限 900円")
+    chooseReceipt(app, "支払方法", "チャージ残高")
+    chooseReceipt(app, "登録済みの出金", "上限 900円")
     XCTAssertTrue(app.staticTexts["今回の上限 900円"].waitForExistence(timeout: 5))
     app.buttons["反映結果を確認"].tap()
     XCTAssertTrue(app.staticTexts["食費に計上し、口座から再度差し引きません。"].waitForExistence(timeout: 8))
