@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -123,8 +124,19 @@ func TestSeparateRestore(t *testing.T) {
 	if os.Getenv("DOCKER_HOST") != "" || !bytes.HasPrefix(docker(t, nil, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"), []byte("unix://")) {
 		t.Fatal("ローカルDockerが必要です")
 	}
+	if args := flag.Args(); len(args) > 0 {
+		if len(args) != 2 {
+			t.Fatal("restore arguments")
+		}
+		key, err := hex.DecodeString(args[1])
+		if err != nil || len(key) != sha256.Size {
+			t.Fatal("digest")
+		}
+		restoreInWorker(t, args[0], Digest(key))
+		return
+	}
 	db := start(t)
-	store := t.TempDir()
+	store := privateStore(t)
 	photoPath := func(hash Digest) string { return filepath.Join(store, fmt.Sprintf("%x", hash)) }
 	open := func(_ string, hash Digest) (io.ReadCloser, error) { return os.Open(photoPath(hash)) }
 	save := func(data []byte) {
@@ -182,9 +194,44 @@ func TestSeparateRestore(t *testing.T) {
 	if err = point.CheckRestored(current, open); err != ErrRecords {
 		t.Fatal("new data accepted", err)
 	}
+	id, err := point.SaveManifest(store)
+	if err != nil {
+		t.Fatal(err)
+	}
 	db.stop(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSeparateRestore$", "-test.v", "--", store, fmt.Sprintf("%x", id))
+	output, err := cmd.CombinedOutput()
+	if err != nil || !bytes.Contains(output, []byte("rows=2 photos=2")) {
+		t.Fatalf("restore worker: %v %s", err, output)
+	}
+	t.Log(string(output))
+	path := photoPath(original.Photos["sample0"])
+	if err := os.WriteFile(path, replacement, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if point.CheckRestored(original, open) != ErrPhoto {
+		t.Fatal("substitution")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if point.CheckRestored(original, open) != ErrPhoto {
+		t.Fatal("missing photo")
+	}
+}
+
+func restoreInWorker(t *testing.T, store string, id Digest) {
+	point, err := LoadManifest(store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(_ string, hash Digest) (io.ReadCloser, error) {
+		return os.Open(filepath.Join(store, fmt.Sprintf("%x", hash)))
+	}
 	started := time.Now()
-	dump, err = os.ReadFile(archive)
+	dump, err := os.ReadFile(filepath.Join(store, "db.dump"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,17 +248,4 @@ func TestSeparateRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("rows=%d photos=%d restore=%s", got.Count, len(got.Photos), time.Since(started))
-	path := photoPath(original.Photos["sample0"])
-	if err := os.WriteFile(path, replacement, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if point.CheckRestored(got, open) != ErrPhoto {
-		t.Fatal("substitution")
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if point.CheckRestored(got, open) != ErrPhoto {
-		t.Fatal("missing photo")
-	}
 }
