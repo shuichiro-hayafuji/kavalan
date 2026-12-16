@@ -187,6 +187,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 		keepDraftFood = keepDraftFood || wait.keepFood
 	}
 	history := modelHistory(previous)
+	// 日付と照会先が明示された日別確認では、前の相談内容を推論に渡さない。
+	if len(turn.DaySkills) > 0 {
+		history = nil
+	}
 	var card, revised *Reply
 	var ranges []Query
 	var increases *IncreaseReport
