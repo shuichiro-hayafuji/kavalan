@@ -1,6 +1,10 @@
 package consult
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
+)
 
 // Source は実行した操作から作る。モデルの返答や照会結果の原文は複製しない。
 type Source struct {
@@ -69,21 +73,10 @@ func selectionSource(q Query, r Selection) Source {
 	case "estimated_income":
 		return source("見込み入金", scope, fmt.Sprintf("計算対象の見込み入金%d件。", len(r.Facts)))
 	case "facts":
-		var confirmed, estimated, undated int
-		for _, f := range r.Facts {
-			if f.Date == "" {
-				undated++
-			}
-			switch f.Confidence {
-			case "confirmed":
-				confirmed++
-			case "estimated":
-				estimated++
-			}
-		}
-		detail := fmt.Sprintf("確定%d件、見込み%d件、未確認%d件。残高計算の対象外は%d件。", confirmed, estimated, len(r.Facts)-confirmed-estimated, len(r.Excluded))
-		if undated > 0 {
-			detail += fmt.Sprintf("日付未定の%d件を含みます。", undated)
+		counts := r.factCounts()
+		detail := fmt.Sprintf("確定%d件、見込み%d件、未確認%d件。残高計算の対象外は%d件。", counts.Confirmed, counts.Estimated, counts.Unknown, len(r.Excluded))
+		if counts.Undated > 0 {
+			detail += fmt.Sprintf("日付未定の%d件を含みます。", counts.Undated)
 		}
 		if len(r.Links) > 0 {
 			outside := 0
@@ -116,4 +109,12 @@ func shoppingSource(a Advice) Source {
 		detail += "延期候補日 " + a.Later.Date + " の予算残、方針と残高も確認。"
 	}
 	return source("買い物の試算", a.Category+" ・ 利用 "+a.Use+"、支払い "+a.Payment, detail)
+}
+
+func (r Selection) factCounts() domain.FactCounts {
+	var c domain.FactCounts
+	for _, f := range r.Facts {
+		c.Observe(domain.Fact(f))
+	}
+	return c
 }
