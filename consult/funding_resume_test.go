@@ -30,10 +30,8 @@ func (st *questionStore) SessionCurrent(_ context.Context, _, v string, turn uin
 	return st.version == v && st.turn == turn, nil
 }
 
-func TestBudgetFundingResume(t *testing.T) {
-	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}}}
-	th := &Thread{id: "one"}
-	ask := func(th *Thread, turn uint64, q string, next Next) Reply {
+func budgetAsker(t *testing.T, s Snapshot) func(*Thread, uint64, string, Next) Reply {
+	return func(th *Thread, turn uint64, q string, next Next) Reply {
 		t.Helper()
 		r, e := th.Discuss(t.Context(), s, turn, q, next)
 		if e != nil {
@@ -41,6 +39,12 @@ func TestBudgetFundingResume(t *testing.T) {
 		}
 		return r
 	}
+}
+
+func TestBudgetFundingResume(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}}}
+	th := &Thread{id: "one"}
+	ask := budgetAsker(t, s)
 	ask(th, 0, "3費目", budgetGroup)
 	r := ask(th, 1, "この案で見込み入金を除いて、副業の最短入金日は4月25日", nil)
 	if len(r.Funding) != 1 || !r.Funding[0].ExcludeEstimatedIncome {
@@ -98,5 +102,62 @@ func TestBudgetFundingResume(t *testing.T) {
 	got := ask(again, 3, "交際費です", nil)
 	if len(got.Proposals) != 1 || len(got.Funding) != 1 || got.Funding[0].AvailableFrom != "2032-04-25" || !got.Funding[0].ExcludeEstimatedIncome || got.Funding[0].Proposed.Total != 70 || !reflect.DeepEqual(got.Funding, want.Funding) || !reflect.DeepEqual(got.Proposals, want.Proposals) || got.Text != want.Text {
 		t.Fatal(got.Text, want.Text)
+	}
+}
+func TestBudgetIncomeTimingResume(t *testing.T) {
+	for _, question := range []string{"この案で4月17日の手当を5月14日に延期", "この案で4月17日の手当が入らなかったら"} {
+		t.Run(question, func(t *testing.T) {
+			s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}, {"other", "その他", "2032-04-18", yen(5), "estimated"}}}
+			original := clone(s)
+			th := &Thread{id: "one"}
+			ask := budgetAsker(t, s)
+			ask(th, 0, "3費目", budgetGroup)
+			r := ask(th, 1, question, nil)
+			if len(r.Funding) != 1 || len(r.Funding[0].Delays) != 1 {
+				t.Fatal(r.Text)
+			}
+			st := &questionStore{version: s.Version, turn: 2}
+			th.sessions = st
+			hold := ask(th, 2, "食費を維持して、60円なら？", nil)
+			if !strings.Contains(hold.Text, "費目") {
+				t.Fatal(hold.Text)
+			}
+			b, e := NewBook(s)
+			if e != nil {
+				t.Fatal(e)
+			}
+			b.sessions = st
+			again, e := b.restoreThread("one")
+			if e != nil {
+				t.Fatal(e)
+			}
+			th.sessions = nil
+			want := ask(th, 3, "交際費です", nil)
+			got := ask(again, 3, "交際費です", nil)
+			if len(got.Funding) != 1 || len(got.Funding[0].Delays) != 1 || got.Funding[0].Delays[0].FactID != "pay" || got.Funding[0].Proposed.Total == 0 || !reflect.DeepEqual(got.Funding, want.Funding) || got.Text != want.Text {
+				t.Fatal(got.Text, want.Text)
+			}
+			if !reflect.DeepEqual(s.Facts, original.Facts) || !reflect.DeepEqual(b.Snapshot().Facts, original.Facts) {
+				t.Fatal("入金予定が変わった")
+			}
+		})
+	}
+}
+
+func TestInvalidStoredTiming(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}}}
+	d := IncomeDelay{FactID: "pay", Date: s.End}
+	q := budgetQuestion{Rows: []NewBudgetRow{{Category: "食費", Start: s.Start, Mode: "rate", Yen: yen(10)}}, Amount: 5}
+	for _, f := range []budgetFunding{
+		{Delays: []IncomeDelay{d, d}},
+		{Delays: []IncomeDelay{d}, ExcludeEstimatedIncome: true},
+		{Delays: []IncomeDelay{{FactID: "missing", Exclude: true}}},
+		{Delays: []IncomeDelay{{FactID: "pay", Date: s.Start}}},
+		{Delays: []IncomeDelay{{FactID: "pay", Date: s.End, Exclude: true}}},
+	} {
+		q.Funding = &f
+		if _, e := q.restore(s); e != ErrRecovery {
+			t.Fatal(f, e)
+		}
 	}
 }
