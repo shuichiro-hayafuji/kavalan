@@ -132,7 +132,7 @@ func TestSwiftChecks(t *testing.T) {
 	const statement = fact + " Statement"
 	const billing = statement + " Billing"
 	for _, check := range []struct{ name, sources string }{
-		{"Diary", "LocalAPI"}, {"Cash", budget}, {"Budget", budget}, {"Fact", fact},
+		{"Weekly", "LocalAPI Weekly"}, {"Diary", "LocalAPI"}, {"Cash", budget}, {"Budget", budget}, {"Fact", fact},
 		{"FinanceJourney", statement}, {"Statement", statement}, {"WeeklyStatement", statement}, {"Billing", billing}, {"WeeklyCard", billing},
 		{"Recurrence", fact + " Billing"}, {"Monthly", billing + " Monthly"},
 		{"Purchase", statement + " Receipt Meals PurchaseBook"}, {"Receipt", "LocalAPI Meals Receipt"},
