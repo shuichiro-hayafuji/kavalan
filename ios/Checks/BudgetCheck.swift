@@ -15,8 +15,25 @@ import Foundation
     precondition(distinctExpense.last?.ExpensePlans?.last?.Draft?.Row.Candidate.Distinct == false)
   }
 
+  private static func checkResume() throws {
+    let id = String(repeating: "a", count: 32)
+    func card(_ deadline: String, revision: Int = 3) -> BudgetChat.Recent {
+      .init(ThreadID: id, Version: "v", Title: "試算の続き", ExpiresAt: deadline, Revision: revision)
+    }
+    let future = "2099-03-30T02:03:00.123456Z"
+    for stamp in [future, "2099-03-30T02:03:00Z"] {
+      let chat = try card(stamp).resume(version: "v")
+      precondition(chat.id == id && chat.revision == 3 && chat.last == nil)
+    }
+    precondition((try? card(future).resume(version: "old")) == nil)
+    precondition((try? card(future, revision: 0).resume(version: "v")) == nil)
+    precondition((try? card("2020-03-30T00:00:00Z").resume(version: "v")) == nil)
+    precondition((try? card("invalid").resume(version: "v")) == nil)
+  }
+
   static func main() async throws {
     guard CommandLine.arguments.contains("--demo") else { return }
+    try checkResume()
     let external = try JSONDecoder().decode(BudgetChat.Reply.self, from: Data(
       #"{"Text":"回答","Version":"v","Revision":1,"Disclosure":{"Route":"chatgpt","Calls":2,"Previous":1,"Results":1}}"#.utf8))
     precondition(external.disclosureText == "ChatGPTに質問を送信しました。通信は2回、送信した会話履歴は1往復分、照会・試算結果は1件です。")

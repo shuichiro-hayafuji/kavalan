@@ -41,6 +41,7 @@ struct Diary: View {
   @State private var facts = false
   @State private var openPending = false
   @State private var chat = false
+  @State private var consultation = !API.ownerSession
   @State private var health = false
   @State private var selectedDay: Date?
   @State private var mealRoute: MealRoute?
@@ -64,7 +65,7 @@ struct Diary: View {
           CashNotice(
             mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases || correcting,
             updatePending: { openPending = true; facts = true },
-            enterFacts: { openPending = false; facts = true }, consultBudget: { chat = true }
+            enterFacts: { openPending = false; facts = true }, consultBudget: consultation ? { chat = true } : nil
           ).disabled(
             editing || photo != nil || retry != nil)
           Button {
@@ -183,7 +184,7 @@ struct Diary: View {
         .toolbar {
           Button("入出金を入力") { facts = true }.disabled(
             editing || photo != nil || retry != nil || saving || loading)
-          if !API.ownerBuild {
+          if consultation {
             Button("予算を相談") { chat = true }.disabled(
               editing || photo != nil || retry != nil || saving || loading)
           }
@@ -199,6 +200,9 @@ struct Diary: View {
         .sheet(isPresented: $chat, onDismiss: { Task { await reload() } }) { ChatScreen() }
         .disabled(saving || loading)
         .task(id: key) { await reload() }
+        .task {
+          if API.ownerSession { consultation = (try? await BudgetChat.ownerReady()) == true }
+        }
         .onChange(of: picker) { _, item in
           guard let item else { return }
           loading = true
