@@ -118,3 +118,65 @@ func TestTransferLocal(t *testing.T) {
 		t.Fatal("incomplete source", err)
 	}
 }
+
+type photoStore struct {
+	memoryRecords
+	reads int
+}
+
+func (s *photoStore) ReadPhoto(ctx context.Context, n int) ([]byte, error) {
+	s.reads++
+	return s.memoryRecords[n-1].photo, ctx.Err()
+}
+
+func TestPhotoRecordIndex(t *testing.T) {
+	ctx := t.Context()
+	seed := fixture()
+	store := new(photoStore)
+	b, err := OpenStoredBook(ctx, store, &seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const day = "2032-02-15"
+	if _, err = b.SaveDay(DayChange{Date: day, OperationID: "w", Grams: 63000}); err != nil {
+		t.Fatal(err)
+	}
+	img := receiptImage(t)
+	id := sum(img)
+	cmd := DayChange{Date: day, OperationID: "p", Revision: 1, Photo: img}
+	if _, err = b.SaveDay(cmd); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := OpenStoredBook(ctx, store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, book := range []*Book{b, restored} {
+		if len(book.daily.originals) != 0 || book.daily.photoRecords[id] != 3 {
+			t.Fatal("index")
+		}
+		calls := store.reads
+		if data, e := book.readPhoto(ctx, "unknown"); e != nil || data != nil || store.reads != calls {
+			t.Fatal("unknown")
+		}
+		cmd.OperationID = "duplicate"
+		cmd.Revision = 2
+		if _, e := book.SaveDay(cmd); e != ErrConflict {
+			t.Fatal("duplicate", e)
+		}
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		if data, e := book.readPhoto(canceled, id); e != ErrRecovery || data != nil {
+			t.Fatal("canceled")
+		}
+		if p, e := book.recoveryPoint(ctx); e != nil || p.Photos != 1 {
+			t.Fatal("checkpoint", e)
+		}
+	}
+	for _, bad := range [][]byte{nil, []byte("broken")} {
+		store.memoryRecords[2].photo = bad
+		if _, e := restored.recoveryPoint(ctx); e != ErrRecovery {
+			t.Fatal("bad checkpoint")
+		}
+	}
+}

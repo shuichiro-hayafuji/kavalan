@@ -14,8 +14,14 @@ type RecordStore interface {
 	Append(context.Context, int, string, []byte, []byte) (bool, error)
 }
 
+// PhotoReader は同じ所有者の保存済み原本を版で取得する。
+type PhotoReader interface {
+	ReadPhoto(context.Context, int) ([]byte, error)
+}
+
 type recordLog struct {
-	store RecordStore
+	reader PhotoReader
+	store  RecordStore
 	// 新たな予算採用のみ回答順を照合する。確定済みの旧履歴の移行では設定しない。
 	sessions SessionStore
 	revision int
@@ -41,6 +47,7 @@ func OpenStoredBook(ctx context.Context, store RecordStore, initial *Snapshot) (
 	b := &Book{threads: map[string]*Thread{}, completed: map[string]receipt{}, imports: map[string]importReceipt{}, records: &recordLog{store: store}}
 	b.sessions, _ = store.(SessionStore)
 	b.records.sessions = b.sessions
+	b.records.reader, _ = store.(PhotoReader)
 	err := store.Load(ctx, func(n int, operation string, data, photo []byte) error {
 		var e entry
 		if n != b.records.revision+1 || json.Unmarshal(data, &e) != nil || e.Sequence != n || e.Format != 1 || e.operation() != operation || e.Day != nil && e.Day.Photo != nil {
@@ -52,10 +59,10 @@ func OpenStoredBook(ctx context.Context, store RecordStore, initial *Snapshot) (
 			}
 			e.Day.Photo = photo
 		}
+		b.records.revision = n
 		if b.replay(e) != nil {
 			return ErrRecovery
 		}
-		b.records.revision = n
 		return nil
 	})
 	if err != nil {

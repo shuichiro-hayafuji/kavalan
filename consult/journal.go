@@ -165,7 +165,7 @@ func (b *Book) replay(e entry) error {
 		return ErrRecovery
 	}
 	for _, l := range s.Food.Lots {
-		if l.PhotoID != "" && b.daily.originals[l.PhotoID] == nil {
+		if l.PhotoID != "" && !b.daily.hasPhoto(l.PhotoID) {
 			return ErrRecovery
 		}
 	}

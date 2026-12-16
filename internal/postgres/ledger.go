@@ -48,6 +48,12 @@ func (l *Ledger) Load(ctx context.Context, visit func(int, string, []byte, []byt
 	return rows.Err()
 }
 
+func (l *Ledger) ReadPhoto(ctx context.Context, revision int) ([]byte, error) {
+	var data []byte
+	err := l.pool.QueryRow(ctx, "SELECT original FROM record_photos WHERE owner_id=$1 AND revision=$2", l.owner, revision).Scan(&data)
+	return data, err
+}
+
 var conflict = errors.New("record conflict")
 
 // 家計と相談は同じ所有者の行で書き込み順を決める。

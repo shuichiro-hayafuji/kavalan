@@ -150,6 +150,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 }
 
 // 本人用APIでは、相談の回答順を確認できない永続化先を使わない。
+var _ consult.PhotoReader = (*postgres.Ledger)(nil)
 var _ consult.SessionStore = (*postgres.Ledger)(nil)
 
 func protected(ctx context.Context, pool *pgxpool.Pool, o identity.Owner) (http.Handler, error) {
