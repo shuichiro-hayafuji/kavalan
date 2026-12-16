@@ -872,6 +872,33 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["送信"], in: app)
   }
 
+  @MainActor func testExpenseFollowup() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    func answer(_ text: String) -> XCUIElement {
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+    func ask(_ text: String, _ expected: String) {
+      reach(field, in: app)
+      if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { field.tap() }
+      field.typeText(text)
+      reach(app.buttons["送信"], in: app)
+      XCTAssertTrue(answer(expected).waitForExistence(timeout: 12), expected)
+    }
+    askPeriodBalance(field, in: app)
+    XCTAssertTrue(answer("予算込み -5200円").waitForExistence(timeout: 12))
+    ask("4月5日に旅行費5万円払ったら？", "2032-04-14の日末残高は-5200円から-55200円")
+    ask("3万円なら？", "2032-04-14の日末残高は-5200円から-35200円")
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    reach(app.buttons["新しい相談"], in: app)
+    askPeriodBalance(field, in: app)
+    XCTAssertTrue(answer("予算込み -5200円").waitForExistence(timeout: 12))
+    XCTAssertFalse(answer("この支出は保存していません").exists)
+  }
+
   @MainActor func testReaskThrough() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
