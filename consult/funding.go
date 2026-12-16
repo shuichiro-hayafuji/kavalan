@@ -1,7 +1,6 @@
 package consult
 
 import (
-	"sort"
 	"strings"
 	"time"
 
@@ -12,10 +11,7 @@ import (
 
 type Deferral domain.Deferral
 
-type IncomeDelay struct {
-	FactID, Date string
-	Exclude      bool
-}
+type IncomeDelay domain.IncomeDelay
 type DelayedIncome struct {
 	IncomeDelay
 	Category, Original string
@@ -34,12 +30,9 @@ type FundingRequest struct {
 
 func (s Snapshot) estimatedIncome(start, end, category string) []Fact {
 	var out []Fact
-	for _, f := range s.Facts {
-		if f.Confidence == "estimated" && f.Yen != nil && *f.Yen > 0 && f.Date >= start && f.Date >= s.since() && f.Date <= end && s.linked[f.ID] == "" && !s.Evidence[f.ID].Included && (category == "" || f.Category == category) {
-			out = append(out, f)
-		}
+	for _, f := range s.projectionWindow().EstimatedIncome(s.projectionEntries(), start, end, category) {
+		out = append(out, Fact(f))
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
 	return out
 }
 
@@ -226,42 +219,19 @@ func (s Snapshot) applyIncomeTiming(base []forecast.Event, q FundingRequest) ([]
 	if len(q.Delays)+len(q.Moves) > 100 {
 		return nil, 0, ErrLimit
 	}
-	var delays []DelayedIncome
-	excluded := 0
-	if q.ExcludeEstimatedIncome {
-		excluded = omitEstimatedIncome(base, s.estimatedIncome(s.since(), s.End, ""))
-	} else if len(q.Delays) > 0 {
-		candidates := map[string]Fact{}
-		for _, f := range s.estimatedIncome(s.since(), s.End, "") {
-			candidates[f.ID] = f
-		}
-		indices := map[string]int{}
-		for i, e := range base {
-			indices[e.ID] = i
-		}
-		for _, delay := range q.Delays {
-			f, ok := candidates[delay.FactID]
-			idx, inBase := indices["fact/"+delay.FactID]
-			if !ok || !inBase {
-				return nil, 0, ErrChange
-			}
-			delete(candidates, delay.FactID)
-			if delay.Exclude {
-				if delay.Date != "" {
-					return nil, 0, ErrChange
-				}
-				base[idx].Yen = nil
-			} else {
-				if _, err := time.Parse(time.DateOnly, delay.Date); err != nil || delay.Date <= f.Date || delay.Date > s.End {
-					return nil, 0, ErrChange
-				}
-				base[idx].Date = delay.Date
-			}
-			delays = append(delays, DelayedIncome{delay, f.Category, f.Date})
-		}
+	if !q.ExcludeEstimatedIncome && len(q.Delays) == 0 {
+		return nil, 0, nil
 	}
-
-	return delays, excluded, nil
+	changes := make([]domain.IncomeDelay, len(q.Delays))
+	for i, d := range q.Delays {
+		changes[i] = domain.IncomeDelay(d)
+	}
+	rows, count, err := s.projectionWindow().ApplyIncomeTiming(base, s.projectionEntries(), q.ExcludeEstimatedIncome, changes)
+	var delays []DelayedIncome
+	for _, r := range rows {
+		delays = append(delays, DelayedIncome{IncomeDelay(r.IncomeDelay), r.Category, r.Original})
+	}
+	return delays, count, err
 }
 
 func (s Snapshot) applyMoves(base []forecast.Event, moves []Deferral, result *FundingResult) ([]forecast.Event, []Change, error) {

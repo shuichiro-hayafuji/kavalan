@@ -1,21 +1,16 @@
 package consult
 
-import "github.com/shuichiro-hayafuji/kavalan/forecast"
+import (
+	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
+)
 
-// 呼び出しごとに作った試算用のイベントだけを変更する。
 func omitEstimatedIncome(base []forecast.Event, estimates []Fact) int {
-	skip := map[string]bool{}
-	for _, f := range estimates {
-		skip["fact/"+f.ID] = true
+	rows := make([]domain.Fact, len(estimates))
+	for i, f := range estimates {
+		rows[i] = domain.Fact(f)
 	}
-	n := 0
-	for i, event := range base {
-		if skip[event.ID] {
-			base[i].Yen = nil
-			n++
-		}
-	}
-	return n
+	return domain.OmitEstimatedIncome(base, rows)
 }
 
 type IncomeComparison struct {
