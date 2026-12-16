@@ -109,7 +109,11 @@ func TestJournalInterrupted(t *testing.T) {
 		b := openTest(t, p, z)
 		c := stageTest(t, b, -9, "request")
 		if primaryFails {
-			b.journal.primary = filepath.Join(p, "missing")
+			// 直前の記録の検証後に主系への書き込みだけが失敗する状況を作る。
+			b.journal.primary = copyPrefix(t, p, 1)
+			if err := put(b.journal.primary, 2, []byte("occupied")); err != nil {
+				t.Fatal(err)
+			}
 		} else {
 			b.journal.backup = filepath.Join(z, "missing")
 		}
@@ -154,5 +158,36 @@ func TestJournalRefusesDivergence(t *testing.T) {
 	}
 	if _, err := OpenLocalBook(privateDir(t), z, fixture()); !errors.Is(err, ErrRecovery) {
 		t.Fatal("corrupt", err)
+	}
+}
+
+func TestLocalJournalRequiresPreviousRecord(t *testing.T) {
+	for _, dir := range []string{"primary", "backup"} {
+		t.Run(dir, func(t *testing.T) {
+			p, z := privateDir(t), privateDir(t)
+			b := openTest(t, p, z)
+			c := stageTest(t, b, -9, "request")
+			empty := privateDir(t)
+			if dir == "primary" {
+				b.journal.primary = empty
+			} else {
+				b.journal.backup = empty
+			}
+			if _, err := b.Import(c); !errors.Is(err, ErrRecovery) || b.Snapshot().Version != "v1" {
+				t.Fatal("保存先が空なのに保存を通知", err)
+			}
+			b.journal.primary, b.journal.backup = p, z
+			if _, err := b.Import(c); !errors.Is(err, ErrRecovery) {
+				t.Fatal("再起動前に書き込みを再開", err)
+			}
+			for _, path := range []string{p, z, empty} {
+				if _, err := os.Stat(filepath.Join(path, fileName(2))); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("途中の版を残した", err)
+				}
+			}
+			if restored := openTest(t, p, z); restored.Snapshot().Version != "v1" {
+				t.Fatal("再起動で未保存の操作が復活")
+			}
+		})
 	}
 }

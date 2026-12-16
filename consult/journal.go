@@ -74,7 +74,7 @@ func syncJournalDir(dir string) error {
 
 // 保存先が途中で空のディレクトリに置き換わっても、連番を飛ばして成功にしない。
 func (j *journal) tailMatches() bool {
-	if !matchesWitness(j.witness, j.sequence, j.previous) {
+	if j.witness != "" && !matchesWitness(j.witness, j.sequence, j.previous) {
 		return false
 	}
 	for _, dir := range []string{j.primary, j.backup} {
@@ -100,10 +100,10 @@ func (j *journal) save(e entry) error {
 	e.Format = 1
 	if j.witness != "" {
 		e.Format = 2
-		if j.sequence > 0 && !j.tailMatches() {
-			j.interrupted = true
-			return ErrRecovery
-		}
+	}
+	if j.sequence > 0 && !j.tailMatches() {
+		j.interrupted = true
+		return ErrRecovery
 	}
 	e.Sequence = j.sequence + 1
 	e.Previous = j.previous
@@ -287,12 +287,10 @@ func openLocalBook(primary, backup, witness string, initial *Snapshot) (*Book, e
 	if err != nil {
 		return nil, err
 	}
-	if witness != "" {
-		// 前回の同期失敗後に名前だけ見えている場合も、再送への成功応答前に同期する。
-		for _, dir := range []string{backup, primary, witness} {
-			if syncJournalDir(dir) != nil {
-				return nil, ErrRecovery
-			}
+	// 前回の同期失敗後に名前だけ見えている場合も、再送への成功応答前に同期する。
+	for _, dir := range []string{backup, primary, witness} {
+		if dir != "" && syncJournalDir(dir) != nil {
+			return nil, ErrRecovery
 		}
 	}
 	return b, nil
