@@ -14,22 +14,13 @@ func (q *Queue) Choices() (dayplan.Choices, error) {
 	return c, err
 }
 
-func (j *journal) saveChoice(revision int, c dayplan.WeekChoice, save func() error) error {
-	if !c.Valid() {
-		return dayplan.ErrPlan
-	}
-	v := &j.Choices
-	if v.Revision != revision {
+func persistChoices(err error, save func() error) error {
+	if err == dayplan.ErrChoicesChanged {
 		return ErrConflict
 	}
-	v.Records = append(v.Records, c)
-	if c.Shared != nil {
-		if v.Rules == nil {
-			v.Rules = map[string]dayplan.WeekRule{}
-		}
-		v.Rules[c.Advice.Input.Title] = *c.Shared
+	if err != nil {
+		return err
 	}
-	v.Revision++
 	return save()
 }
 
@@ -65,7 +56,7 @@ func (q *Queue) WeekDecision(version string, decide func(WeekState) (*dayplan.We
 		if err != nil || choice == nil {
 			return err
 		}
-		return j.saveChoice(j.Choices.Revision, *choice, save)
+		return persistChoices(j.Choices.Record(j.Choices.Revision, *choice), save)
 	}
 	if q.store != nil {
 		return q.storedAt(version, fn)
@@ -75,21 +66,6 @@ func (q *Queue) WeekDecision(version string, decide func(WeekState) (*dayplan.We
 
 func (q *Queue) UpdateWeekRule(revision int, title string, r *dayplan.WeekRule) error {
 	return q.locked(false, func(j *journal, save func() error) error {
-		v := &j.Choices
-		if v.Revision != revision {
-			return ErrConflict
-		}
-		if _, ok := v.Rules[title]; !ok {
-			return dayplan.ErrPlan
-		}
-		if r == nil {
-			delete(v.Rules, title)
-		} else if r.Valid() {
-			v.Rules[title] = *r
-		} else {
-			return dayplan.ErrPlan
-		}
-		v.Revision++
-		return save()
+		return persistChoices(j.Choices.ReviseRule(revision, title, r), save)
 	})
 }
