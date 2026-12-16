@@ -109,6 +109,7 @@ def local(swift):
     yield "UI fixtures", lambda: run(
         "go", "test", "-race", "-tags=uichecks", "-count=1", "-run",
         "^TestUI(Connection|Book|BalanceReview)$", "./cmd/demo")
+    yield "Web status tests", lambda: run("npm", "--prefix", "web", "test")
     yield "Web", lambda: run("npm", "--prefix", "web", "run", "build")
     if swift:
         yield "Swift integration vet", lambda: run("go", "vet", "-tags=swiftchecks", "./cmd/demo", "./internal/plan")

@@ -1,3 +1,4 @@
+import { deleteLabel, removedIDs, writeLabel, type Report } from "./daystatus";
 import type { Handoff } from "./weekchoice";
 import { DayTasks } from "./daytasks";
 import { DayPreferences, RuleSummary, type Applied } from "./daypreferences";
@@ -29,7 +30,6 @@ type Preview = {
 };
 type Draft = { Key: string; Preview: Preview };
 type Edit = { slot: Slot; active: boolean; keep: boolean };
-type Report = { Deletes: string[] | null; Writes: { Outcome: string }[] };
 type Days = Record<
   string,
   {
@@ -246,11 +246,9 @@ export function DayPlanner({
         setDays(d);
         setHistory(true);
         if (action === "confirm") {
-          const deleted = draft?.Preview.Review.Delete ?? [];
+          const deleted = removedIDs(draft && d[draft.Key]);
           setRows((current) =>
-            current.filter(
-              (r) => !deleted.some((v) => v.TaskID === r.SourceID),
-            ),
+            current.filter((r) => !r.SourceID || !deleted.has(r.SourceID)),
           );
           setDraft(undefined);
           setEdits({});
@@ -341,19 +339,16 @@ export function DayPlanner({
                 .map(([key, s]) => (
                   <article key={key}>
                     <h2>{s.Preview.Date}</h2>
+                    {(s.Events.NeedsLogin || s.Tasks?.NeedsLogin) && (
+                      <p>登録先に再ログインして結果を確認してください。</p>
+                    )}
                     <RuleSummary rules={s.Preview.Applied} />
                     {s.Preview.Review.Events.map((v, i) => (
                       <div className="day-event" key={v.ID}>
                         <strong>
                           {range(v.When!)}　{v.Title}
                         </strong>
-                        <small>
-                          {s.Events.Writes[i].Outcome === "confirmed"
-                            ? "予定を模擬登録済み"
-                            : s.Events.Writes[i].Outcome === "skipped"
-                              ? "開始時刻を過ぎたため未登録"
-                              : "登録を確認中"}
-                        </small>
+                        <small>予定 ・ {writeLabel(s.Events.Writes[i])}</small>
                         <label>
                           <input
                             type="checkbox"
@@ -373,17 +368,13 @@ export function DayPlanner({
                     {s.Preview.Review.Delete?.map((t, i) => (
                       <p key={t.TaskID}>
                         To Do　{t.Title} ・{" "}
-                        {s.Events.Deletes?.[i] === "confirmed"
-                          ? "模擬削除済み"
-                          : "削除保留"}
+                        {deleteLabel(s.Events.Deletes?.[i])}
                       </p>
                     ))}
                     {s.Preview.Review.Create?.map((v, i) => (
                       <p key={i}>
                         To Do　{v.Title} ・{" "}
-                        {s.Tasks?.Writes[i].Outcome === "confirmed"
-                          ? "模擬登録済み"
-                          : "確認中"}
+                        {writeLabel(s.Tasks?.Writes[i])}
                       </p>
                     ))}
                   </article>

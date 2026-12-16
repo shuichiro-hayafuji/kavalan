@@ -2,6 +2,7 @@
   "name": "kavalan-web",
   "private": true,
   "scripts": {
+    "test": "esbuild daystatus.test.ts --bundle --platform=node --outfile=dist/daystatus.test.cjs && node dist/daystatus.test.cjs",
     "build": "tsc --noEmit && esbuild main.tsx --bundle --minify --outfile=dist/app.js"
   },
   "dependencies": {
