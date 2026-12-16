@@ -51,24 +51,24 @@ import Foundation
       let update = CommandLine.arguments.last == "update"
       try await denied()
       do {
-        try await LocalLogin.login("other")
+        try await OwnerLogin.login("other")
         exit(1)
       } catch URLError.badServerResponse {}
       try await denied()
-      try await LocalLogin.login("owner")
+      try await OwnerLogin.login("owner")
       if !update {
         try await Task.sleep(for: .milliseconds(4500))
         try await denied()
-        try await LocalLogin.login("owner")
+        try await OwnerLogin.login("owner")
       }
       let row = try await API.read("2032-02-14")
       guard row.Revision == (update ? 1 : 2), row.Grams == (update ? 54000 : 54100) else { exit(1) }
       if update {
         try await API.save(Change(Date: row.Date, OriginalDate: row.Date, Revision: row.Revision, Grams: 54100, Photo: nil))
       }
-      try await LocalLogin.logout()
+      try await OwnerLogin.logout()
       try await denied()
-      try await LocalLogin.login("owner")
+      try await OwnerLogin.login("owner")
       let latest = try await API.read(row.Date)
       guard latest.Revision == 2 && latest.Grams == 54100 else { exit(1) }
       let weekly: Summary = try await API.request("health?date=" + row.Date)

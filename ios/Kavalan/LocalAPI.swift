@@ -276,32 +276,42 @@ struct DiaryCorrection: Decodable {
   }
 }
 
-#if DEBUG && targetEnvironment(simulator)
-enum LocalLogin {
+// セッションの開始と確定は本人用・検証用ともに同じ経路を通す。
+enum OwnerLogin {
   private struct Start: Decodable { let Nonce: String }
-  private struct Account: Encodable { let nonce, account: String }
-  private static func submit(_ path: String, _ body: Data) async throws -> Data {
+  private static func submit(_ path: String, _ body: Data, status: Int = 204) async throws -> Data {
     var request = URLRequest(url: URL(string: API.origin + "/v1/" + path)!)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue(API.origin, forHTTPHeaderField: "Origin")
     request.httpBody = body
     let (data, response) = try await API.data(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == (path == "mock-account" ? 200 : 204)
+    guard (response as? HTTPURLResponse)?.statusCode == status
     else { throw URLError(.badServerResponse) }
     return data
   }
 
-  static func login(_ account: String) async throws {
+  @MainActor static func begin(credential: (String) async throws -> String) async throws {
     let start: Start = try await API.request("login/start", body: Data("{}".utf8))
-    let body = try JSONEncoder().encode(Account(nonce: start.Nonce, account: account))
-    let credential = try await submit("mock-account", body)
-    let token = String(decoding: credential, as: UTF8.self)
+    guard start.Nonce.wholeMatch(of: /[a-zA-Z0-9_-]{43}/) != nil else { throw URLError(.badServerResponse) }
+    let token = try await credential(start.Nonce)
+    try Task.checkCancellation()
+    guard !token.isEmpty, token.utf8.count <= 16384 else { throw URLError(.badServerResponse) }
     _ = try await submit("login/finish", JSONEncoder().encode(token))
   }
 
   static func logout() async throws {
     _ = try await submit("logout", Data("{}".utf8))
   }
+
+  #if DEBUG && targetEnvironment(simulator)
+  @MainActor static func login(_ account: String) async throws {
+    guard API.ownerDemo else { throw URLError(.badURL) }
+    try await begin { nonce in
+      let body = try JSONEncoder().encode(["nonce": nonce, "account": account])
+      let credential = try await submit("mock-account", body, status: 200)
+      return String(decoding: credential, as: UTF8.self)
+    }
+  }
+  #endif
 }
-#endif
