@@ -37,8 +37,11 @@ def check():
                    'until [ "$(head -1 "$PGDATA/postmaster.pid" 2>/dev/null)" = 1 ] '
                    '&& pg_isready -U postgres; do sleep 0.2; done')
             docker("cp", str(binary), container + ":/tmp/postgres.test")
-            docker("exec", "--user", "postgres", container, "/tmp/postgres.test",
-                   "-test.v", "-test.timeout=90s")
+            suite = docker("exec", "--user", "postgres", container, "/tmp/postgres.test",
+                           "-test.v", "-test.timeout=90s", capture=True)
+            print(suite, flush=True)
+            if "--- PASS: TestOwnerPaymentPeriods " not in suite:
+                raise RuntimeError("Owner payment period check did not run")
             # 架空写真のあるスキーマを別の空DBへ復元し、同じ内容を読み直す。
             docker("exec", "--user", "postgres", container, "pg_dump", "-Fc",
                    "-n", "photo_trial", "-f", "/tmp/trial.dump", "postgres")
