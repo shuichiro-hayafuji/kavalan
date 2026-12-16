@@ -2316,6 +2316,22 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["1件の入出金予定を更新しました。"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testFactSourceLines() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["入出金を入力"], in: app)
+    let input = app.descendants(matching: .any)["explanation"]
+    reach(input, in: app)
+    input.typeText("\n副業で8000円入金\n\n4月3日に交通費を2400円支払い")
+    reach(app.buttons["候補を作る"], in: app)
+    XCTAssertTrue(app.staticTexts["2行目　「副業で8000円入金」"].waitForExistence(timeout: 10))
+    let other = app.staticTexts["4行目　「4月3日に交通費を2400円支払い」"]
+    if !other.exists { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(other.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["反映前の残高を確認"].isEnabled)
+  }
+
   @MainActor func testFactSave() throws {
     let app = XCUIApplication()
     app.launch()

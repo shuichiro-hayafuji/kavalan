@@ -1,6 +1,11 @@
 import Foundation
 
 enum FactInput {
+  static func sourceLines(_ text: String) -> [String] {
+    text.replacingOccurrences(of: "\r\n", with: "\n")
+      .replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+  }
+
   struct Event: Codable {
     let ID: String
     var Category, Date, Confidence: String
@@ -89,6 +94,7 @@ enum FactInput {
   }
   struct Draft: Identifiable {
     let id = UUID()
+    var sourceLine: String?
     let before: Event?
     var value: Candidate
     var amount: String

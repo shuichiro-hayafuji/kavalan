@@ -174,7 +174,7 @@ struct FactScreen: View {
         if let basis {
           BillingScreen(basis: basis, recurring: true, correctionKey: item.Key, payCorrection: item,
             onPaySaved: {
-              var lines = text.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
+              var lines = FactInput.sourceLines(text)
               if lines.indices.contains(correctionLine - 1) {
                 lines.remove(at: correctionLine - 1)
                 text = lines.joined(separator: "\n")
@@ -222,7 +222,7 @@ struct FactScreen: View {
     Section("1行に1件、最大10件") {
       TextField("例　4月3日に交通費を2400円支払い", text: $text, axis: .vertical).lineLimit(3...10)
         .accessibilityIdentifier("explanation")
-      Text("年は予測期間内で一つに決まる場合だけ補います。「候補を作る」は外部AIに送信しません。給与や賞与は手取り額を入力してください。額面からの換算は行いません。").font(.footnote)
+      Text("空行は読み飛ばします。年は予測期間内で一つに決まる場合だけ補います。「候補を作る」は外部AIに送信しません。給与や賞与は手取り額を入力してください。額面からの換算は行いません。").font(.footnote)
     }
     aiSupport(nil)
     Section("例を入力欄に入れる") {
@@ -245,8 +245,7 @@ struct FactScreen: View {
     }
     ForEach(b.Groups, id: \.Line) { g in
       Section(String(g.Line) + "行目") {
-        let lines = text.trimmingCharacters(in: .whitespacesAndNewlines).components(
-          separatedBy: "\n")
+        let lines = FactInput.sourceLines(text)
         if lines.indices.contains(g.Line - 1) { Text(lines[g.Line - 1]) }
         if let options = g.Choices, !options.isEmpty {
           if let pay = g.Recurring, !pay.isEmpty {
@@ -491,11 +490,16 @@ struct FactScreen: View {
     } catch { warning = error.localizedDescription }
   }
   private func open(_ b: FactInput.Batch) {
+    let lines = FactInput.sourceLines(text)
     let rows = b.Groups.compactMap { g -> FactInput.Draft? in
       guard let i = choices[g.Line], let options = g.Choices, options.indices.contains(i) else {
         return nil
       }
-      return FactInput.Draft(options[i])
+      var draft = FactInput.Draft(options[i])
+      if lines.count > 1, lines.indices.contains(g.Line - 1) {
+        draft.sourceLine = String(g.Line) + "行目　「" + lines[g.Line - 1] + "」"
+      }
+      return draft
     }
     guard !rows.isEmpty else {
       warning = "変更する予定を選んでください。"
@@ -585,6 +589,7 @@ private struct FactEditor: View {
   let expense: Bool
   var body: some View {
     Section(draft.before == nil ? "追加" : "変更") {
+      if let source = draft.sourceLine { Text(source).font(.footnote) }
       if expense && draft.duplicate {
         Text("同日同額の出金があります。別の取引か確認してください。")
       } else if draft.income && draft.duplicate && draft.otherMatches {

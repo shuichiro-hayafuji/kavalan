@@ -162,7 +162,7 @@ export function Intake({
   const [text, setText] = useState("");
   const [extracted, setExtracted] = useState<Extraction>();
   const [targets, setTargets] = useState<Record<number, number>>({});
-  const lines = text.trim().split("\n");
+  const lines = text.split(/\r\n?|\n/);
   const [report, setReport] = useState<Acquisition>();
   const [batch, setBatch] = useState<Batch | undefined>(() => trialDraft && ({
     Version: trialDraft.Version,
@@ -290,7 +290,7 @@ export function Intake({
     selected: Record<number, number>,
     message: string,
   ) {
-    const sources = message.trim().split("\n");
+    const sources = message.split(/\r\n?|\n/);
     const rows: Row[] = [],
       numbers: number[] = [];
     for (const g of data.Groups) {
@@ -342,7 +342,7 @@ export function Intake({
               : code === "409"
                 ? "家計か接続設定が変わりました。画面を開き直してください。"
                 : code === "422"
-                  ? "空行を除き、1行300文字以内、合計10行・1500文字以内で入力してください。"
+                  ? "1行300文字、空行を除いて10件まで入力できます。全体は空行を含めて1500文字以内にしてください。"
                   : "候補を取得できませんでした。入力した内容は保存されていません。",
         );
       }
@@ -642,7 +642,7 @@ export function Intake({
                 繰り返し・カード請求を管理
               </button>
               <p>
-                架空の予定を1行に1件、最大10件まで入力できます。年を省略すると、予測期間内で日付が一つに決まる場合だけ年を補います。
+                架空の予定を1行に1件、最大10件まで入力できます。空行は読み飛ばします。年を省略すると、予測期間内で日付が一つに決まる場合だけ年を補います。
               </p>
               {[
                 "4月3日に交通費を2400円支払い",

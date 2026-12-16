@@ -191,17 +191,29 @@ func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
 			w.WriteHeader(400)
 			return
 		}
-		lines := strings.Split(strings.TrimSpace(body.Text), "\n")
-		if len(lines) > 10 || utf8.RuneCountInString(body.Text) > 1500 {
+		if utf8.RuneCountInString(body.Text) > 1500 {
 			w.WriteHeader(422)
 			return
 		}
-		for i, line := range lines {
-			lines[i] = strings.TrimSpace(line)
-			if lines[i] == "" || utf8.RuneCountInString(lines[i]) > 300 {
+		// 空行は抽出に送らず、本人に見せる行番号は貼り付けた文章に合わせる。
+		var lines []string
+		var numbers []int
+		text := strings.ReplaceAll(strings.ReplaceAll(body.Text, "\r\n", "\n"), "\r", "\n")
+		for i, line := range strings.Split(text, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			if len(lines) >= 10 || utf8.RuneCountInString(line) > 300 {
 				w.WriteHeader(422)
 				return
 			}
+			lines = append(lines, line)
+			numbers = append(numbers, i+1)
+		}
+		if len(lines) == 0 {
+			w.WriteHeader(422)
+			return
 		}
 		s := b.Snapshot()
 		result := groups{ForecastWindow: s.Window(), AsOf: s.AsOf}
@@ -237,7 +249,7 @@ func extractHandler(b *consult.Book, extract extractFunc) http.HandlerFunc {
 			} else {
 				v, e = anchored(line, items[i], s.Window())
 			}
-			g := group{Line: i + 1}
+			g := group{Line: numbers[i]}
 			if e == nil {
 				var options consult.Suggested
 				options, e = checkedSuggestions(s, v)
