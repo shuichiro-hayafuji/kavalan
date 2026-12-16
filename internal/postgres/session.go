@@ -9,13 +9,26 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 )
 
+// 体重や週次メモの追記は家計版を変更しない。最後の家計記録を使う。
+const latestBook = `(SELECT payload #>> '{State,Version}' FROM records WHERE owner_id=$1 AND NOT (payload ? 'Day')
+ ORDER BY revision DESC LIMIT 1)`
+
+// SessionCurrent はキャッシュ済みの会話を使う前にも家計版と回答順を照合する。
+func (l *Ledger) SessionCurrent(ctx context.Context, id, version string, turn uint64) (bool, error) {
+	var ok bool
+	err := l.pool.QueryRow(ctx, `SELECT coalesce(`+latestBook+`=$3,false) AND
+ ($4::bigint=0 OR EXISTS(SELECT 1 FROM consultations WHERE owner_id=$1 AND thread_id=$2
+ AND book_version=$3 AND turn=$4 AND expires_at>statement_timestamp()))`, l.owner, id, version, turn).Scan(&ok)
+	return ok, err
+}
+
 // LoadSession は現在の家計版で再開できる会話だけを返す。
 func (l *Ledger) LoadSession(ctx context.Context, id, version string) (uint64, time.Time, []byte, error) {
 	var turn uint64
 	var expires time.Time
 	var data []byte
 	err := l.pool.QueryRow(ctx, `SELECT turn,expires_at,context_data FROM consultations
- WHERE owner_id=$1 AND thread_id=$2 AND book_version=$3 AND expires_at>now()`, l.owner, id, version).Scan(&turn, &expires, &data)
+ WHERE owner_id=$1 AND thread_id=$2 AND book_version=$3 AND book_version=`+latestBook+` AND expires_at>statement_timestamp()`, l.owner, id, version).Scan(&turn, &expires, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, time.Time{}, nil, nil
 	}
@@ -26,15 +39,25 @@ func (l *Ledger) LoadSession(ctx context.Context, id, version string) (uint64, t
 func (l *Ledger) SaveSession(ctx context.Context, id, version string, turn uint64, data []byte) (time.Time, error) {
 	var expiry time.Time
 	err := pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "DELETE FROM consultations WHERE owner_id=$1 AND expires_at<=now()", l.owner); err != nil {
+		if err := l.lockOwner(ctx, tx); err != nil {
+			return err
+		}
+		var current bool
+		if err := tx.QueryRow(ctx, `SELECT coalesce(`+latestBook+`=$2,false)`, l.owner, version).Scan(&current); err != nil {
+			return err
+		}
+		if !current {
+			return pgx.ErrNoRows
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM consultations WHERE owner_id=$1 AND expires_at<=statement_timestamp()", l.owner); err != nil {
 			return err
 		}
 		if turn == 1 {
 			return tx.QueryRow(ctx, `INSERT INTO consultations(owner_id,thread_id,book_version,turn,context_data,expires_at)
- VALUES ($1,$2,$3,1,$4,now()+interval '24 hours') ON CONFLICT DO NOTHING RETURNING expires_at`, l.owner, id, version, data).Scan(&expiry)
+ VALUES ($1,$2,$3,1,$4,statement_timestamp()+interval '24 hours') ON CONFLICT DO NOTHING RETURNING expires_at`, l.owner, id, version, data).Scan(&expiry)
 		}
-		return tx.QueryRow(ctx, `UPDATE consultations SET turn=$4,context_data=$5,expires_at=now()+interval '24 hours'
- WHERE owner_id=$1 AND thread_id=$2 AND book_version=$3 AND turn=$4::bigint-1 AND expires_at>now() RETURNING expires_at`, l.owner, id, version, turn, data).Scan(&expiry)
+		return tx.QueryRow(ctx, `UPDATE consultations SET turn=$4,context_data=$5,expires_at=statement_timestamp()+interval '24 hours'
+ WHERE owner_id=$1 AND thread_id=$2 AND book_version=$3 AND turn=$4::bigint-1 AND expires_at>statement_timestamp() RETURNING expires_at`, l.owner, id, version, turn, data).Scan(&expiry)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, nil
@@ -59,7 +82,7 @@ func (l *Ledger) WriteQueue(ctx context.Context, revision int64, data []byte) (b
 // 次の応答や確定に使える差分は含めない。
 func (l *Ledger) RecentSessions(ctx context.Context, version string) ([]application.SessionCard, error) {
 	rows, err := l.pool.Query(ctx, `SELECT thread_id,turn,expires_at,context_data->'History'->>-1
- FROM consultations WHERE owner_id=$1 AND book_version=$2 AND expires_at>now()
+ FROM consultations WHERE owner_id=$1 AND book_version=$2 AND book_version=`+latestBook+` AND expires_at>statement_timestamp()
  ORDER BY expires_at DESC,thread_id LIMIT 20`, l.owner, version)
 	if err != nil {
 		return nil, err

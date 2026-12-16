@@ -112,6 +112,9 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 	periods := prior.periods
 	previous := append([]string(nil), prior.previous...)
 	t.mu.Unlock()
+	if err := t.checkSession(ctx, s.Version, revision); err != nil {
+		return Reply{}, err
+	}
 	var reply Reply
 	var follow pairContext
 	var err error
