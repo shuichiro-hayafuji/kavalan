@@ -1,6 +1,9 @@
 package consult
 
-import "math"
+import (
+	"math"
+	"time"
+)
 
 type WeekBudget struct {
 	Category, Start, End string
@@ -46,7 +49,11 @@ func (b *Book) Week(date, detail string) (WeekReview, error) {
 	default:
 		return out, ErrCandidate
 	}
-	week, err := b.state.MealWeek(date)
+	at, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return out, ErrCandidate
+	}
+	week, _, _, err := b.state.weekInputs(at)
 	if err != nil {
 		return out, err
 	}
@@ -54,31 +61,17 @@ func (b *Book) Week(date, detail string) (WeekReview, error) {
 	out.Reflection = b.daily.reflections[out.Start]
 	out.Revision = b.daily.revision
 	out.Covered = out.Start >= b.state.Start && out.End <= b.state.End
+	totals := week.Totals(b.daily.weights)
+	out.Average, out.Weights = totals.Average, totals.Count
+	out.MealDays, out.KnownDays, out.CompleteDays, out.Kcal = totals.MealDays, totals.Recorded, totals.Complete, totals.Kcal
 	for _, d := range week.Days {
 		g := b.daily.weights[d.Date]
-		if g > 0 {
-			out.Weights++
-			out.Average += g
-		}
 		if detail == "weight" {
 			out.Measurements = append(out.Measurements, WeekWeight{d.Date, g})
-		}
-		if len(d.Meals) > 0 {
-			out.MealDays++
-		}
-		if d.Known {
-			out.KnownDays++
-			out.Kcal += d.Kcal
-		}
-		if !d.Partial {
-			out.CompleteDays++
 		}
 		if detail == "meals" {
 			out.Meals = append(out.Meals, WeekMeal{d.MealCoverage, d.Date, d.Kcal, d.Known, d.Partial, len(d.SkippedSlots)})
 		}
-	}
-	if out.Weights > 0 {
-		out.Average = (out.Average + out.Weights/2) / out.Weights
 	}
 	indexes := map[string]int{}
 	if detail == "budget" {
