@@ -82,5 +82,23 @@ test "$(request "$base/v1/healthz")" = 204
 key=$(python3 -c 'import sys; data=open(sys.argv[1],"rb").read(); assert len(data)==32; print(data.hex())' "$work/latest")
 compose exec -T backup cat "/witness/private/$key.proof" | cmp - "$work/latest"
 runtime health
-fixture TestReadOwner
 echo "Owner persistent restart and identity checks OK"
+# TestReadOwner は相談を1ターン進める。実行前に復元試験の前後で元DBを照合する。
+fingerprint() {
+  compose exec -T -u postgres db psql -XAt -v ON_ERROR_STOP=1 -d kavalan -c '
+    SELECT sha256(convert_to(to_jsonb(t)::text, $$UTF8$$)) FROM records t ORDER BY owner_id,revision;
+    SELECT sha256(convert_to(to_jsonb(t)::text, $$UTF8$$)) FROM record_photos t ORDER BY owner_id,revision;
+    SELECT sha256(convert_to(to_jsonb(t)::text, $$UTF8$$)) FROM consultations t ORDER BY owner_id,thread_id;
+  ' | shasum -a 256
+}
+before=$(fingerprint)
+runtime drill
+runtime drill "$key"
+if runtime drill "$(printf '%064d' 0)" >"$work/invalid-point" 2>&1; then exit 1; fi
+grep -q "退避または復元を停止" "$work/invalid-point"
+test -z "$(docker ps -aq --filter "label=kavalan.drill=$(cat "$tmp/project")")"
+compose exec -T backup cat "/witness/private/$key.proof" | cmp - "$work/latest"
+runtime health
+test "$before" = "$(fingerprint)"
+fixture TestReadOwner
+echo "Owner runtime isolated restore OK"

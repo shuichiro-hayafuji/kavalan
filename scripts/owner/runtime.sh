@@ -21,7 +21,7 @@ case "$action" in
     echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' >"$root/owner.json"
     (umask 022; bash scripts/owner/build.sh)
     ;;
-  up|down|status|health) ;;
+  up|down|status|health|drill) ;;
   *) exit 2 ;;
 esac
 project=$(cat "$root/project")
@@ -30,6 +30,30 @@ compose() { docker compose -p "$project" -f scripts/owner/runtime.yaml "$@"; }
 case "$action" in
   down) compose down --timeout 12; exit ;;
   status) compose ps; exit ;;
+  drill)
+    # 復元元の取り違えと、存在しないボリュームの自動作成を防ぐ。
+    [[ $# = 1 || ( $# = 2 && "$2" =~ ^[a-f0-9]{64}$ ) ]] || exit 2
+    for name in archive witness; do
+      test "$(docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}' "${project}_$name")" = "$project"
+    done
+    test -x "$root/pgbackup"
+    docker run --rm --pull never --network none --label kavalan.drill="$project" \
+      --mount "type=volume,src=${project}_archive,dst=/archive,readonly,volume-nocopy" \
+      --mount "type=volume,src=${project}_witness,dst=/witness,readonly,volume-nocopy" \
+      --mount "type=bind,src=$root/pgbackup,dst=/pgbackup,readonly" \
+      --mount "type=bind,src=$PWD/scripts/owner/roles.sql,dst=/roles.sql,readonly" \
+      --entrypoint sh postgres:16-alpine -ec '
+        # DBは使い捨ての匿名ボリュームだけに作る。退避先はdaemonで読み取る。
+        chown postgres:postgres "$PGDATA" /var/run/postgresql
+        su-exec postgres initdb -D "$PGDATA" -U postgres --auth-local=peer --auth-host=reject >/dev/null
+        printf "%s\n" "local all postgres peer map=drill" >"$PGDATA/pg_hba.conf"
+        printf "%s\n" "drill postgres postgres" "drill daemon postgres" >"$PGDATA/pg_ident.conf"
+        su-exec postgres pg_ctl -D "$PGDATA" -l "$PGDATA/log" -o "-c listen_addresses= -c unix_socket_directories=/var/run/postgresql" -w start
+        su-exec postgres psql -X -v ON_ERROR_STOP=1 -d postgres -f /roles.sql
+        su-exec daemon /pgbackup restore "$@"
+        su-exec postgres pg_ctl -D "$PGDATA" -m fast -w stop
+      ' drill "${@:2}"
+    exit ;;
   health)
     failed=0
     compose exec -T backup /pgbackup inspect-owner || failed=1
