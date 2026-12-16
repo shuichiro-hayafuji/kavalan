@@ -130,6 +130,14 @@ func run(mode string, args ...string) error {
 	}
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "inspect-owner" {
+		h := inspect(store, proof, time.Now(), available)
+		fmt.Println(h.report())
+		if !h.ok() {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) < 2 || run(os.Args[1], os.Args[2:]...) != nil {
 		log.Fatal("退避または復元を停止しました。保管先と照合記録を確認してください。")
 	}

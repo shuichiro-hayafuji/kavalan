@@ -21,7 +21,7 @@ case "$action" in
     echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' >"$root/owner.json"
     (umask 022; bash scripts/owner/build.sh)
     ;;
-  up|down|status) ;;
+  up|down|status|health) ;;
   *) exit 2 ;;
 esac
 project=$(cat "$root/project")
@@ -30,6 +30,13 @@ compose() { docker compose -p "$project" -f scripts/owner/runtime.yaml "$@"; }
 case "$action" in
   down) compose down --timeout 12; exit ;;
   status) compose ps; exit ;;
+  health)
+    failed=0
+    compose exec -T backup /pgbackup inspect-owner || failed=1
+    compose exec -T db df -Pk /var/lib/postgresql/data | awk '
+      NR==2 && $4 ~ /^[0-9]+$/ {seen=1; if ($4<1048576) {print "DB空き容量不足";exit 1} print "DB空き容量正常"}
+      END {if (!seen) {print "DB容量不明";exit 1}}' || failed=1
+    exit "$failed" ;;
 esac
 owner=$(shasum -a 256 "$root/owner.json" | cut -d' ' -f1)
 if [[ "$action" = up ]]; then

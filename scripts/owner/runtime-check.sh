@@ -81,5 +81,6 @@ test "$(request "$base/v1/healthz")" = 204
 # 再開中に定時退避が走っても、停止前の世代と照合する。
 key=$(python3 -c 'import sys; data=open(sys.argv[1],"rb").read(); assert len(data)==32; print(data.hex())' "$work/latest")
 compose exec -T backup cat "/witness/private/$key.proof" | cmp - "$work/latest"
+runtime health
 fixture TestReadOwner
 echo "Owner persistent restart and identity checks OK"
