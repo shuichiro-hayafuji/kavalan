@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -108,4 +109,21 @@ func savePoint(archive, dir string, p recovery.Point) (recovery.Digest, error) {
 		return zero, err
 	}
 	return id, writeProof(dir, id, true)
+}
+
+// 明示した世代と別保管の控えの両方が一致した場合だけ復元する。
+func selectedPoint(archive, dir, key string) (recovery.Point, error) {
+	var id recovery.Digest
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 || len(key) != hex.EncodedLen(len(id)) {
+		return recovery.Point{}, recovery.ErrManifest
+	}
+	if _, err = hex.Decode(id[:], []byte(key)); err != nil || hex.EncodeToString(id[:]) != key {
+		return recovery.Point{}, recovery.ErrManifest
+	}
+	got, err := readProof(proofPath(dir, id))
+	if err != nil || got != id {
+		return recovery.Point{}, recovery.ErrManifest
+	}
+	return recovery.LoadManifest(archive, id)
 }

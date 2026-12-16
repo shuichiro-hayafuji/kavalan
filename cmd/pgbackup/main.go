@@ -38,10 +38,19 @@ func report(s recovery.BackupStatus, err error) {
 	}
 }
 
-func run(mode string) error {
+func run(mode string, args ...string) error {
+	if len(args) > 0 && (mode != "restore" || len(args) != 1) {
+		return recovery.ErrIncomplete
+	}
 	ctx := context.Background()
 	if mode == "restore" {
-		p, err := latest()
+		var p recovery.Point
+		var err error
+		if len(args) == 1 {
+			p, err = selectedPoint(store, proof, args[0])
+		} else {
+			p, err = latest()
+		}
 		if err != nil {
 			return err
 		}
@@ -54,10 +63,14 @@ func run(mode string) error {
 		return nil
 	}
 	db := database{"postgres", "postgres"}
-	owner := mode == "watch-owner"
+	owner := mode == "watch-owner" || mode == "capture-owner"
 	if owner {
 		db = database{"kavalan", "archivist"}
-		mode = "watch"
+		if mode == "watch-owner" {
+			mode = "watch"
+		} else {
+			mode = "capture"
+		}
 	}
 	if mode != "watch" && mode != "capture" {
 		return recovery.ErrIncomplete
@@ -117,7 +130,7 @@ func run(mode string) error {
 	}
 }
 func main() {
-	if len(os.Args) != 2 || run(os.Args[1]) != nil {
+	if len(os.Args) < 2 || run(os.Args[1], os.Args[2:]...) != nil {
 		log.Fatal("退避または復元を停止しました。保管先と照合記録を確認してください。")
 	}
 }

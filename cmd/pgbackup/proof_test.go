@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,5 +112,42 @@ func TestProofFirstCapture(t *testing.T) {
 	}
 	if _, e = savePoint(archive, dir, fixturePoint(3)); e == nil {
 		t.Fatal("lost latest")
+	}
+}
+
+func TestSelectedPoint(t *testing.T) {
+	archive, dir := testPrivate(t), testPrivate(t)
+	first, e := savePoint(archive, dir, fixturePoint(1))
+	if e != nil {
+		t.Fatal(e)
+	}
+	second, e := savePoint(archive, dir, fixturePoint(2))
+	if e != nil {
+		t.Fatal(e)
+	}
+	key := fmt.Sprintf("%x", first)
+	p, e := selectedPoint(archive, dir, key)
+	if e != nil || p.Dump != fixturePoint(1).Dump || p.CheckArchive(p.Captured.Add(25*time.Hour), nil) != recovery.ErrExpired {
+		t.Fatal(e)
+	}
+	for _, bad := range []string{"", key[:63], strings.ToUpper(key), "../" + key, strings.Repeat("0", 64), strings.Repeat("!", 64)} {
+		if _, e = selectedPoint(archive, dir, bad); e == nil {
+			t.Fatal("invalid choice")
+		}
+	}
+	if e = os.WriteFile(proofPath(dir, first), second[:], 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = selectedPoint(archive, dir, key); e == nil {
+		t.Fatal("substitution")
+	}
+	if e = os.Remove(proofPath(dir, first)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = selectedPoint(archive, dir, key); e == nil {
+		t.Fatal("missing proof")
+	}
+	if run("restore", key, key) == nil || run("capture-owner", key) == nil {
+		t.Fatal("args")
 	}
 }
