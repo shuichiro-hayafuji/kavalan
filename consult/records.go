@@ -8,8 +8,8 @@ import (
 
 // RecordStore は認証済みの一人分だけを扱う。Append の false は版または操作IDの競合を示す。
 type RecordStore interface {
-	Load(context.Context, func(int, string, []byte) error) error
-	Append(context.Context, int, string, []byte) (bool, error)
+	Load(context.Context, func(int, string, []byte, []byte) error) error
+	Append(context.Context, int, string, []byte, []byte) (bool, error)
 }
 
 type recordLog struct {
@@ -35,9 +35,18 @@ func OpenStoredBook(ctx context.Context, store RecordStore, initial *Snapshot) (
 		return nil, ErrRecovery
 	}
 	b := &Book{threads: map[string]*Thread{}, completed: map[string]receipt{}, imports: map[string]importReceipt{}, records: &recordLog{store: store}}
-	err := store.Load(ctx, func(n int, operation string, data []byte) error {
+	err := store.Load(ctx, func(n int, operation string, data, photo []byte) error {
 		var e entry
-		if n != b.records.revision+1 || json.Unmarshal(data, &e) != nil || e.Sequence != n || e.Format != 1 || e.operation() != operation || b.replay(e) != nil {
+		if n != b.records.revision+1 || json.Unmarshal(data, &e) != nil || e.Sequence != n || e.Format != 1 || e.operation() != operation || e.Day != nil && e.Day.Photo != nil {
+			return ErrRecovery
+		}
+		if e.PhotoDigest != "" || photo != nil {
+			if e.Day == nil || len(photo) == 0 || sum(photo) != e.PhotoDigest {
+				return ErrRecovery
+			}
+			e.Day.Photo = photo
+		}
+		if b.replay(e) != nil {
 			return ErrRecovery
 		}
 		b.records.revision = n
@@ -70,11 +79,19 @@ func (log *recordLog) append(ctx context.Context, e entry) error {
 	e.Sequence = log.revision + 1
 	e.Format = 1
 	e.Decisions, e.Links = e.State.decisions, e.State.linked
+	var photo []byte
+	if e.Day != nil && e.Day.Photo != nil {
+		day := *e.Day
+		photo = day.Photo
+		e.PhotoDigest = sum(photo)
+		day.Photo = nil
+		e.Day = &day
+	}
 	data, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	ok, err := log.store.Append(ctx, e.Sequence, e.operation(), data)
+	ok, err := log.store.Append(ctx, e.Sequence, e.operation(), data, photo)
 	if err != nil {
 		return err
 	}

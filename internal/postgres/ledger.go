@@ -18,8 +18,8 @@ func NewLedger(pool *pgxpool.Pool, owner string) *Ledger {
 	return &Ledger{pool: pool, owner: owner}
 }
 
-func (l *Ledger) Load(ctx context.Context, visit func(int, string, []byte) error) error {
-	rows, err := l.pool.Query(ctx, `SELECT revision,coalesce(operation_id,''),payload FROM records
+func (l *Ledger) Load(ctx context.Context, visit func(int, string, []byte, []byte) error) error {
+	rows, err := l.pool.Query(ctx, `SELECT revision,coalesce(operation_id,''),payload,original FROM records LEFT JOIN record_photos USING(owner_id,revision)
  WHERE owner_id=$1 ORDER BY revision`, l.owner)
 	if err != nil {
 		return err
@@ -28,11 +28,11 @@ func (l *Ledger) Load(ctx context.Context, visit func(int, string, []byte) error
 	for rows.Next() {
 		var n int
 		var op string
-		var payload []byte
-		if err := rows.Scan(&n, &op, &payload); err != nil {
+		var payload, photo []byte
+		if err := rows.Scan(&n, &op, &payload, &photo); err != nil {
 			return err
 		}
-		if err := visit(n, op, payload); err != nil {
+		if err := visit(n, op, payload, photo); err != nil {
 			return err
 		}
 	}
@@ -42,7 +42,7 @@ func (l *Ledger) Load(ctx context.Context, visit func(int, string, []byte) error
 var conflict = errors.New("record conflict")
 
 // Append は同じ版・操作の競合時に false を返す。最新の状態を読み直してから再送を照合する。
-func (l *Ledger) Append(ctx context.Context, revision int, operation string, data []byte) (bool, error) {
+func (l *Ledger) Append(ctx context.Context, revision int, operation string, data, photo []byte) (bool, error) {
 	err := pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error {
 		if revision == 1 {
 			if _, err := tx.Exec(ctx, "INSERT INTO owners(id) VALUES($1) ON CONFLICT DO NOTHING", l.owner); err != nil {
@@ -56,6 +56,11 @@ func (l *Ledger) Append(ctx context.Context, revision int, operation string, dat
 		}
 		if result.RowsAffected() != 1 {
 			return conflict
+		}
+		if photo != nil {
+			if _, err = tx.Exec(ctx, "INSERT INTO record_photos(owner_id,revision,original) VALUES($1,$2,$3)", l.owner, revision, photo); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

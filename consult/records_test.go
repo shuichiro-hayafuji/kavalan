@@ -8,27 +8,27 @@ import (
 )
 
 type testRecord struct {
-	op   string
-	data []byte
+	op          string
+	data, photo []byte
 }
 type memoryRecords []testRecord
 
-func (m *memoryRecords) Load(ctx context.Context, visit func(int, string, []byte) error) error {
+func (m *memoryRecords) Load(ctx context.Context, visit func(int, string, []byte, []byte) error) error {
 	for i, r := range *m {
-		if err := visit(i+1, r.op, r.data); err != nil {
+		if err := visit(i+1, r.op, r.data, r.photo); err != nil {
 			return err
 		}
 	}
 	return ctx.Err()
 }
-func (m *memoryRecords) Append(ctx context.Context, n int, op string, data []byte) (bool, error) {
+func (m *memoryRecords) Append(ctx context.Context, n int, op string, data, photo []byte) (bool, error) {
 	if n != len(*m)+1 {
 		return false, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	*m = append(*m, testRecord{op, data})
+	*m = append(*m, testRecord{op, data, photo})
 	return true, nil
 }
 

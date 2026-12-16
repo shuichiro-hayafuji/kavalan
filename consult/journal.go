@@ -22,17 +22,18 @@ type journal struct {
 }
 
 type entry struct {
-	Statement *StatementReceipt `json:",omitempty"`
-	Day       *DayChange        `json:",omitempty"`
-	Format    int
-	Sequence  int
-	Previous  string
-	State     Snapshot
-	Decisions map[string]bool
-	Links     map[string]string
-	Import    *ConfirmImport
-	Choice    *Choice
-	Response  json.RawMessage
+	PhotoDigest string            `json:",omitempty"`
+	Statement   *StatementReceipt `json:",omitempty"`
+	Day         *DayChange        `json:",omitempty"`
+	Format      int
+	Sequence    int
+	Previous    string
+	State       Snapshot
+	Decisions   map[string]bool
+	Links       map[string]string
+	Import      *ConfirmImport
+	Choice      *Choice
+	Response    json.RawMessage
 }
 
 var ErrRecovery = errors.New("保存記録を照合できません。復元状態を確認してください")
