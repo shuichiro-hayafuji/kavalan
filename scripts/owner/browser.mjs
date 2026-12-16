@@ -257,6 +257,49 @@ async function checkFinance(page) {
   await page(click("ホームに戻る"));
   await waitFor(page, text("日々の記録と家計"), "back home");
 }
+async function weeklyChoices(page) {
+  await waitFor(page, "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='週の振り返り'&&!b.disabled)", "weekly ready");
+  await page(click("週の振り返り"));
+  await waitFor(page, text("翌週を考える"), "week summary");
+  await page(click("翌週を考える"));
+  await waitFor(page, "!!document.querySelector('.week-choice fieldset:enabled')", "week history");
+}
+async function proposeWeek(page) {
+  await weeklyChoices(page);
+  for (const [index, value] of [[0, "架空の読書"], [3, "90"]]) {
+    await page(`(()=>{
+      const field=document.querySelectorAll('.week-choice input')[${index}];
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,${JSON.stringify(value)});
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    })()`);
+  }
+  await page(click("翌週の案を作る"));
+  await waitFor(page, text("追加で2回"), "proposal");
+}
+async function checkWeek(page) {
+  const other = await open();
+  await proposeWeek(page);
+  await proposeWeek(other);
+  await page(click("採用する"));
+  await waitFor(page, text("追加2回を採用"), "saved decision");
+  assert.equal(await page(text("1日分の案へ")), false);
+  await other(click("見送る"));
+  await waitFor(other, text("根拠が変わりました"), "choice conflict");
+  assert.equal(await other(text("採用する")), false);
+  await other(click("予算相談へ"));
+  await waitFor(other, text("日々の記録と家計"), "back from week");
+  await other(click("ログアウト"));
+  await waitFor(page, loginLink, "week signed out");
+  assert.equal(await page(text("架空の読書")), false);
+  await login(page, "owner");
+  await weeklyChoices(page);
+  await waitFor(page, text("追加2回を採用"), "decision restored");
+  assert.equal(await page(text("見送り")), false);
+  assert.equal(await page(text("1日分の案へ")), false);
+  await page(click("予算相談へ"));
+  await waitFor(page, text("日々の記録と家計"), "home after weekly choice");
+  console.log("Owner weekly choice, stale rejection and re-login OK");
+}
 async function checkDay(page) {
   await page(click("日々の記録"));
   await waitFor(
@@ -351,13 +394,14 @@ try {
   );
   if (opening) {
     await checkFinance(page);
+    await checkWeek(page);
     await page(click("ログアウト"));
   } else await checkDay(page);
   await waitFor(page, loginLink, "sign out");
   const again = await open();
   await waitFor(again, loginLink, "logged out");
   assert.equal(await again(text("購入実績と予算残")), false);
-  assert.deepEqual(logins, opening ? [204] : [401, 204]);
+  assert.deepEqual(logins, opening ? [204, 204] : [401, 204]);
   assert.equal(external, false);
   console.log("Owner isolated browser login and logout OK");
 } finally {
