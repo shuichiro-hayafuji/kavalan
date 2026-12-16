@@ -1,0 +1,66 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Ledger は認証済みの所有者一人に固定する。操作ごとの入力から所有者を選ばない。
+type Ledger struct {
+	pool  *pgxpool.Pool
+	owner string
+}
+
+func NewLedger(pool *pgxpool.Pool, owner string) *Ledger {
+	return &Ledger{pool: pool, owner: owner}
+}
+
+func (l *Ledger) Load(ctx context.Context, visit func(int, string, []byte) error) error {
+	rows, err := l.pool.Query(ctx, `SELECT revision,coalesce(operation_id,''),payload FROM records
+ WHERE owner_id=$1 ORDER BY revision`, l.owner)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n int
+		var op string
+		var payload []byte
+		if err := rows.Scan(&n, &op, &payload); err != nil {
+			return err
+		}
+		if err := visit(n, op, payload); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+var conflict = errors.New("record conflict")
+
+// Append は同じ版・操作の競合時に false を返す。最新の状態を読み直してから再送を照合する。
+func (l *Ledger) Append(ctx context.Context, revision int, operation string, data []byte) (bool, error) {
+	err := pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error {
+		if revision == 1 {
+			if _, err := tx.Exec(ctx, "INSERT INTO owners(id) VALUES($1) ON CONFLICT DO NOTHING", l.owner); err != nil {
+				return err
+			}
+		}
+		result, err := tx.Exec(ctx, `INSERT INTO records(owner_id,revision,operation_id,payload)
+ VALUES ($1,$2,NULLIF($3,''),$4::jsonb) ON CONFLICT DO NOTHING`, l.owner, revision, operation, data)
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected() != 1 {
+			return conflict
+		}
+		return nil
+	})
+	if errors.Is(err, conflict) {
+		return false, nil
+	}
+	return err == nil, err
+}

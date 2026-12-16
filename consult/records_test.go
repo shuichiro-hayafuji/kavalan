@@ -1,0 +1,89 @@
+package consult
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"testing"
+)
+
+type testRecord struct {
+	op   string
+	data []byte
+}
+type memoryRecords []testRecord
+
+func (m *memoryRecords) Load(ctx context.Context, visit func(int, string, []byte) error) error {
+	for i, r := range *m {
+		if err := visit(i+1, r.op, r.data); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+func (m *memoryRecords) Append(ctx context.Context, n int, op string, data []byte) (bool, error) {
+	if n != len(*m)+1 {
+		return false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	*m = append(*m, testRecord{op, data})
+	return true, nil
+}
+
+func TestStoredAdoption(t *testing.T) {
+	ctx := t.Context()
+	seed := fixture()
+	var store memoryRecords
+	b, err := OpenStoredBook(ctx, &store, &seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := b.StartThread()
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err := b.thread(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := th.Discuss(ctx, b.Snapshot(), 0, "2案を比較して", twoOptions)
+	if err != nil || len(store) != 1 {
+		t.Fatal(err)
+	}
+	c := Choice{ThreadID: id, Version: r.Version, OperationID: "adopt", Revision: r.Revision, Number: 2}
+	want, err := b.Adopt(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := OpenStoredBook(ctx, &store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := restored.Adopt(c)
+	if err != nil || !reflect.DeepEqual(want, got) || len(store) != 2 || !reflect.DeepEqual(b.Snapshot(), restored.Snapshot()) {
+		t.Fatal("adoption", err)
+	}
+	c.Number = 1
+	if _, err = restored.Adopt(c); err != ErrConflict {
+		t.Fatal(err)
+	}
+	store[1].op = "changed"
+	if _, err = OpenStoredBook(ctx, &store, &seed); err != ErrRecovery {
+		t.Fatal(err)
+	}
+	store[1].op = "adopt"
+	var row entry
+	if err = json.Unmarshal(store[1].data, &row); err != nil {
+		t.Fatal(err)
+	}
+	row.Sequence++
+	store[1].data, err = json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = OpenStoredBook(ctx, &store, nil); err != ErrRecovery {
+		t.Fatal(err)
+	}
+}

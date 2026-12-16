@@ -18,6 +18,7 @@ type Book struct {
 	lastStatements  map[string]StatementReceipt
 	daily           dayLog
 	journal         *journal
+	records         *recordLog
 	imports         map[string]importReceipt
 	pending         application.Pending[pendingImport]
 	mu              sync.Mutex
@@ -198,7 +199,7 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 	if err != nil {
 		return Adoption{}, err
 	}
-	if err = b.journal.save(entry{State: updated, Choice: &c, Response: data}); err != nil {
+	if err = b.saveRecord(entry{State: updated, Choice: &c, Response: data}); err != nil {
 		return Adoption{}, err
 	}
 	b.completed[c.OperationID] = receipt{c, data}

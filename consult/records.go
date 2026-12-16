@@ -1,0 +1,96 @@
+package consult
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+// RecordStore は認証済みの一人分だけを扱う。Append の false は版または操作IDの競合を示す。
+type RecordStore interface {
+	Load(context.Context, func(int, string, []byte) error) error
+	Append(context.Context, int, string, []byte) (bool, error)
+}
+
+type recordLog struct {
+	store    RecordStore
+	revision int
+}
+
+func (e entry) operation() string {
+	switch {
+	case e.Import != nil:
+		return e.Import.OperationID
+	case e.Choice != nil:
+		return e.Choice.OperationID
+	case e.Day != nil:
+		return e.Day.OperationID
+	}
+	return ""
+}
+
+// OpenStoredBook は保存済みの家計を読み込む。初回作成時だけ初期値を指定する。
+func OpenStoredBook(ctx context.Context, store RecordStore, initial *Snapshot) (*Book, error) {
+	if store == nil {
+		return nil, ErrRecovery
+	}
+	b := &Book{threads: map[string]*Thread{}, completed: map[string]receipt{}, imports: map[string]importReceipt{}, records: &recordLog{store: store}}
+	err := store.Load(ctx, func(n int, operation string, data []byte) error {
+		var e entry
+		if n != b.records.revision+1 || json.Unmarshal(data, &e) != nil || e.Sequence != n || e.Format != 1 || e.operation() != operation || b.replay(e) != nil {
+			return ErrRecovery
+		}
+		b.records.revision = n
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if b.records.revision != 0 {
+		return b, nil
+	}
+	if initial == nil {
+		return nil, ErrRecovery
+	}
+	if _, err = initial.Compare(nil); err != nil {
+		return nil, err
+	}
+	s := clone(*initial)
+	first := entry{State: s, Sequence: 1, Decisions: s.decisions, Links: s.linked, Response: json.RawMessage("null")}
+	if err = b.replay(first); err != nil {
+		return nil, err
+	}
+	if err = b.records.append(ctx, first); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (log *recordLog) append(ctx context.Context, e entry) error {
+	e.Sequence = log.revision + 1
+	e.Format = 1
+	e.Decisions, e.Links = e.State.decisions, e.State.linked
+	data, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	ok, err := log.store.Append(ctx, e.Sequence, e.operation(), data)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrStale
+	}
+	log.revision = e.Sequence
+	return nil
+}
+
+func (b *Book) saveRecord(e entry) error {
+	if b.records == nil {
+		return b.journal.save(e)
+	}
+	// 既存の同期保存と同じく、ロックを保持して確定まで待つ。DB待機には上限を設ける。
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return b.records.append(ctx, e)
+}
