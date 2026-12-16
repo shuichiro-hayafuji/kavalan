@@ -33,19 +33,18 @@ func (b *Book) recheckExpense(c Choice) (refreshedProposal, error) {
 		r.Text = "支払日または期限が最新の見通しの範囲外です。日付を指定して相談し直してください。"
 		return refreshedProposal{Reply: r}, nil
 	}
-	for _, f := range s.Facts {
-		if f.Date == x.day && f.Yen != nil && *f.Yen == -x.amount {
-			r.Text = "同日同額の出金が登録されているため、支出は追加していません。別の支払いかどうかを確認してください。"
-			return refreshedProposal{Reply: r}, nil
+	if s.expenseOverlap(x) {
+		r.holdExpense(x)
+		x = r.expense
+	} else {
+		summary, err := s.compareExpense(x)
+		if err != nil {
+			return refreshedProposal{}, err
 		}
+		s.describeExpenses(&r, x, []expenseSummary{summary})
+		r.Text = "最新の家計で再試算しました。" + r.Text
+		r.Sources = []Source{s.expenseSource(x)}
 	}
-	summary, err := s.compareExpense(x)
-	if err != nil {
-		return refreshedProposal{}, err
-	}
-	s.describeExpenses(&r, x, []expenseSummary{summary})
-	r.Text = "最新の家計で再試算しました。" + r.Text
-	r.Sources = []Source{s.expenseSource(x)}
 	r.Revision = 1
 	id, err := identifier()
 	if err != nil {

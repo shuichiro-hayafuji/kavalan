@@ -130,6 +130,7 @@ function PeriodCounts({ rows }: { rows: FactPeriod[] }) {
 }
 
 type Reply = {
+  ExpenseHeld?: boolean;
   ExpensePlans?: ExpensePlan[];
   ReaskQuestion?: string;
   DelayIncome?: TrialDraft;
@@ -497,7 +498,7 @@ export function App() {
   const [retry, setRetry] = useState<Token | null>(null);
   const [thread, setThread] = useState({ ThreadID: "", Revision: 0 });
   const lastReply = messages.at(-1)?.reply;
-  const outdatedExpense = !!version && !!lastReply?.ExpensePlans && lastReply.Version !== version;
+  const outdatedExpense = !!version && (lastReply?.ExpensePlans?.length ?? 0) > 1 && lastReply?.Version !== version;
   const bottom = useRef<HTMLDivElement>(null);
 
   async function refresh() {
@@ -605,8 +606,11 @@ export function App() {
         "recheck/expense", { ...thread, Version: lastReply.Version, Number: number, OperationID: crypto.randomUUID() },
       );
       const rows = reply.ExpensePlans ?? [];
+      const validResult = reply.ExpenseHeld
+        ? !!ThreadID && rows.length === 0 && reply.DraftChoices?.length === 2
+        : ThreadID ? rows.length === 2 && rows[0].Amount === 0 && rows[1].Amount === amount : rows.length === 0;
       if (!reply.Rechecked || !reply.Version || reply.Version === lastReply.Version ||
-        (ThreadID ? reply.Revision !== 1 || rows.length !== 2 || rows[0].Amount !== 0 || rows[1].Amount !== amount : rows.length > 0) ||
+        !validResult || (ThreadID && reply.Revision !== 1) ||
         (await refresh()) !== reply.Version) throw new Error();
       setRecoverQuestion(false);
       setThread({ ThreadID, Revision: reply.Revision });
@@ -618,18 +622,18 @@ export function App() {
       setBusy(false);
     }
   }
-  async function send(q: string) {
+  async function send(q: string, keepInput = false) {
     if (outdatedExpense) return;
     if (!plan.ready || busy || !q.trim() || retry || error) return;
     if (!version) {
-      setInput(q);
+      if (!keepInput) setInput(q);
       setRecoverQuestion(true);
       setError("家計を読み込めませんでした。質問は送信していません。");
       return;
     }
     setBusy(true);
     setRestoredQuestion(false);
-    setInput("");
+    if (!keepInput) setInput("");
     setMessages((m) => [...m, { text: q, user: true }]);
     let attempted = false;
     try {
@@ -662,12 +666,12 @@ export function App() {
         },
       ]);
     } catch (e) {
-      setInput(q);
+      if (!keepInput) setInput(q);
       setRecoverQuestion(true);
       const status = e instanceof Error ? e.message : "";
       if (status === "409") {
         setLookup(undefined);
-        if (lastReply?.ExpensePlans) {
+        if ((lastReply?.ExpensePlans?.length ?? 0) > 1 && lastReply) {
           const current = await refresh().catch(() => undefined);
           if (current && current !== lastReply.Version) {
             setMessages(m => m.at(-1)?.user ? m.slice(0, -1) : m);
@@ -1315,8 +1319,8 @@ export function App() {
               <button
                 key={choice}
                 className="example"
-                disabled={busy || !!error || !!retry || !plan.ready || !!input}
-                onClick={() => send(choice)}
+                disabled={busy || !!error || !!retry || !plan.ready || (!!input && !reply?.ExpenseHeld)}
+                onClick={() => send(choice, !!input && !!reply?.ExpenseHeld)}
               >
                 {choice}
               </button>

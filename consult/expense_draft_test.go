@@ -56,7 +56,12 @@ func TestExpenseDraftSelection(t *testing.T) {
 
 func TestExpenseDraftOverlap(t *testing.T) {
 	s := expenseSample()
-	r, e := s.Discuss(t.Context(), "4月10日に旅行費15000円払ったら？", nil)
+	var th Thread
+	held, e := th.Discuss(t.Context(), s, 0, "4月10日に旅行費15000円払ったら？", nil)
+	if e != nil || !held.ExpenseHeld || len(held.ExpensePlans) != 0 {
+		t.Fatal(e, held.Text)
+	}
+	r, e := th.Discuss(t.Context(), s, 1, separateExpense, nil)
 	if e != nil || len(r.ExpensePlans) != 2 || r.ExpensePlans[1].Draft == nil {
 		t.Fatal(e, r.Text)
 	}

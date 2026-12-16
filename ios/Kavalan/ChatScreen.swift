@@ -34,7 +34,7 @@ struct ChatScreen: View {
   @State private var code = ""
   @FocusState private var typing: Bool
   private var outdatedExpense: Bool {
-    session.last?.ExpensePlans != nil && session.last?.Version != cash?.Version
+    session.last?.canRecheckExpense == true && session.last?.Version != cash?.Version
   }
   private var enabled: Bool { ready && !busy && pending == nil && error.isEmpty }
   var body: some View {
@@ -164,7 +164,7 @@ struct ChatScreen: View {
         }
         .interactiveDismissDisabled(busy || pending != nil)
         .onChange(of: scenePhase) { _, phase in
-          if phase == .active && session.last?.ExpensePlans != nil && enabled {
+          if phase == .active && session.last?.canRecheckExpense == true && enabled {
             Task { await checkExpenseVersion() }
           }
         }
@@ -207,7 +207,7 @@ struct ChatScreen: View {
             do {
               let latest = try await Cash.load()
               if latest.Version != cash?.Version {
-                if session.last?.ExpensePlans != nil { cash = latest } else { await start() }
+                if session.last?.canRecheckExpense == true { cash = latest } else { await start() }
               }
             } catch { self.error = error.localizedDescription }
           }
@@ -318,8 +318,8 @@ struct ChatScreen: View {
     }
     if current && !r.followUpChoices.isEmpty {
       ForEach(r.followUpChoices, id: \.self) { choice in
-        Button(choice) { Task { await send(choice) } }.buttonStyle(.bordered).disabled(
-          !enabled || !question.isEmpty)
+        Button(choice) { Task { await send(choice, keepInput: r.ExpenseHeld == true && !question.isEmpty) } }.buttonStyle(.bordered).disabled(
+          !enabled || (!question.isEmpty && r.ExpenseHeld != true))
       }
     }
     if current, let ends = r.ServiceEnds {
@@ -518,7 +518,7 @@ struct ChatScreen: View {
     } catch { self.error = error.localizedDescription }
   }
   private func checkExpenseVersion() async {
-    guard enabled, session.last?.ExpensePlans != nil else { return }
+    guard enabled, session.last?.canRecheckExpense == true else { return }
     busy = true
     defer { busy = false }
     do { cash = try await Cash.load() } catch { self.error = error.localizedDescription }
@@ -540,13 +540,13 @@ struct ChatScreen: View {
       if next.id.isEmpty { error = "最新の家計で相談し直してください。" }
     } catch { self.error = "再試算できませんでした。最新の家計で相談し直してください。" }
   }
-  private func send(_ text: String) async {
+  private func send(_ text: String, keepInput: Bool = false) async {
     guard enabled, !outdatedExpense else { return }
     busy = true
     defer { busy = false }
     typing = false
     restoredQuestion = false
-    question = ""
+    if !keepInput { question = "" }
     lines.append(Line(text: text, user: true))
     do {
       session = try await session.prepare(text, grant: grant)
@@ -562,13 +562,13 @@ struct ChatScreen: View {
       session = next
       lines.append(Line(text: answer.Text, reply: answer))
     } catch {
-      question = text
+      if !keepInput { question = text }
       recoverQuestion = true
       let delivery = usesPlan && lookup != nil
         ? "外部AIが質問を受け取ったか確認できません。" : "この質問は外部AIに送信していません。"
       if (error as? API.Issue)?.conflict == true {
         lookup = nil
-        if session.last?.ExpensePlans != nil, let latest = try? await Cash.load(),
+        if session.last?.canRecheckExpense == true, let latest = try? await Cash.load(),
           latest.Version != session.last?.Version, lines.last?.user == true {
           lines.removeLast()
           cash = latest
