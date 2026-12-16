@@ -88,6 +88,21 @@ struct ChatScreen: View {
                   }
                 }
               }
+              if outdatedExpense, let rows = session.last?.ExpensePlans, error.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                  Text("家計が更新されました").bold()
+                  Text("同じ支払日と期限で再試算する支出を選んでください。").font(.footnote)
+                  if recoverQuestion {
+                    Text("質問は入力欄に残しました。自動では再送しません。").font(.footnote)
+                    if usesPlan { Text("外部AIが質問を受け取ったか確認できません。").font(.footnote) }
+                  }
+                  ForEach(rows.indices.dropFirst(), id: \.self) { index in
+                    Button(yen(rows[index].Amount) + "の支出を再試算") {
+                      Task { await refreshExpense(index) }
+                    }.buttonStyle(.bordered).disabled(!enabled)
+                  }
+                }.padding(12).background(Color.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+              }
               if busy { ProgressView(pending == nil ? "確認しています" : "予算に反映しています") }
               if !error.isEmpty {
                 Text(error).foregroundStyle(.red)
@@ -107,6 +122,9 @@ struct ChatScreen: View {
               Color.clear.frame(height: 1).id("end")
             }.frame(maxWidth: .infinity, alignment: .leading).padding()
           }.scrollDismissesKeyboard(.interactively)
+            .onChange(of: outdatedExpense) { _, changed in
+              if changed { proxy.scrollTo("end", anchor: .bottom) }
+            }
             .onChange(of: lines.count) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             .onChange(of: busy) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             .onChange(of: typing) { _, focused in
@@ -279,14 +297,6 @@ struct ChatScreen: View {
       }.font(.footnote)
     }
     if let rows = r.ExpensePlans {
-      if current && outdatedExpense {
-        Text("家計が更新されました。支出案を選ぶと、同じ支払日と期限で再試算します。").font(.footnote)
-        ForEach(rows.indices.dropFirst(), id: \.self) { index in
-          Button(yen(rows[index].Amount) + "の支出を再試算") {
-            Task { await refreshExpense(index) }
-          }.buttonStyle(.bordered).disabled(!enabled)
-        }
-      }
       ExpenseSchedules(rows: rows, version: r.Version,
         canOpen: current && enabled && question.isEmpty && cash?.Version == r.Version
       ) { trialDraft = $0 }
@@ -525,6 +535,7 @@ struct ChatScreen: View {
       }
       cash = latest
       session = next
+      recoverQuestion = false
       lines.append(Line(text: answer.Text, reply: answer))
       if next.id.isEmpty { error = "最新の家計で相談し直してください。" }
     } catch { self.error = "再試算できませんでした。最新の家計で相談し直してください。" }
@@ -555,7 +566,15 @@ struct ChatScreen: View {
       recoverQuestion = true
       let delivery = usesPlan && lookup != nil
         ? "外部AIが質問を受け取ったか確認できません。" : "この質問は外部AIに送信していません。"
-      if (error as? API.Issue)?.conflict == true { lookup = nil }
+      if (error as? API.Issue)?.conflict == true {
+        lookup = nil
+        if session.last?.ExpensePlans != nil, let latest = try? await Cash.load(),
+          latest.Version != session.last?.Version, lines.last?.user == true {
+          lines.removeLast()
+          cash = latest
+          return
+        }
+      }
       let reason = (error as? API.Issue)?.errorDescription ?? "回答を取得できませんでした。"
       self.error = reason + delivery + "今回の質問で家計は変更されていません。自動で再送しません。"
     }

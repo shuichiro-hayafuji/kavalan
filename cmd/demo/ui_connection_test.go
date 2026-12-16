@@ -19,16 +19,20 @@ func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	switch name {
 	case "testOwnerReadBack", "testOwnerLogout", "testOwnerInputExpiry", "testOwnerPhotoExpiry":
 		return uiOwner(t, book, name)
-	case "testChatVersionConflict":
+	case "testChatVersionConflict", "testExpenseVersionConflict":
+		conflictAt := int64(1)
+		if name == "testExpenseVersionConflict" {
+			conflictAt = 2
+		}
 		h := localHandler(book, nil)
 		var calls atomic.Int64
 		t.Cleanup(func() {
-			if calls.Load() != 2 {
-				t.Errorf("初回と手動再送を合わせて質問が%d件です", calls.Load())
+			if calls.Load() != conflictAt+1 {
+				t.Errorf("手動再送を含む質問が%d件です", calls.Load())
 			}
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/v1/consult/chat" && calls.Add(1) == 1 {
+			if r.URL.Path == "/v1/consult/chat" && calls.Add(1) == conflictAt {
 				state := book.Snapshot()
 				row := state.Facts[0]
 				n := *row.Yen - 100
