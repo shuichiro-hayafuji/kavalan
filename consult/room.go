@@ -17,41 +17,16 @@ func dailyRates(from, to time.Time, total int64) []DailyRate {
 	return domain.DailyRates(from, to, total)
 }
 
-// RoomUnknown は未確認の内訳。日付未定は他の区分と重なる。
-type RoomUnknown struct {
-	Income, Debit, MissingAmount, Zero, Undated int
-}
+type RoomUnknown = domain.RoomUnknown
 
 func (s Snapshot) roomUnknown(f Fact) bool {
-	return f.Confidence == "unknown" && !s.Evidence[f.ID].Included && s.linked[f.ID] == "" &&
-		(f.Date == "" || f.Date >= s.since() && f.Date <= s.End)
+	return s.projectionWindow().Unknown(s.projectionEntry(f))
 }
-
-func (s Snapshot) unknownCounts() (count int, unknown RoomUnknown) {
+func (s Snapshot) unknownCounts() (int, RoomUnknown) {
 	return s.unknownCountsThrough(s.End)
 }
-
-func (s Snapshot) unknownCountsThrough(end string) (count int, unknown RoomUnknown) {
-	for _, f := range s.Facts {
-		if f.Date > end || !s.roomUnknown(f) {
-			continue
-		}
-		count++
-		if f.Date == "" {
-			unknown.Undated++
-		}
-		switch {
-		case f.Yen == nil:
-			unknown.MissingAmount++
-		case *f.Yen > 0:
-			unknown.Income++
-		case *f.Yen < 0:
-			unknown.Debit++
-		default:
-			unknown.Zero++
-		}
-	}
-	return count, unknown
+func (s Snapshot) unknownCountsThrough(end string) (int, RoomUnknown) {
+	return s.projectionWindow().UnknownThrough(s.projectionEntries(), end)
 }
 
 type RoomSimulation struct {
