@@ -1,7 +1,7 @@
 import { DayPreferences } from "./daypreferences";
 import { useEffect, useState } from "react";
 import { post, yen } from "./api";
-export type Handoff = { Title: string; Minutes: number; Date: string };
+export type Handoff = { Title: string; Minutes: number; Date: string; Cost?: number; Category?: string };
 type Input = {
   Start: string;
   Title: string;
@@ -179,6 +179,29 @@ export function WeekChoice({
   useEffect(() => {
     act("choices");
   }, []);
+  async function handoff(choice: Choice, revision: number) {
+    const input = choice.Advice.Input;
+    const date = dates[input.Title];
+    if (!open || !date || date < start || date > choice.Advice.End) return;
+    setBusy(true);
+    lock(true);
+    try {
+      const fresh = await post<View>("week/choices", { Input: input });
+      if (fresh.Revision !== revision) {
+        setSaved(fresh);
+        show(undefined);
+        correct(undefined);
+        warn("選択履歴が更新されました。最新の判断を確認してください。");
+        return;
+      }
+      open({ Date: date, Title: input.Title, Minutes: input.Minutes, Cost: input.Cost, Category: input.Category });
+    } catch {
+      warn("選択履歴を取得できません。再読み込みしてください。");
+    } finally {
+      setBusy(false);
+      lock(false);
+    }
+  }
   function update(p: Partial<Input>) {
     set({ ...v, ...p });
     show(undefined);
@@ -437,15 +460,9 @@ export function WeekChoice({
                           dates[c.Advice.Input.Title] < start ||
                           dates[c.Advice.Input.Title] > c.Advice.End
                         }
-                        onClick={() =>
-                          open({
-                            Date: dates[c.Advice.Input.Title],
-                            Title: c.Advice.Input.Title,
-                            Minutes: c.Advice.Input.Minutes,
-                          })
-                        }
+                        onClick={() => handoff(c, saved.Revision)}
                       >
-                        1日分の案へ
+                        {KAVALAN_DEMO ? "1日分の案へ" : "1日分を試算"}
                       </button>
                     </>
                   )}

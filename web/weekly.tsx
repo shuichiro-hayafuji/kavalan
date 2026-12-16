@@ -244,7 +244,7 @@ export function Weekly({
         </button>
       </div>
       <section>
-        {!open && <p>外部カレンダーは未接続です。ここではKAVALANで確定した計画だけを表示します。</p>}
+        {!KAVALAN_DEMO && <p>外部カレンダーは未接続です。ここではKAVALANで確定した計画だけを表示します。</p>}
         {w && (
           <button disabled={busy || dirty} onClick={() => toggle(!nextWeek)}>
             {nextWeek ? "翌週案を閉じる" : "翌週を考える"}
