@@ -120,7 +120,7 @@ func TestFailedRetryAndMixedCleanup(t *testing.T) {
 	if r.Writes[0].Outcome != Skipped || r.Writes[1].Outcome != Confirmed || r.Deletes[0] != Unknown {
 		t.Fatal(r)
 	}
-	if resume(t, q, b, listOK, step{"GET", sourcePath, 404, ""}).Deletes[0] != Confirmed {
+	if resume(t, q, b, step{"GET", path + "/external", 200, data}, listOK, step{"GET", sourcePath, 404, ""}).Deletes[0] != Confirmed {
 		t.Fatal("lost delete")
 	}
 }

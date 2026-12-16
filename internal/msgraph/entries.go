@@ -31,6 +31,7 @@ type note struct {
 	Content string `json:"content"`
 }
 type item struct {
+	Cancelled     bool   `json:"isCancelled,omitempty"`
 	ID            string `json:"id,omitempty"`
 	Subject       string `json:"subject,omitempty"`
 	Title         string `json:"title,omitempty"`
@@ -106,7 +107,7 @@ func (i item) matches(want item) bool {
 		return false
 	}
 	if want.TransactionID != "" {
-		return i.Subject == want.Subject && sameTime(i.Start, want.Start) && sameTime(i.End, want.End)
+		return !i.Cancelled && i.Subject == want.Subject && sameTime(i.Start, want.Start) && sameTime(i.End, want.End)
 	}
 	return i.Title == want.Title && sameTime(i.Due, want.Due)
 }
@@ -180,7 +181,7 @@ func (c *Client) Find(ctx context.Context, d Destination, e Entry) (string, Stat
 	}
 	fields := "id,title,body,dueDateTime"
 	if d.Kind == Event {
-		fields = "id,subject,transactionId,start,end"
+		fields = "id,subject,transactionId,start,end,isCancelled"
 	}
 	var match item
 	count := 0

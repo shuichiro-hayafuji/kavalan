@@ -21,9 +21,13 @@ func Resume(ctx context.Context, writes []dayplan.Progress, deletes []dayplan.St
 		return errors.New("確定した登録対象がありません")
 	}
 	complete := true
+	var previous []int
 	for i := range writes {
 		p := &writes[i]
 		if p.Finished() {
+			if p.Outcome == dayplan.Confirmed {
+				previous = append(previous, i)
+			}
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -56,6 +60,22 @@ func Resume(ctx context.Context, writes []dayplan.Progress, deletes []dayplan.St
 		if state == dayplan.Confirmed {
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// 削除を持ち越した場合は、前回までに確認した予定の変更や取消を調べる。
+		for _, index := range previous {
+			p := &writes[index]
+			id, status := ops.Reconcile(ctx, index, p.ID)
+			if status != dayplan.Confirmed || id != p.ID || id == "" {
+				if status == dayplan.Confirmed {
+					status = dayplan.Mismatch
+				}
+				p.Outcome, p.Detail = dayplan.Unknown, status
+				return save()
+			}
+		}
+		previous = nil
 		if err := ctx.Err(); err != nil {
 			return err
 		}

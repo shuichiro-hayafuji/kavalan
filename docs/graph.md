@@ -56,3 +56,11 @@ go vet ./...
 
 - Microsoft Graph [既定の予定表の取得](https://learn.microsoft.com/graph/api/calendar-get?view=graph-rest-1.0)、[予定の登録](https://learn.microsoft.com/graph/api/calendar-post-events?view=graph-rest-1.0)、[予定の再取得](https://learn.microsoft.com/graph/api/event-get?view=graph-rest-1.0)
 - Microsoft Graph [タスク一覧の取得](https://learn.microsoft.com/graph/api/todo-list-lists?view=graph-rest-1.0)、[タスクの登録](https://learn.microsoft.com/graph/api/todotasklist-post-tasks?view=graph-rest-1.0)、[タスクの再取得](https://learn.microsoft.com/graph/api/todotask-get?view=graph-rest-1.0)
+
+## M17 本人が外部で編集した後の照合
+
+予定の編集はOutlook、タスクの編集と完了はTo Doで行う。アプリは照合のために読み直し、本人の編集を元に戻さない。予定の時刻・件名の変更、[取り消し済みの予定](https://learn.microsoft.com/graph/api/resources/event?view=graph-rest-1.0)、タスク名や期限の追加・変更・解除を検知したら登録内容の不一致として保留する。タスクの完了だけが変わり、操作ID・件名・期限が一致する場合は登録自体を確認できる。アプリから未完了に戻さない。
+
+元タスクの削除を次回に持ち越した場合は、その回の削除を始める前に前回までの登録済み予定を外部IDで再取得する。取消や不一致、権限エラーがあれば削除も再登録も行わない。すでに完了した操作は繰り返さない。別サービスをまたぐ処理のため、再照会直後から削除までの間に起きる同時変更までは防げない。
+
+`go test -race ./internal/msgraph ./internal/dayplan/... ./cmd/graphcheck` で指定先と権限拒否、期限あり・なし、本人編集、応答消失、二端末の再送、削除再開時の取消を模擬した。本人用の委任権限、登録先、実際の表示は未確認。実サービスの登録、更新、削除は別途承認後に行う。
