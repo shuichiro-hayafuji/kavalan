@@ -49,3 +49,48 @@ func TestChoicesLifecycle(t *testing.T) {
 		t.Fatal("採用時点の根拠が変わっています")
 	}
 }
+
+func TestWeekSelection(t *testing.T) {
+	activity := WeekInput{Start: "2032-03-22", Title: "散歩", Desired: 2, Minutes: 30, Free: 90, Cost: 2, Category: "活動"}
+	view, err := activity.Recommend(Preferences{}, Choices{}, nil, func(string) map[string]int64 { return map[string]int64{"活動": 4} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var history Choices
+	if err = history.Record(0, WeekChoice{Advice: view, Action: "accept", Count: 2}); err != nil {
+		t.Fatal(err)
+	}
+	s := WeekSelection{Start: activity.Start, Revision: 1}
+	d := Day{Date: activity.Start, Activities: []Activity{{Title: activity.Title, Minutes: 30, Priority: Medium}}}
+	check := func(costs []Cost, want error) {
+		t.Helper()
+		if err := s.Check(history, d, costs); err != want {
+			t.Fatalf("got %v, want %v", err, want)
+		}
+	}
+	check(nil, nil)
+	d.Date = view.End
+	cost := int64(2)
+	costs := []Cost{{Yen: &cost, Category: activity.Category}}
+	check(costs, nil)
+	cost++
+	check(costs, ErrChoicesChanged)
+	d.Date = "2032-03-29"
+	check(nil, ErrChoicesChanged)
+	d.Date = activity.Start
+	d.Activities[0].Minutes++
+	check(nil, ErrChoicesChanged)
+	d.Activities[0].Minutes--
+	if err = history.Record(1, WeekChoice{Advice: view, Action: "edit", Count: 1}); err != nil {
+		t.Fatal(err)
+	}
+	check(nil, ErrChoicesChanged)
+	s.Revision = 2
+	check(nil, nil)
+	if err = history.Record(2, WeekChoice{Advice: view, Action: "skip"}); err != nil {
+		t.Fatal(err)
+	}
+	check(nil, ErrChoicesChanged)
+	s.Revision = 3
+	check(nil, ErrChoicesChanged)
+}

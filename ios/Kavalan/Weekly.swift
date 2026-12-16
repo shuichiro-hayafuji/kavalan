@@ -149,6 +149,8 @@ struct DayTrial: Decodable {
       let ID, Category: String
       let Yen: Int
     }
+    struct Reference: Encodable { let Start: String; let Revision: Int }
+    let Selection: Reference
     let Day: DayData
     var Costs: [Cost]?
     let Details = true
@@ -158,12 +160,8 @@ struct DayTrial: Decodable {
     let activity = choice.Advice.Input
     guard choice.Count > 0, date >= activity.Start, date <= choice.Advice.End,
           diaryDate(date) != nil else { throw API.Issue("採用した活動と対象日を確認してください。") }
-    let history = try await WeekOptions.read(.choices, activity)
-    guard history.Revision == revision,
-          history.Past?.last(where: { $0.Advice.Input.Title == activity.Title })?.Count == choice.Count
-    else { throw API.Issue("判断履歴が変わりました。最新の履歴を確認してください。", conflict: true) }
     let item = Input.DayData.Activity(Title: activity.Title, Minutes: activity.Minutes)
-    var request = Input(Day: .init(Date: date, Free: [free], Activities: [item]))
+    var request = Input(Selection: .init(Start: activity.Start, Revision: revision), Day: .init(Date: date, Free: [free], Activities: [item]))
     func run() async throws -> Self {
       let result: DayTrial = try await API.request("day/trial", body: JSONEncoder().encode(request))
       guard result.Date == date, result.Review.Events.count == 1,
