@@ -4,6 +4,10 @@
 
 ## 変更をまとめて読む
 
+[既存PRと受け入れ条件の対応](integration-index.md) に #2〜#251 の比較元、先端、関連カードを記載した。各PRの差分は `git diff 比較元 先端` で確認できる。統合候補の検証では #251 の後に加えた修正も含めて確認する。
+
+### #198 時点の履歴
+
 2026-12-16 の [main から #198 までの差分](https://github.com/shuichiro-hayafuji/kavalan/compare/d574beacc02522b8a6c6f1f41d4ec622fbdef9f0...6feef00e076848a053eafe440a823aceda3eb77d) は217コミット、381ファイル。GitHubで一部が省略された場合はローカルで次の順に確認する。
 
 ```sh
