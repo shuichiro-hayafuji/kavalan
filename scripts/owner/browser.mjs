@@ -1,0 +1,219 @@
+// 一時ブラウザで配布用Webを操作する。外部の認証スクリプトだけをテスト用の応答に置換する。
+import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { X509Certificate, createHash } from "node:crypto";
+import { connect } from "node:tls";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+
+const [project, dir] = process.argv.slice(2);
+assert.match(project, /^kavalan-owner-[0-9a-f-]{36}$/);
+assert.equal(dir, process.env.OWNER_BUILD);
+const host = "owner.example.invalid";
+const origin = "https://" + host;
+const tls = connect({
+  host: "127.0.0.1",
+  port: 19444,
+  servername: host,
+  ca: readFileSync(dir + "/root.crt"),
+});
+await once(tls, "secureConnect");
+const leaf = new X509Certificate(tls.getPeerCertificate().raw);
+tls.end();
+const pin = createHash("sha256")
+  .update(leaf.publicKey.export({ format: "der", type: "spki" }))
+  .digest("base64");
+
+const browser = spawn(
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  [
+    "--headless",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--no-proxy-server",
+    "--user-data-dir=" + dir + "/browser",
+    "--remote-debugging-pipe",
+    "--host-resolver-rules=MAP " + host + " 127.0.0.1:19444, MAP * ~NOTFOUND",
+    "--ignore-certificate-errors-spki-list=" + pin,
+    "about:blank",
+  ],
+  { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
+);
+const pending = new Map();
+let sequence = 0;
+function call(method, params = {}, sessionId) {
+  return new Promise((resolve, reject) => {
+    const id = ++sequence;
+    pending.set(id, { resolve, reject });
+    browser.stdio[3].write(
+      JSON.stringify({ id, method, params, sessionId }) + "\0",
+    );
+  });
+}
+
+const mock = `window.google={accounts:{id:{
+  initialize(options){this.options=options},
+  renderButton(container){
+    const {nonce,client_id,auto_select,callback}=this.options;
+    if(client_id!=="123-web.apps.googleusercontent.com"||auto_select!==false) throw Error();
+    window.fixture={nonce,callback}
+  }
+}}}`;
+let external = false;
+const logins = [];
+let buffer = "";
+browser.stdio[4].setEncoding("utf8").on("data", (chunk) => {
+  buffer += chunk;
+  while (buffer.includes("\0")) {
+    const i = buffer.indexOf("\0");
+    const msg = JSON.parse(buffer.slice(0, i));
+    buffer = buffer.slice(i + 1);
+    if (
+      msg.method === "Network.responseReceived" &&
+      msg.params.response.url === origin + "/v1/login/finish"
+    )
+      logins.push(msg.params.response.status);
+    if (msg.id) {
+      const p = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) p.reject(Error("browser command failed"));
+      else p.resolve(msg.result);
+    } else if (msg.method === "Fetch.requestPaused") {
+      const { requestId, request } = msg.params;
+      if (request.url.startsWith(origin + "/")) {
+        void call("Fetch.continueRequest", { requestId }, msg.sessionId);
+      } else if (request.url === "https://accounts.google.com/gsi/client") {
+        void call(
+          "Fetch.fulfillRequest",
+          {
+            requestId,
+            responseCode: 200,
+            responseHeaders: [
+              { name: "Content-Type", value: "application/javascript" },
+            ],
+            body: Buffer.from(mock).toString("base64"),
+          },
+          msg.sessionId,
+        );
+      } else {
+        external = true;
+        void call(
+          "Fetch.failRequest",
+          { requestId, errorReason: "BlockedByClient" },
+          msg.sessionId,
+        );
+      }
+    }
+  }
+});
+async function open() {
+  const { targetId } = await call("Target.createTarget", {
+    url: "about:blank",
+  });
+  const { sessionId } = await call("Target.attachToTarget", {
+    targetId,
+    flatten: true,
+  });
+  const send = (name, args) => call(name, args, sessionId);
+  await send("Network.enable");
+  await send("Fetch.enable", {
+    patterns: [{ urlPattern: "https://*" }, { urlPattern: "http://*" }],
+  });
+  await send("Page.navigate", { url: origin + "/" });
+  return async (expression) => {
+    const { result, exceptionDetails } = await send("Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (exceptionDetails) throw Error("browser evaluation failed");
+    return result.value;
+  };
+}
+async function waitFor(page, expression, label) {
+  for (let i = 0; i < 100; i++) {
+    if (await page(expression).catch(() => false)) return;
+    await delay(80);
+  }
+  throw Error("timeout: " + label);
+}
+const text = (label) =>
+  "document.body?.innerText.includes(" + JSON.stringify(label) + ")";
+const click = (label) =>
+  "[...document.querySelectorAll('button,a')].find(b=>b.innerText.trim()===" +
+  JSON.stringify(label) +
+  ").click()";
+const loginLink = "!!document.querySelector('a[href=\"/login.html\"]')";
+async function login(page, kind) {
+  await waitFor(page, loginLink, "login link");
+  await page(click("Googleで本人確認"));
+  await waitFor(
+    page,
+    "document.readyState==='complete' && typeof document.querySelector('button')?.onclick==='function' && location.pathname==='/login.html'",
+    "login",
+  );
+  await page(click("続ける"));
+  await waitFor(page, "!!window.fixture", "fixture");
+  const nonce = await page("fixture.nonce");
+  assert.match(nonce, /^[A-Za-z0-9_-]{43}$/);
+  const response = execFileSync(
+    "docker",
+    [
+      "compose",
+      "-p",
+      project,
+      "-f",
+      "scripts/owner/compose.yaml",
+      "exec",
+      "-T",
+      "keys",
+      "/keys.test",
+      "-test.run",
+      "^TestFixtureToken$",
+    ],
+    {
+      input: JSON.stringify({ Nonce: nonce, Client: "web", Case: kind }),
+      encoding: "utf8",
+      timeout: 10000,
+    },
+  );
+  const [token, status] = response.trim().split("\n");
+  assert.equal(status, "PASS");
+  assert.equal(typeof JSON.parse(token), "string");
+  await page("fixture.callback({credential:" + token + "})");
+}
+const timeout = setTimeout(() => browser.kill("SIGKILL"), 60000);
+try {
+  const page = await open();
+  await login(page, "other");
+  await waitFor(page, text("本人を確認できませんでした"), "reject other");
+  assert.equal(
+    await page(
+      "fetch('/v1/session',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.status)",
+    ),
+    401,
+  );
+  await page("location.replace('/')");
+  await login(page, "owner");
+  await waitFor(page, text("日々の記録と家計"), "owner app");
+  await waitFor(
+    page,
+    "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='入出金を入力'&&!b.disabled)",
+    "ledger",
+  );
+  await page(click("ログアウト"));
+  await waitFor(page, loginLink, "sign out");
+  const again = await open();
+  await waitFor(again, loginLink, "logged out");
+  assert.equal(await again(text("購入実績と予算残")), false);
+  assert.deepEqual(logins, [401, 204]);
+  assert.equal(external, false);
+  console.log("Owner isolated browser login and logout OK");
+} finally {
+  clearTimeout(timeout);
+  browser.kill();
+  if (browser.exitCode === null && browser.signalCode === null)
+    await once(browser, "exit");
+}

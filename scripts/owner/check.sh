@@ -274,3 +274,4 @@ keys_ready
 login_fixture ios owner 204
 read_day ios 4 63500
 echo "Owner key rotation, outage and recovery OK"
+node scripts/owner/browser.mjs "$project" "$tmp"
