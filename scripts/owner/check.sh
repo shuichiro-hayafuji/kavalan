@@ -54,10 +54,15 @@ base=https://owner.example.invalid
 request() {
   curl --noproxy '*' --max-time 5 --connect-to owner.example.invalid:443:127.0.0.1:19444 --cacert "$tmp/root.crt" -sS -o "$tmp/body" -D "$tmp/head" -w '%{http_code}' "$@"
 }
+# 最初のCAだけを信頼する。再起動後は取得し直さない。
+for n in {1..35}; do
+  if compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt >"$tmp/root.crt" 2>/dev/null && [[ -s "$tmp/root.crt" ]]; then break; fi
+  sleep 1
+done
+openssl x509 -in "$tmp/root.crt" -noout
 ready() {
   for n in {1..35}; do
-    if compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt >"$tmp/root.crt" 2>/dev/null &&
-      [[ "$(request "$base/v1/healthz")" == 204 ]]; then return; fi
+    if [[ "$(request "$base/v1/healthz")" == 204 ]]; then return; fi
     sleep 1
   done
   exit 1
@@ -89,6 +94,33 @@ compose restart api
 ready
 test "$(auth -b "$tmp/cookies" -H 'Content-Type: application/json' -d '"expired"' "$base/v1/login/finish")" = 401
 test "$(auth -X POST "$base/v1/login/start")" = 200
+# Caddyのコンテナを交換しても最初の信頼設定で両端末の認証を開始できる。
+previous=$(compose ps -q proxy)
+compose up --pull never -d --force-recreate --no-deps proxy
+current=$(compose ps -q proxy)
+test -n "$previous"
+test -n "$current"
+test "$previous" != "$current"
+ready
+compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt | cmp "$tmp/root.crt" -
+tls_volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$(compose ps -q proxy)")
+test -n "$tls_volume"
+for service in api db; do
+  docker inspect -f '{{range .Mounts}}{{println .Name}}{{end}}' "$(compose ps -q "$service")" >"$tmp/mounts"
+  if grep -Fxq "$tls_volume" "$tmp/mounts"; then exit 1; fi
+done
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=unrelated.invalid -keyout "$tmp/unrelated.key" -out "$tmp/unrelated.crt" 2>/dev/null
+rc=0
+curl --noproxy '*' --max-time 5 --connect-to owner.example.invalid:443:127.0.0.1:19444 --cacert "$tmp/unrelated.crt" -s -o /dev/null "$base/v1/healthz" || rc=$?
+test "$rc" = 60
+test "$(auth -X POST "$base/v1/login/start")" = 200
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert sorted(d)==["Nonce","WebClient"] and len(d["Nonce"])==43' <"$tmp/body"
+test "$(request -H 'X-Kavalan-Client: ios' -X POST "$base/v1/login/start")" = 200
+python3 -c 'import json,sys; d=json.load(sys.stdin); assert sorted(d)==["Nonce"] and len(d["Nonce"])==43' <"$tmp/body"
+test "$(request -H 'Host: other.example.invalid' "$base/v1/healthz")" != 204
+for client in web ios; do
+  test "$(request -H "X-Kavalan-Client: $client" "$base/v1/day")" = 401
+done
 echo "Owner TLS, DB permissions, login boundary and restart OK"
 
 compose exec -T api sh -ec 'test ! -e /archive && test ! -e /witness'
