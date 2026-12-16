@@ -414,6 +414,9 @@ func TestOwnerDatabase(t *testing.T) {
 	client = "ios"
 	login(fixture.Subject, fixture.IOSClient, 204)
 	checkBudgetHandoff(t, send, plan, func() {
+		client = "ios"
+		login(fixture.Subject, fixture.IOSClient, 204)
+	}, func() {
 		restart()
 		client = "web"
 		login(fixture.Subject, fixture.WebClient, 204)
