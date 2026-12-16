@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/shuichiro-hayafuji/kavalan/internal/identity/keyfeed"
 )
 
 const attemptLife = 5 * time.Minute
 const issuer = "https://accounts.google.com"
-const certificates = "https://www.googleapis.com/oauth2/v3/certs"
+const certificates = keyfeed.URL
 
 var ErrDenied = errors.New("本人のログインを確認できませんでした")
 

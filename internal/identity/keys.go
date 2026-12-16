@@ -8,12 +8,14 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/identity/keyfeed"
 )
 
 // 本人用のAPIには外部ネットワークを渡さない。信頼する公開鍵配信元の
 // 専用ソケットを読み取り専用でマウントし、受信した認証情報は転送しない。
-const keySocket = "/run/verification/keys.sock"
-const maxKeyBytes = 128 << 10
+const keySocket = keyfeed.Socket
+const maxKeyBytes = keyfeed.MaxBytes
 
 type keySource struct{ transport *http.Transport }
 
