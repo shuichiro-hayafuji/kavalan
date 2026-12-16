@@ -19,7 +19,7 @@ func (s Snapshot) pendingFacts() pendingFacts {
 		if evidence.Source == "" {
 			evidence.Source = "本人の入力"
 		}
-		p.Rows = append(p.Rows, RowReview{Before: &f, Status: "updated", Candidate: Candidate{Fact: f, Evidence: evidence}})
+		p.Rows = append(p.Rows, RowReview{PendingKey: s.pendingKey(f), Before: &f, Status: "updated", Candidate: Candidate{Fact: f, Evidence: evidence}})
 	}
 	return p
 }
@@ -54,6 +54,14 @@ func (s Snapshot) pendingSummary() *PendingSummary {
 
 func (s Snapshot) editablePending(f Fact) bool {
 	return s.roomUnknown(f) && !managedID(f.ID) && !strings.HasPrefix(f.ID, "csv/")
+}
+
+// 本人用の内訳と更新候補を同じ版で照合する。更新権限の判定には使わない。
+func (s Snapshot) pendingKey(f Fact) string {
+	if !s.editablePending(f) {
+		return ""
+	}
+	return sum([]byte("pending\x00" + s.Version + "\x00" + f.ID))
 }
 
 // 未確認の入出金を、直接編集できるかどうかとは独立に分類する。

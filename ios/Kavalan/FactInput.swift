@@ -27,6 +27,7 @@ enum FactInput {
     let Included, Linked: Bool
   }
   struct Row: Decodable {
+    var PendingKey: String?
     var RecurringIncome: [IncomeMatch]?
     let Status: String
     let Before: Event?
@@ -62,15 +63,20 @@ enum FactInput {
   }
   struct PendingTarget: Identifiable {
     let id, version: String
+    var fromChat = false
+    var origin: String { fromChat ? "相談" : "資金繰り" }
   }
   struct PendingFacts: Decodable {
     let Version: String
     let Rows: [Row]
     func selected(_ target: PendingTarget) throws -> Row {
-      let matches = Rows.filter { $0.Candidate.Fact.ID == target.id && $0.Before?.ID == target.id }
+      let matches = Rows.filter { row in
+        let id = row.Candidate.Fact.ID
+        return !id.isEmpty && row.Before?.ID == id && (target.fromChat ? row.PendingKey == target.id : id == target.id)
+      }
       guard !target.id.isEmpty, Version == target.version, matches.count == 1,
         let row = matches.first, !row.Candidate.Select
-      else { throw API.Issue("予定が変わりました。資金繰りから選び直してください。") }
+      else { throw API.Issue("予定が変わりました。" + target.origin + "から選び直してください。") }
       return row
     }
   }

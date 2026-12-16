@@ -10,7 +10,12 @@ import Foundation
     let target = FactInput.PendingTarget(id: id, version: first.Version)
     let original = try pending.selected(target)
     precondition(original.Before?.ID == "pending" && !original.Candidate.Select)
+    let key = original.PendingKey!
+    let chatRow = try pending.selected(.init(id: key, version: first.Version, fromChat: true))
+    precondition(chatRow.Before?.ID == id && !chatRow.Candidate.Select)
     for bad in [
+      FactInput.PendingTarget(id: id, version: first.Version, fromChat: true),
+      FactInput.PendingTarget(id: key, version: "stale", fromChat: true),
       FactInput.PendingTarget(id: id, version: "stale"),
       FactInput.PendingTarget(id: "unrelated", version: first.Version)
     ] {
