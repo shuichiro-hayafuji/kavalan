@@ -8,7 +8,7 @@
 
 ### 統合レビューで確認した変更
 
-- E1-04 の保存と復元では、主系と復元用のどちらかの直前の版が消えたときに保存成功を返していた。両方の末尾を照合し、不一致なら以後の書き込みも停止する。保存中断後の復元、再送、照合先を使う構成も検証した。実リージョン間の復旧試験は別途必要。
+- E1-04 の保存と復元では、主系と復元用のどちらかの直前の版が消えたときに保存成功を返していた。両方の末尾を照合し、不一致なら以後の書き込みも停止する。保存中断後の復元、再送、照合先を使う構成も検証した。大阪への複製は不要。日次の復元点と写真の検証範囲は[復旧試験](recovery-trial.md)に記載した。
 - E1-05、E4-01〜03（#26〜#35）では、優先順位と時間枠、確定内容の照合、期限の有無、結果不明の再照合、送信失敗と開始時刻超過を確認した。登録失敗と結果不明が同じ表示になり、削除保留のタスクが入力欄から消える問題を修正した。Webの状態判定は `npm --prefix web test` で再検証できる。削除時の版競合は [模擬応答](graph.md) で検証した。実際の登録、削除、競合時の保護は未確認。
 - E1-01・02、E3-01〜04 の日別記録では、写真の確認、体重の訂正、購入と食べた日の分離、明細との事後照合、未測定と熱量不明の扱いを確認した。Goの食事・体重関連テストでは、同額候補の保留、分割消費、欠食の取消、元写真の保持を確認する。実機での撮影と端末間の本人確認は未確認。
 - E5-01〜03（#36、#37）はP2の試作。週の記録が一部欠けていても未入力を区別し、振り返りと翌週案を分離する。保存障害が入力ミスと同じ応答になっていたため、保存結果を確認できない場合に503を返してメモを残すよう修正した。模擬障害時のWeb表示と再送試験で確認した。
@@ -46,7 +46,7 @@ git diff d574bea...6feef00 -- scripts docs go.mod go.sum
 | E1-01 | 空の日の取得、日付別の保存 | consult.TestDayRecovery consult.TestDayHTTP | 実機とPCで日付を切り替え、撮影を中止して空の記録が残らないこと |
 | E1-02 | 訂正の再取得、アクセス制御の境界 | consult.TestCorrectionAcrossDevices consult.TestCashflowAccess | デモに本人認証はない。再ログインと別端末での本人確認 |
 | E1-03 | 方針の適用期間と復帰 | consult.TestPolicySelection consult.TestPolicyWindowRestore | 自由記述から推定した内容と本人の方針が画面で区別できること |
-| E1-04 | 写真を含む復旧、末尾の記録欠損 | consult.TestLocalJournalRequiresPreviousRecord consult.TestRecoveryPointMixedRecords consult.TestRecoveryPointDetectsLostTail | 日次DBバックアップの復元点（24時間以内）、復元内容、写真の保護と費用 |
+| E1-04 | 写真を含む復旧、末尾の記録欠損 | consult.TestLocalJournalRequiresPreviousRecord consult.TestRecoveryPointMixedRecords consult.TestRecoveryPointDetectsLostTail internal/recovery.TestArchive internal/recovery.TestRestored internal/recovery.TestPhotoRetention | 本番の日次DBバックアップの復元点（24時間以内）、復元内容、写真の保護と費用 |
 | E1-05 | 接続先探索と読み取り結果の表示 | internal/msgraph.TestDiscovery cmd/graphcheck.TestReadOnlyReport | 指定した予定表とリストで登録し、再取得できること |
 | E2-01 | 基準残高、定期支出、最終給与、単発入金の延期 | consult.TestForecastInputNotice cmd/demo.TestOpeningBalance cmd/demo.TestOpeningBoundary cmd/demo.TestOpeningDamagedStorage consult.TestSeasonalInput consult.TestSemiannualCalendar consult.TestBasisRollAndHistory consult.TestSeriesDates consult.TestSixPeriodsIncomeTransition consult.TestFinalPay consult.TestDelayIncomeReview | 増額月と給与切替を含む半年間を実機から登録し、日別残高と照合 |
 | E2-02 | 利用と請求の割当、請求変更、解約後の請求保護 | consult.TestPurchaseBillRematch consult.TestMealBill consult.TestMealSeparateBill consult.TestInvoiceComparisonFollowup consult.TestInvoiceComparisons cmd/demo.TestInvoiceComparisonQuestions consult.TestBillHistoryRecovery consult.TestBillHistoryPostponement consult.TestMultiMonthBillRevision consult.TestPostponeMixedBills consult.TestPostponeGuards consult.TestPostponeBankMatch consult.TestPostponeFeeRecovery consult.TestAssignCardPurchases consult.TestCycleDraftReview consult.TestStopProtectsBills | 実際の確定明細と延期手数料を突合 |
