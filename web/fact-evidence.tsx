@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { post, yen } from "./api";
 
 export type FactQuery = {
@@ -7,7 +7,9 @@ export type FactQuery = {
   End: string;
   Category: string;
 };
+export const PendingEdit = createContext<{ version: string; open: (key: string) => void } | null>(null);
 type Row = {
+  PendingKey?: string;
   TrialDebit?: boolean;
   Role: string;
   Category: string;
@@ -34,6 +36,7 @@ export function FactEvidence({
   query: FactQuery;
   version: string;
 }) {
+  const editor = useContext(PendingEdit);
   const [rows, setRows] = useState<Row[]>();
   const [busy, setBusy] = useState(false);
   const [warning, setWarning] = useState("");
@@ -99,6 +102,11 @@ export function FactEvidence({
                 ? "対象外 ・ " + r.Reason
                 : "残高計算に含む"}
           </strong>
+          {editor?.version === version && r.PendingKey && (
+            <button type="button" onClick={() => editor.open(r.PendingKey!)}>
+              {r.Category}の予定を補う
+            </button>
+          )}
           {r.Outside && (
             <>
               <br />

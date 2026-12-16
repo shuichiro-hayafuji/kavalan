@@ -797,13 +797,25 @@ final class DiaryTests: XCTestCase {
     compare("9,900円")
   }
 
-  @MainActor func testCashPending() throws {
+  @MainActor func testChatPendingEdit() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launch()
-    reach(app.buttons["cashNotice"], in: app)
-    reach(app.buttons["cash-2032-04-10"].firstMatch, in: app)
-    reach(app.buttons["追加収入の予定を補う"], in: app)
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    reach(field, in: app)
+    field.typeText("3月15日から4月14日までの家計期間末の残高は？")
+    reach(app.buttons["送信"], in: app)
+    reach(app.buttons["照会と試算（1件）"], in: app)
+    reach(app.buttons["未確認の内訳を見る"], in: app)
+    let choices = app.buttons.matching(identifier: "追加収入の予定を補う")
+    reach(choices.element(boundBy: 1), in: app)
+    try completeIncome(app)
+    XCTAssertTrue(field.waitForExistence(timeout: 12))
+    XCTAssertFalse(app.buttons["照会と試算（1件）"].exists)
+  }
+
+  @MainActor private func completeIncome(_ app: XCUIApplication) throws {
     let include = app.buttons["includeFact"]
     waitForAction(include)
     XCTAssertEqual(app.buttons.matching(identifier: "includeFact").count, 1)
@@ -817,6 +829,16 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["反映前の残高を確認"], in: app)
     reach(app.buttons["家計に反映"], in: app)
     reach(app.buttons["完了"], in: app)
+  }
+
+  @MainActor func testCashPending() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["cashNotice"], in: app)
+    reach(app.buttons["cash-2032-04-10"].firstMatch, in: app)
+    reach(app.buttons["追加収入の予定を補う"], in: app)
+    try completeIncome(app)
     XCTAssertTrue(app.navigationBars["資金繰り"].waitForExistence(timeout: 12))
     let day = app.buttons["cash-2032-04-10"].firstMatch
     reach(day, in: app)

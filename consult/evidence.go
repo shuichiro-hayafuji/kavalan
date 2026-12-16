@@ -10,7 +10,8 @@ type EvidenceRequest struct {
 	PendingScope            *CardMonth
 }
 type EvidenceRow struct {
-	TrialDebit                               bool `json:",omitempty"`
+	PendingKey                               string `json:",omitempty"`
+	TrialDebit                               bool   `json:",omitempty"`
 	Role, Category, Date, Confidence, Reason string
 	Yen                                      *int64
 	Group                                    int
@@ -74,7 +75,7 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 			} else if f.Yen != nil && *f.Yen < 0 {
 				role = "出金"
 			}
-			rows = append(rows, EvidenceRow{TrialDebit: applied["fact/"+f.ID], Role: role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: "確認待ち", Yen: f.Yen})
+			rows = append(rows, EvidenceRow{PendingKey: s.pendingKey(f), TrialDebit: applied["fact/"+f.ID], Role: role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: "確認待ち", Yen: f.Yen})
 		}
 		return rows, nil
 	}
@@ -92,7 +93,7 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 			return
 		}
 		f := byID[id]
-		rows = append(rows, EvidenceRow{Role: role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: r.Excluded[id], Yen: f.Yen, Group: group, Outside: outside})
+		rows = append(rows, EvidenceRow{PendingKey: s.pendingKey(f), Role: role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: r.Excluded[id], Yen: f.Yen, Group: group, Outside: outside})
 		delete(byID, id)
 	}
 	for i, link := range r.Links {

@@ -19,6 +19,7 @@ struct ChatScreen: View {
   @State private var pending: BudgetChat.Selection?
   @State private var cash: Cash?
   @State private var flow = false
+  @State private var chatPending: FactInput.PendingTarget?
   @State private var trialIncome: BudgetChat.TrialIncome?
   @State private var serviceEnd: BudgetChat.ServiceEnd?
   @State private var scheduleSaved = false
@@ -74,7 +75,7 @@ struct ChatScreen: View {
                     ChatBudgetChecks(checks: checks)
                   }
                   Text(verbatim: line.text).textSelection(.enabled)
-                  if let saved = line.saved { BudgetReceipt(saved: saved, version: cash?.Version) }
+                  if let saved = line.saved { BudgetReceipt(saved: saved, version: cash?.Version, editPending: pendingEditor(saved.Version)) }
                   if let reply = line.reply {
                     response(reply, current: line.id == lines.last?.id, lineID: line.id)
                   }
@@ -133,6 +134,14 @@ struct ChatScreen: View {
         }
         .interactiveDismissDisabled(busy || pending != nil)
         .task { if !ready && lines.isEmpty { await start() } }
+        .sheet(item: $chatPending, onDismiss: {
+          if scheduleSaved {
+            scheduleSaved = false
+            Task { await start() }
+          }
+        }) { target in
+          FactScreen(pendingTarget: target, onIncomeSaved: { scheduleSaved = true })
+        }
         .sheet(item: $trialIncome, onDismiss: {
           if scheduleSaved {
             scheduleSaved = false
@@ -241,7 +250,7 @@ struct ChatScreen: View {
               Text("\(i+1). \(source.Title)").bold()
               Text(verbatim: source.Scope)
               Text(verbatim: source.Detail).foregroundStyle(.secondary)
-              if let query = source.FactQuery { FactEvidence(version: r.Version, query: query) }
+              if let query = source.FactQuery { FactEvidence(version: r.Version, query: query, editPending: pendingEditor(r.Version)) }
             }
           }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
@@ -254,7 +263,7 @@ struct ChatScreen: View {
       ForEach(pairs.indices, id: \.self) { i in BudgetPairCard(pair: pairs[i]) }
     }
     if let rooms = r.Rooms {
-      ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i], version: r.Version) }
+      ForEach(rooms.indices, id: \.self) { i in SpendingRoomCard(room: rooms[i], version: r.Version, editPending: pendingEditor(r.Version)) }
       if current && rooms.count == 1 && (r.Proposals ?? []).isEmpty {
         ForEach(rooms[0].previewChoices, id: \.self) { choice in
           Button(choice) { Task { await send(choice) } }.buttonStyle(.bordered).disabled(
@@ -284,7 +293,7 @@ struct ChatScreen: View {
         if !diff.Differences.isEmpty {
           let label = r.Reallocated == true ? (i == 0 ? "元の配分" : "最新の配分") : nil
           if let label { Text(label).font(.headline) }
-          BudgetCard(diff: diff, version: cash?.Version) {
+          BudgetCard(diff: diff, version: cash?.Version, editPending: pendingEditor(diff.Version)) {
             if current && session.last?.Version == r.Version && session.revision == r.Revision {
               if (r.Funding ?? []).isEmpty {
                 let label = options.count == 1 ? "この案" : String(i + 1) + "案目"
@@ -350,7 +359,7 @@ struct ChatScreen: View {
         if let change = result.FirstIncrease {
           Text(change.summary(shifted ? "カード振替前" : (trial ? "見込み入金を含む場合" : "現行"))).bold()
         }
-        FundingExclusions(result: result)
+        FundingExclusions(result: result, editPending: pendingEditor(result.Version))
         funding(result.Current, trial ? original : (shifted ? "変更案・カード振替前" : "現在の予算"))
         if result.BudgetPreview == true || (result.TrialNet != nil && !trial) || result.pendingSummary != nil
           || result.ExcludeEstimatedIncome
@@ -430,6 +439,10 @@ struct ChatScreen: View {
         }
       }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
     }
+  }
+  private func pendingEditor(_ version: String) -> ((String) -> Void)? {
+    guard enabled, question.isEmpty, cash?.Version == version else { return nil }
+    return { key in chatPending = .init(id: key, version: version, fromChat: true) }
   }
   private func start() async {
     guard !busy, pending == nil else { return }
@@ -550,6 +563,7 @@ struct ChatScreen: View {
 private struct BudgetCard<Actions: View>: View {
   let diff: BudgetChat.Comparison
   let version: String?
+  var editPending: ((String) -> Void)? = nil
   @ViewBuilder let actions: () -> Actions
   var body: some View {
     GroupBox("予算案の比較") {
@@ -618,7 +632,7 @@ private struct BudgetCard<Actions: View>: View {
             Text("最大不足額　" + yen(period.MaxGap) + " → " + yen(after.MaxGap))
           }
         }
-        BudgetImpact(diff: diff, version: version)
+        BudgetImpact(diff: diff, version: version, editPending: editPending)
         actions()
       }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -627,6 +641,7 @@ private struct BudgetCard<Actions: View>: View {
 
 struct FundingExclusions: View {
   let result: FundingPreview
+  var editPending: ((String) -> Void)? = nil
   var body: some View {
     if result.UnknownFacts > 0 {
       VStack(alignment: .leading, spacing: 6) {
@@ -643,7 +658,7 @@ struct FundingExclusions: View {
         }
         FactEvidence(version: result.Version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: ""),
           separate: result.SeparatePendingCards == true, scope: result.PendingScope,
-          expenses: result.IncludeAwaitingExpenses == true, through: result.Through)
+          expenses: result.IncludeAwaitingExpenses == true, through: result.Through, editPending: editPending)
           .id(result.Version).id(result.Through).id(result.PendingScope).id(result.SeparatePendingCards).id(result.IncludeAwaitingExpenses)
       }.font(.subheadline)
     }
@@ -664,6 +679,7 @@ private struct FactEvidence: View {
   }
   struct Row: Decodable {
     let TrialDebit: Bool?
+    let PendingKey: String?
     let Role, Category, Date, Confidence, Reason: String
     let Group: Int
     let Outside: Bool
@@ -684,6 +700,7 @@ private struct FactEvidence: View {
   @State private var rows: [Row]?
   @State private var busy = false
   @State private var warning = ""
+  var editPending: ((String) -> Void)? = nil
   var body: some View {
     Button(rows == nil ? (query.Kind == "room_unknown" ? "未確認の内訳を見る" : "計算の内訳を見る") : "内訳を閉じる") {
       if rows != nil {
@@ -705,6 +722,9 @@ private struct FactEvidence: View {
             Text(expenses ? "変更後のみ支出として計上" : "変更後のみ別払いとして計上").bold()
           } else {
             Text(verbatim: row.Reason.isEmpty ? "残高計算に含む" : "対象外 ・ " + row.Reason).bold()
+          }
+          if let key = row.PendingKey, !key.isEmpty, let editPending {
+            Button(row.Category + "の予定を補う") { editPending(key) }.buttonStyle(.bordered)
           }
           if row.Outside { Text("照合相手は照会範囲外です。") }
         }.padding(.vertical, 4)
@@ -740,6 +760,7 @@ private struct DailyRates: View {
 private struct SpendingRoomCard: View {
   let room: BudgetChat.Room
   let version: String
+  var editPending: ((String) -> Void)? = nil
   var body: some View {
     GroupBox(room.Category + " ・ " + room.Start + " 〜 " + room.End) {
       VStack(alignment: .leading, spacing: 9) {
@@ -766,7 +787,7 @@ private struct SpendingRoomCard: View {
           Text("試算に含めていない入出金　" + String(room.UnknownFacts) + "件").bold()
           Text(room.Unknown.summary)
           if room.Unknown.Undated > 0 { Text("うち日付未定 " + String(room.Unknown.Undated) + "件") }
-          FactEvidence(version: version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: "")).id(version)
+          FactEvidence(version: version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: ""), editPending: editPending).id(version)
           Divider()
         }
         if let rates = room.BudgetDaily {
@@ -834,6 +855,7 @@ private struct BudgetExclusions: View {
   let unknown: UnknownBreakdown?
   let version: String
   let latest: String?
+  var editPending: ((String) -> Void)? = nil
   var body: some View {
     if let u = unknown {
       let count = u.Income + u.Debit + u.Zero + u.MissingAmount
@@ -842,7 +864,7 @@ private struct BudgetExclusions: View {
         Text(u.summary)
         if u.Undated > 0 { Text("うち日付未定 " + String(u.Undated) + "件") }
         if latest == version {
-          FactEvidence(version: version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: "")).id(version)
+          FactEvidence(version: version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: ""), editPending: editPending).id(version)
         } else if latest != nil {
           Text("家計が更新されたため、当時の件数だけを表示しています。").font(.caption)
         }
@@ -856,6 +878,7 @@ private struct BudgetExclusions: View {
 private struct BudgetImpact: View {
   let diff: BudgetChat.Comparison
   let version: String?
+  var editPending: ((String) -> Void)? = nil
   var body: some View {
     let impact = diff.Impact
     Divider()
@@ -877,7 +900,7 @@ private struct BudgetImpact: View {
       Text("最初の期限　" + alt.Current.deadline + " → " + alt.Proposed.deadline)
       if let change = impact.FirstIncreaseWithoutIncome { Text(change.summary("現行")).bold() }
     }
-    BudgetExclusions(unknown: impact.Unknown, version: diff.Version, latest: version)
+    BudgetExclusions(unknown: impact.Unknown, version: diff.Version, latest: version, editPending: editPending)
     if !(diff.Proposed.Undated ?? [:]).isEmpty || !(diff.Current.Undated ?? [:]).isEmpty {
       Text("日末残高に含めない未配分予算　" + String(diff.Current.Undated?.count ?? 0) + "件 → " + String(diff.Proposed.Undated?.count ?? 0) + "件")
     }
@@ -915,6 +938,7 @@ private struct BudgetImpact: View {
 private struct BudgetReceipt: View {
   let saved: BudgetChat.Saved
   let version: String?
+  var editPending: ((String) -> Void)? = nil
   var body: some View {
     let timeline = saved.Current.Forecast
     GroupBox("予算反映時点の見通し") {
@@ -935,7 +959,7 @@ private struct BudgetReceipt: View {
           Text("見込み入金を除いた必要手取り　" + yen(alt.Total)).bold()
           Text("除外時の最初の期限　" + alt.deadline)
         }
-        BudgetExclusions(unknown: saved.Unknown, version: saved.Version, latest: version)
+        BudgetExclusions(unknown: saved.Unknown, version: saved.Version, latest: version, editPending: editPending)
         if !(saved.Current.Undated ?? [:]).isEmpty { Text("未配分の予算は対象外です。") }
         ForEach((saved.Payments ?? []).filter { $0.Outside }, id: \.ID) { p in
           Text(p.Date + " の一括払いは予測期間外です。")

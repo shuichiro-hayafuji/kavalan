@@ -39,6 +39,7 @@ type Intake struct {
 	Rows         []Candidate
 }
 type RowReview struct {
+	PendingKey      string                 `json:",omitempty"`
 	RemovalImpact   *int64                 `json:",omitempty"`
 	RemovalReason   string                 `json:",omitempty"`
 	NewlyCounted    *int64                 `json:",omitempty"`

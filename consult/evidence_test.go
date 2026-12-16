@@ -212,3 +212,40 @@ func TestRoomExclusionEvidence(t *testing.T) {
 		t.Fatal("モデルの照会に本人用内訳を許可")
 	}
 }
+
+func TestPendingEvidenceKeys(t *testing.T) {
+	s := fundingFixture()
+	for _, id := range []string{"private-a", "private-b", "csv/private-c", "series/private-d"} {
+		s.Facts = append(s.Facts, Fact{id, "同じ予定", s.Start, yen(-1), "unknown"})
+	}
+	p := s.pendingFacts()
+	if len(p.Rows) != 2 {
+		t.Fatal(p)
+	}
+	keys := map[string]string{}
+	for _, row := range p.Rows {
+		if row.Candidate.Select || row.PendingKey == "" || keys[row.PendingKey] != "" || row.Before.ID != row.Candidate.Fact.ID {
+			t.Fatal(row)
+		}
+		keys[row.PendingKey] = row.Before.ID
+	}
+	for _, q := range []Query{{Kind: "room_unknown"}, {Kind: "facts", Start: s.Start, End: s.End, Category: "同じ予定"}} {
+		rows, err := s.evidenceRows(EvidenceRequest{Version: s.Version, Query: q})
+		if err != nil || len(rows) != 4 {
+			t.Fatal(err, rows)
+		}
+		data, _ := json.Marshal(rows)
+		if strings.Contains(string(data), "private") {
+			t.Fatal("内訳に元のIDが含まれています")
+		}
+		if keys[rows[0].PendingKey] != "private-a" || keys[rows[1].PendingKey] != "private-b" || rows[2].PendingKey != "" || rows[3].PendingKey != "" {
+			t.Fatal(rows)
+		}
+	}
+	s.Version = "another"
+	for _, r := range s.pendingFacts().Rows {
+		if keys[r.PendingKey] != "" {
+			t.Fatal("版をまたいで同じキーが使われました")
+		}
+	}
+}

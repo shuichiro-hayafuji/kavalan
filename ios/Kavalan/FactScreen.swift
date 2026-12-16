@@ -88,8 +88,8 @@ struct FactScreen: View {
             } else if !drafts.isEmpty {
               Section("選んだ行だけを反映します") {
                 Text("基準日時　" + basis.Balance.AsOf).font(.footnote)
-                if pendingTarget != nil {
-                  Text("資金繰りで選んだ予定です。内容を確認して反映対象に選んでください。")
+                if let pendingTarget {
+                  Text(pendingTarget.origin + "で選んだ予定です。内容を確認して反映対象に選んでください。")
                 } else if let draft = trialIncome, let before = draft.Row.Before {
                   Text("入金日の訂正案です。ほかの試算条件は反映しません。")
                   Text(before.Category + "　" + before.Date + " → " + draft.Row.Candidate.Fact.Date)
@@ -120,8 +120,8 @@ struct FactScreen: View {
           if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.red) }
           if !busy && saved == nil {
             if stale || basis == nil {
-              if pendingTarget != nil {
-                Button("資金繰りに戻る") { dismiss() }
+              if let pendingTarget {
+                Button(pendingTarget.origin + "に戻る") { dismiss() }
               } else if trialIncome != nil && stale {
                 Button("相談に戻る") { dismiss() }
               } else {
@@ -411,7 +411,7 @@ struct FactScreen: View {
       }
       if let pendingTarget {
         guard pendingTarget.version == b.Version else {
-          throw API.Issue("家計が更新されました。資金繰りから選び直してください。")
+          throw API.Issue("家計が更新されました。" + pendingTarget.origin + "から選び直してください。")
         }
         let list: FactInput.PendingFacts = try await API.request("facts/pending")
         drafts = [FactInput.Draft(try list.selected(pendingTarget))]

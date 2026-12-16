@@ -7,7 +7,7 @@ import {
 import { BudgetReceipt, type Receipt } from "./budget-receipt";
 import { BudgetImpact, type Impact } from "./impact";
 import { RoomCard, roomChoices, type SpendingRoom } from "./room";
-import { FactEvidence, type FactQuery } from "./fact-evidence";
+import { FactEvidence, PendingEdit, type FactQuery } from "./fact-evidence";
 import type { Handoff } from "./weekchoice";
 import { Weekly } from "./weekly";
 import { DayPlanner } from "./dayplanner";
@@ -473,6 +473,7 @@ function App() {
   const [purchases, setPurchases] = useState(false);
   const [diary, setDiary] = useState(false);
   const [serviceEnd, setServiceEnd] = useState<ServiceEnd>();
+  const [chatPending, setChatPending] = useState<{ key: string; version: string }>();
   const [trialIncome, setTrialIncome] = useState<TrialIncome>();
   const [importing, setImporting] = useState<"input" | "pending">();
   const [pendingInfo, setPendingInfo] = useState<PendingSummary>();
@@ -789,9 +790,10 @@ function App() {
         }}
       />
     );
-  if (importing || trialIncome)
+  if (importing || trialIncome || chatPending)
     return (
       <Intake
+        pendingTarget={chatPending}
         startPending={importing === "pending"}
         trialIncome={trialIncome}
         ai={plan.enabled && plan.ready}
@@ -799,6 +801,7 @@ function App() {
         start={period.Start}
         end={period.Through}
         close={(changed) => {
+          setChatPending(undefined);
           setImporting(undefined);
           setTrialIncome(undefined);
           if (changed) reset();
@@ -807,6 +810,11 @@ function App() {
       />
     );
   return (
+    <PendingEdit.Provider value={
+      !busy && !error && !input && !retry && version
+        ? { version, open: key => setChatPending({ key, version }) }
+        : null
+    }>
     <main>
       <header>
         <div>
@@ -1397,6 +1405,7 @@ function App() {
         </small>
       </footer>
     </main>
+    </PendingEdit.Provider>
   );
 }
 createRoot(document.getElementById("root")!).render(<Opening><App /></Opening>);

@@ -31,6 +31,7 @@ type Candidate = {
   Evidence: { Source: string; Included: boolean };
 };
 type Row = {
+  PendingKey?: string;
   Status: "new" | "updated" | "registered" | "review";
   Candidate: Candidate;
   Before: Fact | null;
@@ -137,7 +138,7 @@ export function Intake({
   start: initialStart,
   end: initialEnd,
 }: {
-  pendingTarget?: { id: string; version: string };
+  pendingTarget?: { id: string; version: string } | { key: string; version: string };
   startPending?: boolean;
   fromFunding?: boolean;
   trialIncome?: TrialIncome;
@@ -147,6 +148,7 @@ export function Intake({
   end: string;
   close: (changed: boolean) => void;
 }) {
+  const origin = pendingTarget && "key" in pendingTarget ? "相談" : "資金繰り";
   const [showMatches, setShowMatches] = useState(false);
   const [monthly, setMonthly] = useState(false);
   const [basis, setBasis] = useState(false);
@@ -204,7 +206,7 @@ export function Intake({
       await action();
     } catch (e) {
       if (pendingTarget && e instanceof Error && e.message === "409") {
-        setError("家計が更新されました。資金繰りから選び直してください。");
+        setError("家計が更新されました。" + origin + "から選び直してください。");
         setBatch(undefined);
         setReview(undefined);
         return;
@@ -246,10 +248,13 @@ export function Intake({
       } = await res.json();
       if (pendingTarget) {
         const matches = data.Rows.filter(
-          r => r.Candidate.Fact.ID === pendingTarget.id && r.Before?.ID === pendingTarget.id,
+          r => r.Candidate.Fact.ID && r.Before?.ID === r.Candidate.Fact.ID &&
+            ("key" in pendingTarget
+              ? !!pendingTarget.key && r.PendingKey === pendingTarget.key
+              : r.Candidate.Fact.ID === pendingTarget.id),
         );
         if (data.Version !== pendingTarget.version || matches.length !== 1 || matches[0].Candidate.Select) {
-          setError("予定が変わりました。資金繰りから選び直してください。");
+          setError("予定が変わりました。" + origin + "から選び直してください。");
           return;
         }
         data.Rows = matches;
@@ -553,7 +558,7 @@ export function Intake({
             })
           }
         >
-          {pendingTarget ? "資金繰りに戻る" : fromFunding ? (done ? "資金繰りに戻る" : "試算に戻る") : "相談に戻る"}
+          {pendingTarget ? origin + "に戻る" : fromFunding ? (done ? "資金繰りに戻る" : "試算に戻る") : "相談に戻る"}
         </button>
       </header>
       <div className="context">
@@ -609,11 +614,11 @@ export function Intake({
             <p>{done.Count}件を反映しました。</p>
             <SavedForecast current={done.Current} />
             <button className="primary" onClick={() => close(true)}>
-              {pendingTarget ? "資金繰りで確認する" : "予算を相談する"}
+              {pendingTarget ? origin + "で確認する" : "予算を相談する"}
             </button>
           </article>
         ) : pendingTarget && !batch ? (
-          <p role="status">{busy ? "予定を確認しています…" : "資金繰りに戻って予定を確認してください。"}</p>
+          <p role="status">{busy ? "予定を確認しています…" : origin + "に戻って予定を確認してください。"}</p>
         ) : !batch ? (
           <>
             <article className="manual">
@@ -968,6 +973,7 @@ export function Intake({
                   ? "入力候補を確認"
                   : "取り込む行を選択"}
             </h2>
+            {pendingTarget && <p>{origin}で選んだ予定です。内容を確認して反映対象に選んでください。</p>}
             {trialIncome?.Row.Before ? (
               <p>入金日の訂正案です。ほかの試算条件は反映しません。<br />
                 {trialIncome.Row.Before.Category}　{trialIncome.Row.Before.Date} → {trialIncome.Row.Candidate.Fact.Date}
@@ -1220,7 +1226,7 @@ export function Intake({
                   setError("");
                 }}
               >
-                {pendingTarget ? "資金繰りに戻る" : trialIncome ? (fromFunding ? "候補を破棄して試算に戻る" : "候補を破棄して相談に戻る") : batch.EditingPending
+                {pendingTarget ? origin + "に戻る" : trialIncome ? (fromFunding ? "候補を破棄して試算に戻る" : "候補を破棄して相談に戻る") : batch.EditingPending
                   ? "入力に戻る"
                   : batch.Manual
                     ? "説明を直す"
