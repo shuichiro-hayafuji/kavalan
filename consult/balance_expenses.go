@@ -1,6 +1,9 @@
 package consult
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 const expenseNeed = "未確認の出金を含めると副業はいくら必要"
 
@@ -42,10 +45,21 @@ func (s Snapshot) compareBalanceExpenses(r *Reply, end string) {
 		r.Text = "支出を含めた試算ができませんでした。金額と引落予定を確認してください。"
 		return
 	}
-	r.Funding = []FundingResult{f}
+	s.appendBalanceExpense(r, f)
+	if len(r.balance.ends) > 1 {
+		r.DraftChoices = r.balance.choices()
+	}
+}
+
+func (s Snapshot) appendBalanceExpense(r *Reply, f FundingResult) {
+	end := f.Through
+	r.Funding = append(r.Funding, f)
 	detail := "予算と見込み入金は両案で維持し、日付と金額が分かる確認待ちの出金だけを加えます。未確認の入金は含めません。"
-	r.Sources = []Source{source("確認待ちの支出を含めた試算", sourcePeriod(s.since(), end), detail)}
-	r.Text = fmt.Sprintf("%sまでに必要な追加手取りは、現行の予算で%d円です。", end, f.Current.Total)
+	r.Sources = append(r.Sources, source("確認待ちの支出を含めた試算", sourcePeriod(s.since(), end), detail))
+	if r.Text != "" {
+		r.Text += "\n"
+	}
+	r.Text += fmt.Sprintf("%sまでに必要な追加手取りは、現行の予算で%d円です。", end, f.Current.Total)
 	if f.PendingCount == 0 {
 		r.Text += "この期限までに試算に加えられる未確認の出金はありません。"
 	} else {
@@ -57,7 +71,40 @@ func (s Snapshot) compareBalanceExpenses(r *Reply, end string) {
 	if n := f.UnknownFacts - f.PendingCount; n > 0 {
 		r.Text += fmt.Sprintf("未確認の%d件は引き続き計算から除いています。", n)
 	}
-	if len(r.balance.ends) > 1 {
-		r.DraftChoices = r.balance.choices()
+	if f.CurrentUndated > 0 || len(s.budgetGapsThrough(end)) > 0 {
+		r.Text += "未配分または未設定の予算があるため、必要額は暫定です。"
 	}
+}
+
+type balanceExpenseRequest struct{ Version, Through string }
+
+// 本人用の内訳と日別残高は送信しない。差額から支出額を推測できる場合がある。
+type balanceExpenseSummary struct {
+	Through                                    string
+	Current, Proposed                          increaseTotals
+	FirstIncrease                              *FundingIncrease
+	PendingCount, UnknownFacts, UndatedBudgets int
+}
+
+func (s Snapshot) balanceExpenseStep(r *Reply, c balanceContext, q balanceExpenseRequest) (balanceExpenseSummary, error) {
+	if q.Version != s.Version {
+		return balanceExpenseSummary{}, ErrStale
+	}
+	if !slices.Contains(c.ends, q.Through) {
+		return balanceExpenseSummary{}, ErrStep
+	}
+	for _, prior := range r.Funding {
+		if prior.Through == q.Through {
+			return balanceExpenseSummary{}, ErrStep
+		}
+	}
+	f, err := s.balanceExpenses(q.Through)
+	if err != nil {
+		return balanceExpenseSummary{}, err
+	}
+	s.appendBalanceExpense(r, f)
+	return balanceExpenseSummary{
+		Through: f.Through, Current: totalsForIncrease(f.Current, ""), Proposed: totalsForIncrease(f.Proposed, ""),
+		FirstIncrease: f.FirstIncrease, PendingCount: f.PendingCount, UnknownFacts: f.UnknownFacts, UndatedBudgets: f.CurrentUndated,
+	}, nil
 }

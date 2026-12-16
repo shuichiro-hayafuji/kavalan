@@ -36,6 +36,7 @@ type Exchange struct {
 }
 
 type step struct {
+	BalanceExpenses     *balanceExpenseRequest
 	IncreaseFunding     *increaseRequest
 	HoldPreview         *HoldPreview
 	Allocation          *AllocationRequest
@@ -123,6 +124,9 @@ func parseStep(raw string) (step, error) {
 		return step{}, ErrStep
 	}
 	n := 0
+	if op.BalanceExpenses != nil {
+		n++
+	}
 	if op.IncreaseFunding != nil {
 		n++
 	}
@@ -233,6 +237,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	increaseCalls := 0
 	var balance balanceContext
 	balanceCalls := 0
+	expenseTrials := false
 	var invoices invoiceContext
 	invoiceCalls := 0
 	var recurring recurringContext
@@ -304,6 +309,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if len(turn.History) == 1 {
 				reply.offerIncreaseFunding(increases)
 			}
+			if expenseTrials {
+				reply.Text += "\n" + action.Answer
+				return reply, nil
+			}
 			reply.Text = action.Answer
 			return reply, nil
 		}
@@ -311,6 +320,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			return Reply{}, ErrLimit
 		}
 		var result any
+		if expenseTrials && action.BalanceExpenses == nil && (action.Query == nil || BalanceDateTitle(action.Query.Kind) == "") {
+			return Reply{}, ErrStep
+		}
 		if due != nil && action.IncreaseFunding == nil {
 			return Reply{}, ErrStep
 		}
@@ -351,7 +363,18 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if action.ChooseBudgetPeriods != nil {
 			return s.choosePeriods(*action.ChooseBudgetPeriods, queried, reply)
 		}
-		if action.IncreaseFunding != nil {
+		if action.BalanceExpenses != nil {
+			if balanceCalls != len(turn.History) {
+				return Reply{}, ErrStep
+			}
+			summary, e := s.balanceExpenseStep(&reply, balance, *action.BalanceExpenses)
+			if e != nil {
+				return Reply{}, e
+			}
+			result = summary
+			expenseTrials = true
+			balanceCalls++
+		} else if action.IncreaseFunding != nil {
 			if increases == nil || increaseCalls != len(turn.History) {
 				return Reply{}, ErrStep
 			}
@@ -586,7 +609,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if action.Query != nil && action.Query.Kind == "recurring_stop" {
 			x.BudgetGapCounts = s.gapCounts(nil)
 		}
-		if action.IncreaseFunding != nil {
+		if action.BalanceExpenses != nil {
+			x.BudgetGapCounts = &GapCounts{Current: len(s.budgetGapsThrough(action.BalanceExpenses.Through))}
+		} else if action.IncreaseFunding != nil {
 			x.BudgetGapCounts = &GapCounts{Current: len(s.budgetGapsThrough(due.Funding[0].Through))}
 		} else if action.Query == nil {
 			var rows []Difference

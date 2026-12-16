@@ -1285,3 +1285,95 @@ func TestModelBalanceDates(t *testing.T) {
 		t.Fatal(w.Code, calls, r.Sources)
 	}
 }
+
+func TestModelBalanceExpenses(t *testing.T) {
+	debit, later := int64(-67891), int64(-87654)
+	s := consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-05-14", Anchor: 15, Opening: 67000, Facts: []consult.Fact{
+		{ID: "private-id", Category: "非公開", Date: "2032-04-14", Yen: &debit, Confidence: "unknown"},
+		{ID: "private-next", Category: "非公開", Date: "2032-04-15", Yen: &later, Confidence: "unknown"},
+	}}
+	book, err := consult.NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := book.StartThread()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(req *http.Request) *http.Response {
+		calls++
+		var body struct {
+			Instructions string
+			Input        []struct{ Content string }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, "BalanceExpenses") {
+			t.Fatal(err)
+		}
+		raw := body.Input[0].Content
+		for _, word := range []string{"非公開", "private-", "67891", "87654", "PendingAmount", "FactQuery", "Deadlines", "照会と試算"} {
+			if strings.Contains(raw, word) {
+				t.Fatal(calls, word)
+			}
+		}
+		var turn consult.Turn
+		if err := json.Unmarshal([]byte(raw), &turn); err != nil {
+			t.Fatal(err)
+		}
+		switch calls {
+		case 1:
+			return response(200, delta(`{"Query":{"Kind":"period_ends","Start":"2032-03-15","End":"2032-05-01"}}`)+done)
+		case 2:
+			var v consult.Selection
+			if len(turn.History) != 1 || json.Unmarshal([]byte(turn.History[0].Result), &v) != nil || v.BalanceDates == nil || v.BalanceDates.Through != "2032-04-14" || v.BalanceDates.Unknown != 1 {
+				t.Fatal(turn)
+			}
+			return response(200, delta(fmt.Sprintf(`{"BalanceExpenses":{"Version":%q,"Through":%q}}`, turn.Version, v.BalanceDates.Through))+done)
+		case 3:
+			var v struct {
+				Through           string
+				Current, Proposed struct{ Total int64 }
+				PendingCount      int
+				FirstIncrease     *consult.FundingIncrease
+			}
+			if len(turn.History) != 2 || turn.History[1].BudgetGapCounts == nil || json.Unmarshal([]byte(turn.History[1].Result), &v) != nil || v.Through != "2032-04-14" || v.Current.Total != 0 || v.Proposed.Total != 891 || v.PendingCount != 1 || v.FirstIncrease == nil || v.FirstIncrease.Extra != 891 {
+				t.Fatal(turn)
+			}
+			return response(200, delta(`{"Answer":"支出の確認が必要です。"}`)+done)
+		case 4:
+			if len(turn.Previous) != 1 || !strings.Contains(turn.Previous[0], "アプリ内で表示。照会期限は2032-04-14") || strings.Contains(turn.Previous[0], "891円") {
+				t.Fatal(turn)
+			}
+			return response(200, delta(`{"Answer":"ほかの条件を確認します。"}`)+done)
+		default:
+			t.Fatal("unexpected model call", calls)
+			return nil
+		}
+	})
+	h := c.Wrap(consult.App(func(_ *http.Request, write bool) (*consult.Book, error) {
+		if write {
+			t.Fatal("write")
+		}
+		return book, nil
+	}, c.Next))
+	ask := func(q string, revision int) consult.Reply {
+		t.Helper()
+		w := visit(h, "/v1/consult/chat", "local", fmt.Sprintf(`{"Question":%q,"ThreadID":%q,"Revision":%d}`, q, id, revision))
+		var r consult.Reply
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Proposals) != 0 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return r
+	}
+	r := ask("次の家計期間末までに保留中の支払いも済ませるなら、手取りをいくら増やす必要がある？", 0)
+	if calls != 3 || len(r.Sources) != 2 || len(r.Funding) != 1 || r.Funding[0].PendingAmount != 67891 || !strings.Contains(r.Text, "891円") || r.Disclosure == nil || r.Disclosure.Calls != 3 || r.Disclosure.Results != 2 {
+		t.Fatal(calls, r)
+	}
+	ask("ほかの条件は？", 1)
+	if calls != 4 || book.Snapshot().Version != s.Version {
+		t.Fatal(calls)
+	}
+}

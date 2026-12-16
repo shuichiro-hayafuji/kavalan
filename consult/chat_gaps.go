@@ -68,8 +68,12 @@ func (s Snapshot) checkChatBudgets(r *Reply) {
 		return
 	}
 	end := ""
-	if len(r.Funding) == 1 {
-		end = r.Funding[0].Through
+	for _, f := range r.Funding {
+		if f.Through == "" {
+			end = ""
+			break
+		}
+		end = max(end, f.Through)
 	}
 	current := s.budgetGapsThrough(end)
 	if len(current) > 0 {

@@ -685,6 +685,21 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["必要な手取り　9,500円 → 402,900円"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testBalanceExpenseQuestion() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    reach(field, in: app)
+    field.typeText("4月14日までに未確認の出金も含めると副業はいくら必要？")
+    reach(app.buttons["送信"], in: app)
+    XCTAssertTrue(app.staticTexts["必要な手取り　5,200円 → 5,900円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["2032-04-14 までの資金繰り"].exists)
+    XCTAssertTrue(app.buttons["照会と試算（2件）"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testBalanceExpenseFunding() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

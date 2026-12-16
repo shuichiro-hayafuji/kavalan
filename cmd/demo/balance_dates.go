@@ -51,3 +51,24 @@ func balanceStep(t consult.Turn, m []string) (string, error) {
 	}
 	return operation("Answer", strings.Join(answers, "\n\n"))
 }
+
+var balanceExpenseQuestion = regexp.MustCompile("^" + dateToken + "まで(?:に|の|、)?(?:未確認|確認待ち)の(?:出金|支出)(?:も|を)含めると[、 ]*(?:副業|手取り|副業の手取り)は(?:いくら必要|いくら必要ですか)[？?。]?$")
+
+func balanceExpenseStep(t consult.Turn, raw string) (string, error) {
+	end := consultationDate(t, raw)
+	if end == "" {
+		return operation("Answer", "予測期間内の期限を西暦から指定してください。")
+	}
+	switch len(t.History) {
+	case 0:
+		return operation("Query", consult.Query{Kind: "period_cash", Start: t.Start, End: end})
+	case 1:
+		var r consult.Selection
+		if err := json.Unmarshal([]byte(t.History[0].Result), &r); err != nil || r.BalanceDates == nil || r.BalanceDates.Through != end {
+			return "", consult.ErrStep
+		}
+		return operation("BalanceExpenses", map[string]string{"Version": t.Version, "Through": r.BalanceDates.Through})
+	default:
+		return operation("Answer", "どちらも現在の予算と見込み入金を含む試算です。日付や金額が不明な支出と未確認の入金は含めていません。")
+	}
+}
