@@ -6,6 +6,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 // ResolveBook は認証した本人の家計を返す。書き込み時は本人操作の権限も確認する。
@@ -184,7 +186,11 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			return
 		}
 		if intake != nil {
-			b.importHTTP(w, r, intake)
+			actor := application.ReadOnly
+			if writesIntake {
+				actor = application.Owner
+			}
+			b.importHTTP(w, r, intake, actor)
 			return
 		}
 		var c Choice

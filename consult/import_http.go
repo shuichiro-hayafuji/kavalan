@@ -5,11 +5,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 type discardRequest struct{ ID string }
 
-func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
+func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any, actor application.Authority) {
 	limit := int64(512 * 1024)
 	if _, ok := input.(*monthlyCardInput); ok {
 		limit = 3 << 20
@@ -24,7 +26,7 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 	var err error
 	switch req := input.(type) {
 	case *correction:
-		result, err = b.correct(*req)
+		result, err = b.correctAs(actor, *req)
 	case *EvidenceRequest:
 		result, err = b.Snapshot().evidenceRows(*req)
 	case *MatchChange:
@@ -52,8 +54,12 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 	case *Intake:
 		result, err = b.ReviewFacts(*req)
 	case *ConfirmImport:
-		result, err = b.Import(*req)
+		result, err = b.confirmImport(actor, *req)
 	case *discardRequest:
+		if actor != application.Owner {
+			w.WriteHeader(401)
+			return
+		}
 		if req.ID == "" {
 			w.WriteHeader(400)
 			return
@@ -78,6 +84,9 @@ func (b *Book) importHTTP(w http.ResponseWriter, r *http.Request, input any) {
 		return
 	}
 	switch {
+	case errors.Is(err, ErrUnauthorized):
+		w.WriteHeader(401)
+		return
 	case errors.Is(err, ErrConflict), errors.Is(err, ErrStale):
 		w.WriteHeader(409)
 		return

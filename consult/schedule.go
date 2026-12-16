@@ -659,7 +659,3 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 	review.ID, err = b.stageStatement(s, len(review.Changes), receipt)
 	return review, err
 }
-
-func managedID(id string) bool {
-	return strings.HasPrefix(id, "purchase/") || strings.HasPrefix(id, "series/") || strings.HasPrefix(id, "bill/")
-}

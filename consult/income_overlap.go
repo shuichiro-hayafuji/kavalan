@@ -114,11 +114,6 @@ type RecurringIncomeMatch struct {
 	Included, Linked bool
 }
 
-func sameIncomeDay(input, saved Fact) bool {
-	return strings.HasPrefix(saved.ID, "series/") && !managedID(input.ID) && plannedIncome(input) && plannedIncome(saved) &&
-		input.Date == saved.Date && strings.TrimSpace(input.Category) == strings.TrimSpace(saved.Category)
-}
-
 func (r *RowReview) checkIncomeChoice(version string) error {
 	if len(r.RecurringIncome) == 0 {
 		if r.Candidate.IncomeToken != "" {

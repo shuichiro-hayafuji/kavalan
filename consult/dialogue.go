@@ -8,12 +8,14 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 var (
 	ErrStep  = errors.New("応答の操作を確認できません")
-	ErrLimit = errors.New("追加照会の上限に達しました")
-	ErrStale = errors.New("基準版が更新されました")
+	ErrLimit = application.ErrLimit
+	ErrStale = application.ErrStale
 	ErrQuota = errors.New("利用上限に達しました")
 	ErrModel = errors.New("相談への応答を取得できません")
 )
