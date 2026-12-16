@@ -257,7 +257,7 @@ struct ReceiptCheck {
     precondition(draft.items.allSatisfy { $0.eat == "0" })
     draft.items[0].eat = "0.5"
     draft.items[0].kcal = "202"
-    draft.card = true
+    draft.method = "card"
     draft.payment = f.date(from: "2032-05-10")
     precondition(initial.ForecastStart == "2032-03-15")
     precondition(initial.outsideForecast("2032-09-15") && !initial.outsideForecast("2032-09-14"))

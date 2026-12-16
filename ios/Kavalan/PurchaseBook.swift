@@ -22,11 +22,7 @@ struct PurchaseBook: Decodable {
     var label: String { Start + " 〜 " + End }
     func contains(_ date: String) -> Bool { Start <= date && date <= End }
   }
-  struct Allocation: Decodable {
-    let Assigned, Remaining: Int
-    let Method: String
-    let Bill: Bool
-  }
+  typealias Allocation = Basket.Allocation
   let Capacity: [String: Allocation]?
   let Linked: [String: String]?
   let Version: String

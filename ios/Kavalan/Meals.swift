@@ -75,6 +75,20 @@ struct Basket: Decodable {
   let Automatic: [String: Payment]
   let Payments: [Payment]?
 
+  struct Allocation: Decodable {
+    let Assigned, Remaining: Int
+    let Method: String
+    let Bill: Bool
+  }
+  var Capacity: [String: Allocation]? = nil
+  func transfers(_ method: String, on day: String) -> [Payment] {
+    guard method == "charge" || method == "atm" else { return [] }
+    return (Payments ?? []).filter { f in
+      guard f.Date <= day, let a = Capacity?[f.ID] else { return false }
+      return !a.Bill && a.Remaining > 0 && (a.Method.isEmpty || a.Method == method)
+    }
+  }
+
   struct Choice: Identifiable {
     let id, label: String
     let used: Bool
@@ -285,7 +299,9 @@ struct MealDraft {
   var bought: Date
   var eaten: Date
   var clock = "", slot = "昼", total = "", stockID = "", portion = "1", existing = ""
-  var card = false, distinct = false, mealOnly = false
+  var method = "debit", transferID = ""
+  var usesTransfer: Bool { method == "charge" || method == "atm" }
+  var distinct = false, mealOnly = false
   var useReference = false
   var csvKind = "bank", csvSource = "", transactionID = ""
   var payment: Date?
@@ -296,6 +312,7 @@ struct MealDraft {
     self.photoID = photoID
   }
   mutating func fill(_ r: ReceiptReading, estimates: [String: Int]) {
+    transferID = ""
     if let date = r.date {
       let f = DateFormatter()
       f.locale = Locale(identifier: "en_US_POSIX")
@@ -368,15 +385,24 @@ struct MealDraft {
           guard budgets.count == 1, let budget = budgets.first else {
             throw API.Issue(basket.hint(day) + "食事だけを記録することもできます。")
           }
-          if card && (payment.map(stamp) ?? "") < stamp(bought) {
+          if usesTransfer {
+            guard basket.transfers(method, on: day).contains(where: { $0.ID == transferID }),
+              let a = basket.Capacity?[transferID] else {
+              throw API.Issue("購入日以前の登録済みの出金を選んでください。")
+            }
+            guard value <= a.Remaining else {
+              throw API.Issue("この出金に割り当てられるのは" + String(a.Remaining) + "円までです。")
+            }
+          }
+          if method == "card" && (payment.map(stamp) ?? "") < stamp(bought) {
             throw API.Issue("カードの引落日を選んでください。")
           }
           purchaseID = id
           let p = Basket.Purchase(
             ID: id, Use: stamp(bought), Label: "食費", BudgetID: budget.ID,
-            Method: card ? "card" : "debit", PaymentID: "purchase/" + id, Amount: value)
+            Method: method, PaymentID: usesTransfer ? transferID : "purchase/" + id, Amount: value)
           purchase = MealRequest.Payment(
-            Purchase: p, PaymentDate: card ? payment.map(stamp) ?? "" : "", Distinct: distinct)
+            Purchase: p, PaymentDate: method == "card" ? payment.map(stamp) ?? "" : "", Distinct: distinct)
         }
       }
       lot = FoodLot(
@@ -384,7 +410,7 @@ struct MealDraft {
         Items: foods, Prices: prices)
     }
     var change = MealRequest.Change(Lot: lot, Meals: meals)
-    if purchase != nil && useReference {
+    if purchase != nil && !usesTransfer && useReference {
       let source = csvSource.trimmingCharacters(in: .whitespacesAndNewlines)
       let ref = transactionID.trimmingCharacters(in: .whitespacesAndNewlines)
       guard ["bank", "card_payment"].contains(csvKind), !source.isEmpty, !ref.isEmpty,

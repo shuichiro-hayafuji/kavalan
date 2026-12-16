@@ -1,3 +1,4 @@
+import type { Capacity } from "./purchases";
 import { FactCoverage } from "./fact-coverage";
 import { useState, useEffect, useRef } from "react";
 import { calendarRange, post, yen, type Report, final } from "./api";
@@ -68,6 +69,7 @@ type Purchase = {
   BudgetID: string;
 };
 type Ledger = {
+  Capacity?: Record<string, Capacity>;
   Linked?: Record<string, string>;
   Automatic: Record<string, Payment>;
   Payments: Payment[] | null;
@@ -135,6 +137,7 @@ export function Meals({
   const [mealOnly, setMealOnly] = useState(false);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("debit");
+  const [transferID, setTransferID] = useState("");
   const [payment, setPayment] = useState("");
   const [existing, setExisting] = useState("");
   const [distinct, setDistinct] = useState(false);
@@ -188,7 +191,15 @@ export function Meals({
   const candidates = food.filter((b) => b.Start <= bought && bought <= b.End);
   const budget =
     inLedger && candidates.length === 1 ? candidates[0] : undefined;
-  const paymentDay = method === "card" ? payment : bought;
+  const usesTransfer = method === "charge" || method === "atm";
+  const transfers = (ledger?.Payments ?? []).flatMap(f => {
+    const a = ledger?.Capacity?.[f.ID];
+    if (!usesTransfer || f.Date > bought || !a || a.Bill || a.Remaining <= 0 ||
+        !Number.isSafeInteger(a.Remaining) || (a.Method && a.Method !== method)) return [];
+    return [{ ...f, limit: a.Remaining }];
+  });
+  const transfer = transfers.find(f => f.ID === transferID);
+  const paymentDay = usesTransfer ? "" : method === "card" ? payment : bought;
   const outside =
     ledger &&
     end &&
@@ -262,7 +273,9 @@ export function Meals({
             (!!existing && !linked) ||
             (!existing &&
               (!budget ||
-                !!source.trim() !== !!ref.trim() ||
+                (usesTransfer
+                  ? !transfer || Number(amount) > transfer.limit
+                  : !!source.trim() !== !!ref.trim()) ||
                 (method === "card" && payment < bought) ||
                 (!!matches.length && !distinct)))))
       : mode === "skip"
@@ -286,6 +299,7 @@ export function Meals({
     setKind("bank");
     setPayment("");
     setMethod("debit");
+    setTransferID("");
     setExisting("");
     setPhoto("");
     setDistinct(false);
@@ -376,12 +390,12 @@ export function Meals({
             ID: lotID,
             Use: bought,
             BudgetID: budget?.ID,
-            PaymentID: "purchase/" + lotID,
+            PaymentID: usesTransfer ? transferID : "purchase/" + lotID,
             Label: "食費",
             Method: method,
             Amount: Number(amount),
           },
-          PaymentDate: payment,
+          PaymentDate: method === "card" ? payment : "",
           Distinct: distinct,
         };
     } else {
@@ -399,7 +413,7 @@ export function Meals({
       Version: week.Version,
       Food: {
         ...food,
-        ...(purchase && ref.trim()
+        ...(purchase && !usesTransfer && ref.trim()
           ? { Reference: { Kind: kind, Source: source, ID: ref } }
           : {}),
       },
@@ -585,6 +599,10 @@ export function Meals({
                 )}
                 {paid && !existing && method === "card" && !outside && (
                   <p>引落日　{payment}</p>
+                )}
+                {paid && !existing && transfer && (
+                  <p>登録済みの出金　{transfer.Date} {transfer.Category}<br />
+                    食費に計上し、口座から再度差し引きません。</p>
                 )}
                 {paid && !existing && warning}
                 {paid && !existing && budget && (
@@ -791,6 +809,7 @@ export function Meals({
                         value={bought}
                         onChange={(e) => {
                           setBought(e.target.value);
+                          setTransferID("");
                           setExisting("");
                           setDistinct(false);
                         }}
@@ -1034,13 +1053,34 @@ export function Meals({
                               支払い
                               <select
                                 value={method}
-                                onChange={(e) => setMethod(e.target.value)}
+                                onChange={(e) => {
+                                  setMethod(e.target.value);
+                                  setTransferID("");
+                                  match.reset();
+                                }}
                               >
                                 <option value="debit">即時払い</option>
                                 <option value="card">カード</option>
+                                <option value="charge">チャージ残高</option>
+                                <option value="atm">現金（ATM）</option>
                               </select>
                             </label>
-                            <details>
+                            {usesTransfer ? <>
+                              <label>登録済みの出金
+                                <select value={transferID} onChange={e => setTransferID(e.target.value)}>
+                                  <option value="">選択してください</option>
+                                  {transfers.map(f => <option key={f.ID} value={f.ID}>
+                                    {f.Date} {f.Category} ・ 上限 {yen(f.limit)}
+                                  </option>)}
+                                </select>
+                              </label>
+                              {!transfers.length && <p>購入日以前のチャージまたはATM出金を入出金画面で登録してください。</p>}
+                              {transfer && <p>今回の上限 {yen(transfer.limit)}
+                                {Number(amount) > transfer.limit &&
+                                  <span role="alert">　上限を{yen(Number(amount) - transfer.limit)}超えています。</span>}
+                              </p>}
+                              <small>実際に使った出金を選んでください。口座から再度差し引きません。</small>
+                            </> : <details>
                               <summary>明細と照合する（任意）</summary>
                               <small>
                                 共通CSVの取得元と取引IDが分かる場合のみ入力してください。日付・金額も一致した確定明細とまとめます。
@@ -1071,7 +1111,7 @@ export function Meals({
                                   onChange={(e) => setRef(e.target.value)}
                                 />
                               </label>
-                            </details>
+                            </details>}
                             {method === "card" && (
                               <label>
                                 引落日

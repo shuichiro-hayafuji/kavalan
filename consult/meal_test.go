@@ -507,3 +507,42 @@ func TestReceiptReferenceReview(t *testing.T) {
 		})
 	}
 }
+
+func TestMealTransfer(t *testing.T) {
+	for _, method := range []string{"charge", "atm"} {
+		t.Run(method, func(t *testing.T) {
+			b := spendingBook(t)
+			original := b.Snapshot()
+			flow, e := original.Cashflow()
+			if e != nil {
+				t.Fatal(e)
+			}
+			in := lunch("")
+			in.Version = original.Version
+			in.Purchase.PaymentDate = ""
+			in.Purchase.Purchase.Method = method
+			in.Purchase.Purchase.PaymentID = method
+			in.Purchase.Purchase.Amount = 16
+			if _, e := b.ReviewFacts(in); !errors.Is(e, ErrCandidate) {
+				t.Fatal("上限超過", e)
+			}
+			in.Purchase.Purchase.Amount = 9
+			in.Food.Reference = &PaymentRef{"bank", "sample", "id"}
+			if _, e := b.ReviewFacts(in); !errors.Is(e, ErrCandidate) {
+				t.Fatal("照合の重複", e)
+			}
+			in.Food.Reference = nil
+			mealCommit(t, b, in)
+			mealCommit(t, b, Intake{Food: &FoodChange{Meals: []Meal{{"m2", "bread", "2032-02-14", "朝", 500, false}}}})
+			s := b.Snapshot()
+			after, e := s.Cashflow()
+			if e != nil || !reflect.DeepEqual(after.Required.Days, flow.Required.Days) || !reflect.DeepEqual(s.Facts, original.Facts) || s.Budgets[0].Spent != original.Budgets[0].Spent+9 || len(s.Purchases) != 1 || s.Purchases[0].PaymentID != method {
+				t.Fatal(e, s.Purchases)
+			}
+			week, e := s.MealWeek("2032-02-13")
+			if e != nil || week.Kcal != 200 || week.Remaining["bread"] != 0 {
+				t.Fatal(e, week)
+			}
+		})
+	}
+}

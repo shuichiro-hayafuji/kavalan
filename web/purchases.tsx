@@ -43,7 +43,7 @@ type Purchase = {
   Method: string;
   PaymentID: string;
 };
-type Capacity = { Assigned: number; Remaining: number; Method: string; Bill: boolean };
+export type Capacity = { Assigned: number; Remaining: number; Method: string; Bill: boolean };
 type Ledger = {
   Capacity?: Record<string, Capacity>;
   ForecastStart: string;

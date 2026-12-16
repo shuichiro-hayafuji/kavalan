@@ -175,6 +175,26 @@ final class DiaryTests: XCTestCase {
     return app
   }
 
+  @MainActor func testMealTransfer() throws {
+    let app = openReceipt()
+    func choose(_ name: String, _ option: String) {
+      let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+      if !picker.isHittable { app.swipeUp(velocity: .slow) }
+      waitForAction(picker)
+      picker.tap()
+      let item = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", option)).firstMatch
+      waitForAction(item)
+      item.tap()
+    }
+    choose("支払方法", "チャージ残高")
+    choose("登録済みの出金", "上限 900円")
+    XCTAssertTrue(app.staticTexts["今回の上限 900円"].waitForExistence(timeout: 5))
+    app.buttons["反映結果を確認"].tap()
+    XCTAssertTrue(app.staticTexts["食費に計上し、口座から再度差し引きません。"].waitForExistence(timeout: 8))
+    app.buttons["記録を保存"].tap()
+    XCTAssertTrue(app.staticTexts["昼 ・ fruit"].waitForExistence(timeout: 8))
+  }
+
   @MainActor func testReceiptPairs() throws {
     let app = openReceipt()
     let review = app.buttons["反映結果を確認"]

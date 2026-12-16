@@ -123,11 +123,14 @@ func uiBook(t *testing.T, name string) *consult.Book {
 	if name == "testPendingAmountChoice" {
 		s.Facts = append(s.Facts, consult.Fact{ID: "missing-amount", Category: "追加収入", Date: "2032-04-05", Confidence: "unknown"})
 	}
-	if name == "testReceiptReference" || name == "testReceiptPairs" {
+	if name == "testReceiptReference" || name == "testReceiptPairs" || name == "testMealTransfer" {
 		today := time.Now()
 		start, end := today.AddDate(0, 0, -10).Format(time.DateOnly), today.AddDate(0, 0, 12).Format(time.DateOnly)
 		s = consult.Snapshot{Version: "demo", Start: start, End: end, Anchor: 15, Opening: 5000, Budgets: []consult.Budget{{ID: "food", Category: "食費", Start: start, End: end, Mode: "daily", Limit: 2000}}}
 		raw := "kind,source,id,date,yen,category,confidence,included\nbank,demo,fruit," + today.Format(time.DateOnly) + ",-427,見本,confirmed,false\n"
+		if name == "testMealTransfer" {
+			raw = "kind,source,id,date,yen,category,confidence,included\nbank,demo,cash," + start + ",-900,チャージ,confirmed,false\n"
+		}
 		if name == "testReceiptPairs" {
 			raw += "bank,other,snack," + today.Format(time.DateOnly) + ",-427,見本,confirmed,false\n"
 		}

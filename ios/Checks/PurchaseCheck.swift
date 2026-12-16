@@ -151,6 +151,7 @@ import Foundation
     let full = try await chargeEdit.request(current).preview()
     precondition(full.AfterLedger?.Capacity?[charge.PaymentID]?.Remaining == 0)
     try await FactInput.discard(id: full.ID)
+    try await checkMealTransfer()
     let transfers = try await BudgetChat().ask("今月の購入実績と資金移動を比べて")
     guard let total = transfers.last?.Spending?.first?.Mix?.Transfers else { preconditionFailure() }
     precondition(total.ChargeAssigned == 1030 && total.ChargeUnmatched == 3970)
@@ -220,6 +221,42 @@ import Foundation
     print("Purchase checks passed")
   }
 
+  static func checkMealTransfer() async throws {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd"
+    let day = "2032-03-25"
+    let week: MealWeek = try await API.request("meals?date=" + day)
+    let basket: Basket = try await API.request("purchases")
+    for (method, label) in [("charge", "チャージ"), ("atm", "ATM")] {
+      let row = basket.transfers(method, on: day).first { $0.Category == label }!
+      let limit = basket.Capacity![row.ID]!.Remaining
+      var draft = MealDraft(date: formatter.date(from: day)!)
+      draft.items[0].name = "見本の昼食"
+      draft.method = method
+      draft.transferID = row.ID
+      draft.useReference = true
+      draft.payment = draft.bought
+      draft.total = String(limit + 1)
+      do {
+        _ = try draft.build(week, basket)
+        preconditionFailure("上限超過")
+      } catch is API.Issue {}
+      draft.total = "380"
+      let payload = try draft.build(week, basket)
+      precondition(payload.Purchase?.Purchase.PaymentID == row.ID)
+      precondition(payload.Purchase?.PaymentDate == "" && payload.Food.Reference == nil)
+      let result: MealReview = try await API.request("facts/review", body: JSONEncoder().encode(payload))
+      precondition(!result.ID.isEmpty)
+      try await FactInput.discard(id: result.ID)
+      draft.method = method == "charge" ? "atm" : "charge"
+      do {
+        _ = try draft.build(week, basket)
+        preconditionFailure("別の支払方法")
+      } catch is API.Issue {}
+    }
+  }
+
   static func checkReceiptReference() async throws {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -235,7 +272,7 @@ import Foundation
       var draft = MealDraft(date: formatter.date(from: date)!)
       draft.items[0].name = "見本の食品"
       draft.total = String(amount)
-      draft.card = first
+      draft.method = first ? "card" : "debit"
       draft.payment = formatter.date(from: paid)
       draft.csvKind = kind
       draft.useReference = true

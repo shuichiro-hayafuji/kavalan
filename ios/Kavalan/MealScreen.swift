@@ -305,6 +305,7 @@ struct MealScreen: View {
         DatePicker("購入日", selection: $draft.bought, displayedComponents: .date).onChange(
           of: draft.bought
         ) { _, _ in
+          draft.transferID = ""
           draft.existing = ""
           draft.distinct = false
         }
@@ -420,25 +421,60 @@ struct MealScreen: View {
         }
         if draft.existing.isEmpty {
           Text(basket.hint(stamp(draft.bought))).font(.caption)
-          Toggle("カード払い", isOn: $draft.card)
-          if draft.card {
-            if let payment = draft.payment {
-              DatePicker(
-                "引落日", selection: Binding(get: { payment }, set: { draft.payment = $0 }),
-                displayedComponents: .date)
-            } else {
-              Button("引落日を指定") { draft.payment = draft.bought }
-            }
+          Picker("支払方法", selection: $draft.method) {
+            Text("即時払い").tag("debit")
+            Text("カード").tag("card")
+            Text("チャージ残高").tag("charge")
+            Text("現金（ATM）").tag("atm")
+          }.onChange(of: draft.method) { _, _ in
+            draft.transferID = ""
+            draft.useReference = false
           }
-          referenceFields
-          let day = draft.card ? draft.payment.map(stamp) ?? "" : stamp(draft.bought)
-          if basket.outsideForecast(day) {
-            Text("支払日が予測期間外のため、この出金は予測残高に含みません。").font(.caption)
+          if draft.usesTransfer {
+            transferFields(basket)
+          } else {
+            if draft.method == "card" {
+              if let payment = draft.payment {
+                DatePicker(
+                  "引落日", selection: Binding(get: { payment }, set: { draft.payment = $0 }),
+                  displayedComponents: .date)
+              } else {
+                Button("引落日を指定") { draft.payment = draft.bought }
+              }
+            }
+            referenceFields
+            let day = draft.method == "card" ? draft.payment.map(stamp) ?? "" : stamp(draft.bought)
+            if basket.outsideForecast(day) {
+              Text("支払日が予測期間外のため、この出金は予測残高に含みません。").font(.caption)
+            }
           }
         }
       }
     }
   }
+  @ViewBuilder private func transferFields(_ basket: Basket) -> some View {
+    let rows = basket.transfers(draft.method, on: stamp(draft.bought))
+    if rows.isEmpty {
+      Text("購入日以前のチャージまたはATM出金を入出金画面で登録してください。")
+    } else {
+      Picker("登録済みの出金", selection: $draft.transferID) {
+        Text("選択してください").tag("")
+        ForEach(rows, id: \.ID) { row in
+          if let a = basket.Capacity?[row.ID] {
+            Text(row.Date + " " + row.Category + " ・ 上限 " + yen(a.Remaining)).tag(row.ID)
+          }
+        }
+      }
+      if let a = basket.Capacity?[draft.transferID] {
+        Text("今回の上限 " + yen(a.Remaining))
+        if let amount = Int(draft.total), amount > a.Remaining {
+          Text("上限を" + yen(amount - a.Remaining) + "超えています。").foregroundStyle(.red)
+        }
+      }
+      Text("実際に使った出金を選んでください。口座から再度差し引きません。").font(.caption)
+    }
+  }
+
   private func servingLabel(_ meal: Serving, _ item: FoodItem) -> String {
     let amount = String(Double(meal.Units) / 1000) + item.Unit
     let kcal = item.Kcal.map { String(($0 * meal.Units + 500) / 1000) + " kcal（概算）" } ?? "未確認"
@@ -559,7 +595,12 @@ struct MealScreen: View {
               }
             }
             if !p.PaymentDate.isEmpty { Text("引落日　" + p.PaymentDate) }
-            if basket?.outsideForecast(p.PaymentDate.isEmpty ? lot.Bought : p.PaymentDate) == true {
+            if p.Purchase.Method == "charge" || p.Purchase.Method == "atm" {
+              if let row = basket?.Payments?.first(where: { $0.ID == p.Purchase.PaymentID }) {
+                Text("登録済みの出金　" + row.Date + " " + row.Category)
+              }
+              Text("食費に計上し、口座から再度差し引きません。")
+            } else if basket?.outsideForecast(p.PaymentDate.isEmpty ? lot.Bought : p.PaymentDate) == true {
               Text("支払日は予測期間外です。食費予算から差し引きますが、出金は予測残高に含みません。")
             }
           } else {
