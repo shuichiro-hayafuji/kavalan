@@ -33,6 +33,39 @@ struct ChatScreen: View {
   @State private var grant: BudgetChat.Grant?
   @State private var code = ""
   @FocusState private var typing: Bool
+  @State private var recent: [BudgetChat.Recent]?
+  @ViewBuilder private var previousConsultations: some View {
+    Button(recent == nil ? "前の相談を続ける" : "相談一覧を閉じる") {
+      if recent != nil { recent = nil } else { Task { await loadRecent() } }
+    }.disabled(!enabled || !question.isEmpty)
+    if let recent {
+      if recent.isEmpty { Text("この家計で再開できる相談はありません。").font(.footnote) }
+      ForEach(recent) { item in
+        Button {
+          guard let cash else { return }
+          do {
+            session = try item.resume(version: cash.Version)
+            lines = [Line(text: "「" + item.Title + "」の続きです。前の回答はここには表示されません。")]
+            self.recent = nil
+          } catch { self.error = error.localizedDescription }
+        } label: {
+          VStack(alignment: .leading) {
+            Text(verbatim: item.Title)
+            if let deadline = item.deadline {
+              Text("\(item.Revision)往復 · \(deadline.formatted(date: .abbreviated, time: .shortened))まで").font(.caption)
+            }
+          }
+        }.disabled(!enabled || !question.isEmpty).accessibilityIdentifier("resumeConsultation")
+      }
+    }
+  }
+  private func loadRecent() async {
+    guard enabled, let cash else { return }
+    busy = true
+    defer { busy = false }
+    do { recent = try await BudgetChat.recent(version: cash.Version) }
+    catch { self.error = error.localizedDescription }
+  }
   private var outdatedExpense: Bool {
     session.last?.canRecheckExpense == true && session.last?.Version != cash?.Version
   }
@@ -54,7 +87,12 @@ struct ChatScreen: View {
         ScrollViewReader { proxy in
           ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-              if usesPlan {
+              if API.ownerSession {
+                if ready {
+                  Text("質問・会話履歴と必要な記録をChatGPTに送ります。").font(.caption).foregroundStyle(.secondary)
+                  if lines.isEmpty && !restoredQuestion { previousConsultations }
+                }
+              } else if usesPlan {
                 if grant == nil {
                   connection
                 } else {
@@ -64,7 +102,7 @@ struct ChatScreen: View {
                 Text("ローカルの模擬応答 ・ 架空データ専用").font(.caption).foregroundStyle(.secondary)
               }
               if let notice = cash?.InputNotice { Text(notice.Detail).font(.footnote) }
-              if lines.isEmpty && ready && !restoredQuestion { examples }
+              if !API.ownerSession && lines.isEmpty && ready && !restoredQuestion { examples }
               ForEach(lines) { line in
                 if line.user {
                   HStack {
@@ -503,6 +541,7 @@ struct ChatScreen: View {
     lookup = nil
     let errorBeforeRestart = error
     usesPlan = false
+    recent = nil
     code = ""
     error = ""
     lines = []
@@ -510,10 +549,15 @@ struct ChatScreen: View {
     session = BudgetChat()
     cash = nil
     do {
-      usesPlan = try await BudgetChat.usesPlan()
+      if API.ownerSession {
+        guard try await BudgetChat.ownerReady() else { throw API.Issue("ChatGPTに接続していません。") }
+        usesPlan = true
+      } else {
+        usesPlan = try await BudgetChat.usesPlan()
+      }
       if !usesPlan || !errorBeforeRestart.isEmpty { grant = nil }
       cash = try await Cash.load()
-      ready = !usesPlan || grant != nil
+      ready = API.ownerSession || !usesPlan || grant != nil
       recoverQuestion = false
     } catch { self.error = error.localizedDescription }
   }
@@ -549,7 +593,12 @@ struct ChatScreen: View {
     if !keepInput { question = "" }
     lines.append(Line(text: text, user: true))
     do {
+      if API.ownerSession {
+        guard let cash else { throw API.Issue("家計を確認してください。") }
+        if !session.id.isEmpty { try await session.verifyOwner(version: cash.Version) }
+      }
       session = try await session.prepare(text, grant: grant)
+      try Task.checkCancellation()
       let id = UUID().uuidString
       if let cash {
         lookup = BudgetChat.Lookup(ThreadID: session.id, RequestID: id, Version: cash.Version, Revision: session.revision + 1)

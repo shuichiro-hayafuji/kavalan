@@ -1,7 +1,53 @@
 import Foundation
 
 struct BudgetChat {
-  struct Connection: Decodable { let Enabled: Bool }
+  struct Connection: Decodable {
+    let Enabled: Bool
+    let Connected: Bool?
+  }
+  struct Recent: Decodable, Identifiable {
+    let ThreadID, Version, Title, ExpiresAt: String
+    let Revision: Int
+    var id: String { ThreadID }
+    var deadline: Date? {
+      let parser = ISO8601DateFormatter()
+      parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+      return parser.date(from: ExpiresAt) ?? ISO8601DateFormatter().date(from: ExpiresAt)
+    }
+    func resume(version: String) throws -> BudgetChat {
+      guard !version.isEmpty, version == Version, Revision > 0, Revision < Int.max,
+        ThreadID.wholeMatch(of: /[0-9a-f]{32}/) != nil,
+        !Title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, Title.unicodeScalars.count <= 43,
+        let deadline, deadline > Date()
+      else { throw API.Issue("最新の家計で相談を選び直してください。", conflict: true) }
+      return BudgetChat(id: ThreadID, revision: Revision)
+    }
+  }
+  static func ownerReady() async throws -> Bool {
+    let status: Connection = try await API.request("plan")
+    return status.Enabled && status.Connected == true
+  }
+  static func recent(version: String) async throws -> [Recent] {
+    let cards: [Recent] = try await API.request("consult/sessions")
+    guard cards.count <= 20, Set(cards.map(\.id)).count == cards.count else {
+      throw API.Issue("相談を取得できません。")
+    }
+    return try cards.filter { card in
+      if let deadline = card.deadline, deadline <= Date() { return false }
+      _ = try card.resume(version: version)
+      return true
+    }
+  }
+  func verifyOwner(version: String) async throws {
+    if id.isEmpty {
+      guard try await Self.ownerReady() else { throw API.Issue("ChatGPTとの接続を確認してください。") }
+    } else {
+      let cards = try await Self.recent(version: version)
+      guard cards.contains(where: { $0.id == id && $0.Revision == revision }) else {
+        throw API.Issue("相談が更新されたか、有効期限が切れました。選び直してください。", conflict: true)
+      }
+    }
+  }
   struct Start: Decodable { let ThreadID: String }
   struct Message: Encodable {
     let ThreadID, Question, RequestID: String
@@ -342,7 +388,11 @@ struct BudgetChat {
     else { throw API.Issue("質問が空か長すぎます。") }
     var next = self
     if id.isEmpty {
-      guard try await Self.usesPlan() == (grant != nil) else {
+      if API.ownerSession {
+        guard grant == nil, try await Self.ownerReady() else {
+          throw API.Issue("ChatGPTとの接続を確認してください。")
+        }
+      } else if try await Self.usesPlan() != (grant != nil) {
         throw API.Issue("接続方法が変わりました。相談を開き直してください。")
       }
       let start: Start = try await API.request("threads", body: Data("{}".utf8))

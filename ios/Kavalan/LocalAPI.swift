@@ -77,6 +77,7 @@ enum API {
   #else
     static let ownerDemo = false
   #endif
+  static var ownerSession: Bool { ownerDemo || ownerBuild }
   static let sessionEnded = Notification.Name("KavalanOwnerSessionEnded")
   private static let ownerClient: URLSession = {
     let config = URLSessionConfiguration.ephemeral
@@ -183,6 +184,11 @@ extension API {
       request.setValue(origin, forHTTPHeaderField: "Origin")
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     }
+    if ownerSession && path == "consult/chat" && body != nil {
+      guard simulatorKey == nil else { throw Issue("本人用の相談には一時コードを使えません。") }
+      request.setValue("chatgpt", forHTTPHeaderField: "X-Kavalan-Plan")
+      request.timeoutInterval = 50
+    }
     if let simulatorKey {
       guard
         ["consult/chat", "consult/reply", "facts/extract", "facts/recurring-extract", "facts/balance-extract"]
@@ -198,7 +204,7 @@ extension API {
     let data: Data
     let response: URLResponse
     if pairing || simulatorKey != nil {
-      guard !ownerBuild else { throw Issue("本人用アプリではシミュレータ用の接続を使えません。") }
+      guard !ownerSession else { throw Issue("本人用アプリではシミュレータ用の接続を使えません。") }
       let config = URLSessionConfiguration.ephemeral
       config.httpShouldSetCookies = false
       config.httpCookieStorage = nil

@@ -200,7 +200,7 @@ struct FactScreen: View {
           if startPending && basis != nil && !Task.isCancelled { await openPending() }
         }
         #if targetEnvironment(simulator)
-          supportsAI = (try? await BudgetChat.usesPlan()) == true
+          if !API.ownerSession { supportsAI = (try? await BudgetChat.usesPlan()) == true }
         #endif
       }
     }

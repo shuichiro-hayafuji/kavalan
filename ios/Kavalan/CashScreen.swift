@@ -6,7 +6,7 @@ struct CashNotice: View {
   let chatOpen: Bool
   let updatePending: () -> Void
   let enterFacts: () -> Void
-  let consultBudget: () -> Void
+  let consultBudget: (() -> Void)?
   @State private var show = false
   @State private var cash: Cash?
   @State private var failed = false
@@ -61,7 +61,7 @@ struct CashNotice: View {
         if notice.CheckFacts {
           Button("入出金を追加", action: enterFacts).accessibilityIdentifier("addForecastFacts")
         }
-        if notice.CheckBudgets {
+        if notice.CheckBudgets, let consultBudget {
           Button("生活費を相談", action: consultBudget).accessibilityIdentifier("discussLivingCosts")
         }
       }.buttonStyle(.bordered)

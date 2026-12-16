@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"net/http"
@@ -23,7 +24,8 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	var mu sync.Mutex
 	var active bool
 	var started bool
-	var reads int
+	var reads, count, lists int
+	stale := name == "testOwnerStaleConsultation"
 	var ends time.Time
 	const cookie = "kavalan_ui_test"
 	nonce := strings.Repeat("a", 43)
@@ -52,6 +54,12 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	t.Cleanup(func() {
 		mu.Lock()
 		defer mu.Unlock()
+		if name == "testOwnerResume" && (count != 2 || active) {
+			t.Error("continuation or logout")
+		}
+		if stale && (lists != 2 || count != 0 || active) {
+			t.Error("sent stale consultation or no logout")
+		}
 		if reads == 0 {
 			t.Error("本人確認後に記録を取得していません")
 		}
@@ -119,6 +127,40 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 			}
 			if r.URL.Path == "/v1/day" && strings.HasPrefix(r.URL.RawQuery, "date=") {
 				reads++
+			}
+			if name == "testOwnerResume" || stale {
+				const id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+				const fresh = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+				version := book.Snapshot().Version
+				switch r.URL.Path {
+				case "/v1/plan":
+					_ = json.NewEncoder(w).Encode(map[string]bool{"Enabled": true, "Connected": true})
+					return
+				case "/v1/consult/sessions":
+					lists++
+					if stale && lists > 1 {
+						_ = json.NewEncoder(w).Encode([]string{})
+						return
+					}
+					_ = json.NewEncoder(w).Encode([]map[string]any{{"ThreadID": id, "Revision": 3, "Version": version, "Title": "試算の続き", "ExpiresAt": time.Now().Add(time.Hour).UTC()}})
+					return
+				case "/v1/threads":
+					_ = json.NewEncoder(w).Encode(map[string]string{"ThreadID": fresh})
+					return
+				case "/v1/consult/chat":
+					var in struct {
+						ThreadID, ExpectedVersion, Question string
+						Revision                            int
+					}
+					count++
+					if json.NewDecoder(r.Body).Decode(&in) != nil || r.Header.Get("X-Kavalan-Plan") != "chatgpt" || r.Header.Get("X-Kavalan-Simulator") != "" || in.ExpectedVersion != version || in.Question == "" || count > 2 || count == 1 && (in.ThreadID != id || in.Revision != 3) || count == 2 && (in.ThreadID != fresh || in.Revision != 0) {
+						t.Error("invalid owner continuation")
+						w.WriteHeader(409)
+						return
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"Text": fmt.Sprintf("回答%d", count), "Revision": in.Revision + 1, "Version": version})
+					return
+				}
 			}
 			next.ServeHTTP(w, r)
 		}

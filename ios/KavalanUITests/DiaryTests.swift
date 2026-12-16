@@ -53,6 +53,45 @@ final class DiaryTests: XCTestCase {
     return app
   }
 
+  @MainActor func testOwnerResume() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["前の相談を続ける"], in: app)
+    reach(app.buttons["resumeConsultation"].firstMatch, in: app)
+    let field = app.descendants(matching: .any)["question"].firstMatch
+    for index in 1...2 {
+      if index == 2 { reach(app.buttons["新しい相談"], in: app) }
+      reach(field, in: app)
+      if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { field.tap() }
+      field.typeText("hello")
+      reach(app.buttons["送信"], in: app)
+      XCTAssertTrue(app.staticTexts["回答" + String(index)].waitForExistence(timeout: 12))
+    }
+    reach(app.buttons["閉じる"], in: app)
+    reach(app.buttons["ログアウト"], in: app)
+    waitForAction(app.buttons["本人として試す"])
+    XCTAssertFalse(field.exists)
+  }
+
+  @MainActor func testOwnerStaleConsultation() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["前の相談を続ける"], in: app)
+    reach(app.buttons["resumeConsultation"].firstMatch, in: app)
+    let field = app.descendants(matching: .any)["question"].firstMatch
+    reach(field, in: app)
+    if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { field.tap() }
+    field.typeText("hello")
+    reach(app.buttons["送信"], in: app)
+    let notice = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "この質問は外部AIに送信していません")).firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 8))
+    reach(app.buttons["閉じる"], in: app)
+    reach(app.buttons["ログアウト"], in: app)
+    waitForAction(app.buttons["本人として試す"])
+  }
+
   @MainActor func testOwnerLogout() throws {
     let app = ownerApp()
     reach(app.buttons["別のアカウントで試す"], in: app)
@@ -77,6 +116,7 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["本人として試す"], in: app)
     waitForAction(app.buttons["体重を訂正"])
     XCTAssertEqual(app.staticTexts["measurement"].label, "64.25 kg")
+    XCTAssertFalse(app.buttons["予算を相談"].exists)
     reach(app.buttons["再読み込み"], in: app)
     waitForAction(app.buttons["体重を訂正"])
     XCTAssertEqual(app.staticTexts["measurement"].label, "64.25 kg")
