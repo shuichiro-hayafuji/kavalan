@@ -594,7 +594,31 @@ export function App() {
       .catch(() => setError("予算を取得できませんでした。"))
       .finally(() => setBusy(false));
   }
+  const lastReply = messages.at(-1)?.reply;
+  const outdatedExpense = !!version && !!lastReply?.ExpensePlans && lastReply.Version !== version;
+  async function recheckExpense(number: number) {
+    const amount = lastReply?.ExpensePlans?.[number]?.Amount;
+    if (!lastReply || !amount || !outdatedExpense || busy || retry || error) return;
+    setBusy(true);
+    try {
+      const { ThreadID, Reply: reply } = await post<{ ThreadID: string; Reply: Reply }>(
+        "recheck/expense", { ...thread, Version: lastReply.Version, Number: number, OperationID: crypto.randomUUID() },
+      );
+      const rows = reply.ExpensePlans ?? [];
+      if (!reply.Rechecked || !reply.Version || reply.Version === lastReply.Version ||
+        (ThreadID ? reply.Revision !== 1 || rows.length !== 2 || rows[0].Amount !== 0 || rows[1].Amount !== amount : rows.length > 0) ||
+        (await refresh()) !== reply.Version) throw new Error();
+      setThread({ ThreadID, Revision: reply.Revision });
+      setMessages(m => [...m, { text: reply.Text, reply }]);
+      if (!ThreadID) setError("最新の家計で相談し直してください。");
+    } catch {
+      setError("再試算できませんでした。最新の家計で相談し直してください。");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function send(q: string) {
+    if (outdatedExpense) return;
     if (!plan.ready || busy || !q.trim() || retry || error) return;
     if (!version) {
       setInput(q);
@@ -1183,7 +1207,15 @@ export function App() {
           }>
           <div className={user ? "user" : "answer"}>
             {reply && version && reply.Version !== version && (
-              <p role="status">家計の更新前の回答です。最新の残高や必要額は新しい相談で確認してください。</p>
+              i === messages.length - 1 && reply.ExpensePlans ? (
+                <div>
+                  <p role="status">家計が更新されました。支出案を選ぶと、同じ支払日と期限で再試算します。</p>
+                  {reply.ExpensePlans.slice(1).map((row, index) => (
+                    <button key={row.Amount} disabled={busy || !!retry || !!error}
+                      onClick={() => recheckExpense(index + 1)}>{yen(row.Amount)}の支出を再試算</button>
+                  ))}
+                </div>
+              ) : <p role="status">家計の更新前の回答です。最新の残高や必要額は新しい相談で確認してください。</p>
             )}
             {reply?.FactWindows?.map(window => (
               <div key={window.End} className="fact-window">
@@ -1431,7 +1463,7 @@ export function App() {
           />
           <button
             aria-label="送信"
-            disabled={!plan.ready || busy || !!error || !input.trim()}
+            disabled={outdatedExpense || !plan.ready || busy || !!error || !input.trim()}
           >
             ↑
           </button>

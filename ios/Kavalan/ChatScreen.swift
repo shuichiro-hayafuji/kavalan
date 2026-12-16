@@ -9,6 +9,7 @@ struct ChatScreen: View {
     var saved: BudgetChat.Saved?
   }
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
   @State private var session = BudgetChat()
   @State private var lines = [Line]()
   @State private var question = ""
@@ -32,6 +33,9 @@ struct ChatScreen: View {
   @State private var grant: BudgetChat.Grant?
   @State private var code = ""
   @FocusState private var typing: Bool
+  private var outdatedExpense: Bool {
+    session.last?.ExpensePlans != nil && session.last?.Version != cash?.Version
+  }
   private var enabled: Bool { ready && !busy && pending == nil && error.isEmpty }
   var body: some View {
     NavigationStack {
@@ -116,13 +120,13 @@ struct ChatScreen: View {
         HStack(alignment: .bottom) {
           TextField("予算について相談する", text: $question, axis: .vertical).lineLimit(1...6).focused(
             $typing
-          ).disabled(!enabled).accessibilityIdentifier("question")
+          ).disabled(!enabled || outdatedExpense).accessibilityIdentifier("question")
           Button {
             Task { await send(question) }
           } label: {
             Image(systemName: "arrow.up.circle.fill").font(.title)
           }.accessibilityLabel("送信").disabled(
-            !enabled || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            !enabled || outdatedExpense || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }.padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22)).padding(
           .horizontal
         ).padding(.vertical, 8)
@@ -141,6 +145,11 @@ struct ChatScreen: View {
           }
         }
         .interactiveDismissDisabled(busy || pending != nil)
+        .onChange(of: scenePhase) { _, phase in
+          if phase == .active && session.last?.ExpensePlans != nil && enabled {
+            Task { await checkExpenseVersion() }
+          }
+        }
         .task { if !ready && lines.isEmpty { await start() } }
         .sheet(item: $chatPending, onDismiss: {
           defer { pendingQuestion = "" }
@@ -179,7 +188,9 @@ struct ChatScreen: View {
           Task {
             do {
               let latest = try await Cash.load()
-              if latest.Version != cash?.Version { await start() }
+              if latest.Version != cash?.Version {
+                if session.last?.ExpensePlans != nil { cash = latest } else { await start() }
+              }
             } catch { self.error = error.localizedDescription }
           }
         }) { if let cash { CashScreen(initial: cash) } }
@@ -268,6 +279,14 @@ struct ChatScreen: View {
       }.font(.footnote)
     }
     if let rows = r.ExpensePlans {
+      if current && outdatedExpense {
+        Text("家計が更新されました。支出案を選ぶと、同じ支払日と期限で再試算します。").font(.footnote)
+        ForEach(rows.indices.dropFirst(), id: \.self) { index in
+          Button(yen(rows[index].Amount) + "の支出を再試算") {
+            Task { await refreshExpense(index) }
+          }.buttonStyle(.bordered).disabled(!enabled)
+        }
+      }
       ExpenseSchedules(rows: rows, version: r.Version,
         canOpen: current && enabled && question.isEmpty && cash?.Version == r.Version
       ) { trialDraft = $0 }
@@ -488,8 +507,30 @@ struct ChatScreen: View {
       recoverQuestion = false
     } catch { self.error = error.localizedDescription }
   }
+  private func checkExpenseVersion() async {
+    guard enabled, session.last?.ExpensePlans != nil else { return }
+    busy = true
+    defer { busy = false }
+    do { cash = try await Cash.load() } catch { self.error = error.localizedDescription }
+  }
+  private func refreshExpense(_ index: Int) async {
+    guard enabled, outdatedExpense else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      let next = try await session.recheckExpense(index)
+      let latest = try await Cash.load()
+      guard let answer = next.last, answer.Version == latest.Version else {
+        throw API.Issue("再試算中に家計が更新されました。")
+      }
+      cash = latest
+      session = next
+      lines.append(Line(text: answer.Text, reply: answer))
+      if next.id.isEmpty { error = "最新の家計で相談し直してください。" }
+    } catch { self.error = "再試算できませんでした。最新の家計で相談し直してください。" }
+  }
   private func send(_ text: String) async {
-    guard enabled else { return }
+    guard enabled, !outdatedExpense else { return }
     busy = true
     defer { busy = false }
     typing = false
