@@ -1,5 +1,10 @@
 import Foundation
 
+// 撮影を中止したときは保存候補を作らない。
+func finishCapture(_ data: Data?, preview: (Data) -> Void) {
+  if let data { preview(data) }
+}
+
 struct Day: Decodable {
   struct Photo: Decodable { let ID: String }
   let Date, Version: String

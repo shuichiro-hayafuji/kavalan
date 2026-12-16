@@ -222,7 +222,7 @@ struct Diary: View {
         .fullScreenCover(isPresented: $camera) {
           Camera { data in
             camera = false
-            if let data { accept(data) }
+            finishCapture(data) { accept($0) }
           }.ignoresSafeArea()
         }
         .sheet(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {

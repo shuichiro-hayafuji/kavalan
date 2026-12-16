@@ -7,26 +7,19 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
-	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/health/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/health/domain"
 )
 
-// Unitsは千分の一単位。Kcalは1単位当たりの概算値で、nilなら未確認。
-type Food struct {
-	ID, Name, Unit string
-	Units          int64
-	Kcal           *int64
-}
+type Food domain.Food
 type Lot struct {
 	Prices                                 map[string]int64 `json:",omitempty"`
 	ID, PhotoID, PurchaseID, Bought, Clock string
 	Items                                  []Food
 }
-type Meal struct {
-	ID, ItemID, Date, Slot string
-	Units                  int64
-	Skipped                bool
-}
+type Meal domain.Meal
 type PaymentRef struct{ Kind, Source, ID string }
 
 // FoodLink は保存済みの食品と購入だけを参照する。写真や食べた量は再送しない。
@@ -64,10 +57,7 @@ func (p Pantry) clone() Pantry {
 	return p
 }
 
-type MealCoverage struct {
-	Entries                             int
-	Missing, SkippedSlots, UnknownSlots []string
-}
+type MealCoverage = domain.MealCoverage
 
 type MealDay struct {
 	MealCoverage
@@ -88,98 +78,49 @@ type MealView struct {
 	Estimates           map[string]int64
 }
 
-var slots = []string{"朝", "昼", "夜", "間食"}
-
-func (s Snapshot) stock() (map[string]Food, map[string]int64, error) {
-	items := map[string]Food{}
-	remaining := map[string]int64{}
-	seen, photos, linked := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	bought := map[string]string{}
-	purchases := map[string]string{}
+func (s Snapshot) mealInputs() ([]domain.Lot, []domain.Meal, map[string]string) {
+	purchases := make(map[string]string, len(s.Purchases))
 	for _, p := range s.Purchases {
 		purchases[p.ID] = p.Use
 	}
-	for _, l := range s.Food.Lots {
-		if l.ID == "" || seen[l.ID] || !validDay(l.Bought) || len(l.Items) == 0 || len(l.Items) > 100 {
-			return nil, nil, ErrCandidate
+	lots := make([]domain.Lot, len(s.Food.Lots))
+	for i, l := range s.Food.Lots {
+		items := make([]domain.Food, len(l.Items))
+		for j, item := range l.Items {
+			items[j] = domain.Food(item)
 		}
-		seen[l.ID] = true
-		if l.Clock != "" {
-			if _, e := time.Parse("15:04", l.Clock); e != nil {
-				return nil, nil, ErrCandidate
-			}
-		}
-		if l.PhotoID != "" {
-			if photos[l.PhotoID] {
-				return nil, nil, ErrCandidate
-			}
-			photos[l.PhotoID] = true
-		}
-		if l.PurchaseID != "" {
-			if linked[l.PurchaseID] || purchases[l.PurchaseID] != l.Bought {
-				return nil, nil, ErrCandidate
-			}
-			linked[l.PurchaseID] = true
-		}
-		for key, price := range l.Prices {
-			if price < 0 || price > 999999999 || !slices.ContainsFunc(l.Items, func(item Food) bool { return item.ID == key }) {
-				return nil, nil, ErrCandidate
-			}
-		}
-		for _, item := range l.Items {
-			if item.ID == "" || items[item.ID].ID != "" || strings.TrimSpace(item.Name) == "" || strings.TrimSpace(item.Unit) == "" || item.Units <= 0 || item.Units > 100000000 || item.Kcal != nil && (*item.Kcal < 0 || *item.Kcal > 100000) {
-				return nil, nil, ErrCandidate
-			}
-			items[item.ID] = item
-			remaining[item.ID] = item.Units
-			bought[item.ID] = l.Bought
-		}
+		lots[i] = domain.Lot{Prices: l.Prices, ID: l.ID, PhotoID: l.PhotoID, PurchaseID: l.PurchaseID, Bought: l.Bought, Clock: l.Clock, Items: items}
 	}
-	skipped := map[string]bool{}
-	ids := map[string]bool{}
-	for _, m := range s.Food.Meals {
-		key := m.Date + "/" + m.Slot
-		if m.ID == "" || ids[m.ID] || !validDay(m.Date) || !slices.Contains(slots, m.Slot) {
-			return nil, nil, ErrCandidate
-		}
-		ids[m.ID] = true
-		if old, ok := skipped[key]; ok && (old || m.Skipped) {
-			return nil, nil, ErrCandidate
-		}
-		skipped[key] = m.Skipped
-		if m.Skipped {
-			if m.Units != 0 || m.ItemID != "" {
-				return nil, nil, ErrCandidate
-			}
-			continue
-		}
-		if m.Units <= 0 || m.Units > remaining[m.ItemID] || m.Date < bought[m.ItemID] {
-			return nil, nil, ErrCandidate
-		}
-		remaining[m.ItemID] -= m.Units
+	meals := make([]domain.Meal, len(s.Food.Meals))
+	for i, m := range s.Food.Meals {
+		meals[i] = domain.Meal(m)
 	}
-	return items, remaining, nil
+	return lots, meals, purchases
+}
+
+func (s Snapshot) stock() (map[string]domain.Food, map[string]int64, error) {
+	items, left, err := domain.Stock(s.mealInputs())
+	if err != nil {
+		return nil, nil, ErrCandidate
+	}
+	return items, left, nil
 }
 
 func (s *Snapshot) linkFood(in Intake) error {
 	f := in.Food
 	link := f.Link
-	// 変更前の購入と解除の意思を照合し、指定漏れによる解除を防ぐ。
-	if link.LotID == "" || link.PreviousID == link.PurchaseID || link.Unlink != (link.PurchaseID == "") {
-		return ErrCandidate
-	}
 	if f.Lot != nil || f.Reference != nil || len(f.Meals)+len(f.Remove) > 0 ||
 		in.Balance != nil || in.Policy != nil || in.Purchase != nil || len(in.Decisions)+len(in.Rows) > 0 {
 		return ErrCandidate
 	}
-	i := slices.IndexFunc(s.Food.Lots, func(l Lot) bool { return l.ID == link.LotID })
-	if i < 0 || s.Food.Lots[i].PurchaseID != link.PreviousID {
+
+	lots, meals, purchases := s.mealInputs()
+	i, err := application.Link(lots, meals, purchases, link.LotID, link.PreviousID, link.PurchaseID, link.Unlink)
+	if err != nil {
 		return ErrCandidate
 	}
 	s.Food.Lots[i].PurchaseID = link.PurchaseID
-	// 購入日の一致と他の食品への二重の関連付けは通常の登録と同じ基準で確認する。
-	_, _, err := s.stock()
-	return err
+	return nil
 }
 
 func (s *Snapshot) applyFood(in FoodChange) (int, error) {
@@ -235,9 +176,10 @@ func (s Snapshot) MealWeek(date string) (MealView, error) {
 	if e != nil || !validDay(date) {
 		return view, ErrCandidate
 	}
-	items, left, e := s.stock()
+	lots, meals, purchases := s.mealInputs()
+	items, left, e := domain.Stock(lots, meals, purchases)
 	if e != nil {
-		return view, e
+		return view, ErrCandidate
 	}
 	view.Version = s.Version
 	view.Lots = s.Food.clone().Lots
@@ -248,41 +190,11 @@ func (s Snapshot) MealWeek(date string) (MealView, error) {
 	view.Start = start.Format(time.DateOnly)
 	view.End = start.AddDate(0, 0, 6).Format(time.DateOnly)
 	for i := 0; i < 7; i++ {
-		day := MealDay{Date: start.AddDate(0, 0, i).Format(time.DateOnly), Meals: []Meal{}}
-		present := map[string]bool{}
-		var total int64
-		for _, m := range s.Food.Meals {
-			if m.Date != day.Date {
-				continue
-			}
-			day.Meals = append(day.Meals, m)
-			present[m.Slot] = true
-			if m.Skipped {
-				day.SkippedSlots = append(day.SkippedSlots, m.Slot)
-				continue
-			}
-			if kcal := items[m.ItemID].Kcal; kcal != nil {
-				day.Known = true
-				total += m.Units * *kcal
-			} else {
-				day.Partial = true
-				if !slices.Contains(day.UnknownSlots, m.Slot) {
-					day.UnknownSlots = append(day.UnknownSlots, m.Slot)
-				}
-			}
+		d := domain.Summary(start.AddDate(0, 0, i).Format(time.DateOnly), meals, items)
+		day := MealDay{MealCoverage: d.MealCoverage, Known: d.Known, Date: d.Date, Kcal: d.Kcal, Partial: d.Partial, Meals: make([]Meal, len(d.Meals))}
+		for j, m := range d.Meals {
+			day.Meals[j] = Meal(m)
 		}
-		day.Entries = len(day.Meals)
-		// 欠食の0 kcalだけで、熱量が分からない食品の摂取量を0としない。
-		if day.Entries > 0 && day.Entries == len(day.SkippedSlots) {
-			day.Known = true
-		}
-		for _, slot := range slots[:3] {
-			if !present[slot] {
-				day.Missing = append(day.Missing, slot)
-				day.Partial = true
-			}
-		}
-		day.Kcal = (total + 500) / 1000
 		view.Days = append(view.Days, day)
 		view.Known = view.Known || day.Known
 		view.Kcal += day.Kcal

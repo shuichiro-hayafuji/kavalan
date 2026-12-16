@@ -142,7 +142,7 @@ func TestWholeWeekUsesDatedTargets(t *testing.T) {
 	lot := &Lot{ID: "l", Bought: dates[0], Items: []Food{{"m", "例", "食", 21000, yen(700)}}}
 	change := &FoodChange{Lot: lot}
 	for _, date := range dates {
-		for _, slot := range slots[:3] {
+		for _, slot := range []string{"朝", "昼", "夜"} {
 			change.Meals = append(change.Meals, Meal{date + slot, "m", date, slot, 1000, false})
 		}
 	}

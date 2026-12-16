@@ -52,18 +52,23 @@ class VerificationTests(unittest.TestCase):
             prs.assert_not_called()
             self.assertIn("FAILED Whitespace", log.getvalue())
 
-class FinanceDependencies(unittest.TestCase):
+class DomainDependencies(unittest.TestCase):
     def test_boundaries(self):
         module = "github.com/shuichiro-hayafuji/kavalan/"
         core = module + "forecast"
         domain = module + "internal/finance/domain"
         app = module + "internal/finance/application"
         valid = [core + " time", domain + " " + core, app + " " + domain]
-        verify.finance_dependencies(valid)
-        for package, dep in [(core, "net/http"), (domain, app), (app, "database/sql"),
+        health = module + "internal/health/domain"
+        meals = module + "internal/health/application"
+        valid += [health + " time", meals + " " + health]
+        verify.domain_dependencies(valid)
+        for package, dep in [(health, "image"), (health, meals), (meals, "net/http"),
+                             (meals, "database/sql"), (meals, domain), (app, health),
+                             (core, "net/http"), (domain, app), (app, "database/sql"),
                              (domain, module + "consult"), (app, module + "internal/plan"),
                              (domain + "/nested", "os"), (app, module + "internal/finance/adapter")]:
             with self.subTest(package=package, dep=dep), self.assertRaises(ValueError):
-                verify.finance_dependencies(valid + [package + " " + dep])
+                verify.domain_dependencies(valid + [package + " " + dep])
         with self.assertRaises(ValueError):
-            verify.finance_dependencies(valid[:-1])
+            verify.domain_dependencies(valid[:-1])

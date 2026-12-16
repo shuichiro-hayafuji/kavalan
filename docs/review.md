@@ -62,7 +62,7 @@ git diff d574bea...6feef00 -- scripts docs go.mod go.sum
 | E2-12 | 不足の繰越、支払変更と副業の仮入金 | consult.TestFundingParity consult.TestExpenseFundingTiming consult.TestIncreaseTrial consult.TestIncreaseAvailability consult.TestIncreaseFunding consult.TestIncreaseFundingDates consult.TestHoldSelection consult.TestHoldAmount consult.TestReviseScheduledBudget consult.TestRedistribute consult.TestExistingHold consult.TestPostponeComparison consult.TestPostponePartialFeeImpact consult.TestPostponeNoFeeAgainstPriorGap consult.TestSixPeriodsIncomeTransition forecast.TestCarryAcrossPeriods consult.TestFundingMovesOnlyUnspent consult.TestFundingIncomeEndpoint | 入金が間に合わない場合の対応と次期の引落を実機で比較 |
 | E3-01 | 写真の保存、読めない項目の扱い | consult.TestDayRecovery consult.TestMealsMissingAndCorrection | 実機のカメラと文字認識、送信前の確認 |
 | E3-02 | 分割して食べた量、未入力分の訂正 | consult.TestMealsMissingAndCorrection consult.TestMoveServingIntoSkippedSlot | 複数日の実機入力と一件の購入記録を照合 |
-| E3-03 | 両方の登録順、同額候補、照合訂正 | consult.TestMealBill consult.TestMealSeparateBill consult.TestMealTransfer consult.TestReceiptBothOrders consult.TestReceiptChoiceSameDaySameAmount consult.TestCorrectFoodLink | 照合をやり直した後も実機で元の写真を閲覧できること |
+| E3-03 | 両方の登録順、同額候補、照合訂正 | consult.TestHealthParity consult.TestMealBill consult.TestMealSeparateBill consult.TestMealTransfer consult.TestReceiptBothOrders consult.TestReceiptChoiceSameDaySameAmount consult.TestCorrectFoodLink | 照合をやり直した後も実機で元の写真を閲覧できること |
 | E3-04 | 体重と食事の推移、測定履歴 | consult.TestTrendAndHistory consult.TestHealthHTTP | 未測定日と食事未入力の見分けやすさ |
 | E4-01 | 入れ替え案の確認、予定の再送 | internal/dayplan.TestReviewSwap internal/msgraph.TestDayReplay cmd/demo.TestDayOptIn | Outlookで登録結果と編集可否を確認 |
 | E4-02 | 期限あり・なしのタスク登録と再取得 | internal/msgraph.TestCreateAndReadBack | Microsoft To Doで編集・完了し、期限なしの状態を確認 |
