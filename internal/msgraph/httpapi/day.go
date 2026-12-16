@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
+
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -100,15 +100,9 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 					w.WriteHeader(500)
 					return
 				}
-				for i := range in.Day.Activities {
-					a := &in.Day.Activities[i]
-					if a.Optional {
-						w.WriteHeader(422)
-						return
-					}
-					a.Title = strings.TrimSpace(a.Title)
-					id := sha256.Sum256([]byte(a.Title))
-					a.ID = hex.EncodeToString(id[:])
+				if identify(&in.Day) != nil {
+					w.WriteHeader(422)
+					return
 				}
 				sources := map[string][]dayplan.Source{}
 				if len(in.Links) > 0 {
