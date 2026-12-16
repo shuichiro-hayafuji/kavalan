@@ -257,6 +257,7 @@ extension API {
       if path == "confirm" { throw Issue("この予算案を適用できません。最新の予算を確認してください。") }
       if path == "health/estimate" { throw Issue("試算対象外です。身長と直近7日の測定を確認してください。") }
       if path == "consult/funding" { throw Issue("振り替える金額と手数料、引落日を確認してください。") }
+      if path.hasPrefix("week/") { throw Issue("対象の週と入力内容を確認してください。") }
       if path == "day" { throw Issue("目標と範囲を確認してください。") }
       throw Issue("食事区分の重複、残量、購入日や引落日を確認してください。")
     default: throw URLError(.badServerResponse)
