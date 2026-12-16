@@ -74,7 +74,7 @@ func TestNewBudgetConstraints(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-01-15", End: "2032-03-14", Anchor: 15, Opening: 100,
 		Budgets: []Budget{{"food", "食費", "2032-01-17", "2032-01-19", 3, 0, "daily", ""}}}
 	slots, e := s.Select(Query{"budget_slots", s.Start, s.End, "食費"})
-	if e != nil || !reflect.DeepEqual(slots.Slots, []BudgetSlot{{"2032-02-15", s.End}}) || len(slots.Budgets)+len(slots.Facts) != 0 {
+	if e != nil || !reflect.DeepEqual(slots.Slots, []BudgetSlot{{Start: "2032-02-15", End: s.End}}) || len(slots.Budgets)+len(slots.Facts) != 0 {
 		t.Fatal(slots, e)
 	}
 	valid := NewBudgetRow{Category: "食費", Start: "2032-02-15", Mode: "rate", Yen: yen(7)}

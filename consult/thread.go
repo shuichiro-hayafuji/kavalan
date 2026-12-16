@@ -22,7 +22,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 	diffs := []Difference{}
 	for _, b := range s.Budgets {
 		if n, ok := limits[b.ID]; ok && n != b.Limit {
-			diffs = append(diffs, Difference{nil, nil, b.ID, b.Category, b.Start, b.End, b.Limit, n, n - b.Limit})
+			diffs = append(diffs, Difference{ID: b.ID, Category: b.Category, Start: b.Start, End: b.End, Before: b.Limit, After: n, Delta: n - b.Limit})
 		}
 	}
 	return diffs
