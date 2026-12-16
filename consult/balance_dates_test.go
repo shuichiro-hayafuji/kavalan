@@ -133,3 +133,42 @@ func TestPeriodCashMatchesOverview(t *testing.T) {
 		}
 	}
 }
+
+func TestBalanceUncertaintyThroughCutoff(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-03-01", End: "2032-04-30", Anchor: 15, Opening: 20,
+		Facts: []Fact{
+			{"prior", "非公開", "2032-03-02", yen(-9), "estimated"},
+			{"matched", "非公開", "2032-03-02", yen(-9), "estimated"},
+			{"debit", "非公開", "2032-03-03", yen(-76543), "unknown"},
+			{"income", "非公開", "", yen(65432), "unknown"},
+			{"missing", "非公開", "", nil, "unknown"},
+			{"zero", "非公開", "2032-03-31", yen(0), "unknown"},
+			{"later", "非公開", "2032-04-01", yen(-123), "estimated"},
+			{"after", "非公開", "2032-04-01", nil, "unknown"},
+			{"old", "非公開", "2032-02-29", nil, "unknown"},
+		}, linked: map[string]string{"matched": "prior"}}
+	for _, kind := range []string{"period_cash", "month_ends"} {
+		r, err := s.Select(Query{Kind: kind, Start: "2032-03-31", End: "2032-03-31"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := r.BalanceDates
+		want := RoomUnknown{Income: 1, Debit: 1, MissingAmount: 1, Zero: 1, Undated: 2}
+		if v.EstimatedExpense != 1 || v.Unknown != 4 || v.UnknownBreakdown != want {
+			t.Fatal(v)
+		}
+		raw, _ := json.Marshal(r)
+		for _, word := range []string{"非公開", "76543", "65432", "matched"} {
+			if strings.Contains(string(raw), word) {
+				t.Fatal(word)
+			}
+		}
+		for _, text := range []string{v.Description(kind), v.RiskSummary()} {
+			for _, part := range []string{"見込み出金1件", "未確認の入出金4件", "出金1件", "金額不明1件", "うち日付未定2件", "暫定"} {
+				if !strings.Contains(text, part) {
+					t.Fatal(part, text)
+				}
+			}
+		}
+	}
+}

@@ -9,11 +9,12 @@ import (
 
 // BalanceDates は基準日の残高や期間合計を返す。明細や費目名は含めない。
 type BalanceDates struct {
-	Cash                                                 []CashPeriod   `json:",omitempty"`
-	Ends                                                 []MonthEnd     `json:",omitempty"`
-	Before                                               []BeforePayday `json:",omitempty"`
-	Through                                              string         `json:",omitempty"`
-	EstimatedIncome, Unknown, BudgetGaps, UndatedBudgets int
+	Cash                                                                   []CashPeriod   `json:",omitempty"`
+	Ends                                                                   []MonthEnd     `json:",omitempty"`
+	Before                                                                 []BeforePayday `json:",omitempty"`
+	Through                                                                string         `json:",omitempty"`
+	EstimatedIncome, EstimatedExpense, Unknown, BudgetGaps, UndatedBudgets int
+	UnknownBreakdown                                                       RoomUnknown
 }
 
 func (s Snapshot) balanceDates(q Query) (Selection, error) {
@@ -80,13 +81,18 @@ func (s Snapshot) balanceDates(q Query) (Selection, error) {
 	if v.Through == "" {
 		return r, nil
 	}
-	// 開始日より前の見込み入金も対象日の残高に影響する。
-	v.EstimatedIncome = len(s.estimatedIncome(s.since(), v.Through, ""))
+	// 照会開始日より前の見込みも期首残高に含まれる。
 	for _, f := range s.Facts {
-		if s.roomUnknown(f) && f.Date <= v.Through {
-			v.Unknown++
+		if f.Confidence != "estimated" || f.Date > v.Through || f.Date < s.since() || s.Evidence[f.ID].Included || s.linked[f.ID] != "" {
+			continue
+		}
+		if *f.Yen > 0 {
+			v.EstimatedIncome++
+		} else if *f.Yen < 0 {
+			v.EstimatedExpense++
 		}
 	}
+	v.Unknown, v.UnknownBreakdown = s.unknownCountsThrough(v.Through)
 	v.BudgetGaps = len(s.budgetGapsThrough(v.Through))
 	for _, b := range s.Budgets {
 		if b.Start <= v.Through && current.Undated[b.ID] > 0 {
@@ -136,8 +142,30 @@ func (v BalanceDates) Description(kind string) string {
 }
 
 func (v BalanceDates) writeWarnings(b *strings.Builder) {
-	if v.EstimatedIncome > 0 || v.Unknown > 0 || v.BudgetGaps > 0 {
-		fmt.Fprintf(b, "\n%sまでに見込み入金%d件を含み、未確認の入出金（日付未定を含む）%d件を除外。予算の未設定区間は%d件です。", v.Through, v.EstimatedIncome, v.Unknown, v.BudgetGaps)
+	if v.EstimatedIncome > 0 || v.EstimatedExpense > 0 {
+		fmt.Fprintf(b, "\n%sまでの残高に見込み入金%d件、見込み出金%d件を含みます。", v.Through, v.EstimatedIncome, v.EstimatedExpense)
+	}
+	if v.Unknown > 0 {
+		u := v.UnknownBreakdown
+		var parts []string
+		for _, part := range []struct {
+			label string
+			count int
+		}{{"入金", u.Income}, {"出金", u.Debit}, {"金額不明", u.MissingAmount}, {"金額が0円の記録", u.Zero}} {
+			if part.count > 0 {
+				parts = append(parts, fmt.Sprintf("%s%d件", part.label, part.count))
+			}
+		}
+		fmt.Fprintf(b, "\n未確認の入出金%d件を除外した暫定の残高です（%s）。", v.Unknown, strings.Join(parts, "、"))
+		if u.Undated > 0 {
+			fmt.Fprintf(b, "うち日付未定%d件。", u.Undated)
+		}
+		if u.Debit > 0 || u.MissingAmount > 0 {
+			b.WriteString("支払いが確定すると残高が下がる可能性があります。")
+		}
+	}
+	if v.BudgetGaps > 0 {
+		fmt.Fprintf(b, "\n%sまでに予算の未設定区間が%d件あります。", v.Through, v.BudgetGaps)
 	}
 	if v.UndatedBudgets > 0 {
 		fmt.Fprintf(b, "\n支払日未定の予算%d件を除外しています。", v.UndatedBudgets)

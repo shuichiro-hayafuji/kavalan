@@ -1208,9 +1208,11 @@ func TestModelInvoiceComparison(t *testing.T) {
 }
 
 func TestModelBalanceDates(t *testing.T) {
-	pay := int64(12345)
+	pay, pending := int64(12345), int64(-45678)
 	debit, fee, refund := int64(-40), int64(-5), int64(45)
 	book, e := consult.NewBook(consult.Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-30", Anchor: 15, Opening: 30, Facts: []consult.Fact{
+		{ID: "private-pending", Category: "非公開", Date: "2032-04-15", Yen: &pending, Confidence: "unknown"},
+		{ID: "private-missing", Category: "非公開", Confidence: "unknown"},
 		{ID: "private-debit", Category: "非公開", Date: "2032-03-16", Yen: &debit, Confidence: "confirmed"},
 		{ID: "private-fee", Category: "非公開", Date: "2032-03-17", Yen: &fee, Confidence: "confirmed"},
 		{ID: "private-refund", Category: "非公開", Date: "2032-03-17", Yen: &refund, Confidence: "confirmed"},
@@ -1228,11 +1230,11 @@ func TestModelBalanceDates(t *testing.T) {
 			Instructions string
 			Input        []struct{ Content string }
 		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, "before_paydays") || !strings.Contains(body.Instructions, "period_cash") {
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, "UnknownBreakdown") || !strings.Contains(body.Instructions, "before_paydays") || !strings.Contains(body.Instructions, "period_cash") {
 			t.Fatal(err)
 		}
 		var turn consult.Turn
-		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-") || strings.Contains(body.Input[0].Content, "非公開") || strings.Contains(body.Input[0].Content, "12345") {
+		if err := json.Unmarshal([]byte(body.Input[0].Content), &turn); err != nil || len(turn.History) != calls-1 || strings.Contains(body.Input[0].Content, "private-") || strings.Contains(body.Input[0].Content, "非公開") || strings.Contains(body.Input[0].Content, "12345") || strings.Contains(body.Input[0].Content, "45678") {
 			t.Fatal("scope", calls, err)
 		}
 		if calls == 1 {
@@ -1243,6 +1245,13 @@ func TestModelBalanceDates(t *testing.T) {
 			t.Fatal(err)
 		}
 		v := r.BalanceDates
+		want := consult.RoomUnknown{MissingAmount: 1, Undated: 1}
+		if calls == 3 {
+			want.Debit = 1
+		}
+		if v.UnknownBreakdown != want || v.Unknown != 1+want.Debit {
+			t.Fatal("未確認の件数が照会期限と一致しない", calls, v)
+		}
 		if calls == 2 {
 			if len(v.Ends) != 1 || v.Ends[0].Date != "2032-04-14" || v.EstimatedIncome != 0 || v.BudgetGaps != 1 {
 				t.Fatal(v)
@@ -1262,7 +1271,7 @@ func TestModelBalanceDates(t *testing.T) {
 		if risk.Closing == nil || risk.Closing.FirstDate != "2032-03-16" || risk.Additional != 10 || risk.DebitFirst == nil || risk.DebitFirst.Maximum != 15 {
 			t.Fatal(risk)
 		}
-		return response(200, delta(`{"Answer":"家計期間末と見込みの給料日前日は同じ日です。3月16日の日末に10円、17日に出金が先なら15円不足します。予算は未設定です。"}`)+done)
+		return response(200, delta(`{"Answer":"家計期間末と見込みの給料日前日は同じ日です。3月16日の日末に10円、17日に出金が先なら15円不足します。予算は未設定です。未確認の支払いがあるため残高は暫定です。"}`)+done)
 	})
 	h := c.Wrap(consult.App(func(_ *http.Request, write bool) (*consult.Book, error) {
 		if write {
@@ -1272,7 +1281,7 @@ func TestModelBalanceDates(t *testing.T) {
 	}, c.Next))
 	w := visit(h, "/v1/consult/chat", "local", `{"Question":"家計期間末と給料日前日の残高を比較して、最初の期間の資金繰りの内訳も教えて"}`)
 	var r consult.Reply
-	if w.Code != 200 || calls != 4 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Sources) != 3 || r.Sources[2].Title != "期間別の資金繰り" || r.Sources[1].Scope != "2032-04-14〜2032-04-15" || len(r.Proposals) != 0 {
+	if w.Code != 200 || calls != 4 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Sources) != 3 || !strings.Contains(r.Sources[1].Detail, "未確認の入出金2件") || !strings.Contains(r.Sources[2].Detail, "未確認の入出金1件") || r.Sources[2].Title != "期間別の資金繰り" || r.Sources[1].Scope != "2032-04-14〜2032-04-15" || len(r.Proposals) != 0 {
 		t.Fatal(w.Code, calls, r.Sources)
 	}
 }

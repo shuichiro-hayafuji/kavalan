@@ -164,3 +164,16 @@ func TestPeriodCashQuestions(t *testing.T) {
 		}
 	}
 }
+
+func TestBalanceWarningComparison(t *testing.T) {
+	r, err := sample().Discuss(t.Context(), "月末と給料日前日の残高を比較して", simulate)
+	if err != nil || len(r.Sources) != 2 || len(r.Proposals) != 0 {
+		t.Fatal(err, r.Sources)
+	}
+	for i, want := range []string{"見込み出金5件", "見込み出金4件"} {
+		detail := r.Sources[i].Detail
+		if !strings.Contains(detail, want) || !strings.Contains(detail, "暫定の残高です（入金1件）。うち日付未定1件。") || !strings.Contains(r.Text, detail) || strings.Contains(detail, "支払いが確定すると") {
+			t.Fatal(detail)
+		}
+	}
+}

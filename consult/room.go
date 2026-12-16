@@ -40,8 +40,12 @@ func (s Snapshot) roomUnknown(f Fact) bool {
 }
 
 func (s Snapshot) unknownCounts() (count int, unknown RoomUnknown) {
+	return s.unknownCountsThrough(s.End)
+}
+
+func (s Snapshot) unknownCountsThrough(end string) (count int, unknown RoomUnknown) {
 	for _, f := range s.Facts {
-		if !s.roomUnknown(f) {
+		if f.Date > end || !s.roomUnknown(f) {
 			continue
 		}
 		count++
