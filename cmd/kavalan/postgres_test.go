@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -60,6 +61,7 @@ func TestOwnerDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := "ios"
+	route := ""
 	cookies := map[string]*http.Cookie{}
 	send := func(path, body string, status int) string {
 		t.Helper()
@@ -71,6 +73,9 @@ func TestOwnerDatabase(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		req.Header.Set("X-Kavalan-Client", client)
+		if route != "" {
+			req.Header.Set("X-Kavalan-Plan", route)
+		}
 		req.Header.Set("X-Forwarded-Proto", "https")
 		req.Header.Set("Origin", "https://"+fixture.Host)
 		if c := cookies[client]; c != nil {
@@ -182,6 +187,87 @@ func TestOwnerDatabase(t *testing.T) {
 	if saved != send("week/review", review, 200) {
 		t.Fatal("changed on replay")
 	}
+	const chat = "consult/chat"
+	if !strings.Contains(send("plan", "", 200), `"Enabled":false`) {
+		t.Fatal("provider enabled")
+	}
+	route = "chatgpt"
+	send(chat, `{"Question":"test"}`, 404)
+	plan := &fixturePlan{}
+	restart := func() {
+		t.Helper()
+		h, err := ownerAPI(ctx, pool, fixture, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gateway, sign, err = identity.TestSessions(fixture, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	restart()
+	send("plan", "", 401)
+	login(fixture.Subject, fixture.IOSClient, 204)
+	if !strings.Contains(send("plan", "", 200), `"Connected":false`) {
+		t.Fatal("not linked")
+	}
+	start := func() string {
+		t.Helper()
+		var v struct{ ThreadID string }
+		if json.Unmarshal([]byte(send("threads", "{}", 200)), &v) != nil || v.ThreadID == "" {
+			t.Fatal("thread")
+		}
+		return v.ThreadID
+	}
+	thread := start()
+	ask := func(rev int, q string, code int) consult.Reply {
+		t.Helper()
+		data, _ := json.Marshal(map[string]any{"ThreadID": thread, "Question": q, "Revision": rev})
+		raw := send(chat, string(data), code)
+		var r consult.Reply
+		if code == 200 && (json.Unmarshal([]byte(raw), &r) != nil || r.Revision != uint64(rev+1)) {
+			t.Fatal("reply", raw)
+		}
+		return r
+	}
+	const question = "2032-02-13の予定を教えて"
+	ask(0, question, 401)
+	plan.active = true
+	route = ""
+	ask(0, question, 409)
+	route = "paid"
+	ask(0, question, 409)
+	route = "chatgpt"
+	plan.expire = true
+	ask(0, question, 401)
+	if len(plan.turns) != 1 || plan.active {
+		t.Fatal("expired between reads")
+	}
+	plan.active = true
+	if !strings.Contains(send("plan", "", 200), `"Connected":true`) {
+		t.Fatal("reconnect")
+	}
+	result := ask(0, question, 200)
+	if len(plan.turns) != 3 || len(result.Sources) != 1 || result.Sources[0].Title != "予定" || !strings.Contains(result.Sources[0].Detail, "外部カレンダーは未照会") || len(plan.turns[2].History) != 1 {
+		t.Fatal("schedule read")
+	}
+	restart()
+	client = "web"
+	login(fixture.Subject, fixture.WebClient, 204)
+	ask(0, "old", 409)
+	r := ask(1, "続けて", 200)
+	last := plan.turns[len(plan.turns)-1]
+	if r.PreviousCount != 1 || len(last.Previous) != 1 || strings.Contains(last.Previous[0], "private-answer") || strings.Contains(last.Previous[0], question) {
+		t.Fatal("day data retained")
+	}
+	thread = start()
+	ask(0, "別件", 200)
+	if len(plan.turns[len(plan.turns)-1].Previous) != 0 {
+		t.Fatal("history leaked")
+	}
+	if before != send("cashflow", "", 200) {
+		t.Fatal("consult changed ledger")
+	}
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
@@ -193,4 +279,24 @@ func TestOwnerDatabase(t *testing.T) {
 	if _, err = protected(ctx, pool, fixture); err == nil {
 		t.Fatal("changed history")
 	}
+}
+
+// 失効はスキルの実行を挟む2回の呼び出しの間にも起きる。
+type fixturePlan struct {
+	active, expire bool
+	turns          []consult.Turn
+}
+
+func (f *fixturePlan) Connected() bool { return f.active }
+func (f *fixturePlan) Next(_ context.Context, t consult.Turn) (string, error) {
+	f.turns = append(f.turns, t)
+	if f.expire {
+		f.active = false
+		f.expire = false
+	}
+	if len(t.DaySkills) > 0 && len(t.History) == 0 {
+		op, _ := json.Marshal(map[string]any{"DayRead": t.DaySkills[0]})
+		return string(op), nil
+	}
+	return `{"Answer":"private-answer"}`, nil
 }

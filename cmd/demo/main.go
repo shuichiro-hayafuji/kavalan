@@ -265,7 +265,7 @@ func apiRoutes(b *consult.Book, c *plan.Connection, persistent bool, q *msgraph.
 	resolve := func(*http.Request, bool) (*consult.Book, error) { return b, nil }
 	var app http.Handler
 	if c == nil {
-		app = consult.AppWithSchedule(resolve, next, scheduleReader(q))
+		app = consult.AppWithSchedule(resolve, next, q.ScheduleSummary)
 	} else {
 		app = consult.App(resolve, next)
 	}

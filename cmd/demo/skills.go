@@ -5,32 +5,7 @@ import (
 	"strings"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
-	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 )
-
-func scheduleReader(q *msgraph.Queue) consult.ScheduleReader {
-	return func(date string) (consult.ScheduleSummary, error) {
-		days, err := q.Days()
-		if err != nil {
-			return consult.ScheduleSummary{}, err
-		}
-		var result consult.ScheduleSummary
-		for _, d := range days {
-			if d.Preview.Date != date {
-				continue
-			}
-			result.Plans++
-			for _, decision := range d.Preview.Plan.Decisions {
-				if decision.When == nil {
-					result.Unplaced++
-				} else {
-					result.Placed++
-				}
-			}
-		}
-		return result, nil
-	}
-}
 
 // ローカルでは照会を1件ずつ要求し、業務側で計算した要約をそのまま表示する。
 func simulateDay(t consult.Turn) (string, error) {

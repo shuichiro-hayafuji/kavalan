@@ -30,7 +30,7 @@ func TestAgentReadScope(t *testing.T) {
 		if d != date {
 			t.Fatal(d)
 		}
-		return ScheduleSummary{1, 2, 3}, nil
+		return ScheduleSummary{Plans: 1, Placed: 2, Unplaced: 3}, nil
 	}
 	question := "日別確認 2032-02-13の食事、体重、予定"
 	next := func(ctx context.Context, tur Turn) (string, error) {

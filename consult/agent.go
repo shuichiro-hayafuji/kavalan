@@ -6,10 +6,11 @@ import (
 	"slices"
 
 	session "github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 )
 
 // ScheduleSummary は登録済みの計画のみ。件名や外部サービスのIDを渡さない。
-type ScheduleSummary struct{ Plans, Placed, Unplaced int }
+type ScheduleSummary = dayplan.ScheduleSummary
 type ScheduleReader func(date string) (ScheduleSummary, error)
 
 type agent struct {

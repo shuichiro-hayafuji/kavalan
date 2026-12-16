@@ -52,6 +52,12 @@ func TestDayReplay(t *testing.T) {
 	if err != nil || len(days) != 1 || days[d.Key].Preview.Digest != p.Digest || days[d.Key].Tasks == nil {
 		t.Fatal(err)
 	}
+	if counts, err := q.ScheduleSummary(d.Day.Date); err != nil || counts != (dayplan.ScheduleSummary{Plans: 1, Placed: 1, Unplaced: 2}) {
+		t.Fatal(counts, err)
+	}
+	if counts, err := q.ScheduleSummary("2032-03-01"); err != nil || counts != (dayplan.ScheduleSummary{}) {
+		t.Fatal(counts, err)
+	}
 	ctx := context.Background()
 	if err = q.Recover(ctx, New("")); err != nil {
 		t.Fatal(err)
