@@ -1,0 +1,68 @@
+package consult
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestExpenseDeadlinesAcrossAnchor(t *testing.T) {
+	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-03-14", End: "2032-03-19", Opening: 80, Facts: []Fact{
+		{"a", "入金", "2032-03-15", yen(10), "confirmed"},
+		{"b", "出金", "2032-03-16", yen(-40), "confirmed"},
+		{"c", "入金", "2032-03-17", yen(100), "estimated"},
+		{"d", "出金", "2032-03-18", yen(-120), "confirmed"},
+		{"late", "期限後", "2032-03-19", yen(-400), "confirmed"},
+	}}
+	before := clone(s)
+	var th Thread
+	r, e := th.Discuss(t.Context(), s, 0, "3月18日まで、3月14日に臨時支出100円", nil)
+	if e != nil || len(r.ExpensePlans) != 2 || r.ExpensePlans[0].Amount != 0 || r.ExpensePlans[1].Amount != 100 || len(r.Proposals) != 0 {
+		t.Fatal(r, e)
+	}
+	base, plan := r.ExpensePlans[0].Plan, r.ExpensePlans[1].Plan
+	want := []Deadline{{"2032-03-14", 20, 20}, {"2032-03-16", 30, 50}, {"2032-03-18", 20, 70}}
+	if base.Total != 0 || len(base.Deadlines) != 0 || plan.Total != 70 || !reflect.DeepEqual(plan.Deadlines, want) || len(plan.Periods) != 2 {
+		t.Fatal(base, plan)
+	}
+	p := plan.Periods[1]
+	if p.FirstGap != "2032-03-15" || p.WorstDate != "2032-03-18" || p.MaxGap != 70 || p.Additional != 50 || p.Cumulative != 70 || p.Closing != -70 {
+		t.Fatal(p)
+	}
+	th.rememberReply("mock-expense-deadlines", r)
+	var saved Reply
+	if json.Unmarshal(th.retrieve(replyLookup{RequestID: "mock-expense-deadlines", Version: s.Version, Revision: r.Revision}), &saved) != nil || !reflect.DeepEqual(saved.ExpensePlans, r.ExpensePlans) {
+		t.Fatal("補填期限を復元できません")
+	}
+	revised, e := th.Discuss(t.Context(), s, 1, "30円なら？", nil)
+	if e != nil || len(revised.ExpensePlans) != 2 || revised.ExpensePlans[1].Plan.Total != 0 || len(revised.ExpensePlans[1].Plan.Deadlines) > 0 || !reflect.DeepEqual(s, before) {
+		t.Fatal(revised, e)
+	}
+}
+
+func TestExpenseDebitRiskAndPrivacy(t *testing.T) {
+	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-04-05", End: "2032-04-14", Opening: 100, Facts: []Fact{{"id", "給与", "2032-04-05", yen(50000), "confirmed"}}}
+	r, e := s.Discuss(t.Context(), "比較", cardSteps(t, firstExpense, lessExpense, `{"Answer":"現行の予算を維持します。"}`))
+	if e != nil || len(r.ExpensePlans) != 3 {
+		t.Fatal(r, e)
+	}
+	for i, v := range r.ExpensePlans {
+		if v.Plan.Total != 0 || len(v.Plan.Deadlines) != 0 || v.Amount != []int64{0, 50000, 30000}[i] {
+			t.Fatal(v)
+		}
+		if i != 0 && !reflect.DeepEqual(v.Plan.DebitRisks, []Deadline{{s.Start, v.Amount - 100, 0}}) {
+			t.Fatal(v)
+		}
+	}
+	summary, e := s.compareExpense(expenseTrial{day: s.Start, end: s.End, amount: 50000})
+	raw, err := json.Marshal(summary)
+	if e != nil || err != nil {
+		t.Fatal(e, err)
+	}
+	for _, private := range []string{"Periods", "Deadlines", "DebitRisks", "49900", "2032-04-05", "給与"} {
+		if strings.Contains(string(raw), private) {
+			t.Fatal(private, string(raw))
+		}
+	}
+}

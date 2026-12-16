@@ -471,6 +471,22 @@ private struct CashLines: View {
     }
   }
 }
+struct FundingPeriods: View {
+  let plan: Cash.Plan
+  var body: some View {
+    ForEach(plan.Periods, id: \.Start) { p in
+      DisclosureGroup(p.label) {
+        LabeledContent("期末残高", value: yen(p.Closing))
+        LabeledContent("最初の不足日", value: p.FirstGap.isEmpty ? "なし" : p.FirstGap)
+        LabeledContent("最大不足額", value: yen(p.MaxGap))
+        if !p.WorstDate.isEmpty { LabeledContent("最大不足日", value: p.WorstDate) }
+        LabeledContent("追加必要額", value: yen(p.Additional))
+        LabeledContent("累計必要額", value: yen(p.Cumulative))
+      }
+    }
+  }
+}
+
 struct Deadlines: View {
   let plan: Cash.Plan
   var body: some View {
@@ -701,16 +717,7 @@ private struct FundingScreen: View {
       ForEach(plan.DebitRisks ?? [], id: \.Date) { d in
         Text(d.Date + " は出金が先だと" + yen(d.Additional) + "不足").font(.footnote)
       }
-      ForEach(plan.Periods, id: \.Start) { p in
-        DisclosureGroup(p.label) {
-          LabeledContent("期末残高", value: yen(p.Closing))
-          LabeledContent("最初の不足日", value: p.FirstGap.isEmpty ? "なし" : p.FirstGap)
-          LabeledContent("最大不足額", value: yen(p.MaxGap))
-          if !p.WorstDate.isEmpty { Text(p.WorstDate) }
-          LabeledContent("追加必要額", value: yen(p.Additional))
-          LabeledContent("累計必要額", value: yen(p.Cumulative))
-        }
-      }
+      FundingPeriods(plan: plan)
     }
   }
   func compare() async {

@@ -68,6 +68,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	ExpensePlans  []ExpensePlan `json:",omitempty"`
 	expense       expenseTrial
 	ReaskQuestion string `json:",omitempty"`
 	balance       balanceContext
@@ -321,7 +322,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				reply.offerIncreaseFunding(increases)
 			}
 			if len(expenseResults) > 0 {
-				reply.Text = s.expenseText(reply.expense, expenseResults)
+				s.describeExpenses(&reply, reply.expense, expenseResults)
 			}
 			if pendingExpenseTrials || len(expenseResults) > 0 {
 				reply.Text += "\n" + action.Answer
