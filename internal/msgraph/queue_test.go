@@ -192,3 +192,23 @@ func TestJournalIntegrity(t *testing.T) {
 		t.Fatal("corrupt")
 	}
 }
+
+func TestRemovalRevisionConflict(t *testing.T) {
+	q, b := fixture(t, Event)
+	q.now = func() time.Time { return b.Entries[0].End }
+	r := resume(t, q, b, listOK, original, step{"DELETE", sourcePath, 412, ""})
+	if r.Writes[0].Outcome != Skipped || r.Deletes[0] != Mismatch {
+		t.Fatal(r)
+	}
+	changed := original
+	changed.data = strings.Replace(changed.data, "v1", "v2", 1)
+	if got := resume(t, q, b, listOK, changed); got.Deletes[0] != Mismatch {
+		t.Fatal(got)
+	}
+	for _, revision := range []string{"*", " * ", "v1, v2", "v1\r\n", " v1"} {
+		b.Remove[0].Revision = revision
+		if b.valid() {
+			t.Fatal("版指定が不正")
+		}
+	}
+}

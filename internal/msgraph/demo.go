@@ -74,6 +74,13 @@ func (s *simulation) RoundTrip(r *http.Request) (*http.Response, error) {
 		s.items[path+"/"+v.ID] = body
 		status = 201
 	case r.Method == "DELETE" && strings.HasPrefix(path, lists+"/tasks/tasks/") && s.items[path] != nil:
+		var stored struct {
+			Revision string `json:"@odata.etag"`
+		}
+		if json.Unmarshal(s.items[path], &stored) != nil || stored.Revision == "" || stored.Revision != r.Header.Get("If-Match") {
+			status = http.StatusPreconditionFailed
+			break
+		}
 		delete(s.items, path)
 		status = 204
 	case r.Method == "GET" && s.items[path] != nil:

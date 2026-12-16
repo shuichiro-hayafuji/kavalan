@@ -43,6 +43,9 @@ func mock(t *testing.T, steps ...step) (*Client, *[]string) {
 		if r.Method != s.method || r.URL.Scheme != "https" || r.URL.Host != "graph.microsoft.com" || r.URL.Path != "/v1.0"+s.path || r.Header.Get("Authorization") != "Bearer test-token" {
 			t.Fatal("route or auth", n)
 		}
+		if r.Method == "DELETE" && r.Header.Get("If-Match") != "v1" || r.Method != "DELETE" && r.Header.Get("If-Match") != "" {
+			t.Fatal("版の指定", n)
+		}
 		if r.Method == "POST" {
 			b, err := io.ReadAll(r.Body)
 			if err != nil || r.Header.Get("Content-Type") != "application/json" {

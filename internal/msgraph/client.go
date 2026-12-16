@@ -62,6 +62,17 @@ func validID(id string) bool {
 
 // 応答の本文やURLに個人情報が含まれるので、呼び出し元には状態だけ返す。
 func (c *Client) call(ctx context.Context, method, path string, body, out any) State {
+	return c.callWithRevision(ctx, method, path, body, out, "")
+}
+
+func validRevision(v string) bool {
+	return v != "" && strings.TrimSpace(v) == v && !strings.ContainsAny(v, "*,\r\n\x00") && utf8.ValidString(v)
+}
+
+func (c *Client) callWithRevision(ctx context.Context, method, path string, body, out any, revision string) State {
+	if method == http.MethodDelete && !validRevision(revision) {
+		return Invalid
+	}
 	if c.token == "" || strings.ContainsAny(c.token, " \t\r\n") {
 		return SignIn
 	}
@@ -79,6 +90,9 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) S
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
+	if method == http.MethodDelete {
+		req.Header.Set("If-Match", revision)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -92,6 +106,11 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) S
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
+	case http.StatusPreconditionFailed:
+		if method == http.MethodDelete {
+			return Mismatch
+		}
+		return failure
 	case http.StatusUnauthorized:
 		return SignIn
 	case http.StatusForbidden:

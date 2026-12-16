@@ -42,7 +42,7 @@ func (b Batch) valid() bool {
 	}
 	tasks := map[string]bool{}
 	for _, r := range b.Remove {
-		if !validID(r.ListID) || !validID(r.TaskID) || r.ListID != b.Remove[0].ListID || tasks[r.TaskID] || strings.TrimSpace(r.Title) == "" || strings.TrimSpace(r.Revision) == "" || !utf8.ValidString(r.Title) || !utf8.ValidString(r.Revision) {
+		if !validID(r.ListID) || !validID(r.TaskID) || r.ListID != b.Remove[0].ListID || tasks[r.TaskID] || strings.TrimSpace(r.Title) == "" || !validRevision(r.Revision) || !utf8.ValidString(r.Title) || !utf8.ValidString(r.Revision) {
 			return false
 		}
 		tasks[r.TaskID] = true
@@ -220,7 +220,7 @@ func (c *Client) remove(ctx context.Context, r Removal) State {
 	if got.ID != r.TaskID || got.Title != r.Title || got.Revision != r.Revision {
 		return Mismatch
 	}
-	if s := c.call(ctx, http.MethodDelete, path, nil, nil); s != Ready {
+	if s := c.callWithRevision(ctx, http.MethodDelete, path, nil, nil, r.Revision); s != Ready {
 		return s
 	}
 	return Confirmed
