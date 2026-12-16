@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // Deferral は未消化の生活費から指定額を取り分け、指定日にまとめて引き落とす仮定。
@@ -46,40 +48,18 @@ func (s Snapshot) estimatedIncome(start, end, category string) []Fact {
 	return out
 }
 
-type Deadline struct {
-	Date                   string
-	Additional, Cumulative int64
-}
-type FundingPeriod struct {
-	forecast.Period
-	Closing, Cumulative int64
-}
-type FundingPlan struct {
-	Periods                []FundingPeriod
-	Deadlines              []Deadline
-	DebitRisks             []Deadline
-	Total, BeforeAvailable int64
-}
-
-// FundingIncrease は同じ予測期間で、変更後の累計が初めて上回る日を示す。
-type FundingIncrease struct {
-	Date                     string
-	Current, Proposed, Extra int64
-}
+// 既存のクライアントとGo呼び出し元の型名を維持する。
+type Deadline = domain.Deadline
+type FundingPeriod = domain.FundingPeriod
+type FundingPlan = domain.FundingPlan
+type FundingIncrease = domain.FundingIncrease
 
 func firstFundingIncrease(current, proposed FundingPlan) *FundingIncrease {
-	var previous int64
-	i := 0
-	for _, due := range proposed.Deadlines {
-		for i < len(current.Deadlines) && current.Deadlines[i].Date <= due.Date {
-			previous = current.Deadlines[i].Cumulative
-			i++
-		}
-		if due.Cumulative > previous {
-			return &FundingIncrease{Date: due.Date, Current: previous, Proposed: due.Cumulative, Extra: due.Cumulative - previous}
-		}
-	}
-	return nil
+	return domain.FirstFundingIncrease(current, proposed)
+}
+
+func summarizeFunding(r forecast.Report, available string) FundingPlan {
+	return domain.Summarize(r, available)
 }
 
 type FundingResult struct {
@@ -106,32 +86,6 @@ type FundingResult struct {
 	Version, AvailableFrom          string
 	Moves                           []Deferral
 	Current, Proposed               FundingPlan
-}
-
-func summarizeFunding(r forecast.Report, available string) FundingPlan {
-	plan := FundingPlan{}
-	i := 0
-	for _, p := range r.Periods {
-		period := FundingPeriod{Period: p}
-		for i < len(r.Days) && r.Days[i].Date <= p.End {
-			d := r.Days[i]
-			i++
-			if d.DebitFirstGap > 0 {
-				plan.DebitRisks = append(plan.DebitRisks, Deadline{Date: d.Date, Additional: d.DebitFirstGap})
-			}
-			if d.Additional > 0 {
-				plan.Total += d.Additional
-				plan.Deadlines = append(plan.Deadlines, Deadline{d.Date, d.Additional, plan.Total})
-				if d.Date < available {
-					plan.BeforeAvailable = plan.Total
-				}
-			}
-			period.Closing = d.Closing
-		}
-		period.Cumulative = plan.Total
-		plan.Periods = append(plan.Periods, period)
-	}
-	return plan
 }
 
 // Funding は実際の決済・収入登録や予算変更をせず、同じ基準版から両案を計算する。
@@ -243,12 +197,10 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	result.Delays = delays
 	result.UnknownFacts, result.Unknown = s.unknownCounts()
 	result.CurrentUndated, result.ProposedUndated = len(before.Undated), len(after.Undated)
-	result.Current = summarizeFunding(before.Forecast, q.AvailableFrom)
-	result.Proposed = summarizeFunding(after.Forecast, q.AvailableFrom)
+	result.Current, result.Proposed, result.FirstIncrease = application.CompareFunding(before.Forecast, after.Forecast, q.AvailableFrom)
 	if len(q.Moves) > 0 {
 		result.CardRelief = reliefWindows(withoutMoves, result.Proposed)
 	}
-	result.FirstIncrease = firstFundingIncrease(result.Current, result.Proposed)
 	return result, nil
 }
 

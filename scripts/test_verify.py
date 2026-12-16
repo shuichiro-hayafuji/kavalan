@@ -51,3 +51,19 @@ class VerificationTests(unittest.TestCase):
             run.assert_called_once()
             prs.assert_not_called()
             self.assertIn("FAILED Whitespace", log.getvalue())
+
+class FinanceDependencies(unittest.TestCase):
+    def test_boundaries(self):
+        module = "github.com/shuichiro-hayafuji/kavalan/"
+        core = module + "forecast"
+        domain = module + "internal/finance/domain"
+        app = module + "internal/finance/application"
+        valid = [core + " time", domain + " " + core, app + " " + domain]
+        verify.finance_dependencies(valid)
+        for package, dep in [(core, "net/http"), (domain, app), (app, "database/sql"),
+                             (domain, module + "consult"), (app, module + "internal/plan"),
+                             (domain + "/nested", "os"), (app, module + "internal/finance/adapter")]:
+            with self.subTest(package=package, dep=dep), self.assertRaises(ValueError):
+                verify.finance_dependencies(valid + [package + " " + dep])
+        with self.assertRaises(ValueError):
+            verify.finance_dependencies(valid[:-1])

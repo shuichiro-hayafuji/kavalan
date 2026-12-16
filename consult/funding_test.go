@@ -31,7 +31,7 @@ func TestFundingMovesOnlyUnspent(t *testing.T) {
 	if b.Total != 11 || b.BeforeAvailable != 0 || b.Periods[0].FirstGap != "" || b.Periods[0].Closing != 2 || b.Periods[1].Additional != 6 || b.Periods[2].Additional != 5 || b.Periods[2].Closing != -11 {
 		t.Fatal(b)
 	}
-	want := []Deadline{{"2032-02-16", 6, 6}, {"2032-03-15", 5, 11}}
+	want := []Deadline{{Date: "2032-02-16", Additional: 6, Cumulative: 6}, {Date: "2032-03-15", Additional: 5, Cumulative: 11}}
 	if !reflect.DeepEqual(b.Deadlines, want) || !reflect.DeepEqual(initial, s) {
 		t.Fatal(b.Deadlines)
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 // 金額だけの訂正では支払日と照会期限を維持する。前の試算結果は加算しない。
@@ -142,14 +143,14 @@ func (s Snapshot) compareExpense(x expenseTrial) (expenseSummary, error) {
 		return expenseSummary{}, err
 	}
 	a, b := before.Forecast.Days, after.Forecast.Days
-	current, proposed := summarizeFunding(before.Forecast, ""), summarizeFunding(after.Forecast, "")
+	current, proposed, increase := application.CompareFunding(before.Forecast, after.Forecast, "")
 	unknown, _ := w.unknownCounts()
 	summary := expenseSummary{
 		current: current, proposed: proposed,
 		amount:         x.amount,
 		CurrentClosing: a[len(a)-1].Closing, ProposedClosing: b[len(b)-1].Closing,
 		CurrentRequired: current.Total, ProposedRequired: proposed.Total,
-		FirstIncrease: firstFundingIncrease(current, proposed), UnknownFacts: unknown, UndatedBudgets: len(before.Undated),
+		FirstIncrease: increase, UnknownFacts: unknown, UndatedBudgets: len(before.Undated),
 	}
 	return summary, nil
 }

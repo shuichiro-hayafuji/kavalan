@@ -36,9 +36,9 @@ func TestCardShiftPreview(t *testing.T) {
 		var increase *FundingIncrease
 		switch i {
 		case 1:
-			increase = &FundingIncrease{"2032-02-16", 10, 12, 2}
+			increase = &FundingIncrease{Date: "2032-02-16", Current: 10, Proposed: 12, Extra: 2}
 		case 2, 3:
-			increase = &FundingIncrease{"2032-03-15", 10, 11, 1}
+			increase = &FundingIncrease{Date: "2032-03-15", Current: 10, Proposed: 11, Extra: 1}
 		}
 		if !reflect.DeepEqual(f.FirstIncrease, increase) {
 			t.Fatal(i, f.FirstIncrease, increase)

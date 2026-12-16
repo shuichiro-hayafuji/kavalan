@@ -83,7 +83,7 @@ func TestCashflowDeadlinesAndMonthEnds(t *testing.T) {
 	if o.RequiredFunding.Total != 1 || o.RequiredFunding.Periods[0].Additional != 0 || o.RequiredFunding.Periods[2].Additional != 1 || o.RequiredFunding.DebitRisks[0].Additional != 2 {
 		t.Fatal(o.RequiredFunding)
 	}
-	if !reflect.DeepEqual(o.PlannedFunding.Deadlines, []Deadline{{"2032-02-13", 10, 10}, {"2032-02-15", 6, 16}, {"2032-03-15", 5, 21}}) || o.PlannedFunding.DebitRisks[0].Additional != 22 {
+	if !reflect.DeepEqual(o.PlannedFunding.Deadlines, []Deadline{{Date: "2032-02-13", Additional: 10, Cumulative: 10}, {Date: "2032-02-15", Additional: 6, Cumulative: 16}, {Date: "2032-03-15", Additional: 5, Cumulative: 21}}) || o.PlannedFunding.DebitRisks[0].Additional != 22 {
 		t.Fatal(o.PlannedFunding)
 	}
 	if o.Entries[2].Reason != "日付未確認" || o.Entries[3].Reason != "金額未確認" {

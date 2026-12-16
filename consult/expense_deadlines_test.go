@@ -22,7 +22,7 @@ func TestExpenseDeadlinesAcrossAnchor(t *testing.T) {
 		t.Fatal(r, e)
 	}
 	base, plan := r.ExpensePlans[0].Plan, r.ExpensePlans[1].Plan
-	want := []Deadline{{"2032-03-14", 20, 20}, {"2032-03-16", 30, 50}, {"2032-03-18", 20, 70}}
+	want := []Deadline{{Date: "2032-03-14", Additional: 20, Cumulative: 20}, {Date: "2032-03-16", Additional: 30, Cumulative: 50}, {Date: "2032-03-18", Additional: 20, Cumulative: 70}}
 	if base.Total != 0 || len(base.Deadlines) != 0 || plan.Total != 70 || !reflect.DeepEqual(plan.Deadlines, want) || len(plan.Periods) != 2 {
 		t.Fatal(base, plan)
 	}
@@ -51,7 +51,7 @@ func TestExpenseDebitRiskAndPrivacy(t *testing.T) {
 		if v.Plan.Total != 0 || len(v.Plan.Deadlines) != 0 || v.Amount != []int64{0, 50000, 30000}[i] {
 			t.Fatal(v)
 		}
-		if i != 0 && !reflect.DeepEqual(v.Plan.DebitRisks, []Deadline{{s.Start, v.Amount - 100, 0}}) {
+		if i != 0 && !reflect.DeepEqual(v.Plan.DebitRisks, []Deadline{{Date: s.Start, Additional: v.Amount - 100, Cumulative: 0}}) {
 			t.Fatal(v)
 		}
 	}

@@ -3,6 +3,8 @@ package consult
 import (
 	"fmt"
 	"slices"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 const expenseNeed = "未確認の出金を含めると副業はいくら必要"
@@ -33,9 +35,7 @@ func (s Snapshot) balanceExpenses(end string) (FundingResult, error) {
 	}
 	f.CurrentUndated, f.ProposedUndated = len(current.Undated), len(proposed.Undated)
 	f.UnknownFacts, f.Unknown = window.unknownCounts()
-	f.Current = summarizeFunding(current.Forecast, "")
-	f.Proposed = summarizeFunding(proposed.Forecast, "")
-	f.FirstIncrease = firstFundingIncrease(f.Current, f.Proposed)
+	f.Current, f.Proposed, f.FirstIncrease = application.CompareFunding(current.Forecast, proposed.Forecast, "")
 	return f, nil
 }
 

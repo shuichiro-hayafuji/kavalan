@@ -103,9 +103,9 @@ func TestBudgetDeadlinesKeepFood(t *testing.T) {
 }
 
 func TestFirstIncreaseUsesCumulative(t *testing.T) {
-	a := FundingPlan{Deadlines: []Deadline{{"2032-02-14", 5, 5}, {"2032-03-02", 3, 8}, {"2032-03-10", 5, 13}}}
-	b := FundingPlan{Deadlines: []Deadline{{"2032-02-14", 3, 3}, {"2032-03-02", 5, 8}, {"2032-03-06", 2, 10}, {"2032-03-10", 3, 13}}}
-	if x := firstFundingIncrease(a, b); x == nil || *x != (FundingIncrease{"2032-03-06", 8, 10, 2}) {
+	a := FundingPlan{Deadlines: []Deadline{{Date: "2032-02-14", Additional: 5, Cumulative: 5}, {Date: "2032-03-02", Additional: 3, Cumulative: 8}, {Date: "2032-03-10", Additional: 5, Cumulative: 13}}}
+	b := FundingPlan{Deadlines: []Deadline{{Date: "2032-02-14", Additional: 3, Cumulative: 3}, {Date: "2032-03-02", Additional: 5, Cumulative: 8}, {Date: "2032-03-06", Additional: 2, Cumulative: 10}, {Date: "2032-03-10", Additional: 3, Cumulative: 13}}}
+	if x := firstFundingIncrease(a, b); x == nil || *x != (FundingIncrease{Date: "2032-03-06", Current: 8, Proposed: 10, Extra: 2}) {
 		t.Fatal(x)
 	}
 	if x := firstFundingIncrease(a, a); x != nil {

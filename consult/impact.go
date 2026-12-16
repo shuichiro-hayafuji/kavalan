@@ -1,5 +1,7 @@
 package consult
 
+import "github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+
 // Impact は補填を実際の入金に含めず、全期間で比較する。
 type Impact struct {
 	FirstIncrease              *FundingIncrease `json:",omitempty"`
@@ -39,11 +41,11 @@ func planCoverage(plan FundingPlan) Coverage {
 }
 
 func (s Snapshot) impact(c Comparison) Impact {
-	a, b := summarizeFunding(c.Current.Forecast, ""), summarizeFunding(c.Proposed.Forecast, "")
+	a, b, increase := application.CompareFunding(c.Current.Forecast, c.Proposed.Forecast, "")
 	r := Impact{
 		Through: s.End, Current: planCoverage(a), Proposed: planCoverage(b),
 		EstimatedIncomes: len(s.estimatedIncome(s.since(), s.End, "")),
-		FirstIncrease:    firstFundingIncrease(a, b),
+		FirstIncrease:    increase,
 	}
 	_, r.Unknown = s.unknownCounts()
 	r.Payments = s.changedPayments(c.Differences)
