@@ -25,7 +25,7 @@ func TestIncomeComparison(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := v.WithoutIncome
-	if c.Count != 2 || c.Required.FirstExtra == nil || *c.Required.FirstExtra != (IncomeDifference{s.End, 0, 10}) || c.Planned.FirstExtra == nil || *c.Planned.FirstExtra != (IncomeDifference{s.End, 0, 22}) {
+	if c.Count != 2 || c.Required.FirstExtra == nil || *c.Required.FirstExtra != (IncomeDifference{Date: s.End, Current: 0, Without: 10}) || c.Planned.FirstExtra == nil || *c.Planned.FirstExtra != (IncomeDifference{Date: s.End, Current: 0, Without: 22}) {
 		t.Fatal(c)
 	}
 	r, err := s.Funding(FundingRequest{Version: s.Version, ExcludeEstimatedIncome: true})
@@ -44,7 +44,7 @@ func TestIncomeComparisonPriorShortfall(t *testing.T) {
 		t.Fatal(e)
 	}
 	a := v.WithoutIncome.Planned
-	if a.FirstExtra == nil || *a.FirstExtra != (IncomeDifference{s.End, 20, 30}) || a.Total != 30 || a.CurrentTotal != 20 {
+	if a.FirstExtra == nil || *a.FirstExtra != (IncomeDifference{Date: s.End, Current: 20, Without: 30}) || a.Total != 30 || a.CurrentTotal != 20 {
 		t.Fatal(a)
 	}
 	s.Facts[1].Confidence = "confirmed"
@@ -64,7 +64,7 @@ func TestIncomeComparisonDebitOnly(t *testing.T) {
 		t.Fatal(e)
 	}
 	a := v.WithoutIncome.Required
-	if a.FirstExtra != nil || a.FirstDebit == nil || *a.FirstDebit != (IncomeDifference{s.End, 0, 10}) || a.Total != 0 {
+	if a.FirstExtra != nil || a.FirstDebit == nil || *a.FirstDebit != (IncomeDifference{Date: s.End, Current: 0, Without: 10}) || a.Total != 0 {
 		t.Fatal(a)
 	}
 }
