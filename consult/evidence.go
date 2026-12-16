@@ -18,11 +18,20 @@ type EvidenceRow struct {
 
 func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 	room := in.Query == (Query{Kind: "room_unknown"})
-	if in.Version == "" || (!room && in.Query.Kind != "facts") {
+	if in.Version == "" {
 		return nil, ErrCandidate
 	}
 	if in.Version != s.Version {
 		return nil, ErrStale
+	}
+	scoped := !room && in.Query.Kind == "room_unknown"
+	if scoped {
+		q := in.Query
+		if _, _, err := dates(q.Start, q.End); err != nil || q.Category != "" || q.Start != s.since() || q.End > s.End {
+			return nil, ErrCandidate
+		}
+	} else if !room && in.Query.Kind != "facts" {
+		return nil, ErrCandidate
 	}
 	if in.PendingScope != nil && !in.SeparatePendingCards {
 		return nil, ErrCandidate
@@ -43,10 +52,10 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 			return nil, err
 		}
 	}
-	if room {
+	if room || scoped {
 		rows := []EvidenceRow{}
 		for _, f := range s.Facts {
-			if !s.roomUnknown(f) {
+			if !s.roomUnknown(f) || scoped && f.Date > in.Query.End {
 				continue
 			}
 			role := "入出金"

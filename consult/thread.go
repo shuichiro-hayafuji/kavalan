@@ -32,6 +32,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	balance        balanceContext
 	recheckedBasis *dailyBasis
 	unit           *budgetUnit
 	retired        bool
@@ -79,6 +80,8 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	allocation := t.allocation
 	stop := t.stopView
 	offset := t.offset
+	balance := t.balance
+	localBalance := false
 	invoice := t.invoice
 	localInvoice := false
 	recurring := t.recurring
@@ -106,7 +109,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if due, ok, e := s.increaseFunding(increaseDays, raw); ok {
+		if detail, ok := balance.follow(s, raw); ok {
+			reply, localBalance = detail, true
+		} else if due, ok, e := s.increaseFunding(increaseDays, raw); ok {
 			reply, err = due, e
 		} else if inc, ok, e := s.increaseQuestion(raw, recurring); ok {
 			reply, err = inc, e
@@ -164,6 +169,14 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	if err != nil {
 		return Reply{}, err
 	}
+	if !localBalance {
+		for _, src := range reply.Sources {
+			if len(reply.balance.ends) > 0 && src.FactQuery != nil && src.FactQuery.Kind == "room_unknown" {
+				reply.DraftChoices = []string{"未確認の内訳は？"}
+				break
+			}
+		}
+	}
 	s.checkChatBudgets(&reply)
 	reply.spendingChoices(s)
 	reply.invoiceChoices(s)
@@ -195,6 +208,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 				item.Answer += "（指定費目のみ）"
 			}
 		}
+	}
+	if localBalance {
+		item.Question = "未確認の入出金の内訳"
+		item.Answer = "アプリ内で確認"
 	}
 	if localInvoice {
 		item.Question = "請求の追加照会"
@@ -259,6 +276,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	t.lastRoom = ""
 	t.allocation = reply.allocation
 	t.stopView = reply.stopView
+	t.balance = reply.balance
 	t.invoice = reply.invoice
 	t.recurring = reply.recurring
 	t.spending = reply.spending
