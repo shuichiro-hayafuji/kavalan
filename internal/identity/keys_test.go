@@ -141,3 +141,62 @@ func TestLoginNeedsVerifiedKeys(t *testing.T) {
 		t.Fatal("unverified key", e)
 	}
 }
+
+func TestOwnerKeyRotation(t *testing.T) {
+	generate := func() *rsa.PrivateKey {
+		t.Helper()
+		k, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	old, current := generate(), generate()
+	var source atomic.Pointer[rsa.PrivateKey]
+	endpoint := keyEndpoint(t, func(w http.ResponseWriter, r *http.Request) {
+		k := source.Load()
+		if k == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		req, _ := http.NewRequest(http.MethodGet, certificates, nil)
+		res, err := (mockKeys{Key: k}).RoundTrip(req)
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(500)
+			return
+		}
+		defer res.Body.Close()
+		io.Copy(w, res.Body)
+	})
+	for _, client := range []string{"web", "ios"} {
+		t.Run(client, func(t *testing.T) {
+			g, err := newGoogle("fixture", "web", client, endpoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(key *rsa.PrivateKey, want error) {
+				t.Helper()
+				nonce, finish := g.Begin()
+				now := time.Now()
+				raw := signed(t, key, map[string]any{"iss": issuer, "aud": "web", "sub": "fixture", "azp": client, "nonce": nonce, "iat": now.Unix(), "exp": now.Add(time.Minute).Unix()})
+				if got := finish(t.Context(), raw); got != want {
+					t.Fatalf("login: got %v, want %v", got, want)
+				}
+				if got := finish(t.Context(), raw); got != ErrDenied {
+					t.Fatal("repeated login")
+				}
+			}
+			source.Store(old)
+			check(old, nil)
+			// 同じ識別子のまま公開鍵が入れ替わっても、古い署名は受け付けない。
+			source.Store(current)
+			check(old, ErrDenied)
+			check(current, nil)
+			source.Store(nil)
+			check(current, ErrDenied)
+			source.Store(current)
+			check(current, nil)
+		})
+	}
+}
