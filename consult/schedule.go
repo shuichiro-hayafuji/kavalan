@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
@@ -332,52 +333,9 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 		merged.BillHistory[key] = change.Revision
 		review.BillDifferences = append(review.BillDifferences, delta)
 	}
-	previous := map[string]Candidate{}
-	for _, row := range old.Rows {
-		previous[row.Fact.ID] = row
-	}
-	unchanged := make([]Fact, 0, len(s.Facts))
-	prior := map[string]Fact{}
-	for _, f := range s.Facts {
-		oldRow, managed := previous[f.ID]
-		if !managed {
-			unchanged = append(unchanged, f)
-			continue
-		}
-		oldRow.Evidence.Included = s.Evidence[f.ID].Included
-		if !reflect.DeepEqual(f, oldRow.Fact) || s.Evidence[f.ID] != oldRow.Evidence {
-			return ScheduleReview{}, ErrConflict
-		}
-		prior[f.ID] = f
-		delete(s.Evidence, f.ID)
-	}
-	s.Facts = unchanged
-	if s.Evidence == nil {
-		s.Evidence = map[string]Evidence{}
-	}
-	for _, row := range plan.Rows {
-		f := row.Fact
-		change := ScheduleChange{ID: f.ID, After: &f}
-		if old, ok := prior[f.ID]; ok {
-			change.Before = &old
-			delete(prior, f.ID)
-		}
-		if !reflect.DeepEqual(change.Before, change.After) {
-			review.Changes = append(review.Changes, change)
-		}
-		s.Facts = append(s.Facts, f)
-		if b.state.Evidence[f.ID].Included {
-			if !reflect.DeepEqual(change.Before, change.After) {
-				return ScheduleReview{}, ErrConflict
-			}
-			row.Evidence.Included = true
-		}
-		s.Evidence[f.ID] = row.Evidence
-	}
-	for _, row := range old.Rows {
-		if f, ok := prior[row.Fact.ID]; ok {
-			review.Changes = append(review.Changes, ScheduleChange{ID: f.ID, Before: &f})
-		}
+	review.Changes, err = s.replaceScheduled(old.Rows, plan.Rows)
+	if err != nil {
+		return ScheduleReview{}, err
 	}
 	if single != nil {
 		if len(review.Changes) != 1 || review.Changes[0].ID != "series/"+single.Before.Key || review.Changes[0].Before == nil || review.Changes[0].After == nil {
@@ -424,4 +382,42 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 	}
 	review.ID, err = b.stageStatement(s, len(review.Changes), receipt)
 	return review, err
+}
+
+func (s *Snapshot) replaceScheduled(old, next []Candidate) ([]ScheduleChange, error) {
+	rows := func(candidates []Candidate) []domain.SourcedFact {
+		result := make([]domain.SourcedFact, len(candidates))
+		for i, c := range candidates {
+			result[i] = domain.SourcedFact{Fact: domain.Fact(c.Fact), Source: c.Evidence.Source}
+		}
+		return result
+	}
+	current := make([]domain.SourcedFact, len(s.Facts))
+	for i, f := range s.Facts {
+		evidence := s.Evidence[f.ID]
+		current[i] = domain.SourcedFact{Fact: domain.Fact(f), Source: evidence.Source, Included: evidence.Included}
+	}
+	update, err := application.ReplaceScheduled(current, rows(old), rows(next))
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range old {
+		delete(s.Evidence, r.Fact.ID)
+	}
+	if s.Evidence == nil {
+		s.Evidence = map[string]Evidence{}
+	}
+	s.Facts = make([]Fact, 0, len(update.Unmanaged)+len(update.Scheduled))
+	for _, f := range update.Unmanaged {
+		s.Facts = append(s.Facts, Fact(f))
+	}
+	for _, r := range update.Scheduled {
+		s.Facts = append(s.Facts, Fact(r.Fact))
+		s.Evidence[r.ID] = Evidence{Source: r.Source, Included: r.Included}
+	}
+	var changes []ScheduleChange
+	for _, c := range update.Changes {
+		changes = append(changes, ScheduleChange{ID: c.ID, Before: (*Fact)(c.Before), After: (*Fact)(c.After)})
+	}
+	return changes, nil
 }
