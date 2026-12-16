@@ -26,8 +26,9 @@ var (
 type Next func(context.Context, Turn) (string, error)
 
 type Turn struct {
-	ExpenseAvailable              bool `json:",omitempty"`
-	StopAvailable                 bool `json:",omitempty"`
+	DaySkills                     []session.Skill `json:",omitempty"`
+	ExpenseAvailable              bool            `json:",omitempty"`
+	StopAvailable                 bool            `json:",omitempty"`
 	Previous                      []string
 	Question, Version, Start, End string
 	History                       []Exchange
@@ -40,6 +41,7 @@ type Exchange struct {
 }
 
 type step struct {
+	DayRead             *session.Skill
 	ExpenseTrial        *expenseRequest
 	BalanceExpenses     *balanceExpenseRequest
 	IncreaseFunding     *increaseRequest
@@ -71,6 +73,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	dayRead       bool
 	ExpenseHeld   bool          `json:",omitempty"`
 	ExpensePlans  []ExpensePlan `json:",omitempty"`
 	expense       expenseTrial
@@ -140,6 +143,9 @@ func parseStep(raw string) (step, error) {
 
 // Discuss は一つの版を使い、最大6回の照会・試算と最後の返答を処理する。
 func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Reply, error) {
+	return s.answer(ctx, question, agent{model: next})
+}
+func (s Snapshot) answer(ctx context.Context, question string, a agent) (Reply, error) {
 	if err := ctx.Err(); err != nil {
 		return Reply{}, err
 	}
@@ -154,7 +160,7 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 		r, local, e = s.namedStop(question)
 	}
 	if !local {
-		r, e = s.discuss(ctx, question, next, nil, nil, nil, nil, expenseTrial{})
+		r, e = s.discuss(ctx, question, a, nil, nil, nil, nil, expenseTrial{})
 	}
 	if e == nil {
 		s.checkChatBudgets(&r)
@@ -164,11 +170,14 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	return r, e
 }
 
-func (s Snapshot) discuss(ctx context.Context, question string, next Next, previous []string, pending *fundingSelection, wait *newClarification, stop *stopView, prior expenseTrial) (Reply, error) {
-	if next == nil || s.Version == "" || strings.TrimSpace(question) == "" || len(question) > 16384 {
+func (s Snapshot) discuss(ctx context.Context, question string, a agent, previous []string, pending *fundingSelection, wait *newClarification, stop *stopView, prior expenseTrial) (Reply, error) {
+	if a.model == nil || s.Version == "" || strings.TrimSpace(question) == "" || len(question) > 16384 {
 		return Reply{}, ErrStep
 	}
 	turn := Turn{ExpenseAvailable: prior.valid(s), StopAvailable: stop != nil, Question: question, Version: s.Version, Start: s.since(), End: s.End}
+	if a.book != nil {
+		turn.DaySkills = session.DaySkills(question)
+	}
 	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
 	period := sourcePeriod(turn.Start, turn.End)
 	draftRows := lastNew(previous)
@@ -196,10 +205,14 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		if err := ctx.Err(); err != nil {
 			return Reply{}, err
 		}
+		if reply.dayRead && !a.current(s.Version) {
+			return Reply{}, ErrStale
+		}
 		input := turn
+		input.DaySkills = slices.Clone(turn.DaySkills)
 		input.Previous = slices.Clone(history)
 		input.History = append([]Exchange(nil), turn.History...)
-		raw, err := next(ctx, input)
+		raw, err := a.model(ctx, input)
 		if ctx.Err() != nil {
 			return Reply{}, ctx.Err()
 		}
@@ -214,6 +227,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				return Reply{}, ErrQuota
 			}
 			return Reply{}, ErrModel
+		}
+		if reply.dayRead && !a.current(s.Version) {
+			return Reply{}, ErrStale
 		}
 		action, err := parseStep(raw)
 		if err != nil {
@@ -286,6 +302,15 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 		}
 		if card != nil && action.Query == nil && action.CardPreview == nil && action.ReviseCard == nil {
 			return Reply{}, ErrStep
+		}
+		if reply.dayRead && action.DayRead == nil && action.Query == nil {
+			return Reply{}, ErrStep
+		}
+		if action.DayRead != nil {
+			if err := a.addRead(&turn, &reply, *action.DayRead); err != nil {
+				return Reply{}, err
+			}
+			continue
 		}
 		if action.HoldPreview != nil {
 			if len(turn.History) != 0 {

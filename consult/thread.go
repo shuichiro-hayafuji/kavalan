@@ -76,6 +76,9 @@ type historyItem struct {
 }
 
 func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, question string, next Next) (Reply, error) {
+	return t.answer(ctx, s, revision, question, agent{model: next})
+}
+func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, question string, a agent) (Reply, error) {
 	t.mu.Lock()
 	if t.retired || t.expired() || revision != t.revision || (t.version != "" && s.Version != t.version) {
 		t.mu.Unlock()
@@ -174,7 +177,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		} else if p, ok := pair.parse(question); ok {
 			reply, follow, err = s.pairPreview(p)
 		} else {
-			reply, err = s.discuss(ctx, question, next, previous, pending, clarify, stop, expense)
+			reply, err = s.discuss(ctx, question, a, previous, pending, clarify, stop, expense)
 			nextExpense = reply.expense
 			if err == nil && len(reply.BudgetPairs) == 1 && len(reply.Rooms)+len(reply.Proposals)+len(reply.Funding)+len(reply.Advice) == 0 {
 				result := reply.BudgetPairs[0]
@@ -212,6 +215,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 		reply.DraftChoices = append([]string{label}, reply.DraftChoices...)
 	}
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
+	if reply.dayRead {
+		item = historyItem{Question: "日別記録の照会", Answer: "アプリ内で確認"}
+	}
 	// 端末内の候補から選んだサービス名は、次のモデル呼び出しの履歴に含めない。
 	if reply.LocalPreview && (len(reply.recurring.spans) > 0 || reply.groupStop || reply.stopView != nil) {
 		item.Question = "継続支出の追加照会"

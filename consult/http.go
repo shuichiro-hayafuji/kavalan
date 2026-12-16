@@ -184,11 +184,14 @@ func WithDialogue(load Load, next Next) http.Handler {
 type ResolveThread func(*http.Request, string) (*Thread, error)
 
 func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
+	return withAgent(load, agent{model: next}, resolve)
+}
+func withAgent(load Load, base agent, resolve ResolveThread) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		funding := r.URL.Path == "/v1/consult/funding"
 		query := r.URL.Path == "/v1/consult/query"
-		chat := next != nil && r.URL.Path == "/v1/consult/chat"
+		chat := base.model != nil && r.URL.Path == "/v1/consult/chat"
 		retrieve := resolve != nil && r.URL.Path == "/v1/consult/reply"
 		if !retrieve && !funding && !chat && !query && r.URL.Path != "/v1/consult/preview" {
 			http.NotFound(w, r)
@@ -289,13 +292,14 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 			defer cancel()
 			var reply Reply
 			var disclosure ChatDisclosure
-			observed := disclosure.observe(next)
+			observed := base
+			observed.model = disclosure.observe(base.model)
 			if message.ThreadID == "" {
 				if message.Revision != 0 {
 					w.WriteHeader(400)
 					return
 				}
-				reply, err = s.Discuss(ctx, message.Question, observed)
+				reply, err = s.answer(ctx, message.Question, observed)
 			} else {
 				if resolve == nil || len(message.ThreadID) > 128 {
 					w.WriteHeader(400)
@@ -307,7 +311,7 @@ func WithThreads(load Load, next Next, resolve ResolveThread) http.Handler {
 					return
 				}
 				target = thread
-				reply, err = thread.Discuss(ctx, s, message.Revision, message.Question, observed)
+				reply, err = thread.answer(ctx, s, message.Revision, message.Question, observed)
 			}
 			switch {
 			case errors.Is(err, ErrUnauthorized):

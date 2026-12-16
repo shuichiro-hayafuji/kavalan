@@ -15,6 +15,9 @@ type ResolveBook func(r *http.Request, write bool) (*Book, error)
 
 // App は端末用の経路。モデルには Next の入出力だけを渡す。
 func App(resolve ResolveBook, next Next) http.Handler {
+	return AppWithSchedule(resolve, next, nil)
+}
+func AppWithSchedule(resolve ResolveBook, next Next, plans ScheduleReader) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		recheck := r.URL.Path == "/v1/recheck"
@@ -168,7 +171,12 @@ func App(resolve ResolveBook, next Next) http.Handler {
 			return
 		}
 		if !confirm && !start && intake == nil {
-			WithThreads(func(*http.Request) (Snapshot, error) { return b.Snapshot(), nil }, next,
+			a := agent{model: next}
+			if plans != nil {
+				a.book = b
+				a.plans = plans
+			}
+			withAgent(func(*http.Request) (Snapshot, error) { return b.Snapshot(), nil }, a,
 				func(_ *http.Request, id string) (*Thread, error) { return b.thread(id) }).ServeHTTP(w, r)
 			return
 		}

@@ -61,6 +61,9 @@ func operation(key string, v any) (string, error) {
 
 func simulate(ctx context.Context, t consult.Turn) (string, error) {
 	consult.ReportChatRoute(ctx, "demo")
+	if len(t.DaySkills) > 0 {
+		return simulateDay(t)
+	}
 	t.Question = narrow(t.Question)
 	if relativeYear.MatchString(t.Question) {
 		return operation("Answer", errSpecifyYear.Error())
@@ -258,7 +261,13 @@ func apiRoutes(b *consult.Book, c *plan.Connection, persistent bool, q *msgraph.
 		mux.HandleFunc("POST /v1/facts/balance-extract", consult.BalanceExtraction(b, c.ExtractBalance))
 		mux.HandleFunc("POST /v1/facts/recurring-extract", consult.RecurringExtraction(b, c.ExtractRecurring))
 	}
-	app := consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, next)
+	resolve := func(*http.Request, bool) (*consult.Book, error) { return b, nil }
+	var app http.Handler
+	if c == nil {
+		app = consult.AppWithSchedule(resolve, next, scheduleReader(q))
+	} else {
+		app = consult.App(resolve, next)
+	}
 	// 予定作成の /v1/day/ へ日次記録の POST が転送されるのを防ぐ。
 	mux.Handle("POST /v1/day", app)
 	mux.Handle("/v1/", app)
