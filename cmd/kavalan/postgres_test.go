@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input"
+	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
 	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
 	"github.com/shuichiro-hayafuji/kavalan/internal/weekly"
@@ -53,21 +55,55 @@ func TestOwnerDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	gateway, sign, err := identity.TestSessions(fixture, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := "ios"
+	cookies := map[string]*http.Cookie{}
 	send := func(path, body string, status int) string {
 		t.Helper()
 		method := "GET"
 		if body != "" {
 			method = "POST"
 		}
-		req := httptest.NewRequest(method, "/v1/"+path, strings.NewReader(body))
+		req := httptest.NewRequest(method, "https://"+fixture.Host+"/v1/"+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, req)
+		req.Header.Set("X-Kavalan-Client", client)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("Origin", "https://"+fixture.Host)
+		if c := cookies[client]; c != nil {
+			req.AddCookie(c)
+		}
+		gateway.ServeHTTP(w, req)
+		for _, c := range w.Result().Cookies() {
+			cookies[client] = c
+		}
 		if w.Code != status {
 			t.Fatal(path, w.Code)
 		}
 		return w.Body.String()
 	}
+	login := func(subject, presenter string, status int) {
+		t.Helper()
+		var challenge struct{ Nonce string }
+		if json.Unmarshal([]byte(send("login/start", "{}", 200)), &challenge) != nil || challenge.Nonce == "" {
+			t.Fatal("challenge")
+		}
+		token, err := sign(challenge.Nonce, subject, presenter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(token)
+		send("login/finish", string(raw), status)
+	}
+	send("setup", "", 401)
+	login("other", fixture.IOSClient, 401)
+	send("setup", "", 401)
+	login(fixture.Subject, fixture.WebClient, 401)
+	send("setup", "", 401)
+	login(fixture.Subject, fixture.IOSClient, 204)
 	send("cashflow", "", 409)
 	var preview onboarding.Status
 	raw := send("setup", `{"Balance":{"AsOf":"2032-02-13T12:00:00+09:00","Yen":0,"Source":"fixture"}}`, 200)
@@ -81,6 +117,16 @@ func TestOwnerDatabase(t *testing.T) {
 	send("setup", confirm, 409)
 	send("day", `{"OperationID":"test","Date":"2032-02-13","Grams":54000}`, 200)
 	before := send("cashflow", "", 200)
+	previous := cookies[client]
+	send("logout", "{}", 204)
+	cookies[client] = previous
+	send("cashflow", "", 401)
+	client = "web"
+	send("cashflow", "", 401)
+	login(fixture.Subject, fixture.WebClient, 204)
+	if before != send("cashflow", "", 200) {
+		t.Fatal("different ledger after web login")
+	}
 	const lines = `{"Text":"2月18日に交通費を700円支払い\n\n2月20日の給与は額面1000円"}`
 	var choices input.Groups
 	if json.Unmarshal([]byte(send("facts/lines", lines, 200)), &choices) != nil || len(choices.Groups) != 2 || len(choices.Groups[0].Choices) != 1 || choices.Groups[1].Line != 3 || choices.Groups[1].Problem == "" || len(choices.Groups[1].Choices) > 0 {
@@ -115,6 +161,16 @@ func TestOwnerDatabase(t *testing.T) {
 	h, err = protected(ctx, pool, fixture)
 	if err != nil {
 		t.Fatal(err)
+	}
+	gateway, sign, err = identity.TestSessions(fixture, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send("cashflow", "", 401)
+	client = "ios"
+	login(fixture.Subject, fixture.IOSClient, 204)
+	if before != send("cashflow", "", 200) {
+		t.Fatal("different ledger after iOS re-login")
 	}
 	if !strings.Contains(send("health?date=2032-02-13", "", 200), `"Grams":54000`) {
 		t.Fatal("not restored")
