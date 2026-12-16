@@ -241,7 +241,7 @@ func (s Snapshot) timedLimitProposal(id, mode string, p *fundingSelection) (Repl
 	}
 	limit := room.Spent + room.Reserved + room.Maximum
 	if rows[0].New != nil {
-		proposal, msg, e := s.editNew(rows, NewBudgetRevision{Version: s.Version, KeepFood: p.keepFood, Edits: []BudgetEdit{{target.Category, target.Start, &limit}}})
+		proposal, msg, e := s.editNew(rows, NewBudgetRevision{Version: s.Version, KeepFood: p.keepFood, Edits: []BudgetEdit{{Category: target.Category, Start: target.Start, Yen: &limit}}})
 		if e != nil {
 			return Reply{}, e
 		}

@@ -5,14 +5,11 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
-// BudgetEdit は直前の案の金額だけを変更する。配分方法と支払日は元の行から引き継ぐ。
-type BudgetEdit struct {
-	Category string
-	Start    string `json:",omitempty"`
-	Yen      *int64
-}
+type BudgetEdit = domain.BudgetEdit
 type NewBudgetRevision struct {
 	Version  string
 	Edits    []BudgetEdit
@@ -43,44 +40,19 @@ func (s Snapshot) editNew(rows []Difference, q NewBudgetRevision) (Proposal, str
 	if q.Version != s.Version {
 		return Proposal{}, "", ErrStale
 	}
-	if len(rows) == 0 || len(q.Edits) == 0 || len(q.Edits) > len(rows) {
-		return Proposal{}, "", ErrChange
+	edited, changed, err := domain.EditDraft(rows, q.Edits, q.KeepFood)
+	if err != nil {
+		return Proposal{}, "", err
 	}
-	byIndex := map[int]*int64{}
-	for _, change := range q.Edits {
-		if change.Yen == nil || change.Category == "" || (change.Category == "食費" && q.KeepFood) {
-			return Proposal{}, "", ErrChange
-		}
-		index := -1
-		for i, d := range rows {
-			if d.Category == change.Category && (change.Start == "" || change.Start == d.Start) {
-				if index >= 0 {
-					return Proposal{}, "", ErrChange
-				}
-				index = i
-			}
-		}
-		if index < 0 || byIndex[index] != nil {
-			return Proposal{}, "", ErrChange
-		}
-		byIndex[index] = change.Yen
-	}
-	next := NewBudgetPreview{Version: s.Version}
+	next := NewBudgetPreview{Version: s.Version, Rows: edited}
 	var changes []string
-	for i, d := range rows {
-		if d.New == nil {
-			return Proposal{}, "", ErrChange
+	for _, i := range changed {
+		row := edited[i]
+		unit := ""
+		if row.Mode == "rate" {
+			unit = "1日"
 		}
-		row := *d.New
-		if n := byIndex[i]; n != nil {
-			unit := ""
-			if row.Mode == "rate" {
-				unit = "1日"
-			}
-			changes = append(changes, fmt.Sprintf("%sは%s%d円から%d円", row.Category, unit, *row.Yen, *n))
-			row.Yen = n
-		}
-		next.Rows = append(next.Rows, row)
+		changes = append(changes, fmt.Sprintf("%sは%s%d円から%d円", row.Category, unit, *rows[i].New.Yen, *row.Yen))
 	}
 	p, err := s.newBudget(next)
 	if err != nil {
