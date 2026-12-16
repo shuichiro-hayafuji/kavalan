@@ -221,24 +221,14 @@ func (s Snapshot) monthlyEvidence(m merchant, value int64, history []Observation
 	}
 	related, linked := s.relatedMonthly(m, value, history)
 	c.Related = related
-	reused := map[string]bool{}
-	for _, link := range s.Schedule.BundleLinks {
-		base, _, _ := strings.Cut(link.Part, "-part-")
-		if linked[base] || base == "monthly-"+id {
-			reused[link.Rule] = true
-		}
-	}
+	match := domain.NewMonthlyMatch(m.Name, m.Source, id, latest, linked, s.Schedule.BundleLinks)
 	for _, r := range s.Schedule.Rules {
-		if r.Yen >= 0 || r.Last != "" && r.Last < s.since() {
-			continue
-		}
-		base, _, _ := strings.Cut(r.ID, "-part-")
-		if reused[r.ID] || linked[base] || base == "monthly-"+id || norm(r.Category) == norm(m.Name) || (-r.Yen == latest && r.Card == m.Source) {
+		if match.MatchesRule(r, s.since()) {
 			c.Matches = append(c.Matches, "繰り返し　"+r.Category+"　"+r.Card+"　"+strconv.FormatInt(-r.Yen, 10)+"円")
 		}
 	}
 	for _, f := range s.Facts {
-		if managedID(f.ID) || f.Date < s.since() || f.Yen == nil || *f.Yen >= 0 || s.Evidence[f.ID].Included || norm(f.Category) != norm(m.Name) {
+		if !match.MatchesEntry(s.projectionEntry(f), s.since()) {
 			continue
 		}
 		c.Matches = append(c.Matches, "予定　"+f.Date+"　"+f.Category+"　"+strconv.FormatInt(-*f.Yen, 10)+"円")

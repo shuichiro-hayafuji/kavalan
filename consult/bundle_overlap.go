@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // BundleOverlap は別払いかどうかの判断を、照合した版と予定に結び付ける。
@@ -100,7 +102,7 @@ func (s Snapshot) bundleOverlap(in ScheduleInput, lines []Allocation) (*BundleOv
 }
 
 // BundleLink は登録時の対応を保持する。以後の金額と終了日は既存の予定に従う。
-type BundleLink struct{ Part, Rule, Label string }
+type BundleLink = domain.BundleLink
 
 func sameMonthlyPayment(part, old Series) bool {
 	if old.Every != 1 || old.Yen != part.Yen || old.Card != part.Card || old.MonthsLater != part.MonthsLater || old.PaymentDay != part.PaymentDay || old.Last != "" || old.First > part.First || old.First[8:] != part.First[8:] || len(old.ByMonth) > 0 {
