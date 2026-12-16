@@ -15,7 +15,7 @@ services:
       - ./pg_ident.conf:/pg_ident.conf:ro
       - ./roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
       - ./permissions.sql:/docker-entrypoint-initdb.d/02-permissions.sql:ro
-      - "${OWNER_BUILD:?}/password:/init-password:ro"
+      - "${OWNER_STATE:?}/password:/init-password:ro"
       - "${OWNER_BUILD:?}/pgmigrate:/pgmigrate:ro"
     healthcheck:
       test: ["CMD-SHELL", "test \"$$(head -1 /var/lib/postgresql/data/postmaster.pid)\" = 1 && su-exec postgres pg_isready -U postgres -d kavalan"]
@@ -38,7 +38,7 @@ services:
         chown 65534:65534 /run/verification
         chmod 0700 /run/verification
     volumes:
-      - "${OWNER_BUILD:?}/owner.json:/owner-config:ro"
+      - "${OWNER_STATE:?}/owner.json:/owner-config:ro"
       - secret:/run/secrets
       - archive:/archive
       - witness:/witness
