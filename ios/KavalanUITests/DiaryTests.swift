@@ -811,8 +811,14 @@ final class DiaryTests: XCTestCase {
     let choices = app.buttons.matching(identifier: "追加収入の予定を補う")
     reach(choices.element(boundBy: 1), in: app)
     try completeIncome(app)
-    XCTAssertTrue(field.waitForExistence(timeout: 12))
+    XCTAssertTrue(app.staticTexts["restoredQuestion"].waitForExistence(timeout: 12))
+    waitForAction(field)
+    XCTAssertEqual(field.value as? String, "3月15日から4月14日までの家計期間末の残高は？")
     XCTAssertFalse(app.buttons["照会と試算（1件）"].exists)
+    reach(app.buttons["送信"], in: app)
+    let balance = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "予算込み 1800円")).firstMatch
+    XCTAssertTrue(balance.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["restoredQuestion"].exists)
   }
 
   @MainActor private func completeIncome(_ app: XCUIApplication) throws {
