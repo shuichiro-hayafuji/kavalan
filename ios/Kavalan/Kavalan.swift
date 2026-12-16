@@ -4,7 +4,7 @@ import SwiftUI
 @main
 struct KavalanApp: App {
   var body: some Scene {
-    WindowGroup { Diary().environment(\.locale, Locale(identifier: "ja_JP")).tint(.teal) }
+    WindowGroup { OpeningBalance().environment(\.locale, Locale(identifier: "ja_JP")).tint(.teal) }
   }
 }
 
@@ -353,6 +353,100 @@ private struct CorrectionSheet: View {
     } catch {
       retry = key
       message = "保存結果を確認できません。再送して確認できます。"
+    }
+  }
+}
+
+private struct OpeningBalance: View {
+  struct StateReply: Decodable {
+    let Ready, Persistent: Bool
+    let Start, End, ReviewID: String
+    let Balance: FactInput.Balance?
+  }
+  struct Input: Encodable {
+    var Balance: FactInput.Balance?
+    var ReviewID: String?
+  }
+  @State private var status: StateReply?
+  @State private var date = Date()
+  @State private var amount = ""
+  @State private var source = ""
+  @State private var busy = false
+  @State private var error = ""
+  @State private var reload = false
+  var body: some View {
+    Group {
+      if status?.Ready == true {
+        Diary()
+      } else if let status {
+        NavigationStack {
+          Form {
+            Section {
+              Text(status.Persistent ? "確定後はMacに保存します。" : "サーバーを停止すると記録は消えます。")
+            } header: { Text("ローカルデモ ・ 架空の記録専用") }
+            if let b = status.Balance {
+              Section("登録内容") {
+                Text(String(b.AsOf.prefix(16)).replacingOccurrences(of: "T", with: " ") + "（日本時間）")
+                Text(yen(b.Yen)).font(.title2.bold())
+                LabeledContent("取得元", value: b.Source)
+              }
+              Section("予測期間") {
+                Text(status.Start + " 〜 " + status.End)
+                Text("毎月15日を区切りに当期を含む6期間を表示します。入出金予定と予算はまだ含みません。")
+              }
+            } else {
+              Section("残高を確認した日時（日本時間）") {
+                DatePicker("確認日時", selection: $date).environment(\.timeZone, FactInput.jst)
+                TextField("残高（円）", text: $amount)
+                TextField("取得元", text: $source)
+              }
+            }
+            if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            if reload {
+              Button("開始状態を確認") { Task { await send(nil) } }
+            } else if status.Balance != nil {
+              Button("この残高で始める") { Task { await send(Input(ReviewID: status.ReviewID)) } }
+              Button("訂正する") { Task { await send(nil) } }
+            } else {
+              Button("登録内容を確認") { Task { await review() } }
+            }
+          }
+          .disabled(busy)
+          .navigationTitle("基準残高から始める")
+          .navigationBarTitleDisplayMode(.inline)
+        }
+      } else if !error.isEmpty {
+        VStack {
+          Text(error)
+          Button("再読み込み") { Task { await send(nil) } }
+        }
+      } else {
+        ProgressView("開始状態を確認中")
+      }
+    }.task { if status == nil { await send(nil) } }
+  }
+  func review() async {
+    let label = source.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !label.isEmpty, label.count <= 60, amount.wholeMatch(of: /-?[0-9]{1,12}/) != nil,
+      let n = Int(amount) else {
+      error = "残高は整数で12桁以内、取得元は60文字以内で入力してください。"
+      return
+    }
+    let stamp = String(FactInput.format(date).prefix(16)) + ":00+09:00"
+    await send(Input(Balance: .init(AsOf: stamp, Source: label, Yen: n)))
+  }
+  func send(_ input: Input?) async {
+    guard !busy else { return }
+    busy = true
+    error = ""
+    defer { busy = false }
+    do {
+      let body = try input.map { try JSONEncoder().encode($0) }
+      status = try await API.request("setup", body: body) as StateReply
+      reload = false
+    } catch {
+      self.error = input?.ReviewID == nil ? "入力内容とMacのデモへの接続を確認してください。" : "登録結果を確認してください。"
+      reload = true
     }
   }
 }

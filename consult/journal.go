@@ -215,7 +215,7 @@ func (b *Book) replay(e entry) error {
 // OpenLocalBook は独立した2つの空ディレクトリで開始するか、保存済みの家計を開く。
 // 主系を新しい空ディレクトリにすれば、復元用の全記録を検証して再構築する。
 func OpenLocalBook(primary, backup string, initial Snapshot) (*Book, error) {
-	return openLocalBook(primary, backup, "", initial)
+	return openLocalBook(primary, backup, "", &initial)
 }
 
 // OpenWitnessedBook は独立した照合先への同期後に限り保存成功を返す。
@@ -224,7 +224,7 @@ func OpenWitnessedBook(primary, backup, witness string, initial Snapshot) (*Book
 	if witness == "" {
 		return nil, ErrRecovery
 	}
-	return openLocalBook(primary, backup, witness, initial)
+	return openLocalBook(primary, backup, witness, &initial)
 }
 
 func matchesWitness(dir string, seq int, digest string) bool {
@@ -232,7 +232,12 @@ func matchesWitness(dir string, seq int, digest string) bool {
 	return err == nil && string(data) == digest
 }
 
-func openLocalBook(primary, backup, witness string, initial Snapshot) (*Book, error) {
+// ResumeLocalBook は保存済みの家計だけを開く。全保存先が空なら新規作成せずに返す。
+func ResumeLocalBook(primary, backup, witness string) (*Book, error) {
+	return openLocalBook(primary, backup, witness, nil)
+}
+
+func openLocalBook(primary, backup, witness string, initial *Snapshot) (*Book, error) {
 	a, err := os.Lstat(primary)
 	if err != nil {
 		return nil, err
@@ -265,7 +270,10 @@ func openLocalBook(primary, backup, witness string, initial Snapshot) (*Book, er
 				return nil, ErrRecovery
 			}
 		}
-		b, err := NewBook(initial)
+		if initial == nil {
+			return nil, nil
+		}
+		b, err := NewBook(*initial)
 		if err != nil {
 			return nil, err
 		}

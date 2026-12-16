@@ -17,6 +17,8 @@ import (
 func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	var expected, answer string
 	switch name {
+	case "testOpeningBalance":
+		return startHandler(nil, demoStorage{}, nil, addr)
 	case "testQuestionRecovery", "testRetrieveAnswer":
 		h := localHandler(book, nil)
 		var calls, threads, lookups atomic.Int64

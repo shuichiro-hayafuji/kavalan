@@ -282,3 +282,42 @@ div[role="alert"] {
   min-height: 42px;
   font: inherit;
 }
+
+.opening {
+  overflow-y: auto;
+}
+.opening section {
+  padding: 0 5% 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.opening label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  font-weight: 600;
+}
+.opening input {
+  min-width: 0;
+  width: 100%;
+  padding: 12px;
+  font-size: 16px;
+  border: 1px solid #b1c9c0;
+  border-radius: 12px;
+  background: white;
+}
+.opening-summary {
+  padding: 18px;
+  border-radius: 14px;
+  background: #eff8f4;
+}
+.opening-summary strong {
+  display: block;
+  color: #155d4c;
+  font-size: clamp(20px, 6vw, 28px);
+}
+.opening [role="alert"] {
+  color: #a13c2a;
+}

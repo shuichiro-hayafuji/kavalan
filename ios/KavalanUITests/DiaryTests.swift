@@ -9,6 +9,26 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, file: file, line: line)
   }
 
+  @MainActor func testOpeningBalance() throws {
+    let app = XCUIApplication()
+    app.launch()
+    let amount = app.textFields["残高（円）"]
+    XCTAssertTrue(amount.waitForExistence(timeout: 10))
+    amount.tap()
+    amount.typeText("523")
+    let source = app.textFields["取得元"]
+    source.tap()
+    source.typeText("test")
+    app.buttons["登録内容を確認"].tap()
+    XCTAssertTrue(app.staticTexts["523円"].waitForExistence(timeout: 8))
+    app.buttons["この残高で始める"].tap()
+    XCTAssertTrue(app.buttons["体重を入力"].waitForExistence(timeout: 10))
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.buttons["体重を入力"].waitForExistence(timeout: 10))
+    XCTAssertFalse(amount.exists)
+  }
+
   @MainActor func testSaveAndReopen() throws {
     let app = XCUIApplication()
     app.launch()

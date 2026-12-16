@@ -219,6 +219,9 @@ func localHandler(b *consult.Book, c *plan.Connection) http.Handler {
 	return localHandlerAt(b, c, addr)
 }
 func localHandlerAt(b *consult.Book, c *plan.Connection, addr string) http.Handler {
+	return activeHandler(b, c, addr, false)
+}
+func activeHandler(b *consult.Book, c *plan.Connection, addr string, persistent bool) http.Handler {
 	next := consult.Next(simulate)
 	if c != nil {
 		next = c.Next
@@ -244,10 +247,19 @@ func localHandlerAt(b *consult.Book, c *plan.Connection, addr string) http.Handl
 	// 予定作成の /v1/day/ へ日次記録の POST が転送されるのを防ぐ。
 	mux.Handle("POST /v1/day", app)
 	mux.Handle("/v1/", app)
+	mux.HandleFunc("GET /v1/setup", func(w http.ResponseWriter, r *http.Request) {
+		setupReply(w, setupStatus{Ready: true, Persistent: persistent})
+	})
+	mux.HandleFunc("POST /v1/setup", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusConflict) })
+	staticFiles(mux)
+	return localOnly(c.Wrap(mux), addr)
+}
+func staticFiles(mux *http.ServeMux) {
 	for path, file := range map[string]string{"/{$}": "web/index.html", "/app-icon.svg": "web/app-icon.svg", "/app.js": "web/dist/app.js", "/app.css": "web/dist/app.css"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, file) })
 	}
-	api := c.Wrap(mux)
+}
+func localOnly(api http.Handler, addr string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != addr || (r.Method == "POST" && r.Header.Get("Origin") != "http://"+addr) {
 			w.WriteHeader(403)
@@ -259,29 +271,22 @@ func localHandlerAt(b *consult.Book, c *plan.Connection, addr string) http.Handl
 	})
 }
 func main() {
-	var book *consult.Book
-	var e error
-	primary, backup := os.Getenv("KAVALAN_DEMO_PRIMARY"), os.Getenv("KAVALAN_DEMO_BACKUP")
-	witness := os.Getenv("KAVALAN_DEMO_WITNESS")
-	if primary == "" && backup == "" && witness == "" {
-		book, e = consult.NewBook(sample())
-	} else {
-		if primary == "" || backup == "" {
-			log.Fatal("主系と復元用の両方の保存先を設定してください")
-		}
-		if witness != "" {
-			book, e = consult.OpenWitnessedBook(primary, backup, witness, sample())
-		} else {
-			book, e = consult.OpenLocalBook(primary, backup, sample())
-		}
-		if e != nil {
-			log.Fatal("家計の復元に失敗しました。保存先と記録を確認してください")
-		}
-
-		fmt.Println("架空データの保存を有効にしました")
+	storage := demoStorage{os.Getenv("KAVALAN_DEMO_PRIMARY"), os.Getenv("KAVALAN_DEMO_BACKUP"), os.Getenv("KAVALAN_DEMO_WITNESS")}
+	mode := os.Getenv("KAVALAN_DEMO_START")
+	if mode != "" && mode != "empty" {
+		log.Fatal("開始方法を確認してください")
 	}
+	var initial *consult.Snapshot
+	if mode == "" {
+		s := sample()
+		initial = &s
+	}
+	book, e := storage.open(initial)
 	if e != nil {
-		log.Fatal("家計の初期化に失敗しました")
+		log.Fatal("家計の復元に失敗しました。保存先と記録を確認してください")
+	}
+	if storage.primary != "" {
+		fmt.Println("架空データの保存を有効にしました")
 	}
 	var c *plan.Connection
 	if os.Getenv("KAVALAN_CHATGPT") == "1" {
@@ -295,7 +300,7 @@ func main() {
 		}
 		fmt.Println("ChatGPT契約枠の接続モードです。ブラウザでサインインしてください。")
 	}
-	h := localHandler(book, c)
+	h := startHandler(book, storage, c, addr)
 	fmt.Printf("http://%s\n", addr)
 	s := http.Server{Addr: addr, Handler: h, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: time.Minute}
 	log.Fatal(s.ListenAndServe())

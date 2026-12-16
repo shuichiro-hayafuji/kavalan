@@ -1,3 +1,4 @@
+import { Opening } from "./opening";
 import { ChatBudgetChecks, type BudgetCheck } from "./budget-gaps";
 import {
   incomeNotices,
@@ -1326,4 +1327,4 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<Opening><App /></Opening>);
