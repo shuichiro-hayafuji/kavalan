@@ -1,6 +1,9 @@
 package consult
 
-import "github.com/shuichiro-hayafuji/kavalan/forecast"
+import (
+	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
+)
 
 // Postpone は登録済みの見込み請求間で購入一件の支払月を変更する。
 // 手数料は変更先の請求だけに含め、利用月の購入額には足さない。
@@ -14,53 +17,26 @@ type Postponed struct {
 	Amount, Fee               int64
 }
 
-func billKey(b Bill) string { return "bill/" + b.Card + "/" + b.Payment[:7] }
+func billKey(b Bill) string { return b.Key() }
 
-func (s Snapshot) movableBills() []string {
-	var keys []string
-	for _, b := range s.Schedule.Bills {
-		if len(b.Payment) != 10 || b.Confirmed || b.Payment < s.since() || b.Payment > s.End {
-			continue
-		}
-		k := billKey(b)
-		if !s.Evidence[k].Included && s.linked[k] == "" {
-			keys = append(keys, k)
-		}
+func (s Snapshot) billWindow() domain.BillWindow {
+	w := domain.BillWindow{Start: s.since(), End: s.End, Bills: s.Schedule.Bills, Settled: map[string]bool{}}
+	for _, b := range w.Bills {
+		k := b.Key()
+		w.Settled[k] = s.Evidence[k].Included || s.linked[k] != ""
 	}
-	return keys
+	return w
 }
 
+func (s Snapshot) movableBills() []string { return s.billWindow().MovableBills() }
+
 func (s *Snapshot) postpone(q Postpone) ([]Bill, *Postponed, error) {
-	if q.Fee == nil || *q.Fee < 0 || *q.Fee > 999999999 {
-		return nil, nil, ErrSchedule
-	}
-	allowed := map[string]bool{}
-	for _, k := range s.movableBills() {
-		allowed[k] = true
-	}
-	if !allowed[q.From] || !allowed[q.To] {
-		return nil, nil, ErrSchedule
-	}
-	var a, z Bill
-	for _, b := range s.Schedule.Bills {
-		if len(b.Payment) != 10 {
-			return nil, nil, ErrSchedule
-		}
-		switch billKey(b) {
-		case q.From:
-			a = b
-		case q.To:
-			z = b
-		}
-	}
-	if a.Card != z.Card || a.Payment >= z.Payment || z.Amount < 0 || z.Amount > 999999999 {
-		return nil, nil, ErrSchedule
-	}
 	for i, p := range s.Purchases {
 		if p.ID != q.PurchaseID {
 			continue
 		}
-		if p.Method != "card" || p.PaymentID != q.From || p.Amount <= 0 || p.Amount > a.Amount || p.Amount > 999999999-*q.Fee-z.Amount {
+		a, z, err := s.billWindow().Postpone(domain.Purchase(p), q.From, q.To, q.Fee)
+		if err != nil {
 			return nil, nil, ErrSchedule
 		}
 		if *q.Fee > 0 {
@@ -70,8 +46,7 @@ func (s *Snapshot) postpone(q Postpone) ([]Bill, *Postponed, error) {
 			s.Schedule.PostponementFees[q.To] += *q.Fee
 		}
 		s.Purchases[i].PaymentID = q.To
-		a.Amount -= p.Amount
-		z.Amount += p.Amount + *q.Fee
+
 		return []Bill{a, z}, &Postponed{Label: p.Label, Use: p.Use, Before: a.Payment, After: z.Payment, Amount: p.Amount, Fee: *q.Fee}, nil
 	}
 	return nil, nil, ErrSchedule

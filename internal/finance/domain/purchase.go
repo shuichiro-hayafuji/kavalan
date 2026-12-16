@@ -55,10 +55,10 @@ func (s PurchaseLedger) CheckAllocations(capacity map[string]PaymentCapacity) er
 	methods := map[string]string{}
 	bills := map[string]bool{}
 	for _, bill := range s.Bills {
-		if len(bill.Payment) != 10 {
+		key := bill.Key()
+		if key == "" {
 			return ErrSchedule
 		}
-		key := "bill/" + bill.Card + "/" + bill.Payment[:7]
 		id := PaymentID(s.Linked, key)
 		methods[id] = "card"
 		bills[id] = true
