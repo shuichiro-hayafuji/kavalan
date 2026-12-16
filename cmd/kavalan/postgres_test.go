@@ -420,6 +420,11 @@ func TestOwnerDatabase(t *testing.T) {
 	})
 	checkOwnerQueries(t, send, plan)
 	route = ""
+	checkOwnerIntake(t, send, func() {
+		restart()
+		client = "ios"
+		login(fixture.Subject, fixture.IOSClient, 204)
+	})
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
