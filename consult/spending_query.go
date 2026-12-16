@@ -3,6 +3,8 @@ package consult
 import (
 	"math"
 	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // SpendingSummary は登録した購入の集計だけを返す。品名、カード名、明細IDは照会結果に含めない。
@@ -37,16 +39,13 @@ func (s Snapshot) spending(q Query) (Selection, error) {
 			}
 		}
 	}
-	var payments map[string]Fact
-	if mix {
-		payments = map[string]Fact{}
-		for _, f := range s.Facts {
-			payments[f.ID] = f
-		}
-	}
 	categories := make(map[string]string)
 	for _, b := range ledger.Budgets {
 		categories[b.ID] = b.Category
+	}
+	var history domain.PaymentHistory
+	if mix {
+		history = s.paymentHistory(categories)
 	}
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End}
 	for _, p := range ledger.Periods {
@@ -93,7 +92,7 @@ func (s Snapshot) spending(q Query) (Selection, error) {
 			}
 		}
 		if mix {
-			row.Mix, err = s.paymentMix(row, r.End, categories, payments)
+			row.Mix, err = paymentMix(history, row, r.End)
 			if err != nil {
 				return Selection{}, err
 			}
