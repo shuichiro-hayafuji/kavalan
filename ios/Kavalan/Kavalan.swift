@@ -9,7 +9,8 @@ struct KavalanApp: App {
         #if DEBUG && targetEnvironment(simulator)
           if API.ownerDemo { OwnerDemo() } else { OpeningBalance() }
         #else
-          OpeningBalance()
+          ContentUnavailableView("本人確認が必要です", systemImage: "person.badge.key",
+            description: Text(API.configuration == nil ? "本人用の接続設定がありません。" : "Googleログインはまだ利用できません。"))
         #endif
       }.environment(\.locale, Locale(identifier: "ja_JP")).tint(.teal)
     }
@@ -164,7 +165,7 @@ struct Diary: View {
             Button("言葉で訂正") { correcting = true }.buttonStyle(.bordered).disabled(
               editing || photo != nil)
             Button("週の振り返り") { health = true }.disabled(editing || photo != nil)
-            Text("ローカルデモ ・ 架空の記録専用").font(.footnote).foregroundStyle(.secondary)
+            Text(API.ownerBuild ? "本人用の記録" : "ローカルデモ ・ 架空の記録専用").font(.footnote).foregroundStyle(.secondary)
           } else if loading {
             ProgressView()
           }
@@ -249,7 +250,7 @@ struct Diary: View {
       let loaded = try await API.read(requested)
       if requested == key && !Task.isCancelled { day = loaded }
     } catch {
-      if !Task.isCancelled && requested == key { self.error = "ローカルデモに接続できません。再読み込みしてください。" }
+      if !Task.isCancelled && requested == key { self.error = "記録を取得できません。再読み込みしてください。" }
     }
   }
   func save(_ change: Change) async {
@@ -385,8 +386,8 @@ private struct OpeningBalance: View {
         NavigationStack {
           Form {
             Section {
-              Text(status.Persistent ? "確定後はMacに保存します。" : "サーバーを停止すると記録は消えます。")
-            } header: { Text("ローカルデモ ・ 架空の記録専用") }
+              Text(API.ownerBuild ? "確定後は同じアカウントの端末で残高を共有できます。" : status.Persistent ? "確定後はMacに保存します。" : "サーバーを停止すると記録は消えます。")
+            } header: { Text(API.ownerBuild ? "本人用の記録" : "ローカルデモ ・ 架空の記録専用") }
             if let b = status.Balance {
               Section("登録内容") {
                 Text(String(b.AsOf.prefix(16)).replacingOccurrences(of: "T", with: " ") + "（日本時間）")
@@ -445,10 +446,12 @@ private struct OpeningBalance: View {
     defer { busy = false }
     do {
       let body = try input.map { try JSONEncoder().encode($0) }
-      status = try await API.request("setup", body: body) as StateReply
+      let reply: StateReply = try await API.request("setup", body: body)
+      guard !API.ownerBuild || reply.Persistent else { throw URLError(.badServerResponse) }
+      status = reply
       reload = false
     } catch {
-      self.error = input?.ReviewID == nil ? "入力内容とMacのデモへの接続を確認してください。" : "登録結果を確認してください。"
+      self.error = input?.ReviewID == nil ? "入力内容と接続を確認してください。" : "登録結果を確認してください。"
       reload = true
     }
   }
