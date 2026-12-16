@@ -294,6 +294,35 @@ async function activityPolicy(page) {
   await waitFor(page, text("追加する方針　架空の読書 ・ 休む"), "policy preview");
   await page(click("方針を保存"));
 }
+async function checkDayTrial(page) {
+  const date = ".week-choice .weekly-detail input[type=date]";
+  const ready = "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='1日分を試算'&&!b.disabled)";
+  async function enter(selector, value) {
+    await page(`(()=>{
+      const field=document.querySelector(${JSON.stringify(selector)});
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,${JSON.stringify(value)});
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    })()`);
+  }
+  assert.equal(await page(ready), false);
+  await enter(date, "2000-01-01");
+  assert.equal(await page(ready), false);
+  const start = await page("document.querySelector("+JSON.stringify(date)+").min");
+  await enter(date, start);
+  await waitFor(page, ready, "day handoff ready");
+  await page(click("1日分を試算"));
+  await waitFor(page, text("1日分の試算"), "trial opened");
+  assert.equal(await page(text(start)), true);
+  assert.equal(await page(text("架空の読書 ・ 30分")), true);
+  await enter(".day-planner label:first-child input[type=time]", "09:00");
+  await enter(".day-planner label:nth-child(2) input[type=time]", "10:00");
+  await page(click("この日の予定を試算"));
+  await waitFor(page, text("試算結果（未登録）"), "day trial result");
+  assert.equal(await page(text("09:00 〜 09:30")), true);
+  assert.equal(await page("[...document.querySelectorAll('button')].some(b=>/確定|登録|削除/.test(b.innerText))"), false);
+  await page(click("週の振り返りに戻る"));
+  await waitFor(page, text("翌週を考える"), "week after trial");
+}
 async function checkWeek(page) {
   const other = await open();
   await proposeWeek(page);
@@ -333,6 +362,13 @@ async function checkWeek(page) {
   await waitFor(page, text("活動の優先期間・休止（0件）"), "policy removed");
   await fillProposal(page);
   await waitFor(page, text("休止は0日"), "restored proposal");
+  await checkDayTrial(page);
+  await page(click("翌週を考える"));
+  await waitFor(page, "!!document.querySelector('.week-choice fieldset:enabled')", "history after day trial");
+  await fillProposal(page);
+  await page(click("見送る"));
+  await waitFor(page, text("見送り"), "skip after trial");
+  assert.equal(await page(text("1日分を試算")), false);
   await page(click("予算相談へ"));
   await waitFor(page, text("日々の記録と家計"), "home after weekly choice");
   console.log("Owner weekly choice, stale rejection and re-login OK");

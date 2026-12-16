@@ -16,6 +16,7 @@ import { RoomCard, roomChoices, type SpendingRoom } from "./room";
 import { FactEvidence, PendingEdit, type FactQuery } from "./fact-evidence";
 import type { Handoff } from "./weekchoice";
 import { Weekly } from "./weekly";
+import { DayTrial } from "./daytrial";
 import { DayPlanner } from "./dayplanner";
 import { Diary } from "./diary";
 import { usePlan } from "./plan";
@@ -808,7 +809,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   if (weekly)
     return (
       <Weekly
-        open={owner ? undefined : (v) => {
+        open={(v) => {
           transfer(v);
           setWeekly(false);
           setPlanning(true);
@@ -816,6 +817,14 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
         initial={period.Start}
         close={() => setWeekly(false)}
       />
+    );
+  if (planning && owner && handoff)
+    return (
+      <DayTrial activity={handoff} close={() => {
+        transfer(undefined);
+        setPlanning(false);
+        setWeekly(true);
+      }} />
     );
   if (planning)
     return (
