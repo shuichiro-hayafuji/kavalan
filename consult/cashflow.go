@@ -92,7 +92,7 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
-	required, err := forecast.Project(s.since(), s.End, s.Anchor, s.Opening, base, false)
+	required, err := s.required(base)
 	if err != nil {
 		return Overview{}, err
 	}

@@ -38,3 +38,5 @@
 - M01は既存の純粋な日別計算 `forecast` を使う。依存は `consult → internal/finance/application → internal/finance/domain → forecast`。外側の型名は互換性のため残す。画面の補填比較、予算変更の影響、一時支出と確認待ち支出から共通の比較処理を呼ぶ。日別計算への予算配分と入力変換はM02に残る。
 - `consult.TestFundingParity` は移行前に生成した値と、期間別の不足、期限、入金可能日前の不足、出金先行、差額を比較する。`scripts/verify.py` で本体のGo依存を検査し、旧パッケージ、HTTP、DB、AIへの逆依存を拒否する。検証用コードはこの依存制限から除く。
 - 実装と試験が済んでも、実際の登録、課金、デプロイ、配布は別途承認が必要。Lightsailの構成、DBと写真の保持期間、推論の接続手段、相談の自動切替は未決定。契約枠を使えない場合の自動課金と無断の写真送信は行わない。
+- M02では入出金の確度、反映済みの判定、除外理由、予算の変更可否と配分を家計ドメインに移した。画面と相談は共通の Required と Project で予測する。互換用の Snapshot は版・在庫・購入・残高の整合性を確認してから入力を渡す。取込と確定、食事の分離は後続で扱う。
+- consult.TestProjectionParity は 2bc57c7 の架空データで183日分の出力を照合し、相談の試算後も保存内容が変わらないことを確認する。TestAllocateRebased と TestProjectIsolated は配分と入力の独立性を直接検証する。

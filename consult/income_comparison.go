@@ -68,7 +68,7 @@ func (s Snapshot) withoutIncome(base []forecast.Event, o Overview) (*IncomeCompa
 }
 
 func (s Snapshot) compareFundingEvents(base []forecast.Event, o Overview, count int) (*IncomeComparison, error) {
-	required, err := forecast.Project(s.since(), s.End, s.Anchor, s.Opening, base, false)
+	required, err := s.required(base)
 	if err != nil {
 		return nil, err
 	}

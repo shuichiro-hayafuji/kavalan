@@ -3,10 +3,11 @@ package consult
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 type Snapshot struct {
@@ -29,23 +30,9 @@ type Snapshot struct {
 	Budgets             []Budget
 }
 
-type Fact struct {
-	ID, Category, Date string
-	Yen                *int64
-	Confidence         string
-}
-
-type Budget struct {
-	ID, Category, Start, End string
-	Limit, Spent             int64
-	// daily は残り期間に均等配分、dated は指定日に一括、hold は期首に確保、unknown は未配分。
-	Mode, Payment string
-}
-
-type Change struct {
-	ID    string
-	Limit *int64
-}
+type Fact domain.Fact
+type Budget domain.Budget
+type Change domain.Change
 
 type FundingSummary struct {
 	Coverage
@@ -69,15 +56,27 @@ type Comparison struct {
 	Current, Proposed Scenario
 }
 
-var ErrChange = errors.New("予算の変更指定が不正です")
+var ErrChange = domain.ErrChange
 
-func dates(start, end string) (time.Time, time.Time, error) {
-	a, ea := time.Parse(time.DateOnly, start)
-	b, eb := time.Parse(time.DateOnly, end)
-	if ea != nil || eb != nil || a.After(b) || b.After(a.AddDate(1, 0, 0)) {
-		return a, b, errors.New("期間が不正です")
+func dates(start, end string) (time.Time, time.Time, error) { return domain.Dates(start, end) }
+func distributeDaily(from, to time.Time, remaining int64, post func(string, int64)) {
+	domain.DistributeDaily(from, to, remaining, post)
+}
+
+func (s Snapshot) projectionWindow() domain.Window {
+	return domain.Window{Start: s.since(), End: s.End, Anchor: s.Anchor, Opening: s.Opening, Rebased: s.ForecastStart != ""}
+}
+
+func (s Snapshot) projectionEntries() []domain.Entry {
+	entries := make([]domain.Entry, len(s.Facts))
+	for i, f := range s.Facts {
+		entries[i] = domain.Entry{Fact: domain.Fact(f), Included: s.Evidence[f.ID].Included, Linked: s.linked[f.ID] != ""}
 	}
-	return a, b, nil
+	return entries
+}
+
+func (s Snapshot) required(base []forecast.Event) (forecast.Report, error) {
+	return application.Required(s.projectionWindow(), base)
 }
 
 func (s Snapshot) base() ([]forecast.Event, error) {
@@ -95,136 +94,28 @@ func (s Snapshot) base() ([]forecast.Event, error) {
 	if err := s.validateBasis(); err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{}
-	events := make([]forecast.Event, 0, len(s.Facts))
-	for _, f := range s.Facts {
-		if seen[f.ID] || f.ID == "" || f.Category == "" {
-			return nil, errors.New("入出金の識別情報がありません")
-		}
-		seen[f.ID] = true
-		switch f.Confidence {
-		case "confirmed", "estimated":
-			if f.Yen == nil || f.Date == "" {
-				return nil, errors.New("金額または日付が未確認です")
-			}
-		case "unknown":
-			// 日付と金額が揃っていても、確認待ちの候補は残高に含めない。
-			if f.Date != "" {
-				f.Yen = nil
-			}
-		default:
-			return nil, errors.New("確度が不正です")
-		}
-		if s.Evidence[f.ID].Included || s.linked[f.ID] != "" {
-			continue
-		}
-		events = append(events, forecast.Event{ID: "fact/" + f.ID, Date: f.Date, Yen: f.Yen})
-	}
-	return events, nil
+	return domain.Events(s.projectionEntries())
 }
 
 func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(Budget, string, int64)) (Scenario, error) {
-	limits := map[string]int64{}
-	for _, c := range changes {
-		_, dup := limits[c.ID]
-		if dup || c.Limit == nil || *c.Limit < 0 {
-			return Scenario{}, ErrChange
-		}
-		limits[c.ID] = *c.Limit
+
+	budgets := make([]domain.Budget, len(s.Budgets))
+	for i, b := range s.Budgets {
+		budgets[i] = domain.Budget(b)
 	}
-	events := append([]forecast.Event(nil), base...)
-	var holds []forecast.Hold
-	undated := map[string]int64{}
-	seen := map[string]bool{}
-	for _, b := range s.Budgets {
-		from, to, err := dates(b.Start, b.End)
-		if err != nil || b.ID == "" || seen[b.ID] || b.Category == "" || b.Limit < 0 || b.Spent < 0 {
-			return Scenario{}, errors.New("予算の入力が不正です")
-		}
-		seen[b.ID] = true
-		if n, ok := limits[b.ID]; ok {
-			if b.End < s.since() || b.Start > s.End || n < b.Spent || (b.Mode == "dated" && b.Payment < s.since() && s.ForecastStart == "") {
-				return Scenario{}, ErrChange
-			}
-			b.Limit = n
-			delete(limits, b.ID)
-		}
-		remaining := max(b.Limit-b.Spent, 0)
-		post := func(date string, n int64) {
-			if n == 0 {
-				return
-			}
-			if record != nil {
-				record(b, date, -n)
-			}
-			v := -n
-			events = append(events, forecast.Event{ID: fmt.Sprintf("budget/%s/%s", b.ID, date), Date: date, Yen: &v, Budget: true})
-		}
-		switch b.Mode {
-		case "hold":
-			if b.Payment != "" {
-				return Scenario{}, errors.New("確保する予算に支払日は指定できません")
-			}
-			if remaining > 0 && b.End >= s.since() && b.Start <= s.End {
-				date := max(b.Start, s.since())
-				holds = append(holds, forecast.Hold{Date: date, Yen: remaining})
-				if record != nil {
-					record(b, date, -remaining)
-				}
-			}
-		case "dated":
-			if _, e := time.Parse(time.DateOnly, b.Payment); e != nil || b.Payment < b.Start {
-				return Scenario{}, errors.New("支払日が不正です")
-			}
-			payment := b.Payment
-			if s.ForecastStart != "" && payment < s.since() && b.End >= s.since() {
-				payment = s.since()
-			}
-			post(payment, remaining)
-		case "daily":
-			if b.Payment != "" {
-				return Scenario{}, errors.New("日割りと支払日が重複しています")
-			}
-			if b.End < s.since() || b.Start > s.End {
-				continue
-			}
-			if b.Start < s.since() {
-				from, _ = time.Parse(time.DateOnly, s.since())
-			}
-			distributeDaily(from, to, remaining, post)
-		case "unknown":
-			if b.Payment != "" {
-				return Scenario{}, errors.New("未配分の支払日が指定されています")
-			}
-			if b.Start <= s.End && b.End >= s.since() && remaining > 0 {
-				undated[b.ID] = remaining
-			}
-		default:
-			return Scenario{}, errors.New("配分方法が不正です")
-		}
+	trial := make([]domain.Change, len(changes))
+	for i, c := range changes {
+		trial[i] = domain.Change(c)
 	}
-	if len(limits) > 0 {
-		return Scenario{}, ErrChange
+	var observe func(domain.Budget, string, int64)
+	if record != nil {
+		observe = func(b domain.Budget, date string, n int64) { record(Budget(b), date, n) }
 	}
-	report, err := forecast.ProjectWithHolds(s.since(), s.End, s.Anchor, s.Opening, events, holds)
+	report, undated, err := application.Project(s.projectionWindow(), base, budgets, trial, observe)
 	return Scenario{Forecast: report, Undated: undated}, err
 }
 
-func (s Snapshot) explain(r forecast.Report) {
-	for _, f := range s.Facts {
-		if s.linked[f.ID] != "" {
-			r.Excluded["fact/"+f.ID] = "CSVの入出金と照合済み"
-			continue
-		}
-		if s.Evidence[f.ID].Included {
-			r.Excluded["fact/"+f.ID] = "基準残高に反映済み"
-			continue
-		}
-		if f.Confidence == "unknown" && f.Yen != nil && f.Date >= s.since() && f.Date <= s.End {
-			r.Excluded["fact/"+f.ID] = "確認待ち"
-		}
-	}
-}
+func (s Snapshot) explain(r forecast.Report) { s.projectionWindow().Explain(s.projectionEntries(), r) }
 
 // Compare は基準日から同じ期間で3案を計算する。元データに書き込まない。
 func (s Snapshot) Compare(changes []Change) (Comparison, error) {
@@ -237,7 +128,7 @@ func (s Snapshot) compareWith(trial Snapshot, changes []Change) (Comparison, err
 	if err != nil {
 		return Comparison{}, err
 	}
-	required, err := forecast.Project(s.since(), s.End, s.Anchor, s.Opening, events, false)
+	required, err := s.required(events)
 	if err != nil {
 		return Comparison{}, err
 	}
@@ -283,16 +174,4 @@ func (s Snapshot) compareWith(trial Snapshot, changes []Change) (Comparison, err
 	result.Current.Funding = &FundingSummary{result.Impact.Current, result.Impact.EstimatedIncomes}
 	result.Proposed.Funding = &FundingSummary{result.Impact.Proposed, result.Impact.EstimatedIncomes}
 	return result, nil
-}
-
-// distributeDaily は日付の早い順に端数を1円ずつ配る。残額がない日も呼び出し元に渡す。
-func distributeDaily(from, to time.Time, remaining int64, post func(string, int64)) {
-	days := int64(to.Sub(from)/(24*time.Hour)) + 1
-	for i := int64(0); i < days; i++ {
-		n := remaining / days
-		if i < remaining%days {
-			n++
-		}
-		post(from.AddDate(0, 0, int(i)).Format(time.DateOnly), n)
-	}
 }
