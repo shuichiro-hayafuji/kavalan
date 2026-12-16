@@ -7,8 +7,9 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
 )
 
-// BalanceDates は照会範囲にある基準日の残高だけを返す。日別明細や給与額は含めない。
+// BalanceDates は基準日の残高や期間合計を返す。明細や費目名は含めない。
 type BalanceDates struct {
+	Cash                                                 []CashPeriod   `json:",omitempty"`
 	Ends                                                 []MonthEnd     `json:",omitempty"`
 	Before                                               []BeforePayday `json:",omitempty"`
 	Through                                              string         `json:",omitempty"`
@@ -27,15 +28,37 @@ func (s Snapshot) balanceDates(q Query) (Selection, error) {
 	if e != nil {
 		return Selection{}, e
 	}
-	current, e := s.scenario(base, nil, nil)
+	var record func(Budget, string, int64)
+	var entries []CashEntry
+	if q.Kind == "period_cash" {
+		s.explain(required)
+		for _, f := range s.Facts {
+			if f.Date >= q.Start && f.Date <= q.End && required.Excluded["fact/"+f.ID] == "" {
+				entries = append(entries, CashEntry{Date: f.Date, Yen: f.Yen, Confidence: f.Confidence})
+			}
+		}
+		record = func(_ Budget, date string, n int64) {
+			if date >= q.Start && date <= q.End {
+				entries = append(entries, CashEntry{Date: date, Yen: &n, Budget: true})
+			}
+		}
+	}
+	current, e := s.scenario(base, nil, record)
 	if e != nil {
 		return Selection{}, e
 	}
 	o := Overview{Required: required, Planned: current.Forecast}
-	s.addBalanceDates(&o)
+	if q.Kind != "period_cash" {
+		s.addBalanceDates(&o)
+	}
 	v := &BalanceDates{}
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End, BalanceDates: v}
-	if q.Kind == "before_paydays" {
+	if q.Kind == "period_cash" {
+		o.Entries = entries
+		o.buildImpact(s.Opening)
+		v.Cash = o.cashPeriods(q.Start, q.End)
+		v.Through = q.End
+	} else if q.Kind == "before_paydays" {
 		for _, row := range o.BeforePaydays {
 			if row.Date >= q.Start && row.Payday <= q.End {
 				v.Before = append(v.Before, row)
@@ -81,7 +104,15 @@ func (v BalanceDates) Description(kind string) string {
 		return "照会範囲に該当する期末日はありません。"
 	}
 	var b strings.Builder
-	b.WriteString("日末の予測残高です。")
+	if kind == "period_cash" {
+		b.WriteString("補填前の予測です。出金と予算はマイナス表示です。見込みは各合計に含みます。")
+		for _, p := range v.Cash {
+			fmt.Fprintf(&b, "\n%s\n入金 %s円（うち見込み %s円）、出金 %s円（うち見込み %s円）、予算 %s円\n必須支出のみ %s円 → %s円、予算込み %s円 → %s円", sourcePeriod(p.Start, p.End), p.Income, p.EstimatedIncome, p.Expense, p.EstimatedExpense, p.Allocation, p.RequiredOpening, p.RequiredClosing, p.PlannedOpening, p.PlannedClosing)
+		}
+		b.WriteString("\n期末残高だけでは途中の不足や使える金額は判断できません。")
+	} else {
+		b.WriteString("日末の予測残高です。")
+	}
 	balance := func(row MonthEnd) {
 		fmt.Fprintf(&b, "\n%s　必須支出のみ %d円、予算込み %d円", row.Date, row.Required, row.Planned)
 	}
@@ -110,6 +141,8 @@ func (v BalanceDates) Description(kind string) string {
 
 func BalanceDateTitle(kind string) string {
 	switch kind {
+	case "period_cash":
+		return "期間別の資金繰り"
 	case "month_ends":
 		return "暦月末の残高"
 	case "period_ends":
@@ -118,4 +151,23 @@ func BalanceDateTitle(kind string) string {
 		return "給料日前日の残高"
 	}
 	return ""
+}
+
+type CashPeriod struct {
+	Start string
+	PeriodAmounts
+}
+
+// 照会範囲の前後だけを切り落とし、初日の残高には過去の収支を引き継ぐ。
+func (o Overview) cashPeriods(start, end string) []CashPeriod {
+	totals := o.periodBalances(start, end, false)
+	var out []CashPeriod
+	for _, p := range o.Planned.Periods {
+		if p.End < start || p.Start > end {
+			continue
+		}
+		from := max(start, p.Start)
+		out = append(out, CashPeriod{Start: from, PeriodAmounts: totals[from].PeriodAmounts})
+	}
+	return out
 }

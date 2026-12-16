@@ -1223,7 +1223,7 @@ func TestModelBalanceDates(t *testing.T) {
 			Instructions string
 			Input        []struct{ Content string }
 		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, "before_paydays") {
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Input) != 1 || !strings.Contains(body.Instructions, "before_paydays") || !strings.Contains(body.Instructions, "period_cash") {
 			t.Fatal(err)
 		}
 		var turn consult.Turn
@@ -1244,7 +1244,13 @@ func TestModelBalanceDates(t *testing.T) {
 			}
 			return response(200, delta(`{"Query":{"Kind":"before_paydays","Start":"2032-04-14","End":"2032-04-15"}}`)+done)
 		}
-		if calls != 3 || len(v.Before) != 1 || v.Before[0].Planned != 30 || v.Before[0].Confidence != "estimated" {
+		if calls == 3 {
+			if len(v.Before) != 1 || v.Before[0].Planned != 30 || v.Before[0].Confidence != "estimated" {
+				t.Fatal(v)
+			}
+			return response(200, delta(`{"Query":{"Kind":"period_cash","Start":"2032-03-15","End":"2032-04-14"}}`)+done)
+		}
+		if calls != 4 || len(v.Cash) != 1 || v.Cash[0].PlannedClosing != "30" || v.Cash[0].Income != "0" || v.Cash[0].Allocation != "0" || v.BudgetGaps != 1 || strings.Contains(turn.History[2].Result, "Sources") {
 			t.Fatal(v)
 		}
 		return response(200, delta(`{"Answer":"家計期間末と見込みの給料日前日は同じ日です。予算は未設定です。"}`)+done)
@@ -1255,9 +1261,9 @@ func TestModelBalanceDates(t *testing.T) {
 		}
 		return book, nil
 	}, c.Next))
-	w := visit(h, "/v1/consult/chat", "local", `{"Question":"家計期間末と給料日前日の残高を比較して"}`)
+	w := visit(h, "/v1/consult/chat", "local", `{"Question":"家計期間末と給料日前日の残高を比較して、最初の期間の資金繰りの内訳も教えて"}`)
 	var r consult.Reply
-	if w.Code != 200 || calls != 3 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Sources) != 2 || r.Sources[1].Scope != "2032-04-14〜2032-04-15" || len(r.Proposals) != 0 {
+	if w.Code != 200 || calls != 4 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Sources) != 3 || r.Sources[2].Title != "期間別の資金繰り" || r.Sources[1].Scope != "2032-04-14〜2032-04-15" || len(r.Proposals) != 0 {
 		t.Fatal(w.Code, calls, r.Sources)
 	}
 }

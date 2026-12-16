@@ -9,15 +9,35 @@ import (
 // PeriodBalance は補填前の残高と増減。期間内の総入金や総出金は日末残高の
 // 計算範囲を超えることがあるので、円単位の整数を十進文字列で渡す。
 type PeriodBalance struct {
-	Sources                                                        []PeriodSource
+	Sources []PeriodSource
+	PeriodAmounts
+}
+
+// PeriodAmounts は相談に渡す集計値。本人向けの明細や費目は含めない。
+type PeriodAmounts struct {
 	End                                                            string
 	RequiredOpening, PlannedOpening                                string
 	Income, EstimatedIncome, Expense, EstimatedExpense, Allocation string
 	RequiredClosing, PlannedClosing                                string
 }
 
-func (o Overview) periodBalances() map[string]PeriodBalance {
-	periods := o.PlannedFunding.Periods
+func (o Overview) periodBalances(start, end string, details bool) map[string]PeriodBalance {
+	type span struct {
+		Start, End string
+		last       int
+	}
+	var periods []span
+	last := 0
+	for _, p := range o.Planned.Periods {
+		if p.End < start || p.Start > end {
+			continue
+		}
+		until := min(end, p.End)
+		for o.Planned.Days[last].Date < until {
+			last++
+		}
+		periods = append(periods, span{max(start, p.Start), until, last})
+	}
 	type amounts struct {
 		sources                                                        map[sourceKey]*sourceTotal
 		income, estimatedIncome, expense, estimatedExpense, allocation big.Int
@@ -50,6 +70,9 @@ func (o Overview) periodBalances() map[string]PeriodBalance {
 				a.estimatedExpense.Add(&a.estimatedExpense, n)
 			}
 		}
+		if !details {
+			continue
+		}
 		if a.sources == nil {
 			a.sources = make(map[sourceKey]*sourceTotal)
 		}
@@ -68,9 +91,9 @@ func (o Overview) periodBalances() map[string]PeriodBalance {
 		d := o.Impact[p.Start]
 		out[p.Start] = PeriodBalance{
 			Sources: groupSources(a.sources),
-			End:     p.End, RequiredOpening: strconv.FormatInt(d.RequiredOpening, 10), PlannedOpening: strconv.FormatInt(d.PlannedOpening, 10),
-			Income: a.income.String(), EstimatedIncome: a.estimatedIncome.String(), Expense: a.expense.String(), EstimatedExpense: a.estimatedExpense.String(), Allocation: a.allocation.String(),
-			RequiredClosing: strconv.FormatInt(o.RequiredFunding.Periods[i].Closing, 10), PlannedClosing: strconv.FormatInt(p.Closing, 10),
+			PeriodAmounts: PeriodAmounts{End: p.End, RequiredOpening: strconv.FormatInt(d.RequiredOpening, 10), PlannedOpening: strconv.FormatInt(d.PlannedOpening, 10),
+				Income: a.income.String(), EstimatedIncome: a.estimatedIncome.String(), Expense: a.expense.String(), EstimatedExpense: a.estimatedExpense.String(), Allocation: a.allocation.String(),
+				RequiredClosing: strconv.FormatInt(o.Required.Days[p.last].Closing, 10), PlannedClosing: strconv.FormatInt(o.Planned.Days[p.last].Closing, 10)},
 		}
 	}
 	return out

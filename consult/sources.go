@@ -54,7 +54,7 @@ func selectionSource(q Query, r Selection) Source {
 		return source("購入実績とカード引落", category+" ・ "+sourcePeriod(r.Start, r.End), "登録した購入を利用日で集計。カード引落は購入分だけを別に集計し、見込み分を区別。品名と明細IDは含めません。")
 	case "ledger_period", "ledger_pair", "ledger_range":
 		return source("利用日基準の収支", sourcePeriod(r.Start, r.End), r.LedgerDescription(q.Kind == "ledger_pair"))
-	case "month_ends", "period_ends", "before_paydays":
+	case "month_ends", "period_ends", "before_paydays", "period_cash":
 		return source(BalanceDateTitle(q.Kind), sourcePeriod(q.Start, q.End), r.BalanceDates.Description(q.Kind))
 	case "invoice_revision":
 		return source("カード請求の前回比", scope, r.InvoiceDescription(false))

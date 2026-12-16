@@ -139,3 +139,23 @@ func TestLedgerQuestions(t *testing.T) {
 		}
 	}
 }
+
+func TestPeriodCashQuestions(t *testing.T) {
+	s := sample()
+	for _, tc := range []struct {
+		question, want, omit string
+		n                    int
+	}{
+		{"期間別の資金繰りを見せて", "予算込み 72900円 → -5200円", "固定費", 1},
+		{"4月14日から4月15日までの家計期間別の収支は？", "入金 81000円（うち見込み 81000円）", "2032-04-16", 1},
+		{"4月15日から4月14日までの資金繰りの内訳は？", "開始日", "予算込み", 0},
+	} {
+		r, e := s.Discuss(t.Context(), tc.question, simulate)
+		if e != nil || len(r.Sources) != tc.n || len(r.Proposals) != 0 || !strings.Contains(r.Text, tc.want) || strings.Contains(r.Text, tc.omit) {
+			t.Fatal(tc, e, r.Text)
+		}
+		if tc.n > 0 && r.Sources[0].Title != "期間別の資金繰り" {
+			t.Fatal(r.Sources)
+		}
+	}
+}

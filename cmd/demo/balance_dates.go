@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+var periodCashQuestion = regexp.MustCompile(`^(?:` + dateToken + `から` + dateToken + `までの)?((?:家計)?期間別の(?:収支|資金繰り|入出金と予算)|資金繰りの内訳)(?:は|を比較|を教えて|を比較して|を見せて)?[？?。]?$`)
+
 var balanceQuestion = regexp.MustCompile(`^(?:` + dateToken + `から` + dateToken + `までの)?((?:(?:暦?月末|家計期間末|期末|給料日前日|給料日の前日)(?:と|、)?)+)の残高(?:は|を比較|を教えて|を比較して)?[？?。]?$`)
 
 func balanceStep(t consult.Turn, m []string) (string, error) {
@@ -18,6 +20,9 @@ func balanceStep(t consult.Turn, m []string) (string, error) {
 		}
 	}
 	var kinds []string
+	if strings.Contains(m[3], "期間別") || m[3] == "資金繰りの内訳" {
+		kinds = append(kinds, "period_cash")
+	}
 	if strings.Contains(m[3], "月末") {
 		kinds = append(kinds, "month_ends")
 	}

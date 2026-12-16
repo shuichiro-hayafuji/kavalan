@@ -68,7 +68,7 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 		return s.spending(q)
 	case "ledger_period", "ledger_pair", "ledger_range":
 		return s.ledgerQuery(q)
-	case "month_ends", "period_ends", "before_paydays":
+	case "month_ends", "period_ends", "before_paydays", "period_cash":
 		return s.balanceDates(q)
 	case "invoice_revision", "invoice_month_change":
 		return s.invoiceComparison(q)
