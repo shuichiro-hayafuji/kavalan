@@ -182,6 +182,7 @@ def local(swift):
     yield "Web status tests", lambda: run("npm", "--prefix", "web", "test")
     yield "Web", lambda: run("npm", "--prefix", "web", "run", "build")
     yield "Web owner and private API", lambda: run("bash", "scripts/owner/check.sh")
+    yield "Owner runtime", lambda: run("bash", "scripts/owner/runtime-check.sh")
     if swift:
         yield "Swift integration vet", lambda: run("go", "vet", "-tags=swiftchecks", "./cmd/demo", "./internal/plan")
         yield "Swift integration", lambda: run(

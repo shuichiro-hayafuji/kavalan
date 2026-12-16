@@ -1,50 +1,11 @@
 # 使い捨てのローカル試験用。偽の本人設定はcheck.shが毎回生成する。
 services:
   db:
-    image: postgres:16-alpine
-    pull_policy: never
-    network_mode: none
-    environment:
-      POSTGRES_DB: kavalan
-      POSTGRES_PASSWORD_FILE: /init-password
-    command: ["postgres", "-c", "listen_addresses=", "-c", "max_connections=16", "-c", "hba_file=/pg_hba.conf", "-c", "ident_file=/pg_ident.conf"]
+    extends: {file: runtime.yaml, service: db}
     volumes:
-      - pgdata:/var/lib/postgresql/data
-      - dbsocket:/var/run/postgresql
-      - ./pg_hba.conf:/pg_hba.conf:ro
-      - ./pg_ident.conf:/pg_ident.conf:ro
-      - ./roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
-      - ./permissions.sql:/docker-entrypoint-initdb.d/02-permissions.sql:ro
       - "${OWNER_BUILD:?}/fixture.test:/fixture.test:ro"
-      - "${OWNER_BUILD:?}/password:/init-password:ro"
-      - "${OWNER_BUILD:?}/pgmigrate:/pgmigrate:ro"
-    healthcheck:
-      test: ["CMD-SHELL", "test \"$$(head -1 /var/lib/postgresql/data/postmaster.pid)\" = 1 && su-exec postgres pg_isready -U postgres -d kavalan"]
-      interval: 1s
-      retries: 60
   prepare:
-    image: postgres:16-alpine
-    pull_policy: never
-    network_mode: none
-    read_only: true
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        chown daemon:daemon /archive /witness
-        chmod 0700 /archive /witness
-        cp /fixture /run/secrets/owner.json
-        chmod 0400 /run/secrets/owner.json
-        chown 65534:65534 /run/secrets/owner.json /run/kavalan
-        chmod 0750 /run/kavalan
-        chown 65534:65534 /run/verification
-        chmod 0700 /run/verification
-    volumes:
-      - "${OWNER_BUILD:?}/fixture:/fixture:ro"
-      - secret:/run/secrets
-      - archive:/archive
-      - witness:/witness
-      - socket:/run/kavalan
-      - verification:/run/verification
+    extends: {file: runtime.yaml, service: prepare}
   keys:
     image: postgres:16-alpine
     pull_policy: never
@@ -61,32 +22,9 @@ services:
       - "${OWNER_BUILD:?}/keys.test:/keys.test:ro"
       - verification:/run/verification
   api:
-    image: postgres:16-alpine
-    pull_policy: never
-    network_mode: none
-    read_only: true
-    user: "65534:65534"
-    cap_drop: [ALL]
-    entrypoint: ["/api"]
-    volumes:
-      - "${OWNER_BUILD:?}/api:/api:ro"
-      - dbsocket:/var/run/postgresql:ro
-      - secret:/run/secrets:ro
-      - socket:/run/kavalan
-      - verification:/run/verification:ro
+    extends: {file: runtime.yaml, service: api}
   backup:
-    image: postgres:16-alpine
-    pull_policy: never
-    network_mode: none
-    user: daemon
-    cap_drop: [ALL]
-    read_only: true
-    entrypoint: ["/pgbackup", "watch-owner"]
-    volumes:
-      - "${OWNER_BUILD:?}/pgbackup:/pgbackup:ro"
-      - dbsocket:/var/run/postgresql:ro
-      - archive:/archive
-      - witness:/witness
+    extends: {file: runtime.yaml, service: backup}
   drill:
     image: postgres:16-alpine
     pull_policy: never
@@ -110,15 +48,7 @@ services:
       interval: 1s
       retries: 60
   proxy:
-    image: caddy:2
-    platform: linux/${CADDY_ARCH:?}
-    pull_policy: never
-    ports: ["127.0.0.1:19444:443"]
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - "${OWNER_BUILD:?}/web:/srv:ro"
-      - socket:/run/kavalan:ro
-      - tls:/data
+    extends: {file: runtime.yaml, service: proxy}
 volumes:
   pgdata:
   dbsocket:

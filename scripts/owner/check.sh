@@ -23,16 +23,10 @@ cleanup() {
 }
 trap cleanup EXIT
 openssl rand -hex 32 > "$tmp/password"
-echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$tmp/fixture"
+echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$tmp/owner.json"
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks,postgreschecks -o "$tmp/fixture.test" ./internal/postgres
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks -o "$tmp/keys.test" ./internal/identity/keyfeed
-for cmd in kavalan pgmigrate pgbackup verification; do
-  GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -o "$tmp/$cmd" "./cmd/$cmd"
-done
-mv "$tmp/kavalan" "$tmp/api"
-npm --prefix web run build:owner
-mkdir "$tmp/web"
-cp web/dist/private/{index.html,app.js,app.css,login.html,login.js,login.css,app-icon.svg} "$tmp/web/"
+bash scripts/owner/build.sh
 compose up --pull never -d --wait --wait-timeout 90 db
 compose run --rm --no-deps prepare
 for n in 1 2; do compose exec -T -u postgres db /pgmigrate; done
