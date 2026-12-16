@@ -42,11 +42,7 @@ func TestOwnerDatabase(t *testing.T) {
 	if err := postgres.Migrate(ctx, conn.Conn()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = conn.Exec(ctx, `GRANT SELECT ON ALL TABLES IN SCHEMA owner_app TO kavalan;
- GRANT INSERT(id) ON owners TO kavalan;
- GRANT INSERT ON records,record_photos TO kavalan;
- GRANT UPDATE(queue_revision,queue_data) ON owners TO kavalan;
- GRANT INSERT,UPDATE,DELETE ON consultations TO kavalan;`); err != nil {
+	if err = postgres.GrantAPI(ctx, conn.Conn()); err != nil {
 		t.Fatal(err)
 	}
 	conn.Release()
