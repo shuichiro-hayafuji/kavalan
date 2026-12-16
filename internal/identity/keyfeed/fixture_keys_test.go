@@ -1,6 +1,6 @@
 //go:build ownerchecks
 
-package identity
+package keyfeed
 
 import (
 	"context"
@@ -10,12 +10,12 @@ import (
 	"encoding/json"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity/internal/testoidc"
+	"github.com/shuichiro-hayafuji/kavalan/internal/unixhttp"
 )
 
 // 使い捨ての試験専用コンテナでだけ動かす。署名鍵はコンテナ内の一時領域に置く。
@@ -32,30 +32,20 @@ func TestFixtureKeyServer(t *testing.T) {
 	if e = os.WriteFile(privateFixture, x509.MarshalPKCS1PrivateKey(key), 0600); e != nil {
 		t.Fatal(e)
 	}
-	ln, e := net.Listen("unix", keySocket)
-	if e != nil {
-		t.Fatal(e)
+	// 上流の通信だけを差し替え、公開鍵の検査と配信には運用候補と同じ処理を使う。
+	h := newFeed(testoidc.Keys{Key: key}, time.Now)
+	t.Fatal(unixhttp.Serve(context.Background(), Socket, h))
+}
+
+func TestFixtureReady(t *testing.T) {
+	if os.Getenv("OWNER_FIXTURE") != "isolated" {
+		t.Skip("compose fixture")
 	}
-	defer ln.Close()
-	if e = os.Chmod(keySocket, 0660); e != nil {
-		t.Fatal(e)
+	c, err := net.DialTimeout("unix", Socket, time.Second)
+	if err != nil {
+		t.Fatal(err)
 	}
-	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.Host != "keys.local" || r.RequestURI != "/keys" || r.ContentLength != 0 || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
-			w.WriteHeader(403)
-			return
-		}
-		req, _ := http.NewRequestWithContext(context.Background(), "GET", certificates, nil)
-		response, e := (testoidc.Keys{Key: key}).RoundTrip(req)
-		if e != nil {
-			w.WriteHeader(500)
-			return
-		}
-		defer response.Body.Close()
-		w.Header().Set("Content-Type", "application/json")
-		io.Copy(w, response.Body)
-	})
-	t.Fatal(http.Serve(ln, h))
+	c.Close()
 }
 
 // 署名操作はコンテナ内の標準入出力だけに限定し、APIからは呼べない。
@@ -89,7 +79,7 @@ func TestFixtureToken(t *testing.T) {
 		t.Fatal("case")
 	}
 	now := time.Now()
-	raw, e := testoidc.Signed(key, map[string]any{"iss": issuer, "aud": "123-web.apps.googleusercontent.com", "sub": sub, "azp": "123-" + req.Client + ".apps.googleusercontent.com", "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "nonce": req.Nonce})
+	raw, e := testoidc.Signed(key, map[string]any{"iss": "https://accounts.google.com", "aud": "123-web.apps.googleusercontent.com", "sub": sub, "azp": "123-" + req.Client + ".apps.googleusercontent.com", "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "nonce": req.Nonce})
 	if e != nil {
 		t.Fatal(e)
 	}
