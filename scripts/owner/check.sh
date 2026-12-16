@@ -126,6 +126,15 @@ echo "Owner TLS, DB permissions, login boundary and restart OK"
 compose exec -T api sh -ec 'test ! -e /archive && test ! -e /witness'
 denied archivist 'SELECT current_user'
 compose exec -T -u nobody db /fixture.test -test.run '^TestSeedOwner$' -test.v | grep '^--- PASS: TestSeedOwner '
+# この試験で起動したAPIだけを強制停止し、残ったソケットから復旧する。
+test "$(auth -X POST -c "$tmp/attempt" "$base/v1/login/start")" = 200
+compose kill -s SIGKILL api
+compose exec -T proxy test -S /run/kavalan/api.sock
+compose start api
+ready
+test "$(auth -b "$tmp/attempt" -H 'Content-Type: application/json' -d '"expired"' "$base/v1/login/finish")" = 401
+test "$(compose exec -T api psql -U kavalan -d kavalan -Atc 'SELECT count(*) FROM record_photos')" = 1
+echo "Owner API crash recovery OK"
 compose up --pull never -d backup
 test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q backup)")" = none
 ready_backup() {

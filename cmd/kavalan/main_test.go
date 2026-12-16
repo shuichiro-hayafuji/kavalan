@@ -133,3 +133,84 @@ func TestRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestAbnormalStop(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "kavalan-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "api.sock")
+	stopped, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped.SetUnlinkOnClose(false)
+	if err = stopped.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- serve(ctx, path, http.NotFoundHandler()) }()
+	for {
+		c, e := net.DialTimeout("unix", path, 100*time.Millisecond)
+		if e == nil {
+			c.Close()
+			break
+		}
+		select {
+		case e := <-result:
+			t.Fatal("restart", e)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if e := serve(ctx, path, http.NotFoundHandler()); e == nil {
+		t.Fatal("second server")
+	}
+	c, e := net.DialTimeout("unix", path, time.Second)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c.Close()
+	cancel()
+	if e = <-result; e != nil {
+		t.Fatal(e)
+	}
+}
+
+func TestRefuseSocketReplacement(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "kavalan-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	live := filepath.Join(dir, "live")
+	ln, err := net.Listen("unix", live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	file, link := filepath.Join(dir, "file"), filepath.Join(dir, "link")
+	if err = os.WriteFile(file, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink(live, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{live, file, link} {
+		before, e := os.Lstat(path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		e = serve(ctx, path, http.NotFoundHandler())
+		cancel()
+		if e == nil {
+			t.Fatal("accepted", path)
+		}
+		if after, e := os.Lstat(path); e != nil || !os.SameFile(before, after) {
+			t.Fatal("replaced", path)
+		}
+	}
+}
