@@ -106,6 +106,27 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 		})
 	}
 	if plan != nil {
+		mux.HandleFunc("GET /v1/consult/sessions", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.RawQuery != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if !plan.Connected() {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			cards, err := b.RecentSessions(r.Context())
+			if err != nil && err != consult.ErrStale {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if !plan.Connected() || err == consult.ErrStale {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(cards)
+		})
 		chat := consult.AppWithSchedule(resolve, func(ctx context.Context, t consult.Turn) (string, error) {
 			if !plan.Connected() {
 				return "", consult.ErrUnauthorized

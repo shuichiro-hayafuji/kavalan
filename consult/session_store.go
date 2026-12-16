@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 )
 
 // SessionStore は家計の確定記録と期間限定の会話を別々に管理する。
@@ -103,4 +105,27 @@ func (b *Book) installFollowUp(id string, t *Thread) error {
 	}
 	b.threads[id] = t
 	return nil
+}
+
+// RecentSessions は一覧を取得する間に家計が変わった場合、旧版の相談を返さない。
+func (b *Book) RecentSessions(ctx context.Context) ([]application.SessionCard, error) {
+	directory, ok := b.sessions.(interface {
+		RecentSessions(context.Context, string) ([]application.SessionCard, error)
+	})
+	if !ok {
+		return nil, ErrUnauthorized
+	}
+	b.mu.Lock()
+	version := b.state.Version
+	b.mu.Unlock()
+	cards, err := directory.RecentSessions(ctx, version)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.state.Version != version {
+		return nil, ErrStale
+	}
+	return cards, nil
 }

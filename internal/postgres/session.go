@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 )
 
 // LoadSession は現在の家計版で再開できる会話だけを返す。
@@ -52,4 +53,31 @@ func (l *Ledger) ReadQueue(ctx context.Context) (int64, []byte, error) {
 func (l *Ledger) WriteQueue(ctx context.Context, revision int64, data []byte) (bool, error) {
 	tag, err := l.pool.Exec(ctx, `UPDATE owners SET queue_data=$3,queue_revision=queue_revision+1 WHERE id=$1 AND queue_revision=$2`, l.owner, revision, data)
 	return tag.RowsAffected() == 1, err
+}
+
+// RecentSessions は本人の現行版に属する、継続可能な相談だけを返す。
+// 次の応答や確定に使える差分は含めない。
+func (l *Ledger) RecentSessions(ctx context.Context, version string) ([]application.SessionCard, error) {
+	rows, err := l.pool.Query(ctx, `SELECT thread_id,turn,expires_at,context_data->'History'->>-1
+ FROM consultations WHERE owner_id=$1 AND book_version=$2 AND expires_at>now()
+ ORDER BY expires_at DESC,thread_id LIMIT 20`, l.owner, version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cards := []application.SessionCard{}
+	for rows.Next() {
+		var id, raw string
+		var turn uint64
+		var expires time.Time
+		if err := rows.Scan(&id, &turn, &expires, &raw); err != nil {
+			return nil, err
+		}
+		card, err := application.Card(id, version, turn, expires, raw)
+		if err != nil {
+			return nil, err
+		}
+		cards = append(cards, card)
+	}
+	return cards, rows.Err()
 }
