@@ -66,6 +66,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	ReaskQuestion string `json:",omitempty"`
 	balance       balanceContext
 	periodUnit    *budgetUnit
 	Disclosure    *ChatDisclosure `json:",omitempty"`

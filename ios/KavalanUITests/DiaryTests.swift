@@ -865,15 +865,45 @@ final class DiaryTests: XCTestCase {
     compare("9,900円")
   }
 
+  @MainActor private func askPeriodBalance(_ field: XCUIElement, in app: XCUIApplication) {
+    reach(field, in: app)
+    if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { field.tap() }
+    field.typeText("3月15日から4月14日までの家計期間末の残高は？")
+    reach(app.buttons["送信"], in: app)
+  }
+
+  @MainActor func testReaskThrough() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    askPeriodBalance(field, in: app)
+    reach(app.buttons["未確認の内訳は？"], in: app)
+    let groups = app.buttons.matching(identifier: "照会と試算（1件）")
+    reach(groups.element(boundBy: 1), in: app)
+    reach(app.buttons["未確認の内訳を見る"], in: app)
+    reach(app.buttons.matching(identifier: "追加収入の予定を補う").element(boundBy: 1), in: app)
+    try completeIncome(app)
+    XCTAssertTrue(app.staticTexts["restoredQuestion"].waitForExistence(timeout: 12))
+    waitForAction(field)
+    XCTAssertEqual(field.value as? String, "2032-04-14までの未確認の内訳は？")
+    XCTAssertFalse(groups.firstMatch.exists)
+    reach(app.buttons["送信"], in: app)
+    reach(groups.firstMatch, in: app)
+    XCTAssertTrue(app.staticTexts["2032-03-15〜2032-04-14"].exists)
+    reach(app.buttons["未確認の内訳を見る"], in: app)
+    XCTAssertTrue(app.staticTexts["入金　日付未定　追加収入　6,000円　未確認"].waitForExistence(timeout: 8))
+    XCTAssertEqual(app.buttons.matching(identifier: "追加収入の予定を補う").count, 1)
+  }
+
   @MainActor func testChatPendingEdit() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launch()
     reach(app.buttons["予算を相談"], in: app)
     let field = app.descendants(matching: .any)["question"]
-    reach(field, in: app)
-    field.typeText("3月15日から4月14日までの家計期間末の残高は？")
-    reach(app.buttons["送信"], in: app)
+    askPeriodBalance(field, in: app)
     reach(app.buttons["照会と試算（1件）"], in: app)
     reach(app.buttons["未確認の内訳を見る"], in: app)
     let choices = app.buttons.matching(identifier: "追加収入の予定を補う")

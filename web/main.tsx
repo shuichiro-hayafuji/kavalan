@@ -130,6 +130,7 @@ function PeriodCounts({ rows }: { rows: FactPeriod[] }) {
 }
 
 type Reply = {
+  ReaskQuestion?: string;
   DelayIncome?: TrialIncome;
   TrialIncome?: TrialIncome;
   ServiceEnds?: ServiceEnd[];
@@ -1163,7 +1164,7 @@ export function App() {
           <PendingEdit.Provider key={i} value={
             !busy && !error && !input && !retry && version
               ? { version, open: key => setChatPending({
-                  key, version, question: messages[i - 1]?.user ? messages[i - 1].text : undefined,
+                  key, version, question: messages[i - 1]?.user ? reply?.ReaskQuestion || messages[i - 1].text : undefined,
                 }) }
               : null
           }>
@@ -1390,7 +1391,7 @@ export function App() {
       </section>
       <footer>
         {restoredQuestion && (
-          <div role="status">予定を更新しました。質問だけを引き継ぎました。前の会話で決めた条件は送信前に補ってください。</div>
+          <div role="status">予定を更新しました。送信前に質問の期限を確認し、必要な条件を補ってください。</div>
         )}
         <form
           onSubmit={(e) => {
