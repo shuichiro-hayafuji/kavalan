@@ -229,7 +229,7 @@ func (s Snapshot) previewSelectedRoom(id, mode string, wait *newClarification, p
 		if !limit.Feasible || limit.Maximum > 999999999 {
 			return r, nil
 		}
-		proposal, msg, e := s.editNew(wait.rows, NewBudgetRevision{Version: s.Version, KeepFood: wait.keepFood, Edits: []BudgetEdit{{d.Category, d.Start, &limit.Maximum}}})
+		proposal, msg, e := s.editNew(wait.rows, NewBudgetRevision{Version: s.Version, KeepFood: wait.keepFood, Edits: []BudgetEdit{{Category: d.Category, Start: d.Start, Yen: &limit.Maximum}}})
 		if e != nil {
 			return Reply{}, e
 		}
