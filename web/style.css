@@ -387,3 +387,18 @@ div[role="alert"] {
   flex: 1 1 auto;
   min-height: 44px;
 }
+.resume-list {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+.resume-list button {
+  text-align: left;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.resume-list small {
+  display: block;
+  font-weight: 400;
+  margin-top: 3px;
+}

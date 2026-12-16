@@ -1,3 +1,5 @@
+import { RecentConsultations } from "./recent";
+import { verifySession } from "./sessions";
 import { apiFetch } from "./transport";
 import { ChatBudgetChecks, type BudgetCheck } from "./budget-gaps";
 import {
@@ -492,6 +494,13 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const plan = usePlan(busy);
+  const consultation = !owner || (plan.enabled === true && plan.ready);
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
   const [error, setError] = useState("");
   const [lookup, setLookup] = useState<{ ThreadID: string; RequestID: string; Revision: number; Version: string; external: boolean }>();
   const [recoverQuestion, setRecoverQuestion] = useState(false);
@@ -624,7 +633,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   }
   async function send(q: string, keepInput = false) {
     if (outdatedExpense) return;
-    if (owner || !plan.ready || busy || !q.trim() || retry || error) return;
+    if (!consultation || !plan.ready || busy || !q.trim() || retry || error) return;
     if (!version) {
       if (!keepInput) setInput(q);
       setRecoverQuestion(true);
@@ -637,9 +646,20 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
     setMessages((m) => [...m, { text: q, user: true }]);
     let attempted = false;
     try {
+      const signal = lifetime.current?.signal;
+      if (owner) {
+        if (!signal || signal.aborted || refreshFailed) throw Error("409");
+        if (thread.ThreadID) await verifySession(thread, version, signal);
+        else {
+          const res = await apiFetch("/v1/plan", { signal });
+          const current = res.ok && await res.json();
+          if (current?.Enabled !== true || current?.Connected !== true || current.Welcome) throw Error("409");
+        }
+      }
       const id =
         thread.ThreadID ||
         (await post<{ ThreadID: string }>("threads", {})).ThreadID;
+      if (owner && (signal?.aborted || latestVersion.current !== version)) throw Error("409");
       const RequestID = crypto.randomUUID();
       if (version) setLookup({ ThreadID: id, RequestID, Revision: thread.Revision + 1, Version: version, external: !!plan.enabled });
       attempted = true;
@@ -876,7 +896,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
           <small>KAVALAN{!owner && "　/　DEMO"}</small>
           <h1>{owner ? "日々の記録と家計" : "予算を相談"}</h1>
         </div>
-        {!owner && <button disabled={busy || !!retry} onClick={() => reset()}>
+        {consultation && <button disabled={busy || !!retry} onClick={() => reset()}>
           ＋ 新しい相談
         </button>}
       </header>
@@ -887,7 +907,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
             : "期間を取得中"}
         </strong>
         <span>
-          {owner ? "本人用・外部AI未接続" : plan.enabled === undefined
+          {owner ? (consultation ? "本人用・ChatGPT" : "本人用・外部AI未接続") : plan.enabled === undefined
             ? "接続を確認中"
             : plan.enabled
               ? "架空データ・ChatGPT"
@@ -976,13 +996,24 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
             購入実績と予算残
           </button>
         </div>
-        {!owner && <>
+        {consultation && <>
+        {owner && !thread.ThreadID && !messages.length && version && (
+          <RecentConsultations key={version} version={version}
+            disabled={busy || refreshFailed || !!retry || !!error || !!input}
+            select={card => {
+              if (card.Version !== latestVersion.current) return;
+              setThread({ ThreadID: card.ThreadID, Revision: card.Revision });
+              setMessages([{ text: "「" + card.Title + "」の続きです。前の回答はここには表示されません。" }]);
+              composer.current?.focus();
+            }}
+          />
+        )}
         <p>
           予算の変更や買い物について相談できます。
           <br />
           支出方針は「購入実績と予算残」で編集できます。
         </p>
-        {!restoredQuestion && <>
+        {!owner && !restoredQuestion && <>
         {!messages.length && (
           <button
             className="example"
@@ -1459,7 +1490,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
         </>}
         <div ref={bottom} />
       </section>
-      {!owner && <footer>
+      {consultation && <footer>
         {restoredQuestion && (
           <div role="status">質問を入力欄に戻しました。送信前に質問の期限を確認し、必要な条件を補ってください。</div>
         )}
@@ -1470,7 +1501,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
           }}
         >
           <input
-            disabled={!plan.ready || busy || recoverQuestion}
+            disabled={!plan.ready || busy || recoverQuestion || (owner && refreshFailed)}
             ref={composer}
             aria-label="予算を相談"
             maxLength={500}
@@ -1480,13 +1511,13 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
           />
           <button
             aria-label="送信"
-            disabled={outdatedExpense || !plan.ready || busy || !!error || !input.trim()}
+            disabled={outdatedExpense || !plan.ready || busy || !!error || !input.trim() || (owner && refreshFailed)}
           >
             ↑
           </button>
         </form>
         <small>
-          {plan.enabled === false
+          {owner ? "相談時に、質問・会話履歴と必要な記録をChatGPTに送ります。" : plan.enabled === false
             ? "デモ用の数字を入力してください。外部AIには送信しません。"
             : "相談時に質問・会話と関連する家計情報をOpenAIに送ります。架空データ専用です。"}
         </small>

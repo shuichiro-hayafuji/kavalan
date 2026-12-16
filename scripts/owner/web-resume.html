@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ja" data-result="loading">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="connect-src 'none'; img-src 'none'; frame-src 'none'"
+  />
+  <link rel="stylesheet" href="app.css" />
+  <div id="root"></div>
+  <script>
+    const mode = location.search.slice(1);
+    const thread = "a".repeat(32),
+      fresh = "b".repeat(32);
+    const posts = [];
+    let reads = 0,
+      failed = false;
+    window.fetch = async (path, init) => {
+      const data = Response.json.bind(Response);
+      if (new Headers(init.headers).get("X-Kavalan-Client") !== "web")
+        failed = true;
+      switch (path) {
+        case "/v1/session":
+          return data({ RemainingMS: 60000 });
+        case "/v1/setup":
+          return data({ Ready: true, Persistent: true });
+        case "/v1/plan":
+          return data({ Enabled: true, Connected: mode !== "disconnected" });
+        case "/v1/cashflow":
+          return data({
+            Version: "fixture",
+            PlannedAlerts: {},
+            RequiredAlerts: {},
+            Planned: { Periods: [{ Start: "2032-02-15", End: "2032-03-14" }] },
+          });
+        case "/v1/consult/sessions":
+          reads++;
+          return data(
+            mode === "expired" && reads > 1
+              ? []
+              : [
+                  {
+                    ThreadID: thread,
+                    Revision: 3,
+                    Version: "fixture",
+                    ExpiresAt: new Date(Date.now() + 60000).toISOString(),
+                    Title: "試算の続き",
+                  },
+                ],
+          );
+        case "/v1/threads":
+          return data({ ThreadID: fresh });
+        case "/v1/consult/chat": {
+          if (new Headers(init.headers).get("X-Kavalan-Plan") !== "chatgpt")
+            failed = true;
+          const input = JSON.parse(init.body);
+          posts.push(input);
+          return data({
+            Version: "fixture",
+            Revision: input.Revision + 1,
+            Text: "架空の回答" + posts.length,
+            Sources: [],
+          });
+        }
+        case "/v1/logout":
+          return new Response(null, { status: 204 });
+        default:
+          failed = true;
+          throw Error();
+      }
+    };
+  </script>
+  <script src="app.js"></script>
+  <script>
+    const root = document.documentElement;
+    const button = (text) =>
+      Array.from(document.querySelectorAll("button")).find(
+        (b) => b.textContent.includes(text) && !b.disabled,
+      );
+    const field = () =>
+      document.querySelector('input[aria-label="予算を相談"]');
+    const wait = async (label, predicate) => {
+      root.dataset.result = label;
+      for (let i = 0; i < 50; i++) {
+        if (predicate()) return;
+        await new Promise((done) => setTimeout(done, 20));
+      }
+      throw Error(label);
+    };
+    async function submit() {
+      const q = field();
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      ).set.call(q, "続けて");
+      q.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(
+        "send",
+        () => !document.querySelector('button[aria-label="送信"]').disabled,
+      );
+      document.querySelector('button[aria-label="送信"]').click();
+    }
+    async function run() {
+      await wait("home", () => document.body.innerText.includes("2032/2/15"));
+      if (mode === "disconnected") {
+        if (field() || button("前の相談") || posts.length || reads)
+          throw Error();
+      } else {
+        await wait("list", () => button("前の相談"));
+        button("前の相談").click();
+        await wait("select", () => button("試算の続き"));
+        button("試算の続き").click();
+        await wait("selected", () =>
+          document.body.innerText.includes("前の回答"),
+        );
+        await submit();
+        if (mode === "expired") {
+          await wait("reject", () =>
+            document.body.innerText.includes("送信していません"),
+          );
+          if (posts.length !== 0) throw Error();
+        } else {
+          await wait("reply", () =>
+            document.body.innerText.includes("架空の回答1"),
+          );
+          if (
+            posts.length !== 1 ||
+            posts[0].ThreadID !== thread ||
+            posts[0].Revision !== 3 ||
+            posts[0].ExpectedVersion !== "fixture"
+          )
+            throw Error();
+          button("新しい相談").click();
+          await wait(
+            "reset",
+            () =>
+              button("前の相談") &&
+              !document.body.innerText.includes("試算の続き"),
+          );
+          await submit();
+          await wait("fresh", () =>
+            document.body.innerText.includes("架空の回答2"),
+          );
+          if (
+            posts.length !== 2 ||
+            posts[1].ThreadID !== fresh ||
+            posts[1].Revision !== 0
+          )
+            throw Error();
+        }
+      }
+      button("ログアウト").click();
+      await wait("logout", () =>
+        document.body.innerText.includes("ログアウトしました"),
+      );
+      if (failed || field() || document.body.innerText.includes("試算の続き"))
+        throw Error();
+      root.dataset.result = "pass";
+    }
+    void run();
+  </script>
+</html>
