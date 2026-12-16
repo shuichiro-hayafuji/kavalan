@@ -19,6 +19,26 @@ func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	switch name {
 	case "testOwnerReadBack", "testOwnerLogout", "testOwnerInputExpiry", "testOwnerPhotoExpiry":
 		return uiOwner(t, book, name)
+	case "testPendingConflict":
+		h := localHandler(book, nil)
+		before := book.Snapshot().Version
+		var reads, questions atomic.Int64
+		t.Cleanup(func() {
+			if reads.Load() != 1 || questions.Load() != 2 || before != book.Snapshot().Version {
+				t.Errorf("予定の競合後の照会回数と保存状態を確認してください。予定取得%d件、質問%d件", reads.Load(), questions.Load())
+			}
+		})
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/facts/pending":
+				reads.Add(1)
+				w.WriteHeader(http.StatusConflict)
+				return
+			case "/v1/consult/chat":
+				questions.Add(1)
+			}
+			h.ServeHTTP(w, r)
+		})
 	case "testOpeningBalance":
 		return startHandler(nil, demoStorage{}, nil, addr)
 	case "testQuestionRecovery", "testRetrieveAnswer":

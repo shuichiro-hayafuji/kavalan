@@ -20,6 +20,7 @@ struct ChatScreen: View {
   @State private var cash: Cash?
   @State private var flow = false
   @State private var pendingQuestion = ""
+  @State private var reaskPending = false
   @State private var restoredQuestion = false
   @State private var chatPending: FactInput.PendingTarget?
   @State private var trialIncome: BudgetChat.TrialIncome?
@@ -109,7 +110,7 @@ struct ChatScreen: View {
             }
         }
         if restoredQuestion {
-          Text("予定を更新しました。送信前に質問の期限を確認し、必要な条件を補ってください。")
+          Text("質問を入力欄に戻しました。送信前に質問の期限を確認し、必要な条件を補ってください。")
             .font(.footnote).padding(.horizontal).accessibilityIdentifier("restoredQuestion")
         }
         HStack(alignment: .bottom) {
@@ -143,14 +144,14 @@ struct ChatScreen: View {
         .task { if !ready && lines.isEmpty { await start() } }
         .sheet(item: $chatPending, onDismiss: {
           defer { pendingQuestion = "" }
-          if scheduleSaved {
+          if reaskPending {
             question = pendingQuestion
             restoredQuestion = !question.isEmpty
-            scheduleSaved = false
+            reaskPending = false
             Task { await start() }
           }
         }) { target in
-          FactScreen(pendingTarget: target, onIncomeSaved: { scheduleSaved = true })
+          FactScreen(pendingTarget: target, onIncomeSaved: { reaskPending = true }, onReask: { reaskPending = true })
         }
         .sheet(item: $trialIncome, onDismiss: {
           if scheduleSaved {

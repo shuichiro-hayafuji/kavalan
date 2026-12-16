@@ -65,6 +65,9 @@ enum FactInput {
     let id, version: String
     var fromChat = false
     var origin: String { fromChat ? "相談" : "資金繰り" }
+    var conflict: API.Issue {
+      API.Issue(fromChat ? "予定が変わりました。質問を再送して最新の予定を確認してください。" : "予定が変わりました。資金繰りから選び直してください。", conflict: true)
+    }
   }
   struct PendingFacts: Decodable {
     let Version: String
@@ -76,7 +79,7 @@ enum FactInput {
       }
       guard !target.id.isEmpty, Version == target.version, matches.count == 1,
         let row = matches.first, !row.Candidate.Select
-      else { throw API.Issue("予定が変わりました。" + target.origin + "から選び直してください。") }
+      else { throw target.conflict }
       return row
     }
   }
