@@ -104,7 +104,9 @@ func TestOwnerDatabase(t *testing.T) {
 		send("login/finish", string(raw), status)
 	}
 	send("setup", "", 401)
+	send("week/choose", "{}", 401)
 	login("other", fixture.IOSClient, 401)
+	send("week/choose", "{}", 401)
 	send("setup", "", 401)
 	login(fixture.Subject, fixture.WebClient, 401)
 	send("setup", "", 401)
@@ -186,6 +188,30 @@ func TestOwnerDatabase(t *testing.T) {
 	send("week/reflection", `{"Date":"2032-02-13","OperationID":"change","Reflection":"second","Revision":2}`, 200)
 	if saved != send("week/review", review, 200) {
 		t.Fatal("changed on replay")
+	}
+	checkOwnerWeekChoices(t, send, &route, func(target string) {
+		h, e := protected(ctx, pool, fixture)
+		if e != nil {
+			t.Fatal(e)
+		}
+		gateway, sign, err = identity.TestSessions(fixture, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client = target
+		send("week/choices", "{}", 401)
+		presenter := fixture.WebClient
+		if client == "ios" {
+			presenter = fixture.IOSClient
+		}
+		login(fixture.Subject, presenter, 204)
+	})
+	if before != send("cashflow", "", 200) || saved != send("week/review", review, 200) {
+		t.Fatal("翌週案が家計か予定を変更しました")
+	}
+	var noExternal bool
+	if e := pool.QueryRow(ctx, `SELECT queue_data->'Batches'='{}'::jsonb AND coalesce(queue_data->'Days','null'::jsonb) IN ('null'::jsonb,'{}'::jsonb) FROM owners`).Scan(&noExternal); e != nil || !noExternal {
+		t.Fatal("外部登録の要求が作られました", e)
 	}
 	const chat = "consult/chat"
 	if !strings.Contains(send("plan", "", 200), `"Enabled":false`) {
