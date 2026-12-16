@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
-	"github.com/shuichiro-hayafuji/kavalan/forecast"
 )
 
 // リクエストはサーバー側の固定された2経路のみ。モデルがURLや認証を指定することはない。
@@ -132,7 +131,7 @@ CardPreviewで本人が副業の仮入金を明示した場合だけTrialNetに�
 type browserKey struct{}
 
 func (c *Connection) Next(ctx context.Context, t consult.Turn) (string, error) {
-	raw, err := c.infer(ctx, t)
+	raw, err := c.generate(ctx, instructions, t)
 	if err == nil {
 		if c.simulated {
 			consult.ReportChatRoute(ctx, "demo")
@@ -147,43 +146,6 @@ func (c *Connection) Next(ctx context.Context, t consult.Turn) (string, error) {
 		return "", consult.ErrQuota
 	}
 	return raw, err
-}
-func (c *Connection) infer(ctx context.Context, t consult.Turn) (string, error) {
-	// 相談には各期の要約と末日の残高を渡し、日別の全行は画面用に残す。
-	t.History = append([]consult.Exchange(nil), t.History...)
-	for i, x := range t.History {
-		var op struct {
-			ReviseNewBudget  *consult.NewBudgetRevision
-			NewBudgetPreview *consult.NewBudgetPreview
-			Preview          *consult.Preview
-			DailyPreview     *consult.DailyPreview
-		}
-		if json.Unmarshal([]byte(x.Request), &op) != nil {
-			return "", errUpstream
-		}
-		if op.ReviseNewBudget == nil && op.NewBudgetPreview == nil && op.Preview == nil && op.DailyPreview == nil {
-			continue
-		}
-		var v consult.Comparison
-		if json.Unmarshal([]byte(x.Result), &v) != nil {
-			return "", errUpstream
-		}
-		for _, r := range []*forecast.Report{&v.Required, &v.Current.Forecast, &v.Proposed.Forecast} {
-			days := r.Days
-			r.Days = nil
-			for _, d := range days {
-				if len(r.Days) < len(r.Periods) && d.Date == r.Periods[len(r.Days)].End {
-					r.Days = append(r.Days, d)
-				}
-			}
-		}
-		compact, e := json.Marshal(v)
-		if e != nil {
-			return "", errUpstream
-		}
-		t.History[i].Result = string(compact)
-	}
-	return c.generate(ctx, instructions, t)
 }
 
 // Extract は入力欄の各行だけを渡す。台帳や会話履歴は参照しない。

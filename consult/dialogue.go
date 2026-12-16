@@ -211,7 +211,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 		input := turn
 		input.DaySkills = slices.Clone(turn.DaySkills)
 		input.Previous = slices.Clone(history)
-		input.History = append([]Exchange(nil), turn.History...)
+		input.History = modelExchanges(turn.History)
 		raw, err := a.model(ctx, input)
 		if ctx.Err() != nil {
 			return Reply{}, ctx.Err()
@@ -605,8 +605,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 			reply.Sources = append(reply.Sources, source("予算変更の試算", period, fmt.Sprintf("予算の差分%d件と、必須支出のみ・変更前・変更後の資金繰り。", len(comparison.Differences))))
 			result = comparison
 		}
-		data, err := json.Marshal(result)
-		if err != nil || len(data) > 256*1024 {
+		data, err := modelResult(result)
+		if err != nil {
 			return Reply{}, ErrLimit
 		}
 		x := Exchange{Request: raw, Result: string(data)}
