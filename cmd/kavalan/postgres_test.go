@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
 	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
+	"github.com/shuichiro-hayafuji/kavalan/internal/weekly"
 )
 
 func TestOwnerDatabase(t *testing.T) {
@@ -77,12 +78,31 @@ func TestOwnerDatabase(t *testing.T) {
 	send("setup", confirm, 200)
 	send("setup", confirm, 409)
 	send("day", `{"OperationID":"test","Date":"2032-02-13","Grams":54000}`, 200)
+	const review = `{"Date":"2032-02-13","Detail":"weight"}`
+	const note = `{"Date":"2032-02-13","OperationID":"reflection-test","Reflection":"first","Revision":1}`
+	send("week/reflection", `{"Date":"2032-02-13","OperationID":"before-weight","Reflection":"old"}`, 409)
+	send("week/reflection", note, 200)
+	send("week/reflection", note, 200)
+	send("week/reflection", `{"Date":"2032-02-13","OperationID":"stale","Reflection":"second"}`, 409)
+	send("week/reflection", `{"Date":"2032-02-13","OperationID":"change","Reflection":"second","Revision":2}`, 200)
+	saved := send("week/review", review, 200)
+	var v weekly.View
+	if json.Unmarshal([]byte(saved), &v) != nil || v.Reflection != "second" || v.Revision != 3 || v.Weights != 1 || v.Average != 54000 || v.Planned != 0 {
+		t.Fatal("week summary", v)
+	}
 	h, err = protected(ctx, pool, fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(send("health?date=2032-02-13", "", 200), `"Grams":54000`) {
 		t.Fatal("not restored")
+	}
+	if saved != send("week/review", review, 200) {
+		t.Fatal("changed on restart")
+	}
+	send("week/reflection", `{"Date":"2032-02-13","OperationID":"change","Reflection":"second","Revision":2}`, 200)
+	if saved != send("week/review", review, 200) {
+		t.Fatal("changed on replay")
 	}
 	other := fixture
 	other.Subject = "other"

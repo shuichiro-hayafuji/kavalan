@@ -15,9 +15,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
+	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
 	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
+	"github.com/shuichiro-hayafuji/kavalan/internal/weekly"
 )
 
 func config(path string) (identity.Owner, error) {
@@ -46,7 +49,7 @@ func config(path string) (identity.Owner, error) {
 	return o, nil
 }
 
-func records(b *consult.Book) http.Handler {
+func records(b *consult.Book, read weekly.ReadPlans) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/setup", func(w http.ResponseWriter, r *http.Request) {
 		onboarding.Reply(w, onboarding.Status{Ready: true, Persistent: true})
@@ -56,6 +59,9 @@ func records(b *consult.Book) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"Enabled":false}`)
 	})
+	week := weekly.Handler(b, read)
+	mux.HandleFunc("POST /v1/week/review", week)
+	mux.HandleFunc("POST /v1/week/reflection", week)
 	mux.Handle("/v1/", consult.App(func(*http.Request, bool) (*consult.Book, error) { return b, nil }, nil))
 	return mux
 }
@@ -85,14 +91,23 @@ func protected(ctx context.Context, pool *pgxpool.Pool, o identity.Owner) (http.
 	open := func(ctx context.Context, s *consult.Snapshot) (*consult.Book, error) {
 		return consult.OpenStoredBook(ctx, store, s)
 	}
+	active := func(b *consult.Book) http.Handler {
+		q, err := msgraph.OpenStoredQueue(store)
+		return records(b, func() ([]dayplan.RecordedDay, error) {
+			if err != nil {
+				return nil, err
+			}
+			return q.RecordedDays()
+		})
+	}
 	if !exists {
-		return onboarding.Handler(http.NewServeMux(), true, open, records), nil
+		return onboarding.Handler(http.NewServeMux(), true, open, active), nil
 	}
 	b, err := open(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	return records(b), nil
+	return active(b), nil
 }
 
 func server(o identity.Owner, app http.Handler) (http.Handler, error) {

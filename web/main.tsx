@@ -784,7 +784,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   if (weekly)
     return (
       <Weekly
-        open={(v) => {
+        open={owner ? undefined : (v) => {
           transfer(v);
           setWeekly(false);
           setPlanning(true);
@@ -896,11 +896,9 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
         <button disabled={busy || !!retry} onClick={() => setDiary(true)}>
           日々の記録
         </button>
-        {!owner && (
-          <button disabled={busy || !!retry || !version} onClick={() => setWeekly(true)}>
-            週の振り返り
-          </button>
-        )}
+        <button disabled={busy || !!retry || !version} onClick={() => setWeekly(true)}>
+          週の振り返り
+        </button>
         {!owner && <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
           予定を組む
         </button>}

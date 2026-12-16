@@ -54,7 +54,7 @@ function details(w: Week, area: Area) {
               {date(p.Date)}　{clock(p.Start)}〜{clock(p.End)}　{p.Title} ・{" "}
               {p.Missed ? "未実施の申告あり" : "実施状況は未入力"}
             </p>
-          )) || "確定した予定がありません。"}
+          )) || "KAVALANに記録した計画はありません。"}
         </>
       );
     case "budget":
@@ -115,7 +115,7 @@ export function Weekly({
   initial,
   close,
 }: {
-  open: (v: Handoff) => void;
+  open?: (v: Handoff) => void;
   initial: string;
   close: () => void;
 }) {
@@ -189,7 +189,7 @@ export function Weekly({
               "件、実施状況の未入力" +
               (w.Planned - w.Missed) +
               "件。"
-            : "確定した予定はありません。",
+            : "KAVALANに記録した計画はありません。",
         ],
         [
           "budget",
@@ -244,12 +244,13 @@ export function Weekly({
         </button>
       </div>
       <section>
-        {w && (
+        {!open && <p>外部カレンダーは未接続です。ここではKAVALANで確定した計画だけを表示します。</p>}
+        {w && open && (
           <button disabled={busy || dirty} onClick={() => toggle(!nextWeek)}>
             {nextWeek ? "翌週案を閉じる" : "翌週を考える"}
           </button>
         )}
-        {w && nextWeek && <WeekChoice end={w.End} open={open} lock={setBusy} />}
+        {w && nextWeek && open && <WeekChoice end={w.End} open={open} lock={setBusy} />}
         {!nextWeek &&
           rows.map(([key, label, text]) => (
             <article key={key}>
