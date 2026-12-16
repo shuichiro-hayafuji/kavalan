@@ -26,6 +26,15 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	var reads int
 	var ends time.Time
 	const cookie = "kavalan_ui_test"
+	if name == "testOwnerReadBack" {
+		now := time.Now()
+		for i := -1; i <= 1; i++ {
+			day := now.AddDate(0, 0, i).Format(time.DateOnly)
+			if _, err := book.SaveDay(consult.DayChange{Date: day, OperationID: "weight-" + day, Revision: i + 1, Grams: 64250}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if name == "testOwnerPhotoExpiry" {
 		now := time.Now()
 		for i := -1; i <= 1; i++ {
@@ -45,7 +54,7 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		if reads == 0 {
 			t.Error("本人確認後に記録を取得していません")
 		}
-		if name == "testOwnerLogout" && active {
+		if (name == "testOwnerLogout" || name == "testOwnerReadBack") && active {
 			t.Error("ログアウト未完了")
 		}
 	})

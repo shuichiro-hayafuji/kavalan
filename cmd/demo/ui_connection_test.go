@@ -17,7 +17,7 @@ import (
 func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	var expected, answer string
 	switch name {
-	case "testOwnerLogout", "testOwnerInputExpiry", "testOwnerPhotoExpiry":
+	case "testOwnerReadBack", "testOwnerLogout", "testOwnerInputExpiry", "testOwnerPhotoExpiry":
 		return uiOwner(t, book, name)
 	case "testOpeningBalance":
 		return startHandler(nil, demoStorage{}, nil, addr)
