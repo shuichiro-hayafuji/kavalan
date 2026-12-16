@@ -107,7 +107,17 @@ KAVALANが相談ごとに文脈を区切る。ログインの有効期限と相�
 
 **決定**　Googleログインとは別に、本人がiPhoneだけでChatGPTの初回連携と再連携を完了できることを優先する。この条件で契約枠を使えればGoから推論を呼び、難しければ端末からの呼び出しを検討する。従量課金APIへ自動で切り替えない。
 
-**未検証**　[モバイル認証](https://developers.openai.com/siwc/native-mobile)の成功だけでは[契約枠の利用](https://developers.openai.com/siwc/token-sharing-open-source)を確認できない。[自己管理VMの手順](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)と適用条件を確認し、Mac操作や手動の認証情報転送を伴わずに架空入力への応答まで確認する。既存のMac試作と模擬認証はこの検証を代替しない。
+#### iPhoneだけで連携できるか（2026-12-16 調査）
+
+| 経路 | 公式資料で確認した条件 | KAVALANでの判断 |
+| --- | --- | --- |
+| [通常のモバイル認証](https://developers.openai.com/siwc/native-mobile) | iOSのシステムブラウザから、登録したHTTPSのアプリリンクまたはWebバックエンドに戻せる。通常のOAuthアプリ審査がある。 | ログイン成功だけでは契約枠で推論できるかは分からない。 |
+| [公開ソース向け契約枠の認可](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) | 初回登録からHTTPの `127.0.0.1` に戻る。後から変更できるのはポートだけ。 | iPhoneのブラウザからはiPhone自身に戻る。CaddyのHTTPS URLに置き換えてGoで受ける方法は、この手順では使えない。 |
+| [自己管理VM](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) | ローカルで認可後、保護した認証情報をVMへ転送する。VM固有のホストIDを維持し、更新をVMに任せる。 | 手動転送を必要とする方法は採用しない。iPhoneからの自動連携が許容されるかは未確認。 |
+
+**試作の検証範囲**　現行の `BudgetChat.connect` はシミュレータ用で、実機からの接続には使えない。`go test ./internal/plan -run '^TestSignIn$' -count=1` ではMac向けのGo試作に模擬応答を返し、初回の相談、サインアウト、再起動、再認可、再度の相談まで確認する。再認可では[発行済みの登録と同じホストIDを再利用](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)し、認可ごとにstate・nonce・PKCEの値を新しくする。旧セッションでは相談できない。
+
+**次の判定**　まず[提供形態ごとの適用条件](https://developers.openai.com/siwc/token-sharing-open-source)を確認する。公開ソースの自己管理VMとリモート提供アプリのどちらに該当するかは未確定。実サービスの検証は別途承認後に行う。初回と連携失効後の両方で、iPhoneだけを使い、認証情報の手動転送なしで架空の質問に対する契約枠の応答が完了することを確認する。Go経由と端末内の結果は分けて記録する。契約枠を確認できない場合、上限に達した場合は外部推論を止める。
 
 ### 家計の照会と試算
 
