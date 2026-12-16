@@ -850,6 +850,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   if (diary)
     return (
       <Diary
+        owner={owner}
         close={(changed) => {
           setDiary(false);
           if (changed) reset();
