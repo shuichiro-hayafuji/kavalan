@@ -61,7 +61,7 @@ func TestFollowUp(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Revision != 2 || len(reply.Proposals) != 1 {
 		t.Fatal(w)
 	}
-	expected := []Difference{{nil, nil, "s", "social", "2032-02-13", "2032-02-14", 25, 5, -20}}
+	expected := []Difference{{ID: "s", Category: "social", Start: "2032-02-13", End: "2032-02-14", Before: 25, After: 5, Delta: -20}}
 	if !reflect.DeepEqual(reply.Proposals[0].Result.Differences, expected) || !reflect.DeepEqual(s, fixture()) {
 		t.Fatal(reply)
 	}
