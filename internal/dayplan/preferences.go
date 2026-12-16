@@ -34,6 +34,17 @@ func (p Preferences) Valid() bool {
 	return true
 }
 
+// on は指定日に有効な方針を活動名ごとに返す。重なる期間は最後の指定を使う。
+func (p Preferences) on(date string) map[string]Preference {
+	current := map[string]Preference{}
+	for _, r := range p.Rules {
+		if r.Start <= date && (r.End == "" || date <= r.End) {
+			current[r.Title] = r
+		}
+	}
+	return current
+}
+
 // Apply は当日候補だけを対象にする。固定予定と元の入力は書き換えない。
 func (p Preferences) Apply(d Day) (Day, []Preference, error) {
 	if !p.Valid() {
@@ -42,12 +53,7 @@ func (p Preferences) Apply(d Day) (Day, []Preference, error) {
 	if _, _, err := d.candidates(nil, nil); err != nil {
 		return Day{}, nil, err
 	}
-	current := map[string]Preference{}
-	for _, r := range p.Rules {
-		if r.Start <= d.Date && (r.End == "" || d.Date <= r.End) {
-			current[r.Title] = r
-		}
-	}
+	current := p.on(d.Date)
 	filtered := d
 	filtered.Activities = nil
 	var applied []Preference
