@@ -231,12 +231,18 @@ func localHandlerAt(b *consult.Book, c *plan.Connection, addr string) http.Handl
 	return activeHandler(b, c, addr, false)
 }
 func activeHandler(b *consult.Book, c *plan.Connection, addr string, persistent bool) http.Handler {
+	q, graph, targets := msgraph.NewDemo()
+	mux := apiRoutes(b, c, persistent, q, graph, targets)
+	staticFiles(mux)
+	return localOnly(c.Wrap(mux), addr)
+}
+
+func apiRoutes(b *consult.Book, c *plan.Connection, persistent bool, q *msgraph.Queue, graph *msgraph.Client, targets msgraph.Check) *http.ServeMux {
 	next := consult.Next(simulate)
 	if c != nil {
 		next = c.Next
 	}
 	mux := http.NewServeMux()
-	q, graph, targets := msgraph.NewDemo()
 	mux.Handle("POST /v1/day/", newDayHandler(b.ActivityBudgets, q, graph, targets))
 	mux.HandleFunc("POST /v1/week/", choiceHandler(b, q))
 	mux.HandleFunc("POST /v1/week/review", weeklyHandler(b, q))
@@ -260,8 +266,7 @@ func activeHandler(b *consult.Book, c *plan.Connection, addr string, persistent 
 		setupReply(w, setupStatus{Ready: true, Persistent: persistent})
 	})
 	mux.HandleFunc("POST /v1/setup", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusConflict) })
-	staticFiles(mux)
-	return localOnly(c.Wrap(mux), addr)
+	return mux
 }
 func staticFiles(mux *http.ServeMux) {
 	for path, file := range map[string]string{"/{$}": "web/index.html", "/app-icon.svg": "web/app-icon.svg", "/app.js": "web/dist/app.js", "/app.css": "web/dist/app.css"} {
@@ -279,7 +284,7 @@ func localOnly(api http.Handler, addr string) http.Handler {
 		api.ServeHTTP(w, r)
 	})
 }
-func main() {
+func demoMain() {
 	storage := demoStorage{os.Getenv("KAVALAN_DEMO_PRIMARY"), os.Getenv("KAVALAN_DEMO_BACKUP"), os.Getenv("KAVALAN_DEMO_WITNESS")}
 	mode := os.Getenv("KAVALAN_DEMO_START")
 	if mode != "" && mode != "empty" {

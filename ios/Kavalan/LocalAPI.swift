@@ -37,6 +37,9 @@ enum API {
       else { preconditionFailure("結合テスト用のポートが必要です。") }
       return "http://127.0.0.1:" + String(port)
     }()
+  #elseif DEBUG && targetEnvironment(simulator)
+    static let origin = ProcessInfo.processInfo.arguments.contains("-local-integration")
+      ? "https://127.0.0.1:19443" : "http://127.0.0.1:18471"
   #else
     static let origin = "http://127.0.0.1:18471"
   #endif
