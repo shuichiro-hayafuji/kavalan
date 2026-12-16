@@ -118,3 +118,45 @@ func (r Selection) factCounts() domain.FactCounts {
 	}
 	return c
 }
+
+// factNotice は個別の明細や推論の断定を複製せず、照会条件と確認状況を伝える。
+func (r Selection) factNotice(src Source) string {
+	c := r.factCounts()
+	if c.AllConfirmed() {
+		return ""
+	}
+	if c.Empty() {
+		return src.Scope + "に該当する入出金予定がありません。実際の入出金がゼロとは限りません。"
+	}
+	note := src.Scope + "\n" + r.FactSummary() + fmt.Sprintf("確定%d件、見込み%d件、未確認%d件です。", c.Confirmed, c.Estimated, c.Unknown)
+	if c.Undated > 0 {
+		note += fmt.Sprintf("日付未定の予定が%d件あります。", c.Undated)
+	}
+	if c.MissingAmount > 0 {
+		note += fmt.Sprintf("金額が未入力の予定が%d件あります。", c.MissingAmount)
+	}
+	if c.Unknown > 0 {
+		return note + "未確認の予定は残高計算に含めていません。"
+	}
+	return note + "見込みの金額は今後変わる可能性があります。"
+}
+
+// FactSummary は照会対象の件数と、残高計算に使う件数を区別する。
+func (r Selection) FactSummary() string {
+	if len(r.Facts) == 0 {
+		return "指定した条件の入出金は見つかりませんでした。費目名と期間を確認してください。"
+	}
+	msg := fmt.Sprintf("照会した%d件のうち、残高計算に使うのは%d件です。", len(r.Facts), len(r.Facts)-len(r.Excluded))
+	if len(r.Links) == 0 {
+		msg += "照合済みの組はありません。未照合の重複は判断できません。"
+	} else {
+		msg += fmt.Sprintf("照合済みの%d組は予定を重ねて計上しません。", len(r.Links))
+		for _, l := range r.Links {
+			if l.CSV == "" || l.Scheduled == "" {
+				msg += "照会範囲外の取引があります。"
+				break
+			}
+		}
+	}
+	return msg
+}

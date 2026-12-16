@@ -200,6 +200,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 	}
 	var card, revised *Reply
 	var ranges []Query
+	var notices []string
 	var increases *IncreaseReport
 	var due *Reply
 	increaseCalls := 0
@@ -253,6 +254,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 			return a.weekReply(s.Version, week, detail)
 		}
 		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
+			// 追加照会で確定分だけを取得しても、先に見つけた未確認分は消さない。
+			if len(notices) > 0 {
+				action.Answer = strings.Join(notices, "\n")
+			}
 			if due != nil {
 				due.Text += "\n" + action.Answer
 				return *due, nil
@@ -600,6 +605,11 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 				reply.BudgetPairs = append(reply.BudgetPairs, *pair)
 			}
 			src := selectionSource(*action.Query, selected)
+			if action.Query.Kind == "facts" {
+				if note := selected.factNotice(src); note != "" && !slices.Contains(notices, note) {
+					notices = append(notices, note)
+				}
+			}
 			if v := selected.BalanceDates; v != nil {
 				balanceCalls++
 				balance.record(v.Through)

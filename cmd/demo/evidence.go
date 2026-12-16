@@ -46,22 +46,7 @@ func evidenceStep(t consult.Turn) (string, error) {
 	if e := json.Unmarshal([]byte(t.History[0].Result), &r); e != nil {
 		return "", e
 	}
-	if len(r.Facts) == 0 {
-		return operation("Answer", "指定した条件の入出金は見つかりませんでした。費目名と期間を確認してください。")
-	}
-	msg := fmt.Sprintf("照会した%d件のうち、残高計算に使うのは%d件です。", len(r.Facts), len(r.Facts)-len(r.Excluded))
-	if len(r.Links) == 0 {
-		msg += "照合済みの組はありません。未照合の重複は判断できません。"
-	} else {
-		msg += fmt.Sprintf("照合済みの%d組は予定を重ねて計上しません。", len(r.Links))
-		for _, l := range r.Links {
-			if l.CSV == "" || l.Scheduled == "" {
-				msg += "照会範囲外の取引があります。"
-				break
-			}
-		}
-	}
-	return operation("Answer", msg+"「照会と試算」から内訳を確認できます。")
+	return operation("Answer", r.FactSummary())
 }
 
 var invoicePattern = regexp.MustCompile(`^` + dateToken + `(?:から` + dateToken + `まで)?の(.+?)の請求の内訳(?:を教えて|を見せて|は)?[？?。]?$`)
