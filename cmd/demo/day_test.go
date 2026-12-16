@@ -9,7 +9,11 @@ import (
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
+	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph/httpapi"
 )
+
+type dayInput = httpapi.DayInput
+type taskInput = httpapi.TaskInput
 
 func TestPlanDayDemo(t *testing.T) {
 	h := server()

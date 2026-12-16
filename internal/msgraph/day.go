@@ -92,14 +92,61 @@ func (d DayDraft) prepare() (Preview, []Batch, error) {
 		}
 	}
 	p := Preview{Date: d.Day.Date, Review: review, Plan: candidate.Plan, Applied: candidate.Applied}
-	p.Digest = digest(struct {
-		Preview Preview
-		Batches []Batch
-	}{p, batches})
+	p.Digest = confirmationDigest(p, batches)
 	if p.Digest == "" {
 		return Preview{}, nil, ErrConflict
 	}
 	return p, batches, nil
+}
+
+func confirmationDigest(p Preview, batches []Batch) string {
+	p.Digest = ""
+	return digest(struct {
+		Preview Preview
+		Batches []Batch
+	}{p, batches})
+}
+
+// ResumeDay は本人が選んだ計画だけを再開する。送信先が変わった場合は一件も実行しない。
+func (q *Queue) ResumeDay(ctx context.Context, c *Client, targets Check, key, expected string) error {
+	if c == nil || expected == "" {
+		return ErrConflict
+	}
+	return q.locked(false, func(j *journal, save func() error) error {
+		day, ok := j.Days[key]
+		if !ok || day.Preview.Digest != expected || len(day.Keys) < 1 || len(day.Keys) > 2 {
+			return ErrConflict
+		}
+		var batches []Batch
+		for i, k := range day.Keys {
+			r := j.Batches[k]
+			if r == nil || r.Plan.Key != k {
+				return ErrJournal
+			}
+			dest, kind := targets.Calendar, Event
+			if i == 1 {
+				dest, kind = targets.ToDo, Task
+			}
+			if !dest.valid() || dest.Kind != kind || r.Plan.Kind != kind || dest.ID != r.Plan.TargetID {
+				return ErrConflict
+			}
+			for _, removal := range r.Plan.Remove {
+				if !targets.ToDo.valid() || targets.ToDo.Kind != Task || targets.ToDo.ID != removal.ListID {
+					return ErrConflict
+				}
+			}
+			batches = append(batches, r.Plan)
+		}
+		if confirmationDigest(day.Preview, batches) != expected {
+			return ErrConflict
+		}
+		for _, k := range day.Keys {
+			if err := q.resumeRecord(ctx, c, j.Batches[k], save); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Preview は本人用の確認内容を返す。元タスクの識別子を含むためログに出さない。

@@ -231,3 +231,43 @@ func TestPreferencePersistence(t *testing.T) {
 		t.Fatal("history")
 	}
 }
+
+func TestResumeDayScope(t *testing.T) {
+	q, c, targets := NewDemo()
+	d := draft()
+	d.Calendar, d.List = targets.Calendar, targets.ToDo
+	d.Sources = nil
+	p, err := d.Preview()
+	if err != nil || q.ConfirmDay(d, p.Digest) != nil {
+		t.Fatal(err)
+	}
+	other := d
+	other.Key = "day-confirmation-02"
+	p2, err := other.Preview()
+	if err != nil || q.ConfirmDay(other, p2.Digest) != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(*Check){
+		func(v *Check) { v.Calendar.ID = "changed" },
+		func(v *Check) { v.Calendar.Eligibility = Denied },
+		func(v *Check) { v.ToDo.Read = Denied },
+	} {
+		bad := targets
+		change(&bad)
+		if err := q.ResumeDay(t.Context(), c, bad, d.Key, p.Digest); err != ErrConflict {
+			t.Fatal("authority", err)
+		}
+	}
+	if q.ResumeDay(t.Context(), c, targets, d.Key, p2.Digest) != ErrConflict {
+		t.Fatal("wrong confirmation")
+	}
+	for i := 0; i < 2; i++ {
+		if err := q.ResumeDay(t.Context(), c, targets, d.Key, p.Digest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	days, err := q.Days()
+	if err != nil || days[d.Key].Events.Writes[0].Outcome != Confirmed || days[other.Key].Events.Writes[0].Outcome != Unchecked || len(c.DemoTasks()) != 1 {
+		t.Fatal("unrelated replay", err, days[d.Key].Events, days[other.Key].Events)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/httpapi"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
+	dayapi "github.com/shuichiro-hayafuji/kavalan/internal/msgraph/httpapi"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
 	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
 	"github.com/shuichiro-hayafuji/kavalan/internal/weekly"
@@ -56,7 +57,26 @@ type ownerPlan interface {
 	Next(context.Context, consult.Turn) (string, error)
 }
 
-func records(b *consult.Book, read weekly.ReadPlans, plans consult.ScheduleReader, plan ownerPlan) http.Handler {
+type connections struct {
+	plan    ownerPlan
+	graph   *msgraph.Client
+	targets msgraph.Check
+}
+
+func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connections) http.Handler {
+	plan := services.plan
+	read := func() ([]dayplan.RecordedDay, error) {
+		if queueErr != nil {
+			return nil, queueErr
+		}
+		return q.RecordedDays()
+	}
+	plans := func(date string) (consult.ScheduleSummary, error) {
+		if queueErr != nil {
+			return consult.ScheduleSummary{}, queueErr
+		}
+		return q.ScheduleSummary(date)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/setup", func(w http.ResponseWriter, r *http.Request) {
 		onboarding.Reply(w, onboarding.Status{Ready: true, Persistent: true})
@@ -72,7 +92,19 @@ func records(b *consult.Book, read weekly.ReadPlans, plans consult.ScheduleReade
 	mux.HandleFunc("POST /v1/week/review", week)
 	mux.HandleFunc("POST /v1/week/reflection", week)
 	resolve := func(*http.Request, bool) (*consult.Book, error) { return b, nil }
-	mux.Handle("/v1/", consult.App(resolve, nil))
+	app := consult.App(resolve, nil)
+	mux.Handle("/v1/", app)
+	if services.graph != nil && queueErr == nil {
+		days := dayapi.Handler(b.ActivityBudgets, q, services.graph, services.targets, nil)
+		mux.Handle("POST /v1/day", app)
+		mux.HandleFunc("POST /v1/day/", func(w http.ResponseWriter, r *http.Request) {
+			if len(r.Header.Values("X-Kavalan-Plan")) > 0 {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			days.ServeHTTP(w, r)
+		})
+	}
 	if plan != nil {
 		chat := consult.AppWithSchedule(resolve, func(ctx context.Context, t consult.Turn) (string, error) {
 			if !plan.Connected() {
@@ -97,11 +129,11 @@ func records(b *consult.Book, read weekly.ReadPlans, plans consult.ScheduleReade
 }
 
 func protected(ctx context.Context, pool *pgxpool.Pool, o identity.Owner) (http.Handler, error) {
-	return ownerAPI(ctx, pool, o, nil)
+	return ownerAPI(ctx, pool, o, connections{})
 }
 
 // 配布時は契約枠への接続条件が確定するまで外部の推論先を設定しない。
-func ownerAPI(ctx context.Context, pool *pgxpool.Pool, o identity.Owner, plan ownerPlan) (http.Handler, error) {
+func ownerAPI(ctx context.Context, pool *pgxpool.Pool, o identity.Owner, services connections) (http.Handler, error) {
 	id, err := o.LedgerID()
 	if err != nil {
 		return nil, err
@@ -128,17 +160,7 @@ func ownerAPI(ctx context.Context, pool *pgxpool.Pool, o identity.Owner, plan ow
 	}
 	active := func(b *consult.Book) http.Handler {
 		q, err := msgraph.OpenStoredQueue(store)
-		return records(b, func() ([]dayplan.RecordedDay, error) {
-			if err != nil {
-				return nil, err
-			}
-			return q.RecordedDays()
-		}, func(date string) (consult.ScheduleSummary, error) {
-			if err != nil {
-				return consult.ScheduleSummary{}, err
-			}
-			return q.ScheduleSummary(date)
-		}, plan)
+		return records(b, q, err, services)
 	}
 	if !exists {
 		return onboarding.Handler(http.NewServeMux(), true, open, active), nil
