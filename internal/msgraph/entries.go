@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 )
 
-const Skipped State = "skipped"
+const Skipped = dayplan.Skipped
 
 type Entry struct {
 	OperationID, Title string
@@ -18,11 +20,7 @@ type Entry struct {
 	Due                string
 }
 
-type Result struct {
-	Write, ReadBack State
-	ExternalID      string `json:"-"`
-}
-
+type Result = dayplan.Result
 type clock struct {
 	DateTime string `json:"dateTime"`
 	Zone     string `json:"timeZone"`

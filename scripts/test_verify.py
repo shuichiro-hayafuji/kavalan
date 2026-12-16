@@ -62,8 +62,12 @@ class DomainDependencies(unittest.TestCase):
         health = module + "internal/health/domain"
         meals = module + "internal/health/application"
         valid += [health + " time", meals + " " + health]
+        plan = module + "internal/dayplan"
+        delivery = plan + "/application"
+        valid += [plan + " unicode/utf8", delivery + " context " + plan]
         verify.domain_dependencies(valid)
-        for package, dep in [(health, "image"), (health, meals), (meals, "net/http"),
+        for package, dep in [(plan, delivery), (plan, "context"), (delivery, "os"),
+                             (delivery, module + "internal/msgraph"), (health, "image"), (health, meals), (meals, "net/http"),
                              (meals, "database/sql"), (meals, domain), (app, health),
                              (core, "net/http"), (domain, app), (app, "database/sql"),
                              (domain, module + "consult"), (app, module + "internal/plan"),

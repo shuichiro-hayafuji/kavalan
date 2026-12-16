@@ -8,10 +8,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan/application"
 )
 
-const Failed State = "failed"
+const Failed = dayplan.Failed
 
 type Removal struct{ ListID, TaskID, Title, Revision string }
 type Batch struct {
@@ -83,7 +87,7 @@ func (j *journal) add(b Batch) error {
 		if used[e.OperationID] {
 			return ErrConflict
 		}
-		r.Writes = append(r.Writes, progress{Unchecked, Unchecked, ""})
+		r.Writes = append(r.Writes, progress{Outcome: Unchecked, Detail: Unchecked})
 	}
 	for range b.Remove {
 		r.Deletes = append(r.Deletes, Unchecked)
@@ -125,73 +129,38 @@ func (q *Queue) Resume(ctx context.Context, c *Client, key string) (Report, erro
 		}
 		b := r.Plan
 		d := Destination{b.Kind, b.TargetID, Ready, Ready}
-		complete := true
-		for i, e := range b.Entries {
-			p := &r.Writes[i]
-			if p.Outcome == Confirmed || p.Outcome == Skipped {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			switch {
-			case p.Outcome == Unknown:
-				if p.ID == "" {
-					p.ID, p.Detail = c.Find(ctx, d, e)
-				} else {
-					p.Detail = c.Verify(ctx, d, e, p.ID)
-				}
-				if p.Detail == Confirmed {
-					p.Outcome = Confirmed
-				}
-			case b.Kind == Event && !q.now().Before(e.Start):
-				*p = progress{Skipped, Skipped, ""}
-			default:
-				*p = progress{Unknown, Unknown, ""}
-				if err := save(); err != nil {
-					return err
-				}
-				res := c.create(ctx, d, e, q.now)
-				p.ID, p.Detail = res.ExternalID, res.Write
-				switch res.Write {
-				case Confirmed:
-					p.Detail = res.ReadBack
-					if p.Detail == Confirmed {
-						p.Outcome = Confirmed
-					}
-				case Unknown, Skipped:
-					p.Outcome = res.Write
-				default:
-					p.Outcome = Failed
-				}
-			}
-			if err := save(); err != nil {
-				return err
-			}
-			complete = complete && (p.Outcome == Confirmed || p.Outcome == Skipped)
-		}
-		if complete {
-			for i, task := range b.Remove {
-				if r.Deletes[i] == Confirmed {
-					continue
-				}
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				r.Deletes[i] = Unknown
-				if err := save(); err != nil {
-					return err
-				}
-				r.Deletes[i] = c.remove(ctx, task)
-				if err := save(); err != nil {
-					return err
-				}
-			}
+		ops := delivery{c, d, b, q.now}
+		if err := application.Resume(ctx, r.Writes, r.Deletes, ops, save); err != nil {
+			return err
 		}
 		out = r.report()
 		return nil
 	})
 	return out, err
+}
+
+type delivery struct {
+	client      *Client
+	destination Destination
+	batch       Batch
+	now         func() time.Time
+}
+
+func (o delivery) Expired(i int) bool {
+	return o.batch.Kind == Event && !o.now().Before(o.batch.Entries[i].Start)
+}
+func (o delivery) Create(ctx context.Context, i int) Result {
+	return o.client.create(ctx, o.destination, o.batch.Entries[i], o.now)
+}
+func (o delivery) Reconcile(ctx context.Context, i int, id string) (string, State) {
+	e := o.batch.Entries[i]
+	if id == "" {
+		return o.client.Find(ctx, o.destination, e)
+	}
+	return id, o.client.Verify(ctx, o.destination, e, id)
+}
+func (o delivery) Remove(ctx context.Context, i int) State {
+	return o.client.remove(ctx, o.batch.Remove[i])
 }
 
 func (c *Client) remove(ctx context.Context, r Removal) State {

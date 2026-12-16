@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan/application"
 )
 
 // DayDraft はサーバーが保持する本人の入力と、提案時点の履歴を使う。
@@ -53,27 +54,11 @@ func (d DayDraft) prepare() (Preview, []Batch, error) {
 	if !operation.MatchString(d.Key) || !d.Calendar.valid() || d.Calendar.Kind != Event {
 		return Preview{}, nil, ErrConflict
 	}
-	day, applied, err := d.Preferences.Apply(d.Day)
+	candidate, err := (application.Draft{Day: d.Day, History: d.History, Preferences: d.Preferences, Selected: d.Selected, Edits: d.Edits, Sources: d.Sources, Keep: d.Keep}).Preview()
 	if err != nil {
 		return Preview{}, nil, err
 	}
-	initial, err := day.Propose(nil, d.History)
-	if err != nil {
-		return Preview{}, nil, err
-	}
-	var final dayplan.Plan
-	if d.Edits == nil {
-		final, err = day.Propose(d.Selected, d.History)
-	} else {
-		final, err = day.Revise(d.Selected, *d.Edits, d.History)
-	}
-	if err != nil {
-		return Preview{}, nil, err
-	}
-	review, err := dayplan.ReviewChanges(initial, final, d.Sources, d.Keep)
-	if err != nil {
-		return Preview{}, nil, err
-	}
+	review := candidate.Review
 	if len(review.Delete)+len(review.Create) > 0 && (!d.List.valid() || d.List.Kind != Task) {
 		return Preview{}, nil, ErrConflict
 	}
@@ -106,7 +91,7 @@ func (d DayDraft) prepare() (Preview, []Batch, error) {
 			return Preview{}, nil, ErrConflict
 		}
 	}
-	p := Preview{Date: d.Day.Date, Review: review, Plan: final, Applied: applied}
+	p := Preview{Date: d.Day.Date, Review: review, Plan: candidate.Plan, Applied: candidate.Applied}
 	p.Digest = digest(struct {
 		Preview Preview
 		Batches []Batch
@@ -133,14 +118,16 @@ func (q *Queue) ConfirmDay(d DayDraft, expected string) error {
 		return ErrConflict
 	}
 	return q.locked(false, func(j *journal, save func() error) error {
+		var previous *string
 		if old, ok := j.Days[d.Key]; ok {
-			if old.Preview.Digest != expected {
-				return ErrConflict
-			}
-			return nil
+			previous = &old.Preview.Digest
 		}
-		if digest(j.Preferences) != digest(d.Preferences) {
+		accepted, replay := application.Confirmation(expected, p.Digest, previous, digest(j.Preferences) == digest(d.Preferences))
+		if !accepted {
 			return ErrConflict
+		}
+		if replay {
+			return nil
 		}
 		r := confirmedDay{Preview: p}
 		for _, b := range batches {

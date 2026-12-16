@@ -102,15 +102,24 @@ def domain_dependencies(lines):
     health = module + "internal/health/domain"
     allowed[health] = set()
     allowed[module + "internal/health/application"] = {health}
+    plan = module + "internal/dayplan"
+    delivery = plan + "/application"
+    allowed[plan] = set()
+    allowed[delivery] = {plan}
     pure = {"errors", "fmt", "math", "math/big", "sort", "slices", "strings", "time"}
     seen = set()
     for line in lines:
         package, *imports = line.split()
-        root = next((r for r in allowed if package == r or package.startswith(r + "/")), None)
+        root = max((r for r in allowed if package == r or package.startswith(r + "/")),
+                   key=len, default=None)
         if root is None:
             raise ValueError("Unexpected package " + package)
         seen.add(package)
         for dep in imports:
+            if root in (plan, delivery):
+                if dep in pure or dep == "unicode/utf8" or root == delivery and dep in (plan, "context"):
+                    continue
+                raise ValueError(f"Forbidden dependency {package} -> {dep}")
             if dep in pure or any(dep == r or dep.startswith(r + "/") for r in allowed[root] | {root}):
                 continue
             raise ValueError(f"Forbidden dependency {package} -> {dep}")
@@ -122,7 +131,7 @@ def check_domains():
     lines = read("go", "list", "-f", '{{.ImportPath}} {{join .Imports " "}}',
                  "./forecast/...", "./internal/finance/domain/...",
                  "./internal/finance/application/...", "./internal/health/domain/...",
-                 "./internal/health/application/...").splitlines()
+                 "./internal/health/application/...", "./internal/dayplan/...").splitlines()
     domain_dependencies(lines)
 
 

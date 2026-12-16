@@ -66,7 +66,7 @@ git diff d574bea...6feef00 -- scripts docs go.mod go.sum
 | E3-04 | 体重と食事の推移、測定履歴 | consult.TestTrendAndHistory consult.TestHealthHTTP | 未測定日と食事未入力の見分けやすさ |
 | E4-01 | 入れ替え案の確認、予定の再送 | internal/dayplan.TestReviewSwap internal/msgraph.TestDayReplay cmd/demo.TestDayOptIn | Outlookで登録結果と編集可否を確認 |
 | E4-02 | 期限あり・なしのタスク登録と再取得 | internal/msgraph.TestCreateAndReadBack | Microsoft To Doで編集・完了し、期限なしの状態を確認 |
-| E4-03 | 応答消失、再試行と期限超過 | internal/msgraph.TestRemovalRevisionConflict internal/msgraph.TestRecoverLostWrite internal/msgraph.TestFailedRetryAndMixedCleanup internal/msgraph.TestDeadlineDuringDiscovery | 接続先で予定とタスクの重複・削除結果を照合 |
+| E4-03 | 応答消失、再試行と期限超過 | internal/msgraph.TestTwoDeviceReplay internal/msgraph.TestRemovalRevisionConflict internal/msgraph.TestRecoverLostWrite internal/msgraph.TestFailedRetryAndMixedCleanup internal/msgraph.TestDeadlineDuringDiscovery | 接続先で予定とタスクの重複・削除結果を照合 |
 | E5-01 | P2の週別振り返りとメモ再送 | cmd/demo.TestWeeklySaveFailure cmd/demo.TestWeeklyIntegration consult.TestWeeklyNoteReplay | 予定・家計・食事・体重を実機で同時に確認 |
 | E5-02 | P2の翌週案の制約と採否 | internal/dayplan.TestWeeklyBounds cmd/demo.TestWeeklyDecision | 見送り後の外部登録がないことを接続先で確認 |
 | E5-03 | P2の希望の適用期間、保存と再取得 | internal/dayplan.TestPreferenceWindow internal/msgraph.TestPreferencePersistence | 今回限りの理由と継続希望の訂正を実機で区別 |

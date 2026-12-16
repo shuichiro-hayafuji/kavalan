@@ -169,7 +169,7 @@ func TestJournalIntegrity(t *testing.T) {
 		if _, e := OpenQueue(q.dir); e == nil {
 			t.Fatal("concurrent")
 		}
-		j.Batches[b.Key].Writes[0] = progress{Unknown, Unknown, ""}
+		j.Batches[b.Key].Writes[0] = progress{Outcome: Unknown, Detail: Unknown}
 		return save()
 	})
 	if err != nil {
@@ -210,5 +210,31 @@ func TestRemovalRevisionConflict(t *testing.T) {
 		if b.valid() {
 			t.Fatal("版指定が不正")
 		}
+	}
+}
+
+// 二端末が同じ操作を再送し、最初の端末が登録応答を受け取れなかった場合を再現する。
+func TestTwoDeviceReplay(t *testing.T) {
+	phone, b := fixture(t, Event)
+	pc, err := OpenQueue(phone.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := target(Event).path()
+	first := resume(t, phone, b, calendarOK, step{"POST", path, 0, ""})
+	if first.Writes[0].Outcome != Unknown || first.Deletes[0] != Unchecked {
+		t.Fatal(first)
+	}
+	second := resume(t, pc, b, step{"GET", path, 200, `{"value":[]}`})
+	if second.Writes[0].Outcome != Unknown || second.Deletes[0] != Unchecked {
+		t.Fatal(second)
+	}
+	data := result(b.Entries[0], Event)
+	done := resume(t, phone, b, step{"GET", path, 200, `{"value":[` + data + `]}`}, step{"GET", path + "/external", 200, data}, listOK, original, step{"DELETE", sourcePath, 204, ""})
+	if done.Writes[0].Outcome != Confirmed || done.Deletes[0] != Confirmed {
+		t.Fatal(done)
+	}
+	if final := resume(t, pc, b); final.Writes[0].Outcome != Confirmed || final.Deletes[0] != Confirmed {
+		t.Fatal(final)
 	}
 }
