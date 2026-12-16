@@ -55,6 +55,7 @@ var exactDate = regexp.MustCompile("^" + dateToken + "$")
 var relativeYear = regexp.MustCompile(`一昨年|再来年|今年|昨年|去年|来年|翌年|前年|本年`)
 var incompleteDate = regexp.MustCompile(`[0-9]+(?:年|月|日)|[0-9]+[-/]|[-/][0-9]+`)
 var incoming = regexp.MustCompile(`入金|振り込まれ|受け取`)
+var paymentDateLabel = regexp.MustCompile(paymentLabel)
 var outgoing = regexp.MustCompile(`出金|支払|引き落と|引落|払う`)
 
 func anchored(line string, f *fields, window consult.ForecastWindow) (consult.FactIntent, error) {
@@ -150,6 +151,8 @@ func anchored(line string, f *fields, window consult.ForecastWindow) (consult.Fa
 		v.Yen = &n
 	} else if f.Direction != "" {
 		return v, bad
+	} else if v.Update && paymentDateLabel.MatchString(strings.Join(strings.Fields(line), "")) {
+		v.DebitOnly = true
 	}
 	if v.Date == "" && v.Yen == nil {
 		return v, bad

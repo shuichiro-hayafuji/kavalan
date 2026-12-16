@@ -9,7 +9,7 @@ import (
 type FactIntent struct {
 	// 元の日付を省いた翌月指定。0なら変更前と同じ日を使う。
 	NextMonthDay                 *int
-	NetIncome                    bool
+	NetIncome, DebitOnly         bool
 	Category, OriginalDate, Date string
 	Yen                          *int64
 	Update, Confirm              bool
@@ -23,6 +23,9 @@ type Suggested struct {
 
 // Suggest は検証可能な候補だけを返し、確認用のIDや保存権限を渡さない。
 func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
+	if intent.DebitOnly && (!intent.Update || intent.Confirm || intent.NetIncome || intent.Yen != nil) {
+		return Suggested{}, ErrCandidate
+	}
 	if intent.NextMonthDay != nil && (!intent.Update || intent.Confirm || intent.NetIncome || intent.Yen != nil || intent.Date != "" || intent.OriginalDate != "" || *intent.NextMonthDay < 0 || *intent.NextMonthDay > 31) {
 		return Suggested{}, ErrCandidate
 	}
@@ -43,6 +46,9 @@ func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
 	var f Fact
 	if intent.Update {
 		for _, row := range s.Facts {
+			if intent.DebitOnly && (row.Yen == nil || *row.Yen >= 0) {
+				continue
+			}
 			if intent.Confirm && row.Confidence != "estimated" {
 				continue
 			}

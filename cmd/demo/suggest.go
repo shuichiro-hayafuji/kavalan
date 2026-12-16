@@ -16,12 +16,13 @@ type explanation struct{ Text, Target, Version string }
 
 const dateToken = `((?:[0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}日|(?:[0-9]{4}/)?[0-9]{1,2}/[0-9]{1,2}|(?:[0-9]{4}-)?[0-9]{1,2}-[0-9]{1,2})`
 const categoryToken = `([ぁ-んァ-ヶ一-龠ー]{1,24}?)`
+const paymentLabel = `(の引き落と?し日?|の引落し?日?|の支払い?日)`
 const amountToken = `([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円`
 
 var add = regexp.MustCompile(`^(?:` + dateToken + `[にの]?)?` + categoryToken + `(?:を|が|で)?` + amountToken + `(?:の|を)?(入金|出金|支払い|支払う|入る|引き落とし)(?:予定|する)?[。？]?$`)
 var confirmEstimate = regexp.MustCompile(`^` + dateToken + `の` + categoryToken + `(?:を|は|が)(?:` + dateToken + `に)?(?:` + amountToken + `(入金|出金|支払い|引き落とし)で)?確定(?:した|する)?[。]?$`)
-var nextMonth = regexp.MustCompile(`^(?:` + dateToken + `の)?` + categoryToken + `(?:の引き落とし|の引落し?|の支払日)?を翌月(?:([0-9]{1,2})日)?に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
-var move = regexp.MustCompile(`^(?:` + dateToken + `の)?` + categoryToken + `を` + dateToken + `に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
+var nextMonth = regexp.MustCompile(`^(?:` + dateToken + `の)?` + categoryToken + paymentLabel + `?を翌月(?:([0-9]{1,2})日)?に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
+var move = regexp.MustCompile(`^(?:` + dateToken + `の)?` + categoryToken + paymentLabel + `?を` + dateToken + `に(?:変更|移動|延期|ずらす|して)(?:する)?[。？]?$`)
 
 func signedAmount(raw, direction string) (*int64, error) {
 	n, err := strconv.ParseInt(strings.ReplaceAll(raw, ",", ""), 10, 64)
@@ -67,9 +68,10 @@ func parseJapanese(text string, window consult.ForecastWindow) (consult.FactInte
 		if err != nil {
 			return intent, err
 		}
+		intent.DebitOnly = v[3] != ""
 		day := 0
-		if v[3] != "" {
-			day, _ = strconv.Atoi(v[3])
+		if v[4] != "" {
+			day, _ = strconv.Atoi(v[4])
 			if day < 1 || day > 31 {
 				return intent, errInvalidDate
 			}
@@ -97,7 +99,12 @@ func parseJapanese(text string, window consult.ForecastWindow) (consult.FactInte
 	if err != nil {
 		return intent, err
 	}
-	intent.Date, err = factDate(v[3], window)
+	date := v[3]
+	if !intent.Confirm {
+		intent.DebitOnly = v[3] != ""
+		date = v[4]
+	}
+	intent.Date, err = factDate(date, window)
 	if err != nil {
 		return intent, err
 	}
