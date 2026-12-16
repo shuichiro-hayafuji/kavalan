@@ -178,43 +178,21 @@ type estimateInput struct {
 	Date, Mode         string
 	HeightMM, Revision int
 }
-type suggestion struct {
-	Burn, Target, Grams int
-	Date                string
-}
+type suggestion = domain.Suggestion
 
-// 成人の架空データで操作を試すための仮定。年齢や活動量に合わせた個別評価には使わない。
 func (b *Book) estimate(q estimateInput) (suggestion, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var s suggestion
 	if b.daily.revision != q.Revision {
-		return s, ErrStale
+		return suggestion{}, ErrStale
 	}
-	at, e := time.Parse(time.DateOnly, q.Date)
-	if e != nil || at.Year() < 2 || at.Year() > 9998 || q.HeightMM < 1200 || q.HeightMM > 2300 || q.Mode != "loss" && q.Mode != "maintain" {
-		return s, ErrCandidate
-	}
-	for i := 0; i < 7; i++ {
-		s.Date = at.AddDate(0, 0, -i).Format(time.DateOnly)
-		if s.Grams = b.daily.weights[s.Date]; s.Grams != 0 {
-			break
-		}
-	}
-	kg := float64(s.Grams) / 1000
-	cm := float64(q.HeightMM) / 10
-	bmi := kg * 10000 / (cm * cm)
-	if bmi < 18.5 || bmi >= 35 || q.Mode == "loss" && bmi < 22 {
+	s, err := domain.Estimate(b.daily.weights, q.Date, q.Mode, q.HeightMM)
+	if err != nil {
 		return suggestion{}, ErrCandidate
-	}
-	area := math.Sqrt(cm * kg / 3600)
-	s.Burn = int(math.Round(area*37*24*1.5/10)) * 10
-	s.Target = s.Burn
-	if q.Mode == "loss" {
-		s.Target = int(math.Round(float64(s.Burn)*0.95/10)) * 10
 	}
 	return s, nil
 }
+
 func (b *Book) estimateHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		w.Header().Set("Allow", "POST")
