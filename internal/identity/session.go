@@ -17,6 +17,7 @@ const cookieName = "__Host-kavalan"
 const sessionLife = 12 * time.Hour
 
 type entry struct {
+	chats  map[context.Context]context.CancelFunc
 	client string
 	until  time.Time
 	finish func(context.Context, string) error
@@ -100,6 +101,7 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 	now := s.now()
 	for id, e := range s.entries {
 		if !now.Before(e.until) {
+			e.stopChats()
 			delete(s.entries, id)
 		}
 	}
@@ -166,6 +168,9 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 		s.issue(w, &entry{client: client, active: true}, s.lifetime)
 		w.WriteHeader(204)
 	case "/v1/logout":
+		if current != nil {
+			current.stopChats()
+		}
 		delete(s.entries, key)
 		s.mu.Unlock()
 		setCookie(w, "", -1)
@@ -184,6 +189,13 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 		_ = json.NewEncoder(w).Encode(struct{ RemainingMS int64 }{current.until.Sub(now).Milliseconds()})
 	default:
 		allowed := current != nil && current.active
+		if allowed && path == "/v1/consult/chat" {
+			ctx, finish := s.beginChat(r.Context(), current, current.until.Sub(now))
+			s.mu.Unlock()
+			defer finish()
+			s.serveChat(w, r.WithContext(ctx))
+			return
+		}
 		s.mu.Unlock()
 		if !allowed {
 			w.Header().Set("X-Kavalan-Session", "required")
