@@ -39,18 +39,25 @@ func (s Snapshot) previewAllocation(q AllocationRequest, stop *stopView) (Reply,
 
 // 採用判定や追加試算に必要な差分はアプリ側だけに保持する。
 func modelHistory(previous []string) []string {
-	out := append([]string(nil), previous...)
-	for i, raw := range out {
+	var out []string
+	for _, raw := range previous {
 		var item historyItem
 		if json.Unmarshal([]byte(raw), &item) != nil {
 			continue
 		}
-		if item.LocalHold {
-			out[i] = `{"Question":"未配分の予算","Answer":"アプリ内で確認"}`
-			continue
+		switch {
+		case item.LocalHold:
+			item = historyItem{Question: "未配分の予算", Answer: "アプリ内で確認"}
+		case item.LocalAllocation:
+			item = historyItem{Question: "生活費の配分", Answer: "アプリ内で確認"}
 		}
-		if item.LocalAllocation {
-			out[i] = `{"Question":"生活費の配分","Answer":"アプリ内で確認"}`
+		// 過去の回答や未採用の試算を本人が登録した方針と区別する。
+		entry := struct {
+			historyItem
+			Scope, AnswerSource string
+		}{item, "current_consultation_only", "unconfirmed_response"}
+		if data, err := json.Marshal(entry); err == nil {
+			out = append(out, string(data))
 		}
 	}
 	return out

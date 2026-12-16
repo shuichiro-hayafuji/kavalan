@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 )
 
 // Difference は本人の予算からアプリが算出した費目ごとの差分。
@@ -274,14 +276,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	if t.retired || revision != t.revision {
 		return Reply{}, ErrStale
 	}
-	if changed {
-		t.previous = nil
-	}
-	// 最初の希望を残しながら直近のやり取りを含め、最大8往復を保持する。
-	if len(t.previous) == 8 {
-		t.previous = append(t.previous[:1], t.previous[2:]...)
-	}
-	t.previous = append(t.previous, string(b))
+	t.previous = application.Remember(t.previous, string(b), changed)
 	t.coverages = nil
 	for _, p := range reply.Proposals {
 		t.coverages = append(t.coverages, p.Result.Impact.Proposed)
