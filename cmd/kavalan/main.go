@@ -91,6 +91,21 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 	week := weekly.Handler(b, read)
 	mux.HandleFunc("POST /v1/week/review", week)
 	mux.HandleFunc("POST /v1/week/reflection", week)
+	// 外部カレンダーへの接続にかかわらず、本人の選択と理由はローカルに保存する。
+	choices := weekly.ChoiceHandler(b, q)
+	for _, name := range []string{"categories", "choices", "propose", "choose", "rule"} {
+		mux.HandleFunc("POST /v1/week/"+name, func(w http.ResponseWriter, r *http.Request) {
+			if len(r.Header.Values("X-Kavalan-Plan")) > 0 {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			if queueErr != nil || q == nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			choices.ServeHTTP(w, r)
+		})
+	}
 	resolve := func(*http.Request, bool) (*consult.Book, error) { return b, nil }
 	app := consult.App(resolve, nil)
 	mux.Handle("/v1/", app)
