@@ -44,7 +44,9 @@ type Purchase = {
   PaymentID: string;
 };
 export type Capacity = { Assigned: number; Remaining: number; Method: string; Bill: boolean };
+export type PurchaseBill = { ID: string; Card: string; Payment: string; Remaining: number; Confirmed: boolean };
 type Ledger = {
+  BillOptions?: PurchaseBill[];
   Capacity?: Record<string, Capacity>;
   ForecastStart: string;
   Linked?: Record<string, string>;
@@ -252,6 +254,9 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
   const dateMatches = (f: Fact, p: Purchase) =>
     p.Method === "card" ? f.Date >= p.Use : p.Method === "debit" ? f.Date === p.Use : f.Date <= p.Use;
   const sourceID = (id: string) => ledger?.Linked?.[id] ?? id;
+  const matchedBills = new Map((ledger?.BillOptions ?? [])
+    .filter(b => ledger?.Linked?.[b.ID])
+    .map(b => [sourceID(b.ID), b]));
   const capacity = (id: string) => {
     const source = sourceID(id);
     const base = ledger?.Capacity?.[source];
@@ -536,15 +541,20 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
                       ? "既存の明細を選択"
                       : "購入額と同額の出金を連動"}
                   </option>
-                  {ledger.Linked?.[draft.PaymentID] && (
+                  {matchedBills.has(draft.PaymentID) && (
+                    <option value={draft.PaymentID}>登録時の銀行明細を維持</option>
+                  )}
+                  {ledger.Linked?.[draft.PaymentID] && !matchedBills.has(sourceID(draft.PaymentID)) && (
                     <option value={draft.PaymentID}>照合済みの出金</option>
                   )}
                   {ledger.Payments?.map((f) => {
                     const a = capacity(f.ID);
                     if (a?.method && a.method !== draft.Method) return null;
-                    if (!dateMatches(f, draft) && f.ID !== draft.PaymentID) return null;
-                    return <option key={f.ID} value={f.ID} disabled={!dateMatches(f, draft)}>
-                      {payment(f)}{a && " ・ 上限 " + yen(a.remaining)}
+                    const bill = matchedBills.get(f.ID);
+                    const key = bill?.ID ?? f.ID;
+                    if (!dateMatches(f, draft) && key !== draft.PaymentID) return null;
+                    return <option key={key} value={key} disabled={!dateMatches(f, draft)}>
+                      {bill && bill.Card + " 請求（照合済み） ・ "}{payment(f)}{a && " ・ 上限 " + yen(a.remaining)}
                     </option>;
                   })}
                 </select>

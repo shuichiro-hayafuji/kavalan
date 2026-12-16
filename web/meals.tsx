@@ -1,4 +1,4 @@
-import type { Capacity } from "./purchases";
+import type { Capacity, PurchaseBill } from "./purchases";
 import { FactCoverage } from "./fact-coverage";
 import { useState, useEffect, useRef } from "react";
 import { calendarRange, post, yen, type Report, final } from "./api";
@@ -70,7 +70,7 @@ type Purchase = {
 };
 type Ledger = {
   BillDates?: string[] | null;
-  BillOptions?: { ID: string; Card: string; Payment: string; Remaining: number; Confirmed: boolean }[];
+  BillOptions?: PurchaseBill[];
   Capacity?: Record<string, Capacity>;
   Linked?: Record<string, string>;
   Automatic: Record<string, Payment>;

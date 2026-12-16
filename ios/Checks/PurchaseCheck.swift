@@ -13,12 +13,44 @@ import Foundation
     precondition(book.Version == one.Version)
     return book
   }
+  static func matchedBill(_ p: PurchaseBook.Period, _ budget: Basket.Budget) throws {
+    let bank = "csv/bank", bill = "bill/A/2032-04"
+    let source = FactInput.Event(
+      ID: bank, Category: "引落", Date: "2032-04-18", Confidence: "confirmed", Yen: -100)
+    let book = PurchaseBook(
+      ForecastStart: p.Start,
+      Capacity: [bank: .init(Assigned: 25, Remaining: 75, Method: "card", Bill: true)],
+      Linked: [bill: bank], Version: "v", Periods: [p], Budgets: [budget], Purchases: [],
+      BillOptions: [.init(ID: bill, Card: "A", Payment: source.Date, Remaining: 75, Confirmed: true)],
+      BillDates: [source.Date], Payments: [source], Automatic: nil,
+      DefaultPolicies: nil, PolicyWindows: nil, Policies: nil)
+    var draft = PurchaseBook.Draft(book, period: p)
+    draft.method = "card"
+    draft.label = "見本"
+    draft.amount = "75"
+    draft.payment = book.paymentKey(source.ID)
+    precondition(draft.paymentLabel(book, source).contains("A 請求（照合済み）"))
+    let change = try draft.request(book)
+    precondition(change.Purchase?.Purchase.PaymentID == bill && book.source(bill)?.ID == bank)
+    draft.amount = "76"
+    do {
+      _ = try draft.request(book)
+      preconditionFailure("割当上限を超過")
+    } catch is API.Issue {}
+    let old = Basket.Purchase(
+      ID: "old", Use: p.Start, Label: "見本", BudgetID: budget.ID, Method: "card",
+      PaymentID: bank, Amount: 25)
+    let edit = PurchaseBook.Draft(book, period: p, record: old)
+    let preserved = try edit.request(book)
+    precondition(preserved.Purchase?.Purchase.PaymentID == bank)
+  }
   static func main() async throws {
     guard CommandLine.arguments.contains("--demo") else { return }
     let initial = try await ledger()
     precondition(initial.Version == "demo" && initial.Periods.count == 6)
     let p = initial.Periods[0]
     precondition(p.End == "2032-04-14")
+    try matchedBill(p, initial.budgets(p)[0])
     var item = PurchaseBook.Draft(initial, period: p)
     item.budget = "home"
     item.changeUse("", in: initial)

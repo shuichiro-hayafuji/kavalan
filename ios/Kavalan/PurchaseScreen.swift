@@ -361,10 +361,10 @@ private struct PurchaseForm: View {
       let canAdd = draft.method == "debit" || draft.method == "card"
       Picker("対応する出金", selection: $draft.payment) {
         Text(canAdd ? "購入専用に作成" : "登録済みから選択").tag("")
-        if !draft.payment.isEmpty && !eligible.contains(where: { $0.ID == draft.payment }) {
-          Text("登録時の出金").tag(draft.payment)
+        if !draft.payment.isEmpty && !eligible.contains(where: { book.paymentKey($0.ID) == draft.payment }) {
+          Text(book.matchedBill(draft.payment) == nil ? "登録時の出金" : "登録時の銀行明細を維持").tag(draft.payment)
         }
-        ForEach(eligible, id: \.ID) { f in Text(draft.paymentLabel(book, f)).tag(f.ID) }
+        ForEach(eligible, id: \.ID) { f in Text(draft.paymentLabel(book, f)).tag(book.paymentKey(f.ID)) }
       }
       if let source = book.source(draft.payment) { Text(source.label).font(.footnote) }
       if !draft.payment.isEmpty, let a = draft.allocation(book, draft.payment) {

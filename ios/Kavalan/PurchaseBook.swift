@@ -29,6 +29,13 @@ struct PurchaseBook: Decodable {
   let Periods: [Period]
   let Budgets: [Budget]?
   let Purchases: [Record]?
+  let BillOptions: [Basket.Bill]?
+  func matchedBill(_ source: String) -> Basket.Bill? {
+    BillOptions?.first { Linked?[$0.ID] == source }
+  }
+  func paymentKey(_ source: String) -> String {
+    matchedBill(source)?.ID ?? source
+  }
   let BillDates: [String]?
   let Payments: [FactInput.Event]?
   let Automatic: [String: FactInput.Event]?
@@ -142,8 +149,9 @@ struct PurchaseBook: Decodable {
                         Method: base.Bill || other > 0 ? base.Method : "", Bill: base.Bill)
     }
     func paymentLabel(_ book: PurchaseBook, _ f: FactInput.Event) -> String {
-      guard let a = allocation(book, f.ID) else { return f.label }
-      return f.label + " ・ 上限 " + yen(a.Remaining)
+      let title = book.matchedBill(f.ID).map { $0.Card + " 請求（照合済み） ・ " } ?? ""
+      guard let a = allocation(book, f.ID) else { return title + f.label }
+      return title + f.label + " ・ 上限 " + yen(a.Remaining)
     }
     func eligible(_ book: PurchaseBook) -> [FactInput.Event] {
       (book.Payments ?? []).filter { f in

@@ -256,18 +256,23 @@ func (s Snapshot) Ledger() (Ledger, error) {
 		return Ledger{}, err
 	}
 	// 照合済みの支払元は、実際に残高へ計上した明細を参照する。
-	for _, purchase := range s.Purchases {
-		if id := s.linked[purchase.PaymentID]; id != "" {
+	link := func(key string) {
+		if id := s.linked[key]; id != "" {
 			if out.Linked == nil {
 				out.Linked = map[string]string{}
 			}
-			out.Linked[purchase.PaymentID] = id
+			out.Linked[key] = id
 		}
+	}
+	for _, purchase := range s.Purchases {
+		link(purchase.PaymentID)
 	}
 	for _, b := range s.Schedule.Bills {
 		out.BillDates = append(out.BillDates, b.Payment)
 		id := billKey(b)
 		if capacity, ok := out.Capacity[s.paymentID(id)]; ok && capacity.Bill {
+			// 初回の購入でも照合先の銀行明細から元の請求を選べるようにする。
+			link(id)
 			out.BillOptions = append(out.BillOptions, PurchaseBill{ID: id, Card: b.Card, Payment: b.Payment, Remaining: capacity.Remaining, Confirmed: b.Confirmed})
 		}
 	}

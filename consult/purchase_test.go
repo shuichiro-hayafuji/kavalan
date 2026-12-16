@@ -263,3 +263,42 @@ func TestTransferCapacity(t *testing.T) {
 		t.Fatal(e, b.Capacity)
 	}
 }
+
+func TestPurchaseBillRematch(t *testing.T) {
+	s := mealBillFixture(t)
+	s.Purchases = nil
+	key := billKey(s.Schedule.Bills[0])
+	const bank = "csv/bank"
+	l, err := s.Ledger()
+	if err != nil || l.Linked[key] != bank || l.Capacity[bank].Remaining != 35 {
+		t.Fatal("初回購入前に照合元が必要", err, l.Linked, l.Capacity)
+	}
+	b, err := NewBook(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Purchase{ID: "new", BudgetID: "f", Use: "2032-02-12", Label: "book", Method: "card", PaymentID: key, Amount: 12}
+	mealCommit(t, b, Intake{Purchase: &PurchaseChange{Purchase: p}})
+	for _, choice := range []string{"distinct", "same"} {
+		v := b.Snapshot().Version
+		r, e := b.ReviewMatch(MatchChange{v, Decision{bank, key, choice}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = b.Import(ConfirmImport{r.ID, v, r.ID}); e != nil {
+			t.Fatal(e)
+		}
+		saved := b.Snapshot()
+		l, e = saved.Ledger()
+		if e != nil || len(l.Purchases) != 1 || l.Purchases[0] != p || l.Budgets[0].Spent != s.Budgets[0].Spent+12 || l.BillOptions[0].Remaining != 23 {
+			t.Fatal(choice, e, l.Purchases, l.BillOptions)
+		}
+		if choice == "distinct" {
+			if l.Linked[key] != "" || l.Capacity[key].Remaining != 23 || l.Capacity[bank].Assigned != 0 {
+				t.Fatal(l.Linked, l.Capacity)
+			}
+		} else if l.Linked[key] != bank || l.Capacity[bank].Remaining != 23 {
+			t.Fatal(l.Linked, l.Capacity)
+		}
+	}
+}
