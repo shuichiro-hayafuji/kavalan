@@ -93,6 +93,35 @@ def clean_head():
     return read("git", "rev-parse", "HEAD")
 
 
+def finance_dependencies(lines):
+    module = "github.com/shuichiro-hayafuji/kavalan/"
+    core = module + "forecast"
+    domain = module + "internal/finance/domain"
+    application = module + "internal/finance/application"
+    allowed = {core: set(), domain: {core}, application: {domain, core}}
+    pure = {"errors", "fmt", "math", "math/big", "sort", "slices", "strings", "time"}
+    seen = set()
+    for line in lines:
+        package, *imports = line.split()
+        root = next((r for r in allowed if package == r or package.startswith(r + "/")), None)
+        if root is None:
+            raise ValueError("Unexpected finance package " + package)
+        seen.add(package)
+        for dep in imports:
+            if dep in pure or any(dep == r or dep.startswith(r + "/") for r in allowed[root] | {root}):
+                continue
+            raise ValueError(f"Forbidden dependency {package} -> {dep}")
+    if not allowed.keys() <= seen:
+        raise ValueError("Missing finance package")
+
+
+def check_finance():
+    lines = read("go", "list", "-f", '{{.ImportPath}} {{join .Imports " "}}',
+                 "./forecast/...", "./internal/finance/domain/...",
+                 "./internal/finance/application/...").splitlines()
+    finance_dependencies(lines)
+
+
 def local(swift):
     yield "Whitespace", lambda: run("git", "diff", "--check", "origin/main...HEAD")
     files = read("git", "ls-files", "-z", "*.go").rstrip("\0").split("\0")
@@ -103,6 +132,7 @@ def local(swift):
 
     yield "Verification tests", lambda: run(sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts")
     yield "Go format", formatted
+    yield "Finance dependencies", check_finance
     yield "Go vet", lambda: run("go", "vet", "./...")
     yield "Go race tests", go_tests
     yield "UI fixture vet", lambda: run("go", "vet", "-tags=uichecks", "./cmd/demo", "./internal/plan")

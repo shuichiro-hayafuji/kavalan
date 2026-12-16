@@ -38,8 +38,8 @@ func TestCardRelief(t *testing.T) {
 }
 
 func TestSeparateReliefWindows(t *testing.T) {
-	a := FundingPlan{Deadlines: []Deadline{{"01", 3, 3}, {"02", 2, 5}, {"03", 2, 7}, {"05", 5, 12}, {"06", 2, 14}}}
-	b := FundingPlan{Deadlines: []Deadline{{"02", 2, 2}, {"04", 6, 8}, {"06", 2, 10}}}
+	a := FundingPlan{Deadlines: []Deadline{{Date: "01", Additional: 3, Cumulative: 3}, {Date: "02", Additional: 2, Cumulative: 5}, {Date: "03", Additional: 2, Cumulative: 7}, {Date: "05", Additional: 5, Cumulative: 12}, {Date: "06", Additional: 2, Cumulative: 14}}}
+	b := FundingPlan{Deadlines: []Deadline{{Date: "02", Additional: 2, Cumulative: 2}, {Date: "04", Additional: 6, Cumulative: 8}, {Date: "06", Additional: 2, Cumulative: 10}}}
 	want := []ReliefWindow{{"01", "04", 3, 5, "03"}, {"05", "", 4, 4, "05"}}
 	if got := reliefWindows(a, b); !reflect.DeepEqual(got, want) {
 		t.Fatal(got)

@@ -42,7 +42,7 @@ func TestPreviewFundingDeadlines(t *testing.T) {
 		t.Fatal(e)
 	}
 	w := without.Funding[0]
-	if !w.ExcludeEstimatedIncome || w.ExcludedCount != 1 || w.Current.Total != 15 || w.Proposed.Total != 5 || !reflect.DeepEqual(w.Proposed.Deadlines, []Deadline{{"2032-03-15", 5, 5}}) || !reflect.DeepEqual(w.Current.Deadlines, []Deadline{{"2032-02-13", 10, 10}, {"2032-03-15", 5, 15}}) {
+	if !w.ExcludeEstimatedIncome || w.ExcludedCount != 1 || w.Current.Total != 15 || w.Proposed.Total != 5 || !reflect.DeepEqual(w.Proposed.Deadlines, []Deadline{{Date: "2032-03-15", Additional: 5, Cumulative: 5}}) || !reflect.DeepEqual(w.Current.Deadlines, []Deadline{{Date: "2032-02-13", Additional: 10, Cumulative: 10}, {Date: "2032-03-15", Additional: 5, Cumulative: 15}}) {
 		t.Fatal(w)
 	}
 	if !reflect.DeepEqual(s, b.Snapshot()) || !reflect.DeepEqual(first.Proposals, without.Proposals) {

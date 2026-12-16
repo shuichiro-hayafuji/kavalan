@@ -1,0 +1,342 @@
+[
+  [
+    {
+      "Periods": [
+        {
+          "Start": "2032-02-13",
+          "End": "2032-02-14",
+          "FirstGap": "2032-02-13",
+          "WorstDate": "2032-02-13",
+          "MaxGap": 80,
+          "Additional": 80,
+          "Closing": -80,
+          "Cumulative": 80
+        },
+        {
+          "Start": "2032-02-15",
+          "End": "2032-03-14",
+          "FirstGap": "2032-02-15",
+          "WorstDate": "2032-02-15",
+          "MaxGap": 100,
+          "Additional": 20,
+          "Closing": -100,
+          "Cumulative": 100
+        },
+        {
+          "Start": "2032-03-15",
+          "End": "2032-03-16",
+          "FirstGap": "2032-03-15",
+          "WorstDate": "2032-03-15",
+          "MaxGap": 165,
+          "Additional": 65,
+          "Closing": -165,
+          "Cumulative": 165
+        }
+      ],
+      "Deadlines": [
+        {
+          "Date": "2032-02-13",
+          "Additional": 80,
+          "Cumulative": 80
+        },
+        {
+          "Date": "2032-02-15",
+          "Additional": 20,
+          "Cumulative": 100
+        },
+        {
+          "Date": "2032-03-15",
+          "Additional": 65,
+          "Cumulative": 165
+        }
+      ],
+      "DebitRisks": [
+        {
+          "Date": "2032-02-15",
+          "Additional": 150,
+          "Cumulative": 0
+        }
+      ],
+      "Total": 165,
+      "BeforeAvailable": 80
+    },
+    {
+      "Periods": [
+        {
+          "Start": "2032-02-13",
+          "End": "2032-02-14",
+          "FirstGap": "2032-02-13",
+          "WorstDate": "2032-02-14",
+          "MaxGap": 110,
+          "Additional": 110,
+          "Closing": -110,
+          "Cumulative": 110
+        },
+        {
+          "Start": "2032-02-15",
+          "End": "2032-03-14",
+          "FirstGap": "2032-02-15",
+          "WorstDate": "2032-03-01",
+          "MaxGap": 140,
+          "Additional": 30,
+          "Closing": -140,
+          "Cumulative": 140
+        },
+        {
+          "Start": "2032-03-15",
+          "End": "2032-03-16",
+          "FirstGap": "2032-03-15",
+          "WorstDate": "2032-03-15",
+          "MaxGap": 205,
+          "Additional": 65,
+          "Closing": -205,
+          "Cumulative": 205
+        }
+      ],
+      "Deadlines": [
+        {
+          "Date": "2032-02-13",
+          "Additional": 80,
+          "Cumulative": 80
+        },
+        {
+          "Date": "2032-02-14",
+          "Additional": 30,
+          "Cumulative": 110
+        },
+        {
+          "Date": "2032-02-15",
+          "Additional": 20,
+          "Cumulative": 130
+        },
+        {
+          "Date": "2032-03-01",
+          "Additional": 10,
+          "Cumulative": 140
+        },
+        {
+          "Date": "2032-03-15",
+          "Additional": 65,
+          "Cumulative": 205
+        }
+      ],
+      "DebitRisks": [
+        {
+          "Date": "2032-02-15",
+          "Additional": 180,
+          "Cumulative": 0
+        }
+      ],
+      "Total": 205,
+      "BeforeAvailable": 110
+    },
+    {
+      "Date": "2032-02-14",
+      "Current": 80,
+      "Proposed": 110,
+      "Extra": 30
+    }
+  ],
+  [
+    {
+      "Periods": [
+        {
+          "Start": "2032-02-13",
+          "End": "2032-02-14",
+          "FirstGap": "",
+          "WorstDate": "",
+          "MaxGap": 0,
+          "Additional": 0,
+          "Closing": 20,
+          "Cumulative": 0
+        },
+        {
+          "Start": "2032-02-15",
+          "End": "2032-03-14",
+          "FirstGap": "",
+          "WorstDate": "",
+          "MaxGap": 0,
+          "Additional": 0,
+          "Closing": 0,
+          "Cumulative": 0
+        },
+        {
+          "Start": "2032-03-15",
+          "End": "2032-03-16",
+          "FirstGap": "2032-03-15",
+          "WorstDate": "2032-03-15",
+          "MaxGap": 65,
+          "Additional": 65,
+          "Closing": -65,
+          "Cumulative": 65
+        }
+      ],
+      "Deadlines": [
+        {
+          "Date": "2032-03-15",
+          "Additional": 65,
+          "Cumulative": 65
+        }
+      ],
+      "DebitRisks": [
+        {
+          "Date": "2032-02-15",
+          "Additional": 50,
+          "Cumulative": 0
+        }
+      ],
+      "Total": 65,
+      "BeforeAvailable": 0
+    },
+    {
+      "Periods": [
+        {
+          "Start": "2032-02-13",
+          "End": "2032-02-14",
+          "FirstGap": "2032-02-14",
+          "WorstDate": "2032-02-14",
+          "MaxGap": 10,
+          "Additional": 10,
+          "Closing": -10,
+          "Cumulative": 10
+        },
+        {
+          "Start": "2032-02-15",
+          "End": "2032-03-14",
+          "FirstGap": "2032-02-15",
+          "WorstDate": "2032-03-01",
+          "MaxGap": 40,
+          "Additional": 30,
+          "Closing": -40,
+          "Cumulative": 40
+        },
+        {
+          "Start": "2032-03-15",
+          "End": "2032-03-16",
+          "FirstGap": "2032-03-15",
+          "WorstDate": "2032-03-15",
+          "MaxGap": 105,
+          "Additional": 65,
+          "Closing": -105,
+          "Cumulative": 105
+        }
+      ],
+      "Deadlines": [
+        {
+          "Date": "2032-02-14",
+          "Additional": 10,
+          "Cumulative": 10
+        },
+        {
+          "Date": "2032-02-15",
+          "Additional": 20,
+          "Cumulative": 30
+        },
+        {
+          "Date": "2032-03-01",
+          "Additional": 10,
+          "Cumulative": 40
+        },
+        {
+          "Date": "2032-03-15",
+          "Additional": 65,
+          "Cumulative": 105
+        }
+      ],
+      "DebitRisks": [
+        {
+          "Date": "2032-02-15",
+          "Additional": 80,
+          "Cumulative": 0
+        }
+      ],
+      "Total": 105,
+      "BeforeAvailable": 10
+    },
+    {
+      "Date": "2032-02-14",
+      "Current": 0,
+      "Proposed": 10,
+      "Extra": 10
+    }
+  ],
+  [
+    {
+      "Periods": [
+        {
+          "Start": "2032-02-13",
+          "End": "2032-02-14",
+          "FirstGap": "",
+          "WorstDate": "",
+          "MaxGap": 0,
+          "Additional": 0,
+          "Closing": 420,
+          "Cumulative": 0
+        },
+        {
+          "Start": "2032-02-15",
+          "End": "2032-03-14",
+          "FirstGap": "",
+          "WorstDate": "",
+          "MaxGap": 0,
+          "Additional": 0,
+          "Closing": 400,
+          "Cumulative": 0
+        },
+        {
+          "Start": "2032-03-15",
+          "End": "2032-03-16",
+          "FirstGap": "",
+          "WorstDate": "",
+          "MaxGap": 0,
+          "Additional": 0,
+          "Closing": 335,
+          "Cumulative": 0
+        }
+      ],
+      "Deadlines": null,
+      "DebitRisks": null,
+      "Total": 0,
+      "BeforeAvailable": 0
+    },
+    {
+      "Periods": [
+        {
+          "Start": "2032-02-13",
+          "End": "2032-02-14",
+          "FirstGap": "",
+          "WorstDate": "",
+          "MaxGap": 0,
+          "Additional": 0,
+          "Closing": 390,
+          "Cumulative": 0
+        },
+        {
+          "Start": "2032-02-15",
+          "End": "2032-03-14",
+          "FirstGap": "",
+          "WorstDate": "",
+          "MaxGap": 0,
+          "Additional": 0,
+          "Closing": 360,
+          "Cumulative": 0
+        },
+        {
+          "Start": "2032-03-15",
+          "End": "2032-03-16",
+          "FirstGap": "",
+          "WorstDate": "",
+          "MaxGap": 0,
+          "Additional": 0,
+          "Closing": 295,
+          "Cumulative": 0
+        }
+      ],
+      "Deadlines": null,
+      "DebitRisks": null,
+      "Total": 0,
+      "BeforeAvailable": 0
+    },
+    null
+  ]
+]
