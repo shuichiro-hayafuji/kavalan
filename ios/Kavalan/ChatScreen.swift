@@ -267,6 +267,9 @@ struct ChatScreen: View {
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
       }.font(.footnote)
     }
+    if let rows = r.ExpensePlans {
+      ExpenseSchedules(rows: rows)
+    }
     if let rows = r.Spending {
       ForEach(rows.indices, id: \.self) { i in SpendingCard(row: rows[i]) }
     }
@@ -654,6 +657,31 @@ private struct BudgetCard<Actions: View>: View {
         BudgetImpact(diff: diff, version: version, editPending: editPending)
         actions()
       }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+
+private struct ExpenseSchedules: View {
+  let rows: [BudgetChat.Reply.ExpensePlan]
+  var body: some View {
+    GroupBox("不足日と補填期限") {
+      VStack(alignment: .leading, spacing: 10) {
+        Text("残高と不足額は補填前です。追加手取りは前の不足を補った後に必要な差額です。")
+        ForEach(rows, id: \.Amount) { row in
+          DisclosureGroup(row.title + "　必要な手取り " + yen(row.Plan.Total)) {
+            VStack(alignment: .leading, spacing: 8) {
+              Text("期間ごとの見通し").bold()
+              FundingPeriods(plan: row.Plan)
+              Text("入金期限と追加額").bold()
+              Deadlines(plan: row.Plan)
+              ForEach(row.Plan.DebitRisks ?? [], id: \.Date) { d in
+                Text(d.Date + " は出金が先なら " + yen(d.Additional) + "不足")
+              }
+            }.padding(.vertical, 6)
+          }
+        }
+        Text("日末残高を基準にしています。入金が出金より遅い場合は前日までにご用意ください。")
+      }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 }

@@ -13,7 +13,7 @@ import { Weekly } from "./weekly";
 import { DayPlanner } from "./dayplanner";
 import { Diary } from "./diary";
 import { usePlan } from "./plan";
-import { FundingCard, type Funding } from "./funding";
+import { ExpenseSchedules, FundingCard, type ExpensePlan, type Funding } from "./funding";
 import {
   ShoppingCard,
   type Advice,
@@ -130,6 +130,7 @@ function PeriodCounts({ rows }: { rows: FactPeriod[] }) {
 }
 
 type Reply = {
+  ExpensePlans?: ExpensePlan[];
   ReaskQuestion?: string;
   DelayIncome?: TrialIncome;
   TrialIncome?: TrialIncome;
@@ -1230,6 +1231,7 @@ export function App() {
                 </ol>
               </details>
             )}
+            {reply?.ExpensePlans && <ExpenseSchedules rows={reply.ExpensePlans} />}
             {reply?.Spending?.map((row, j) => <SpendingCard key={j} row={row} />)}
             {reply?.BudgetPairs?.map((pair, j) => (
               <BudgetPairCard key={j} pair={pair} />

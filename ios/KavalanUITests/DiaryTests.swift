@@ -892,6 +892,13 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(answer("30000円の支出　残高-35200円、手取り35200円").exists)
     XCTAssertTrue(app.buttons["照会と試算（2件）"].exists)
     XCTAssertFalse(app.buttons["予算に反映"].exists)
+    let option = app.buttons["30,000円の支出　必要な手取り 35,200円"]
+    reach(option, in: app)
+    XCTAssertTrue(answer("累計 25,300円").waitForExistence(timeout: 10))
+    reach(app.buttons["2032-03-15 〜 04-14"], in: app)
+    XCTAssertTrue(answer("最大不足額").waitForExistence(timeout: 10))
+    XCTAssertTrue(answer("最大不足日").exists)
+    XCTAssertTrue(answer("2032-04-14").exists)
     ask("2万円なら？")
     XCTAssertTrue(answer("2032-04-14の日末残高は-5200円から-25200円").waitForExistence(timeout: 12))
   }

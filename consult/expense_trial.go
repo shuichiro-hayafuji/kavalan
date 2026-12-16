@@ -91,13 +91,16 @@ func (s Snapshot) askExpense(raw string, prior expenseTrial, balance balanceCont
 		if err != nil {
 			return Reply{}, x, true, err
 		}
-		return Reply{Version: s.Version, LocalPreview: true, Text: s.expenseText(x, []expenseSummary{summary}), Sources: []Source{s.expenseSource(x)}}, x, true, nil
+		r.Sources = []Source{s.expenseSource(x)}
+		s.describeExpenses(&r, x, []expenseSummary{summary})
+		return r, x, true, nil
 	}
 	return r, x, true, nil
 }
 
 // モデルには比較の集計だけを返す。費目や元の明細、日別推移は渡さない。
 type expenseSummary struct {
+	current, proposed                 FundingPlan
 	amount                            int64
 	CurrentClosing, ProposedClosing   int64
 	CurrentRequired, ProposedRequired int64
@@ -133,6 +136,7 @@ func (s Snapshot) compareExpense(x expenseTrial) (expenseSummary, error) {
 	current, proposed := summarizeFunding(before.Forecast, ""), summarizeFunding(after.Forecast, "")
 	unknown, _ := w.unknownCounts()
 	summary := expenseSummary{
+		current: current, proposed: proposed,
 		amount:         x.amount,
 		CurrentClosing: a[len(a)-1].Closing, ProposedClosing: b[len(b)-1].Closing,
 		CurrentRequired: current.Total, ProposedRequired: proposed.Total,
@@ -145,8 +149,18 @@ func (s Snapshot) expenseSource(x expenseTrial) Source {
 	return source("一度だけの支出", sourcePeriod(s.since(), x.end), fmt.Sprintf("現行の予算と見込み入金を含め、%sの出金に%d円を一度だけ加えました。", x.day, x.amount))
 }
 
-func (s Snapshot) expenseText(x expenseTrial, results []expenseSummary) string {
+// ExpensePlan は本人の画面用。追加支出がゼロの行は各案に共通の現行予算。
+type ExpensePlan struct {
+	Amount int64
+	Plan   FundingPlan
+}
+
+func (s Snapshot) describeExpenses(r *Reply, x expenseTrial, results []expenseSummary) {
 	first := results[0]
+	r.ExpensePlans = []ExpensePlan{{Plan: first.current}}
+	for _, v := range results {
+		r.ExpensePlans = append(r.ExpensePlans, ExpensePlan{Amount: v.amount, Plan: v.proposed})
+	}
 	var msg string
 	if len(results) == 1 {
 		msg = fmt.Sprintf("%sに%s%d円を予算外で支払うと、%sの日末残高は%d円から%d円になります（補填前）。期限までに必要な追加手取りは%d円から%d円になります。", x.day, x.label, x.amount, x.end, first.CurrentClosing, first.ProposedClosing, first.CurrentRequired, first.ProposedRequired)
@@ -172,5 +186,5 @@ func (s Snapshot) expenseText(x expenseTrial, results []expenseSummary) string {
 	if first.UndatedBudgets > 0 || len(s.budgetGapsThrough(x.end)) > 0 {
 		msg += "未配分または未設定の予算があるため、必要額は暫定です。"
 	}
-	return msg + "この支出は保存していません。"
+	r.Text = msg + "この支出は保存していません。"
 }

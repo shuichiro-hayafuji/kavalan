@@ -72,10 +72,10 @@ export type Funding = UnknownBreakdown & {
   Current: Plan;
   Proposed: Plan;
 };
-function Schedule({ plan, title }: { plan: Plan; title: string }) {
+function Schedule({ plan, title }: { plan: Plan; title?: string }) {
   return (
     <article>
-      <h2>{title}の入金期限</h2>
+      {title ? <h2>{title}の入金期限</h2> : <h3>入金期限と追加額</h3>}
       {!plan.Deadlines?.length ? (
         <p>日末残高を基準にすると、追加の入金は不要です。</p>
       ) : (
@@ -113,6 +113,79 @@ function Schedule({ plan, title }: { plan: Plan; title: string }) {
     </article>
   );
 }
+function PeriodDetails({ a, b = a, compare = false, original, changed }: {
+  a: Plan; b?: Plan; compare?: boolean; original: string; changed?: string;
+}) {
+  return (
+    <>
+      {a.Periods.map((p, i) => {
+        const q = b.Periods[i];
+        const items = [
+          ["期末残高", yen(p.Closing), yen(q.Closing)],
+          ["最初の不足", calendarDate(p.FirstGap), calendarDate(q.FirstGap)],
+          ["最大不足額", yen(p.MaxGap), yen(q.MaxGap)],
+          [
+            "最大不足日",
+            calendarDate(p.WorstDate),
+            calendarDate(q.WorstDate),
+          ],
+          ["追加手取り", yen(p.Additional), yen(q.Additional)],
+          ["必要額の累計", yen(p.Cumulative), yen(q.Cumulative)],
+        ];
+        return (
+          <details key={p.Start}>
+            <summary>
+              {calendarRange(p.Start, p.End)}　追加{" "}
+              {yen(compare ? q.Additional : p.Additional)}
+            </summary>
+            <table>
+              <thead>
+                <tr>
+                  <th>項目</th>
+                  <th>{original}</th>
+                  {compare && <th>{changed}</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map(([title, x, y]) => (
+                  <tr key={title}>
+                    <th>{title}</th>
+                    <td>{x}</td>
+                    {compare && <td>{y}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        );
+      })}
+    </>
+  );
+}
+
+export type ExpensePlan = { Amount: number; Plan: Plan };
+
+export function ExpenseSchedules({ rows }: { rows: ExpensePlan[] }) {
+  return (
+    <article>
+      <h2>不足日と補填期限</h2>
+      <small>残高と不足額は補填前です。追加手取りは前の不足を補った後に必要な差額です。</small>
+      {rows.map(({ Amount, Plan: plan }) => {
+        const title = Amount ? yen(Amount) + "の支出" : "現行";
+        return (
+          <details key={Amount}>
+            <summary>{title}　必要な手取り {yen(plan.Total)}</summary>
+            <h3>期間ごとの見通し</h3>
+            <PeriodDetails a={plan} original={title} />
+            <Schedule plan={plan} />
+          </details>
+        );
+      })}
+      <small>日末残高を基準にしています。入金が出金より遅い場合は前日までにご用意ください。</small>
+    </article>
+  );
+}
+
 export function FundingCard({
   data,
   onDistinct,
@@ -407,47 +480,7 @@ export function FundingCard({
         <small>
           残高と不足額は補填前です。追加手取りはそれまでの不足を補った場合の差額です。
         </small>
-        {a.Periods.map((p, i) => {
-          const q = b.Periods[i];
-          const items = [
-            ["期末残高", yen(p.Closing), yen(q.Closing)],
-            ["最初の不足", calendarDate(p.FirstGap), calendarDate(q.FirstGap)],
-            ["最大不足額", yen(p.MaxGap), yen(q.MaxGap)],
-            [
-              "最大不足日",
-              calendarDate(p.WorstDate),
-              calendarDate(q.WorstDate),
-            ],
-            ["追加手取り", yen(p.Additional), yen(q.Additional)],
-            ["必要額の累計", yen(p.Cumulative), yen(q.Cumulative)],
-          ];
-          return (
-            <details key={p.Start}>
-              <summary>
-                {calendarRange(p.Start, p.End)}　追加{" "}
-                {yen(compare ? q.Additional : p.Additional)}
-              </summary>
-              <table>
-                <thead>
-                  <tr>
-                    <th>項目</th>
-                    <th>{original}</th>
-                    {compare && <th>{changed}</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map(([title, x, y]) => (
-                    <tr key={title}>
-                      <th>{title}</th>
-                      <td>{x}</td>
-                      {compare && <td>{y}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </details>
-          );
-        })}
+        <PeriodDetails a={a} b={b} compare={compare} original={original} changed={changed} />
       </article>
       <small>
         日末残高で計算しています。入金が出金より遅い場合は前日までにご用意ください。試算だけで家計の登録や決済は行いません。

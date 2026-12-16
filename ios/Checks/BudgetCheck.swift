@@ -11,6 +11,13 @@ import Foundation
     precondition(legacy.disclosureText.contains("確認できません"))
     let initial = try await Cash.load()
     precondition(initial.Version == "demo")
+    let alternatives = try await BudgetChat().ask("4月5日に宿泊費を5万円か3万円払うなら、4月14日まで資金は足りる？")
+    guard let options = alternatives.last?.ExpensePlans else { preconditionFailure() }
+    precondition(options.map(\.Amount) == [0, 50000, 30000])
+    precondition(options.map { $0.Plan.Total } == [5200, 55200, 35200])
+    precondition(options[2].Plan.Deadlines?.first?.Additional == 25300)
+    precondition(options[2].Plan.Deadlines?.last?.Cumulative == 35200)
+    precondition(options[2].Plan.Periods[0].WorstDate == "2032-04-14")
     let dates = try await BudgetChat().ask("月末と家計期間末と給料日前日の残高を比較して")
     guard let datesReply = dates.last, let sources = datesReply.Sources else { preconditionFailure() }
     precondition(sources.count == 3)
