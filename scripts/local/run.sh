@@ -27,7 +27,7 @@ case "${1:-up}" in
 esac
 for attempt in {1..45}; do
   if compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$LOCAL_BUILD/root.crt" 2>/dev/null &&
-     curl --max-time 3 --noproxy '*' -fsS --cacert "$LOCAL_BUILD/root.crt" https://127.0.0.1:19443/v1/health -o /dev/null 2>/dev/null; then
+     curl --max-time 3 --noproxy '*' -fsS --cacert "$LOCAL_BUILD/root.crt" https://127.0.0.1:19443/v1/healthz -o /dev/null 2>/dev/null; then
     if [[ "${1:-up}" == up ]]; then
       compose up --pull never -d --no-deps --force-recreate backup
       for n in {1..45}; do

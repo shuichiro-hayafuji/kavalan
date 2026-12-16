@@ -11,19 +11,21 @@ cp "$LOCAL_BUILD/api" "$tmp/new-api"
 probe() {
   curl --noproxy '*' --max-time 3 --cacert "$LOCAL_BUILD/root.crt" -sS -o /dev/null -w '%{http_code}' "https://127.0.0.1:19443/v1/$1"
 }
-test "$(probe health)" = 204
+test "$(probe healthz)" = 204
 test "$(probe setup)" = 403
 compose stop api
-test "$(probe health)" = 502
+test "$(probe healthz)" = 502
 for version in old new; do
   cp "$tmp/$version-api" "$LOCAL_BUILD/next"
   mv "$LOCAL_BUILD/next" "$LOCAL_BUILD/api"
   compose up --wait --force-recreate --pull never --no-deps api
+  endpoint=healthz
+  if [[ "$version" == old ]]; then endpoint=health; fi
   for n in {1..20}; do
-    if [[ "$(probe health)" == 204 ]]; then break; fi
+    if [[ "$(probe "$endpoint")" == 204 ]]; then break; fi
     sleep 1
   done
-  test "$(probe health)" = 204
+  test "$(probe "$endpoint")" = 204
   node "$tmp/web.cjs" "$version"
 done
 echo "Rollback and return OK"
