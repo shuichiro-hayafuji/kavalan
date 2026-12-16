@@ -5,11 +5,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/pay"
 )
 
-var errNetPay = errors.New(consult.PayQuestion)
+var errNetPay = errors.New(pay.PayQuestion)
 var incomeLine = regexp.MustCompile(`^(?:` + DateToken + `[のに]?)?(給与|給料|賞与|ボーナス|サインオンボーナス|入社一時金|業務委託報酬|報酬|副業収入|副業|追加収入|手当)(?:は|の|で|が|、)?(.+)$`)
 var confirmedNet = regexp.MustCompile(`^(?:` + DateToken + `に)?(.+)で確定(?:した|する)?。?$`)
 var splitPayDigit = regexp.MustCompile(`[0-9][[:space:]　]+[0-9]`)
@@ -17,7 +17,7 @@ var splitPayDigit = regexp.MustCompile(`[0-9][[:space:]　]+[0-9]`)
 // モデルが金額を一つだけ選んでも、額面と手取りを原文全体で区別する。
 func parseNetIncome(line string, window application.ForecastWindow) (application.FactIntent, error) {
 	var v application.FactIntent
-	if splitPayDigit.MatchString(Narrow(line)) {
+	if pay.SplitDigits(line) {
 		return v, errNetPay
 	}
 	m := incomeLine.FindStringSubmatch(Narrow(strings.Join(strings.Fields(line), "")))
@@ -32,7 +32,7 @@ func parseNetIncome(line string, window application.ForecastWindow) (application
 		}
 		value = confirmation[2]
 	}
-	amount, ok := consult.NetPayAmount(value)
+	amount, ok := pay.NetPayAmount(value)
 	if !ok {
 		return v, errNetPay
 	}

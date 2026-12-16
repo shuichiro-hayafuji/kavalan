@@ -11,6 +11,7 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/pay"
 )
 
 type Fields struct{ Action, Category, Direction, Date, OriginalDate, Amount string }
@@ -54,7 +55,7 @@ var paymentDateLabel = regexp.MustCompile(paymentLabel)
 var outgoing = regexp.MustCompile(`出金|支払|引き落と|引落|払う`)
 
 func Anchored(line string, f *Fields, window application.ForecastWindow) (application.FactIntent, error) {
-	if consult.HasPayLabel(line) {
+	if pay.HasPayLabel(line) {
 		return parseNetIncome(line, window)
 	}
 	bad := application.ErrCandidate

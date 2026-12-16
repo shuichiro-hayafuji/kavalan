@@ -100,7 +100,9 @@ def domain_dependencies(lines):
     application = module + "internal/finance/application"
     allowed = {core: set(), domain: {core}, application: {domain, core}}
     fact_input = module + "internal/finance/input"
-    allowed[fact_input] = {application, domain}
+    pay_input = fact_input + "/pay"
+    allowed[pay_input] = set()
+    allowed[fact_input] = {application, domain, pay_input}
     health = module + "internal/health/domain"
     allowed[health] = set()
     allowed[module + "internal/health/application"] = {health}
@@ -124,6 +126,10 @@ def domain_dependencies(lines):
             raise ValueError("Unexpected package " + package)
         seen.add(package)
         for dep in imports:
+            if root == pay_input:
+                if dep in ("regexp", "strconv", "strings"):
+                    continue
+                raise ValueError(f"Forbidden dependency {package} -> {dep}")
             if root == fact_input:
                 if dep in pure or dep in allowed[fact_input] or dep in ("regexp", "strconv", "unicode/utf8", module + "consult"):
                     continue
@@ -149,7 +155,7 @@ def domain_dependencies(lines):
 
 def check_domains():
     lines = read("go", "list", "-f", '{{.ImportPath}} {{join .Imports " "}}',
-                 "./forecast/...", "./internal/finance/domain/...", "./internal/finance/input",
+                 "./forecast/...", "./internal/finance/domain/...", "./internal/finance/input", "./internal/finance/input/pay",
                  "./internal/finance/application/...", "./internal/health/domain/...",
                  "./internal/health/application/...", "./internal/dayplan/...",
                  "./internal/consultation/...", "./internal/weekly/application/...").splitlines()

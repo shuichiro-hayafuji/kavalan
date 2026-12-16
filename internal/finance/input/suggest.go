@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/pay"
 )
 
 const DateToken = `((?:[0-9]{4}年)?[0-9]{1,2}月[0-9]{1,2}日|(?:[0-9]{4}/)?[0-9]{1,2}/[0-9]{1,2}|(?:[0-9]{4}-)?[0-9]{1,2}-[0-9]{1,2})`
@@ -32,7 +32,7 @@ func signedAmount(raw, direction string) (*int64, error) {
 }
 
 func Parse(text string, window application.ForecastWindow) (application.FactIntent, error) {
-	if consult.HasPayLabel(text) {
+	if pay.HasPayLabel(text) {
 		return parseNetIncome(text, window)
 	}
 	if serviceLetter.MatchString(text) {
