@@ -21,7 +21,12 @@ import (
 
 func runCheckCommand(t *testing.T, port string, name string, args ...string) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	limit := 2 * time.Minute
+	// MacのVisionは初回のモデル準備だけで約115秒かかる場合がある。
+	if filepath.Base(name) == "Receipt" || filepath.Base(name) == "ReceiptTrial" {
+		limit = 4 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "KAVALAN_CHECK_PORT="+port)
