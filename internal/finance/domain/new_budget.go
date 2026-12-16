@@ -103,3 +103,51 @@ func (s BudgetWindow) NewDifference(id string, row NewBudgetRow) (Difference, er
 	}
 	return Difference{}, ErrChange
 }
+
+const MaxRepeatedCategories = 5
+
+type RepeatedBudgetRow struct {
+	Category, Mode string
+	Yen            *int64
+}
+
+// CommonSlots は全費目で空いている期間を古い順に返す。
+func (s BudgetWindow) CommonSlots(rows []RepeatedBudgetRow) ([]BudgetSlot, error) {
+	if len(rows) == 0 || len(rows) > MaxRepeatedCategories {
+		return nil, ErrChange
+	}
+	seen := map[string]bool{}
+	counts := map[BudgetSlot]int{}
+	var candidates []BudgetSlot
+	for _, row := range rows {
+		if seen[row.Category] || row.Yen == nil || *row.Yen < 0 || *row.Yen > 999999999 {
+			return nil, ErrChange
+		}
+		switch row.Mode {
+		case "rate", "daily", "dated", "hold":
+		default:
+			return nil, ErrChange
+		}
+		seen[row.Category] = true
+		slots, err := s.Slots(row.Category, s.Start, s.End)
+		if err != nil {
+			return nil, err
+		}
+		for _, slot := range slots {
+			counts[slot]++
+			if counts[slot] == len(rows) {
+				candidates = append(candidates, slot)
+			}
+		}
+	}
+
+	return candidates, nil
+}
+
+func (row RepeatedBudgetRow) At(slot BudgetSlot) NewBudgetRow {
+	d := NewBudgetRow{Category: row.Category, Start: slot.Start, Mode: row.Mode, Yen: row.Yen}
+	if d.Mode == "dated" {
+		d.Payment = slot.Start
+	}
+	return d
+}
