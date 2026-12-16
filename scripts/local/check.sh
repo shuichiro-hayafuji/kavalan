@@ -12,9 +12,11 @@ export LOCAL_BUILD="$tmp/build" LOCAL_PROJECT="kavalan-check-$(uuidgen | tr A-Z 
 export CADDY_ARCH="$(docker image inspect caddy:2 --format '{{.Architecture}}')"
 compose() { docker compose -p "$LOCAL_PROJECT" -f scripts/local/compose.yaml "$@"; }
 sim=
+load_pid=
 cleanup() {
   status=$?
   set +e
+  if [[ -n "$load_pid" ]]; then touch "$tmp/complete"; wait "$load_pid" || status=1; fi
   if [ "$status" != 0 ]; then compose logs --tail=6; fi
   if [ -n "$sim" ]; then
     xcrun simctl shutdown "$sim"
@@ -26,15 +28,37 @@ cleanup() {
 }
 trap cleanup EXIT
 export LOCAL_SHORT_SESSION=1
+if [[ "${1:-}" == readiness ]]; then export LOCAL_SHORT_SESSION=0; fi
 scripts/local/run.sh up
 test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q db)")" = none
 export NODE_EXTRA_CA_CERTS="$LOCAL_BUILD/root.crt"
 web/node_modules/.bin/esbuild scripts/local/web-check.ts --platform=node --bundle --outfile="$tmp/web.cjs"
 node "$tmp/web.cjs" create
-if [[ "${1:-}" == recovery ]]; then
+if [[ "${1:-}" == recovery || "${1:-}" == readiness ]]; then
   node "$tmp/web.cjs" photo
+  if [[ "$1" == readiness ]]; then
+    source scripts/local/roll-back.sh
+  fi
   compose stop backup
-  compose run --rm --no-deps --entrypoint /pgbackup backup capture
+  if [[ "$1" == readiness ]]; then
+    node "$tmp/web.cjs" load "$tmp" &
+    load_pid=$!
+    for n in {1..100}; do
+      if [[ -f "$tmp/started" ]]; then break; fi
+      sleep 0.1
+    done
+    test -f "$tmp/started"
+    compose run --rm --no-deps --entrypoint sh backup -ec '/pgbackup capture; cd /sys/fs/cgroup; printf "backup "; cat memory.peak; grep -qx "oom_kill 0" memory.events'
+    touch "$tmp/complete"
+    wait "$load_pid"
+    load_pid=
+    for service in db api proxy; do
+      printf "%s " "$service"
+      compose exec -T "$service" sh -ec 'cd /sys/fs/cgroup; cat memory.peak; grep -qx "oom_kill 0" memory.events'
+    done
+  else
+    compose run --rm --no-deps --entrypoint /pgbackup backup capture
+  fi
   node "$tmp/web.cjs" later
   compose --profile restore up --pull never --wait drill
   compose exec -T drill /pgbackup restore

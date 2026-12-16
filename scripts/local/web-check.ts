@@ -1,3 +1,4 @@
+import { existsSync, writeFileSync } from "node:fs";
 import { apiFetch } from "../../web/transport";
 import assert from "node:assert/strict";
 const origin = "https://127.0.0.1:19443";
@@ -123,6 +124,39 @@ async function check() {
       }),
     });
     assert.ok(result.ok, String(result.status));
+  } else if (["old", "new", "load"].includes(process.argv[2])) {
+    const row = await read();
+    assert.equal(row.Revision, 2);
+    assert.equal(row.Grams, 54000);
+    assert.equal(row.Photos.length, 1);
+    if (process.argv[2] === "load") {
+      const times: number[] = [];
+      const limit = performance.now() + 30000;
+      const worker = async () => {
+        while (
+          !existsSync(process.argv[3] + "/complete") ||
+          times.length < 200
+        ) {
+          assert.ok(performance.now() < limit);
+          const start = performance.now();
+          const response = await apiFetch("/v1/day?photo=" + row.Photos[0].ID);
+          assert.equal(response.status, 200);
+          assert.ok((await response.arrayBuffer()).byteLength > 0);
+          times.push(performance.now() - start);
+          if (times.length === 2)
+            writeFileSync(process.argv[3] + "/started", "");
+        }
+      };
+      await Promise.all([worker(), worker()]);
+      times.sort((a, b) => a - b);
+      console.log(
+        times.length,
+        "photo reads p95 ms",
+        times[Math.ceil(0.95 * times.length) - 1].toFixed(1),
+      );
+    }
+    console.log("Web OK", process.argv[2]);
+    return;
   } else {
     const row = await read();
     assert.equal(row.Revision, 2);
