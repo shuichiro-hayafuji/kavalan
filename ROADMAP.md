@@ -17,7 +17,7 @@
 | [D1 利用環境・言語とフレームワーク](https://github.com/users/shuichiro-hayafuji/projects/4?query=D1) | スマートフォンとPCでの提供形態、配布方法、クライアントとサーバーの技術を決める。[`planning.html`](planning.html) は予定・To Doの登録前確認を試す静的プロトタイプ。外部サービスへの送信は行わず、採用技術はD1で決める。 |
 | [D2 システム構成・データと外部連携](https://github.com/users/shuichiro-hayafuji/projects/4?query=D2) | 個人データの保護・復元・運用費、AIに渡す情報、金融取得と本体の受け渡しを決める。予定はOutlook、タスクはMicrosoft To Doに登録する要件で、実アカウントでの接続先・必要権限・登録結果の照合は検証が残る。 |
 | [D3 初期リリースと業務上の未決事項](https://github.com/users/shuichiro-hayafuji/projects/4?query=D3) | 家計・食事と体重・予定とTo Doを一緒に使える段階で日常利用を始める。初回に取り込む明細期間、予算分類、表示の初期値は試作で調整する。移行の方式と件数・金額の照合方法を決める。 |
-| [D4 Software factoryとマージ権限](https://github.com/users/shuichiro-hayafuji/projects/4?query=D4) | 根幹機能は本人承認、AI完結のPBIは合意した検証後にAIがマージする方針。分類基準、分類権限、必須チェック、失敗時の扱い、開発時のマージ方法は本人が決める。 |
+| [D4 Software factoryとマージ権限](https://github.com/users/shuichiro-hayafuji/projects/4?query=D4) | 2026-12-16 本人決定。根幹機能を含む全PRのレビューとマージをAIに委譲。必須チェックを省略せず、不具合は修正して再検証する。本番デプロイと外部サービスへの実変更には別途本人承認が必要。[D4](docs/design.md#d4変更とリリースの扱い) を参照。 |
 
 [E2-07](https://github.com/users/shuichiro-hayafuji/projects/4?query=E2-07) は本人指定のドライラン基準で合意済み。三井住友銀行は、再ログイン時に本人が別端末で承認した後、Codexが新規CSVを保存できた。MyJCB・アメックスは本人操作なしで再ログインして照会し、出力直前にChromeのデバッグ接続を終了し、公式画面からChrome本体で新しいCSVを保存できた。週次の定期起動と本体への取り込みは検証が残る。要件定義を行ったCodexチャットに登録した自動化の次回基準時刻は、三井住友銀行が12月5日21:00、MyJCBが12月6日16:30、アメックスが同日18:00（すべて日本時間）。取得手順は [AGENTS.md](AGENTS.md) を参照する。
 
