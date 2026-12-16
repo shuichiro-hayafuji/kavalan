@@ -83,7 +83,7 @@ func (s Snapshot) endPay(category, date string) recurringDraft {
 		}
 	}
 	t, _ := time.Parse(time.DateOnly, date)
-	lines, err := found.expand(t, t)
+	lines, err := found.Expand(t, t)
 	if err != nil || len(lines) != 1 || lines[0].Payment != date || lines[0].Use != date || lines[0].Yen <= 0 {
 		return ask
 	}
