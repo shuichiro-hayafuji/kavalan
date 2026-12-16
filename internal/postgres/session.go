@@ -108,3 +108,18 @@ func (l *Ledger) RecentSessions(ctx context.Context, version string) ([]applicat
 	}
 	return cards, rows.Err()
 }
+
+// WriteQueueAtBook は家計記録の追加と同じ行を先にロックする。
+// ロックを得た後の文で最新の家計版と予定の版を同時に照合する。
+func (l *Ledger) WriteQueueAtBook(ctx context.Context, revision int64, data []byte, version string) (bool, error) {
+	var applied bool
+	err := pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error {
+		if err := l.lockOwner(ctx, tx); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE owners SET queue_data=$3,queue_revision=queue_revision+1 WHERE id=$1 AND queue_revision=$2 AND `+latestBook+`=$4`, l.owner, revision, data, version)
+		applied = err == nil && tag.RowsAffected() == 1
+		return err
+	})
+	return applied && err == nil, err
+}
