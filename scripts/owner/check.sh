@@ -13,7 +13,8 @@ project="kavalan-owner-$(uuidgen | tr A-Z a-z)"
 tmp=$(mktemp -d)
 export OWNER_BUILD="$tmp"
 export OWNER_STATE="$tmp"
-compose() { docker compose -p "$project" -f scripts/owner/compose.yaml "$@"; }
+configs=(-f scripts/owner/compose.yaml)
+compose() { docker compose -p "$project" "${configs[@]}" "$@"; }
 cleanup() {
   status=$?
   set +e
@@ -25,6 +26,30 @@ cleanup() {
 trap cleanup EXIT
 openssl rand -hex 32 > "$tmp/password"
 echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$tmp/owner.json"
+seed=/fixture.test
+if [[ $# = 1 && $1 = --compare ]]; then
+  # M105の実装を固定し、試験だけは現行版と同じものを使う。
+  previous_revision=2f20a5e1aab4f66c3705f9946ca010f313de928c
+  git cat-file -e "$previous_revision^{commit}"
+  mkdir "$tmp/previous"
+  git archive "$previous_revision" go.mod go.sum consult forecast internal | tar -xf - -C "$tmp/previous"
+  diff -r "$tmp/previous/internal/postgres/migrations" internal/postgres/migrations
+  cp internal/postgres/owner_restore_test.go "$tmp/previous/internal/postgres/"
+  (cd "$tmp/previous"; GOWORK=off GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -buildvcs=false -mod=readonly -c -tags=ownerchecks,postgreschecks -o "$tmp/previous.test" ./internal/postgres)
+  cat >"$tmp/compare.yaml" <<'YAML'
+services:
+  db:
+    volumes:
+      - "${OWNER_BUILD:?}/previous.test:/previous.test:ro"
+  drill:
+    volumes:
+      - "${OWNER_BUILD:?}/previous.test:/previous.test:ro"
+YAML
+  configs+=(-f "$tmp/compare.yaml")
+  seed=/previous.test
+elif [[ $# != 0 ]]; then
+  exit 2
+fi
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks,postgreschecks -o "$tmp/fixture.test" ./internal/postgres
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks -o "$tmp/keys.test" ./internal/identity/keyfeed
 bash scripts/owner/build.sh
@@ -124,7 +149,7 @@ echo "Owner TLS, DB permissions, login boundary and restart OK"
 
 compose exec -T api sh -ec 'test ! -e /archive && test ! -e /witness'
 denied archivist 'SELECT current_user'
-compose exec -T -u nobody db /fixture.test -test.run '^TestSeedOwner$' -test.v | grep '^--- PASS: TestSeedOwner '
+compose exec -T -u nobody db "$seed" -test.run '^TestSeedOwner$' -test.v | grep '^--- PASS: TestSeedOwner '
 # この試験で起動したAPIだけを強制停止し、残ったソケットから復旧する。
 test "$(auth -X POST -c "$tmp/attempt" "$base/v1/login/start")" = 200
 compose kill -s SIGKILL api
@@ -194,6 +219,10 @@ compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d postgres -c 'ALTER 
 compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d kavalan -f /permissions.sql
 compose exec -T -u nobody drill /fixture.test -test.run '^TestReadCorrectedOwner$' -test.v | tee "$tmp/corrected-result"
 grep -q '^--- PASS: TestReadCorrectedOwner ' "$tmp/corrected-result"
+if [[ $seed = /previous.test ]]; then
+  compose exec -T -u nobody drill /previous.test -test.run '^TestReadCorrectedOwner$' -test.v | grep '^--- PASS: TestReadCorrectedOwner '
+  echo "Owner database compatibility $previous_revision to $(git rev-parse HEAD) and back OK"
+fi
 test "$original" = "$(owner_digest)"
 echo "Owner read-only backup and independent restore OK"
 
