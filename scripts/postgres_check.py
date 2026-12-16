@@ -39,6 +39,18 @@ def check():
             docker("cp", str(binary), container + ":/tmp/postgres.test")
             docker("exec", "--user", "postgres", container, "/tmp/postgres.test",
                    "-test.v", "-test.timeout=90s")
+            # 架空写真のあるスキーマを別の空DBへ復元し、同じ内容を読み直す。
+            docker("exec", "--user", "postgres", container, "pg_dump", "-Fc",
+                   "-n", "photo_trial", "-f", "/tmp/trial.dump", "postgres")
+            docker("exec", "--user", "postgres", container, "createdb", "photo_restore")
+            docker("exec", "--user", "postgres", container, "pg_restore", "--exit-on-error",
+                   "-d", "photo_restore", "/tmp/trial.dump")
+            restored = docker("exec", "--user", "postgres", "-e", "KAVALAN_PHOTO_TRIAL=restored",
+                              container, "/tmp/postgres.test", "-test.run=^TestPhotoSizing$",
+                              "-test.v", "-test.timeout=90s", capture=True)
+            print(restored, flush=True)
+            if "--- PASS: TestPhotoSizing " not in restored:
+                raise RuntimeError("Photo restore check did not run")
             docker("cp", str(gateway), container + ":/tmp/gateway.test")
             docker("exec", "--user", "postgres", container, "/tmp/gateway.test",
                    "-test.v", "-test.timeout=90s")
