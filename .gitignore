@@ -16,3 +16,6 @@ DerivedData/
 
 # Local integration assets
 /.local-stack/
+
+# Local owner runtime
+/.owner-local/
