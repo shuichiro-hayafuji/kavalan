@@ -22,10 +22,12 @@ type Row = {
 export function FactEvidence({
   query,
   version,
+  through,
   expenses = false,
   separate = false,
   scope,
 }: {
+  through?: string;
   expenses?: boolean;
   separate?: boolean;
   scope?: { Card: string; Month: string };
@@ -47,6 +49,7 @@ export function FactEvidence({
       setRows(
         await post<Row[]>("consult/evidence", {
           Version: version,
+          Through: through,
           Query: query,
           IncludeAwaitingExpenses: expenses,
           SeparatePendingCards: separate,

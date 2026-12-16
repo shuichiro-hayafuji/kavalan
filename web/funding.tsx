@@ -178,7 +178,7 @@ export function FundingCard({
     b = data.Proposed;
   const shifted = data.BudgetPreview && !!data.Moves?.length;
   const original = shifted ? "振替前" : data.Through && data.ExcludeEstimatedIncome ? "見込み含む" : data.Through && data.TrialNet ? "仮入金あり" : "現行";
-  const changed = data.Through ? "見込み除外" : shifted ? "振替後" : data.BudgetPreview ? "変更案" : "変更後";
+  const changed = data.Through && data.IncludeAwaitingExpenses ? "未確認分を含む" : data.Through ? "見込み除外" : shifted ? "振替後" : data.BudgetPreview ? "変更案" : "変更後";
   const compare =
     data.BudgetPreview ||
     (!!data.TrialNet && !data.Through) ||
@@ -208,7 +208,7 @@ export function FundingCard({
           </section>
         )}
         {data.FirstIncrease && (
-          <p><strong>{increaseSummary(data.FirstIncrease, shifted ? "カード振替前" : data.Through ? "見込み入金を含む場合" : original)}</strong></p>
+          <p><strong>{increaseSummary(data.FirstIncrease, shifted ? "カード振替前" : data.Through && data.ExcludeEstimatedIncome ? "見込み入金を含む場合" : original)}</strong></p>
         )}
         {sendTrial && a.Periods.length > 0 && (
           <div className="availability">
@@ -298,6 +298,7 @@ export function FundingCard({
             <UnknownDetails
               data={data}
               version={data.Version}
+              through={data.Through}
               expenses={data.IncludeAwaitingExpenses}
               separate={data.SeparatePendingCards}
               scope={data.PendingScope}
@@ -400,7 +401,7 @@ export function FundingCard({
         ))}
       </article>
       <Schedule plan={a} title={original} />
-      {compare && <Schedule plan={b} title={changed} />}
+      {compare && <Schedule plan={b} title={data.Through && data.IncludeAwaitingExpenses ? "確認待ちの支出を含めた場合" : changed} />}
       <article>
         <h2>期間ごとの見通し</h2>
         <small>

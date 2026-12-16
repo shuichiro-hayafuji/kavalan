@@ -34,6 +34,14 @@ func TestCardRisk(t *testing.T) {
 	if err != nil || combined.PendingCount != a.Count || combined.PendingAmount != a.Amount || !reflect.DeepEqual(combined.Proposed.Deadlines, a.Planned.Deadlines) {
 		t.Fatal(err, combined)
 	}
+	limited, err := s.balanceExpenses("2032-02-15")
+	if err != nil || limited.PendingCount != 2 || limited.PendingAmount != 115 || limited.Proposed.Total != 95 || limited.Proposed.Periods[1].Closing != -95 {
+		t.Fatal(err, limited)
+	}
+	early, err := s.balanceExpenses("2032-02-14")
+	if err != nil || early.PendingCount != 0 || early.Proposed.Total != 0 {
+		t.Fatal(err, early)
+	}
 	risk := v.CardRisk
 	if risk.Count != 1 || risk.Amount != 15 || risk.Charges[0].Category != "split" || risk.Charges[0].Payment != "2032-02-15" {
 		t.Fatal(risk)

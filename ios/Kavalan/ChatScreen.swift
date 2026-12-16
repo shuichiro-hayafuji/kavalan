@@ -322,7 +322,7 @@ struct ChatScreen: View {
               .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty || draft.Version != cash?.Version)
           }
         }
-        if (result.BudgetPreview == true || result.Through != nil) && current {
+        if (result.BudgetPreview == true || (result.Through != nil && result.IncludeAwaitingExpenses != true)) && current {
           if !(result.Delays ?? []).isEmpty {
             Button("入金の仮定を解除") { Task { await send("入金の仮定を解除") } }
               .buttonStyle(.bordered).disabled(!enabled || !question.isEmpty)
@@ -334,7 +334,7 @@ struct ChatScreen: View {
         let trial = result.Through != nil && result.TrialNet != nil
         let original = shifted ? "変更案・カード振替前" : (trial ? "副業の仮入金を含む予算" : "現行予算")
         if let through = result.Through {
-          Text(through + " の引落までの資金繰り").bold()
+          Text(through + (result.IncludeAwaitingExpenses == true ? " までの資金繰り" : " の引落までの資金繰り")).bold()
           if let summary = result.trialSummary { Text(summary) }
           if let held = result.HeldTrial { Text("同日同額の入金があるため" + yen(held) + "は保留中です。") }
         }
@@ -374,7 +374,8 @@ struct ChatScreen: View {
             if let category = result.MoveCategories?[m.BudgetID] { Text(category).bold() }
             Text(m.Payment + " 引落　" + yen(m.Amount) + " ＋ 手数料" + yen(m.Fee))
           }
-          funding(result.Proposed, result.Through != nil ? "見込み入金を除外" : (result.BudgetPreview == true ? after : "変更後"))
+          let proposedLabel = result.IncludeAwaitingExpenses == true ? "確認待ちの支出を含む" : "見込み入金を除外"
+          funding(result.Proposed, result.Through != nil ? proposedLabel : (result.BudgetPreview == true ? after : "変更後"))
         }
       }
     }
@@ -642,8 +643,8 @@ struct FundingExclusions: View {
         }
         FactEvidence(version: result.Version, query: .init(Kind: "room_unknown", Start: "", End: "", Category: ""),
           separate: result.SeparatePendingCards == true, scope: result.PendingScope,
-          expenses: result.IncludeAwaitingExpenses == true)
-          .id(result.Version).id(result.PendingScope).id(result.SeparatePendingCards).id(result.IncludeAwaitingExpenses)
+          expenses: result.IncludeAwaitingExpenses == true, through: result.Through)
+          .id(result.Version).id(result.Through).id(result.PendingScope).id(result.SeparatePendingCards).id(result.IncludeAwaitingExpenses)
       }.font(.subheadline)
     }
     if result.CurrentUndated > 0 || result.ProposedUndated > 0 {
@@ -655,6 +656,7 @@ struct FundingExclusions: View {
 private struct FactEvidence: View {
   struct Request: Encodable {
     let Version: String
+    let Through: String?
     let Query: BudgetChat.FactQuery
     let IncludeAwaitingExpenses: Bool
     let SeparatePendingCards: Bool
@@ -678,6 +680,7 @@ private struct FactEvidence: View {
   var separate = false
   var scope: CardMonth? = nil
   var expenses = false
+  var through: String? = nil
   @State private var rows: [Row]?
   @State private var busy = false
   @State private var warning = ""
@@ -712,7 +715,7 @@ private struct FactEvidence: View {
     defer { busy = false }
     warning = ""
     do {
-      let body = try JSONEncoder().encode(Request(Version: version, Query: query, IncludeAwaitingExpenses: expenses, SeparatePendingCards: separate, PendingScope: scope))
+      let body = try JSONEncoder().encode(Request(Version: version, Through: through, Query: query, IncludeAwaitingExpenses: expenses, SeparatePendingCards: separate, PendingScope: scope))
       rows = try await API.request("consult/evidence", body: body)
     } catch let issue as API.Issue where issue.conflict {
       warning = "家計が更新されました。最新の記録で相談し直してください。"

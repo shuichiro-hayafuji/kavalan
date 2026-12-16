@@ -227,12 +227,14 @@ export function roomChoices(r: SpendingRoom): string[] {
 }
 
 export function UnknownDetails({
+  through,
   data,
   version,
   separate,
   expenses,
   scope,
 }: {
+  through?: string;
   data: Pick<UnknownBreakdown, "Unknown">;
   version: string;
   separate?: boolean;
@@ -254,7 +256,8 @@ export function UnknownDetails({
       </p>
       {version && (
         <FactEvidence
-          key={JSON.stringify([version, separate, scope, expenses])}
+          key={JSON.stringify([version, separate, scope, expenses, through])}
+          through={through}
           expenses={expenses}
           separate={separate}
           scope={scope}
