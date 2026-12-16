@@ -685,6 +685,26 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["必要な手取り　9,500円 → 402,900円"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testBalanceExpenseFunding() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    reach(field, in: app)
+    field.typeText("3月15日から4月14日までの家計期間末の残高は？")
+    reach(app.buttons["送信"], in: app)
+    reach(app.buttons["未確認の内訳は？"], in: app)
+    reach(app.buttons["未確認の出金を含めると副業はいくら必要？"], in: app)
+    XCTAssertTrue(app.staticTexts["必要な手取り　5,200円 → 5,900円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["2032-04-14 までの資金繰り"].exists)
+    reach(app.buttons["未確認の内訳を見る"], in: app, back: true)
+    XCTAssertTrue(app.staticTexts["変更後のみ支出として計上"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["出金　2032-04-14　期限当日　-700円　未確認"].exists)
+    XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "期限後")).firstMatch.exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testExpenseConsultation() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

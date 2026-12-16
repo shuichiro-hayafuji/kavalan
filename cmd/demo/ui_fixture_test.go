@@ -101,6 +101,12 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		})
 		return book
 	}
+	if name == "testBalanceExpenseFunding" {
+		n := int64(-700)
+		s.Facts = append(s.Facts,
+			consult.Fact{ID: "inside", Category: "期限当日", Date: "2032-04-14", Yen: &n, Confidence: "unknown"},
+			consult.Fact{ID: "outside", Category: "期限後", Date: "2032-04-15", Yen: &n, Confidence: "unknown"})
+	}
 	if name == "testExpenseFunding" || name == "testExpenseComparison" || name == "testExpenseConsultation" {
 		n := int64(-20000)
 		s.Facts = append(s.Facts, consult.Fact{ID: "trial", Category: "更新料", Date: "2032-09-14", Yen: &n, Confidence: "unknown"})

@@ -10,6 +10,8 @@ import (
 type balanceContext struct {
 	ends     []string
 	choosing bool
+	selected string
+	expenses bool
 }
 
 func (c *balanceContext) record(end string) {
@@ -25,7 +27,11 @@ func balanceChoice(end string) string { return end + "までの未確認の内�
 func (c balanceContext) choices() []string {
 	var out []string
 	for _, end := range c.ends {
-		out = append(out, balanceChoice(end))
+		if c.expenses {
+			out = append(out, end+"まで")
+		} else {
+			out = append(out, balanceChoice(end))
+		}
 	}
 	return out
 }
@@ -40,12 +46,25 @@ func (c balanceContext) follow(s Snapshot, raw string) (Reply, bool) {
 	}
 	r := Reply{Version: s.Version, LocalPreview: true, balance: c}
 	end := ""
+	expenses := false
 	switch raw {
+	case expenseNeed, "未確認の出金を含めると", "未確認の支出も含めると", "未確認の出金を含めるといくら必要":
+		expenses = true
+		end = c.selected
+		if end == "" {
+			if len(c.ends) > 1 {
+				r.balance.choosing, r.balance.expenses = true, true
+				r.Text = "いつまでの支払いを含めて試算しますか？"
+				r.DraftChoices = r.balance.choices()
+				return r, true
+			}
+			end = c.ends[0]
+		}
 	case "未確認の内訳", "未確認の内訳は", "未確認の内訳を教えて", "未確認の内訳を見せて", "未確認の入出金は", "未確認分の内訳は", "未確認の内訳を見る":
 		if len(c.ends) > 1 {
-			r.balance.choosing = true
+			r.balance.choosing, r.balance.expenses = true, false
 			r.Text = "どの時点までの未確認分を調べますか？ 日付未定の入出金はどの時点にも含みます。"
-			r.DraftChoices = c.choices()
+			r.DraftChoices = r.balance.choices()
 			return r, true
 		}
 		end = c.ends[0]
@@ -54,15 +73,20 @@ func (c balanceContext) follow(s Snapshot, raw string) (Reply, bool) {
 		if match == nil || !c.choosing && !strings.Contains(match[2], "未確認") {
 			return Reply{}, false
 		}
+		expenses = c.choosing && c.expenses
 		end = s.availableDay(match[1])
 		if !slices.Contains(c.ends, end) {
 			r.balance.choosing = true
 			r.Text = "直前の残高照会に該当する日がありません。確認したい期限を選んでください。"
-			r.DraftChoices = c.choices()
+			r.DraftChoices = r.balance.choices()
 			return r, true
 		}
 	}
-	r.balance.choosing = false
+	r.balance.choosing, r.balance.expenses, r.balance.selected = false, false, end
+	if expenses {
+		s.compareBalanceExpenses(&r, end)
+		return r, true
+	}
 	count, u := s.unknownCountsThrough(end)
 	scope := sourcePeriod(s.since(), end)
 	r.Text = scope + "の残高から除いた未確認の入出金はありません。"
@@ -72,6 +96,9 @@ func (c balanceContext) follow(s Snapshot, raw string) (Reply, bool) {
 		detail := strings.TrimSpace(b.String())
 		r.Text = scope + "\n" + detail + "\n「照会と試算」から個別の内訳を確認できます。"
 		r.Sources = []Source{{Title: "未確認の入出金", Scope: scope, Detail: detail, FactQuery: s.balanceEvidence(end)}}
+	}
+	if u.Debit > 0 {
+		r.DraftChoices = append(r.DraftChoices, expenseNeed+"？")
 	}
 	for _, d := range c.ends {
 		if d != end {

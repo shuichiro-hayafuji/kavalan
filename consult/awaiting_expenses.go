@@ -72,6 +72,10 @@ func (s Snapshot) applyAwaitingExpenses(events []forecast.Event, cards *CardRisk
 }
 
 func (s Snapshot) pendingExpenseTotals(events []forecast.Event, all bool, scope *CardMonth, applied map[string]bool) (int, int64, error) {
+	return s.pendingThrough(events, all, scope, applied, s.End)
+}
+
+func (s Snapshot) pendingThrough(events []forecast.Event, all bool, scope *CardMonth, applied map[string]bool, end string) (int, int64, error) {
 	if all && scope != nil {
 		return 0, 0, ErrChange
 	}
@@ -79,6 +83,8 @@ func (s Snapshot) pendingExpenseTotals(events []forecast.Event, all bool, scope 
 	if err != nil {
 		return 0, 0, err
 	}
+	// 請求全体を照合した後、試算に加える支払日だけを絞る。
+	s.End = end
 	cards, err := s.applyPendingCards(events, plan, scope, applied)
 	if err != nil {
 		return 0, 0, err

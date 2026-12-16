@@ -2,6 +2,7 @@ package consult
 
 // EvidenceRequest は本人が回答の照会条件で内訳を開くときだけ使う。
 type EvidenceRequest struct {
+	Through                 string
 	IncludeAwaitingExpenses bool
 	Version                 string
 	Query                   Query
@@ -36,6 +37,15 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 	if in.PendingScope != nil && !in.SeparatePendingCards {
 		return nil, ErrCandidate
 	}
+	end := s.End
+	if in.Through != "" {
+		if _, _, err := dates(s.since(), in.Through); err != nil || !room || in.Through > s.End || in.SeparatePendingCards {
+			return nil, ErrCandidate
+		}
+		end = in.Through
+	} else if scoped {
+		end = in.Query.End
+	}
 	applied := map[string]bool{}
 	if in.IncludeAwaitingExpenses && in.SeparatePendingCards {
 		return nil, ErrCandidate
@@ -48,14 +58,14 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, _, err = s.pendingExpenseTotals(base, in.IncludeAwaitingExpenses, in.PendingScope, applied); err != nil {
+		if _, _, err = s.pendingThrough(base, in.IncludeAwaitingExpenses, in.PendingScope, applied, end); err != nil {
 			return nil, err
 		}
 	}
 	if room || scoped {
 		rows := []EvidenceRow{}
 		for _, f := range s.Facts {
-			if !s.roomUnknown(f) || scoped && f.Date > in.Query.End {
+			if !s.roomUnknown(f) || f.Date > end {
 				continue
 			}
 			role := "入出金"
