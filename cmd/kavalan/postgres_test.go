@@ -329,6 +329,28 @@ func TestOwnerDatabase(t *testing.T) {
 		t.Fatal("different schedule on retry")
 	}
 	checkDailyUse(t, send, restart, login, &client, &route, draft.Key)
+	// 応答の取得中に本人がログアウトした場合、その後の照会と回答の保存を止める。
+	route = "chatgpt"
+	thread = start()
+	activeTurns := len(plan.turns)
+	plan.onNext = func() { send("logout", "{}", 204) }
+	ask(0, question, 401)
+	if len(plan.turns) != activeTurns+1 {
+		t.Fatal("continued after logout")
+	}
+	client = "ios"
+	if strings.Contains(send(sessions, "", 200), thread) {
+		t.Fatal("stored interrupted answer")
+	}
+	ask(0, question, 200)
+	if !strings.Contains(send(sessions, "", 200), thread) {
+		t.Fatal("other session stopped")
+	}
+	client = "web"
+	login(fixture.Subject, fixture.WebClient, 204)
+	thread = start()
+	ask(0, question, 200)
+	route = ""
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
@@ -344,6 +366,7 @@ func TestOwnerDatabase(t *testing.T) {
 
 // 失効はスキルの実行を挟む2回の呼び出しの間にも起きる。
 type fixturePlan struct {
+	onNext         func()
 	active, expire bool
 	turns          []consult.Turn
 }
@@ -351,6 +374,10 @@ type fixturePlan struct {
 func (f *fixturePlan) Connected() bool { return f.active }
 func (f *fixturePlan) Next(_ context.Context, t consult.Turn) (string, error) {
 	f.turns = append(f.turns, t)
+	if next := f.onNext; next != nil {
+		f.onNext = nil
+		next()
+	}
 	if f.expire {
 		f.active = false
 		f.expire = false
