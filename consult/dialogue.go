@@ -65,6 +65,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	balance       balanceContext
 	periodUnit    *budgetUnit
 	Disclosure    *ChatDisclosure `json:",omitempty"`
 	increaseDays  *increaseDates
@@ -230,6 +231,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 	var increases *IncreaseReport
 	var due *Reply
 	increaseCalls := 0
+	var balance balanceContext
+	balanceCalls := 0
 	var invoices invoiceContext
 	invoiceCalls := 0
 	var recurring recurringContext
@@ -278,6 +281,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 				card.Spending = reply.Spending
 				card.Text += "\n" + action.Answer
 				return *card, nil
+			}
+			if balanceCalls == len(turn.History) {
+				reply.balance = balance
 			}
 			if invoiceCalls == len(turn.History) {
 				reply.invoice = invoices
@@ -549,7 +555,15 @@ func (s Snapshot) discuss(ctx context.Context, question string, next Next, previ
 			if pair := selected.BudgetPair; pair != nil {
 				reply.BudgetPairs = append(reply.BudgetPairs, *pair)
 			}
-			reply.Sources = append(reply.Sources, selectionSource(*action.Query, selected))
+			src := selectionSource(*action.Query, selected)
+			if v := selected.BalanceDates; v != nil {
+				balanceCalls++
+				balance.record(v.Through)
+				if v.Unknown > 0 {
+					src.FactQuery = s.balanceEvidence(v.Through)
+				}
+			}
+			reply.Sources = append(reply.Sources, src)
 			result = selected
 		} else {
 			p := *action.Preview

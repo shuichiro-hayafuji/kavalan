@@ -1659,6 +1659,26 @@ final class DiaryTests: XCTestCase {
     press("内訳を閉じる")
   }
 
+  @MainActor func testBalanceEvidenceFollowUp() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    reach(field, in: app)
+    field.typeText("月末と給料日前日の残高を比較して")
+    reach(app.buttons["送信"], in: app)
+    reach(app.buttons["未確認の内訳は？"], in: app)
+    XCTAssertTrue(app.buttons["2032-08-31までの未確認の内訳"].waitForExistence(timeout: 10))
+    reach(app.buttons["2032-08-15までの未確認の内訳"], in: app)
+    reach(app.buttons["照会と試算（1件）"], in: app)
+    XCTAssertTrue(app.staticTexts["2032-03-15〜2032-08-15"].waitForExistence(timeout: 8))
+    reach(app.buttons["未確認の内訳を見る"], in: app)
+    XCTAssertTrue(app.staticTexts["入金　日付未定　追加収入　6,000円　未確認"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["対象外 ・ 確認待ち"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+  }
+
   @MainActor func testChatFactWindow() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
