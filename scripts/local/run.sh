@@ -11,21 +11,30 @@ export CADDY_ARCH="$(docker image inspect caddy:2 --format '{{.Architecture}}')"
 project="${LOCAL_PROJECT:-kavalan-local}"
 compose() { docker compose -p "$project" -f scripts/local/compose.yaml "$@"; }
 case "${1:-up}" in
-  down) compose down; exit ;;
+  down) compose --profile restore down; exit ;;
   restart) compose restart api ;;
   up)
     arch=$(docker image inspect postgres:16-alpine --format '{{.Architecture}}')
     mkdir -p "$LOCAL_BUILD/web"
     GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -tags localstack -o "$LOCAL_BUILD/api" ./cmd/demo
+    GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -o "$LOCAL_BUILD/pgbackup" ./cmd/pgbackup
     npm --prefix web run build
     cp web/index.html web/app-icon.svg web/dist/app.{js,css} "$LOCAL_BUILD/web/"
-    compose up --pull never --wait --wait-timeout 80 --force-recreate
+    compose up --pull never --wait --wait-timeout 80 --force-recreate db api proxy
     ;;
   *) exit 2 ;;
 esac
 for attempt in {1..45}; do
   if compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$LOCAL_BUILD/root.crt" 2>/dev/null &&
      curl --max-time 3 --noproxy '*' -fsS --cacert "$LOCAL_BUILD/root.crt" https://127.0.0.1:19443/v1/setup 2>/dev/null | grep -q '"Ready":true'; then
+    if [[ "${1:-up}" == up ]]; then
+      compose up --pull never -d --no-deps --force-recreate backup
+      for n in {1..45}; do
+        if compose exec -T backup test -s /witness/private/latest; then break; fi
+        sleep 1
+      done
+      compose exec -T backup test -s /witness/private/latest || exit 1
+    fi
     echo "https://127.0.0.1:19443"
     exit 0
   fi

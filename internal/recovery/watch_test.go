@@ -30,16 +30,16 @@ func TestWatchSchedule(t *testing.T) {
 		if _, err := w.Tick(t.Context(), clock, save); err != nil {
 			t.Fatal(err)
 		}
-		if s := w.Status(now); s.Warning || s.Gap || s.Expired || s.Missing {
+		if s := w.Status(now); s.Warning != !now.Add(45*time.Minute).Before(s.Deadline) || s.Gap || s.Expired || s.Missing {
 			t.Fatal(s)
 		}
 		now = now.Add(time.Minute)
 	}
-	if len(captures) != 7 {
+	if len(captures) != 4 {
 		t.Fatal(captures)
 	}
 	for i, at := range captures[1:] {
-		if !at.Equal(start.Add(time.Minute + time.Duration(i)*12*time.Hour)) {
+		if !at.Equal(start.Add(time.Minute + time.Duration(i)*24*time.Hour)) {
 			t.Fatal(at)
 		}
 	}
@@ -47,6 +47,9 @@ func TestWatchSchedule(t *testing.T) {
 
 func TestWatchRetry(t *testing.T) {
 	p := sample()
+	// 午後の初回退避から翌朝の定時実行に進める。
+	p.Captured = p.Captured.Add(12 * time.Hour)
+	p.Completed = p.Completed.Add(12 * time.Hour)
 	now := p.Captured.Add(12 * time.Hour)
 	clock := func() time.Time { return now }
 	w, err := ResumeWatch(now, p)
@@ -131,6 +134,9 @@ func TestWatchRestart(t *testing.T) {
 
 func TestWatchOutage(t *testing.T) {
 	p := sample()
+	// 午後の初回退避から翌朝の定時実行に進める。
+	p.Captured = p.Captured.Add(12 * time.Hour)
+	p.Completed = p.Completed.Add(12 * time.Hour)
 	now := p.Captured.Add(13 * time.Hour)
 	w, err := ResumeWatch(now, p)
 	if err != nil || !w.Status(now).Warning {

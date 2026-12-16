@@ -25,7 +25,25 @@ async function check() {
   );
   const Date = "2032-02-14";
   const read = async () => (await apiFetch("/v1/day?date=" + Date)).json();
-  if (process.argv[2] === "create") {
+  if (["photo", "later"].includes(process.argv[2])) {
+    const photo = process.argv[2] === "photo";
+    const result = await apiFetch("/v1/day", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        Date,
+        Revision: photo ? 1 : 2,
+        OperationID: process.argv[2],
+        ...(photo
+          ? {
+              Photo:
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            }
+          : { OriginalDate: Date, Grams: 54300 }),
+      }),
+    });
+    assert.ok(result.ok, String(result.status));
+  } else if (process.argv[2] === "create") {
     assert.equal((await read()).Revision, 0);
     const result = await apiFetch("/v1/day", {
       method: "POST",

@@ -36,12 +36,12 @@ func ResumeWatch(now time.Time, p Point) (*Watch, error) {
 	return &Watch{captured: p.Captured}, nil
 }
 
-// 試作の定時取得は日本時間の午前2時と午後2時。
+// 定時取得は日本時間の午前2時。
 func nextSlot(captured time.Time) time.Time {
 	y, m, d := captured.In(japan).Date()
 	slot := time.Date(y, m, d, 2, 0, 0, 0, japan)
 	for !slot.After(captured) {
-		slot = slot.Add(12 * time.Hour)
+		slot = slot.AddDate(0, 0, 1)
 	}
 	return slot
 }
