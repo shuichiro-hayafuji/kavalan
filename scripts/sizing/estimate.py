@@ -1,0 +1,16 @@
+"""東京、Linux・公開IPv4、S3 Standard。料金と試算条件は docs/lightsail.md 参照。"""
+from decimal import Decimal as D, ROUND_HALF_UP
+
+def estimate(bundle, days, photos, dump, writes, reads, fx=D(150)):
+    storage = (photos + dump * days) * D("0.025")
+    requests = writes * D("0.0047") / 1000 + reads * D("0.0037") / 10000
+    usd = D(bundle) + storage + requests
+    yen = (usd * fx * D("1.10")).quantize(D("1"), rounding=ROUND_HALF_UP)
+    return usd, yen
+
+if __name__ == "__main__":
+    for memory, bundle in (("0.5", 5), ("1", 7), ("2", 12)):
+        for days in (0, 7, 30):
+            conditions = (D(5), D("0.1"), 130, 1000) if days else (0, 0, 0, 0)
+            usd, yen = estimate(bundle, days, *conditions)
+            print(f"{memory} GB  {days:2} days  USD {usd:.5f}  JPY {yen}")

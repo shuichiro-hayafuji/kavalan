@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    pull_policy: never
+    network_mode: none
+    mem_limit: 320m
+    memswap_limit: 320m
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command: ["postgres", "-c", "listen_addresses=", "-c", "shared_buffers=64MB", "-c", "max_connections=12"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres && test -f /var/lib/postgresql/data/postmaster.pid && test \"$$(head -1 /var/lib/postgresql/data/postmaster.pid)\" = 1"]
+      interval: 1s
+      timeout: 3s
+      retries: 45
+  api:
+    image: postgres:16-alpine
+    pull_policy: never
+    network_mode: service:db
+    mem_limit: 160m
+    memswap_limit: 160m
+    entrypoint: ["/demo"]
+    user: "65534:65534"
+    environment:
+      GOMEMLIMIT: 112MiB
+      GOMAXPROCS: 2
+    volumes:
+      - "${SIZING_BIN:?}:/demo:ro"
+  proxy:
+    image: caddy:2
+    platform: linux/${CADDY_ARCH:?}
+    pull_policy: never
+    network_mode: service:db
+    mem_limit: 96m
+    memswap_limit: 96m
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
+    volumes:
+      - "./Caddyfile:/etc/caddy/Caddyfile:ro"
