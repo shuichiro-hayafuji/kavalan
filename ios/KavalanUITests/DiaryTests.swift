@@ -3119,6 +3119,37 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["送信"].isEnabled)
   }
 
+  @MainActor func testExpenseVersionConflict() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    let send = app.buttons["送信"]
+    func ask(_ text: String) {
+      reach(field, in: app)
+      if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { field.tap() }
+      field.typeText(text)
+      reach(send, in: app)
+    }
+    func answer(_ text: String) -> XCUIElement {
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+    ask("4月5日に宿泊費を5万円か3万円払うなら、4月14日まで資金は足りる？")
+    XCTAssertTrue(answer("30000円の支出　残高-35200円").waitForExistence(timeout: 12))
+    ask("2万円なら？")
+    let option = app.buttons["30,000円の支出を再試算"]
+    XCTAssertTrue(option.waitForExistence(timeout: 12))
+    XCTAssertTrue(option.isHittable)
+    XCTAssertFalse(send.isEnabled)
+    option.tap()
+    XCTAssertTrue(answer("2032-04-14の日末残高は-5300円から-35300円").waitForExistence(timeout: 12))
+    waitForAction(send)
+    XCTAssertEqual(field.value as? String, "2万円なら？")
+    send.tap()
+    XCTAssertTrue(answer("2032-04-14の日末残高は-5300円から-25300円").waitForExistence(timeout: 12))
+  }
+
   @MainActor func testChatVersionConflict() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

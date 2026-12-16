@@ -496,6 +496,8 @@ export function App() {
   const [recoverQuestion, setRecoverQuestion] = useState(false);
   const [retry, setRetry] = useState<Token | null>(null);
   const [thread, setThread] = useState({ ThreadID: "", Revision: 0 });
+  const lastReply = messages.at(-1)?.reply;
+  const outdatedExpense = !!version && !!lastReply?.ExpensePlans && lastReply.Version !== version;
   const bottom = useRef<HTMLDivElement>(null);
 
   async function refresh() {
@@ -576,7 +578,7 @@ export function App() {
   useEffect(() => {
     if (messages.length || error) bottom.current?.scrollIntoView({ block: "end" });
     else if (!busy) bottom.current?.parentElement?.scrollTo({ top: 0 });
-  }, [messages, busy, error]);
+  }, [messages, busy, error, outdatedExpense]);
   function reset(keepQuestion = false) {
     setLookup(undefined);
     setVersion("");
@@ -594,8 +596,6 @@ export function App() {
       .catch(() => setError("予算を取得できませんでした。"))
       .finally(() => setBusy(false));
   }
-  const lastReply = messages.at(-1)?.reply;
-  const outdatedExpense = !!version && !!lastReply?.ExpensePlans && lastReply.Version !== version;
   async function recheckExpense(number: number) {
     const amount = lastReply?.ExpensePlans?.[number]?.Amount;
     if (!lastReply || !amount || !outdatedExpense || busy || retry || error) return;
@@ -608,6 +608,7 @@ export function App() {
       if (!reply.Rechecked || !reply.Version || reply.Version === lastReply.Version ||
         (ThreadID ? reply.Revision !== 1 || rows.length !== 2 || rows[0].Amount !== 0 || rows[1].Amount !== amount : rows.length > 0) ||
         (await refresh()) !== reply.Version) throw new Error();
+      setRecoverQuestion(false);
       setThread({ ThreadID, Revision: reply.Revision });
       setMessages(m => [...m, { text: reply.Text, reply }]);
       if (!ThreadID) setError("最新の家計で相談し直してください。");
@@ -664,7 +665,16 @@ export function App() {
       setInput(q);
       setRecoverQuestion(true);
       const status = e instanceof Error ? e.message : "";
-      if (status === "409") setLookup(undefined);
+      if (status === "409") {
+        setLookup(undefined);
+        if (lastReply?.ExpensePlans) {
+          const current = await refresh().catch(() => undefined);
+          if (current && current !== lastReply.Version) {
+            setMessages(m => m.at(-1)?.user ? m.slice(0, -1) : m);
+            return;
+          }
+        }
+      }
       const reason = status === "429" ? "利用上限に達しました。時間をおいてお試しください。"
         : status === "401" ? "接続状態を確認してください。"
         : status === "409" ? "家計または相談が更新されました。"
@@ -1206,16 +1216,8 @@ export function App() {
               : null
           }>
           <div className={user ? "user" : "answer"}>
-            {reply && version && reply.Version !== version && (
-              i === messages.length - 1 && reply.ExpensePlans ? (
-                <div>
-                  <p role="status">家計が更新されました。支出案を選ぶと、同じ支払日と期限で再試算します。</p>
-                  {reply.ExpensePlans.slice(1).map((row, index) => (
-                    <button key={row.Amount} disabled={busy || !!retry || !!error}
-                      onClick={() => recheckExpense(index + 1)}>{yen(row.Amount)}の支出を再試算</button>
-                  ))}
-                </div>
-              ) : <p role="status">家計の更新前の回答です。最新の残高や必要額は新しい相談で確認してください。</p>
+            {reply && version && reply.Version !== version && !(i === messages.length - 1 && outdatedExpense) && (
+              <p role="status">家計の更新前の回答です。最新の残高や必要額は新しい相談で確認してください。</p>
             )}
             {reply?.FactWindows?.map(window => (
               <div key={window.End} className="fact-window">
@@ -1423,6 +1425,18 @@ export function App() {
           </div>
           </PendingEdit.Provider>
         ))}
+        {outdatedExpense && !error && (
+          <div className="recheck-expense">
+            <strong role="status">家計が更新されました</strong>
+            <p>同じ支払日と期限で再試算する支出を選んでください。</p>
+            {recoverQuestion && <p>質問は入力欄に残しました。自動では再送しません。
+              {plan.enabled && "外部AIが質問を受け取ったか確認できません。"}</p>}
+            {lastReply?.ExpensePlans?.slice(1).map((row, index) => (
+              <button key={row.Amount} disabled={busy || !!retry}
+                onClick={() => recheckExpense(index + 1)}>{yen(row.Amount)}の支出を再試算</button>
+            ))}
+          </div>
+        )}
         {busy && <p>計算しています…</p>}
         {error && (
           <div role="alert">

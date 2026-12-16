@@ -371,3 +371,19 @@ div[role="alert"] {
   display: inline-block;
   font-size: 13px;
 }
+
+.recheck-expense {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #e8f3ed;
+  color: #18342b;
+  font-size: 14px;
+}
+.recheck-expense button {
+  flex: 1 1 auto;
+  min-height: 44px;
+}
