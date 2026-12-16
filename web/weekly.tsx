@@ -245,12 +245,12 @@ export function Weekly({
       </div>
       <section>
         {!open && <p>外部カレンダーは未接続です。ここではKAVALANで確定した計画だけを表示します。</p>}
-        {w && open && (
+        {w && (
           <button disabled={busy || dirty} onClick={() => toggle(!nextWeek)}>
             {nextWeek ? "翌週案を閉じる" : "翌週を考える"}
           </button>
         )}
-        {w && nextWeek && open && <WeekChoice end={w.End} open={open} lock={setBusy} />}
+        {w && nextWeek && <WeekChoice key={w.End} end={w.End} open={open} lock={setBusy} />}
         {!nextWeek &&
           rows.map(([key, label, text]) => (
             <article key={key}>

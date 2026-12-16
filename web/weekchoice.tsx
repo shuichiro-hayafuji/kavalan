@@ -95,7 +95,7 @@ export function WeekChoice({
   lock,
 }: {
   end: string;
-  open: (v: Handoff) => void;
+  open?: (v: Handoff) => void;
   lock: (b: boolean) => void;
 }) {
   const start = new Date(Date.parse(end) + 86400000).toISOString().slice(0, 10);
@@ -160,6 +160,11 @@ export function WeekChoice({
       if (action !== "choices")
         warn("保存しました。予定やタスクは登録していません。");
     } catch (e) {
+      if (e instanceof Error && e.message === "409") {
+        show(undefined);
+        correct(undefined);
+        setSaved(undefined);
+      }
       warn(
         e instanceof Error && e.message === "409"
           ? "根拠が変わりました。もう一度案を作ってください。"
@@ -403,7 +408,7 @@ export function WeekChoice({
                   {c.Reason || "理由なし"}（
                   {c.Shared ? "方針に指定" : "今回のみ"}）
                 </p>
-                {c.Count > 0 &&
+                {open && c.Count > 0 &&
                   i ===
                     saved
                       .Past!.map((v) => v.Advice.Input.Title)
