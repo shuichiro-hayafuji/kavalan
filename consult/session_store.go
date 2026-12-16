@@ -10,6 +10,7 @@ import (
 
 // SessionStore は家計の確定記録と期間限定の会話を別々に管理する。
 type SessionStore interface {
+	SessionCurrent(context.Context, string, string, uint64) (bool, error)
 	LoadSession(context.Context, string, string) (uint64, time.Time, []byte, error)
 	SaveSession(context.Context, string, string, uint64, []byte) (time.Time, error)
 }
@@ -21,6 +22,20 @@ type sessionState struct {
 		Label, Day, End string
 		Amount          int64
 	}
+}
+
+func (t *Thread) checkSession(ctx context.Context, version string, revision uint64) error {
+	if t.sessions == nil {
+		return nil
+	}
+	ok, err := t.sessions.SessionCurrent(ctx, t.id, version, revision)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrStale
+	}
+	return nil
 }
 
 func (t *Thread) expired() bool { return !t.expires.IsZero() && !time.Now().Before(t.expires) }

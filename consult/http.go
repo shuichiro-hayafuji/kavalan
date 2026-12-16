@@ -267,6 +267,14 @@ func withAgent(load Load, base agent, resolve ResolveThread) http.Handler {
 				w.WriteHeader(404)
 				return
 			}
+			if e := thread.checkSession(r.Context(), lookup.Version, lookup.Revision); e != nil {
+				if errors.Is(e, ErrStale) {
+					w.WriteHeader(http.StatusConflict)
+				} else {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+				return
+			}
 			data := thread.retrieve(lookup)
 			if data == nil {
 				w.WriteHeader(404)

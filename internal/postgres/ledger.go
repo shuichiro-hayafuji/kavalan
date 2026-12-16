@@ -49,6 +49,13 @@ func (l *Ledger) Load(ctx context.Context, visit func(int, string, []byte, []byt
 
 var conflict = errors.New("record conflict")
 
+// 家計と相談は同じ所有者の行で書き込み順を決める。
+// ロック待ちが終わった後、次の文で確定済みの最新版を読み取る。
+func (l *Ledger) lockOwner(ctx context.Context, tx pgx.Tx) error {
+	var one int
+	return tx.QueryRow(ctx, "SELECT 1 FROM owners WHERE id=$1 FOR NO KEY UPDATE", l.owner).Scan(&one)
+}
+
 // Append は同じ版・操作の競合時に false を返す。最新の状態を読み直してから再送を照合する。
 func (l *Ledger) Append(ctx context.Context, revision int, operation string, data, photo []byte) (bool, error) {
 	err := pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error {
@@ -56,6 +63,9 @@ func (l *Ledger) Append(ctx context.Context, revision int, operation string, dat
 			if _, err := tx.Exec(ctx, "INSERT INTO owners(id) VALUES($1) ON CONFLICT DO NOTHING", l.owner); err != nil {
 				return err
 			}
+		}
+		if err := l.lockOwner(ctx, tx); err != nil {
+			return err
 		}
 		result, err := tx.Exec(ctx, `INSERT INTO records(owner_id,revision,operation_id,payload)
  VALUES ($1,$2,NULLIF($3,''),$4::jsonb) ON CONFLICT DO NOTHING`, l.owner, revision, operation, data)
