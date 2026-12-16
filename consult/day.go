@@ -88,7 +88,7 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 			return 0, ErrCandidate
 		}
 	} else if d.Goal != nil {
-		if d.Photo != nil || d.Grams != 0 || d.OriginalDate != "" || !d.Goal.valid() {
+		if d.Photo != nil || d.Grams != 0 || d.OriginalDate != "" || !d.Goal.Valid() {
 			return 0, ErrCandidate
 		}
 	} else if d.Photo != nil {
