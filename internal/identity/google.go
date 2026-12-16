@@ -14,6 +14,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 )
 
+const attemptLife = 5 * time.Minute
 const issuer = "https://accounts.google.com"
 const certificates = "https://www.googleapis.com/oauth2/v3/certs"
 
@@ -52,7 +53,7 @@ func (g *Google) beginAt(start time.Time) (string, func(context.Context, string)
 	var random [32]byte
 	rand.Read(random[:])
 	nonce := base64.RawURLEncoding.EncodeToString(random[:])
-	deadline := start.Add(5 * time.Minute)
+	deadline := start.Add(attemptLife)
 	var once sync.Once
 	return nonce, func(ctx context.Context, raw string) error {
 		result := ErrDenied
