@@ -18,7 +18,7 @@
 | [E1-01](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-01) | 今日の記録にアクセスする | 記録のない日を選び直して体重入力とレシート撮影を開き、選択日と保存先の日付が一致する。キャンセルしても空の記録が残らない。Googleログインで本人だけが両端末から同じ記録を開ける。別のアカウントで最初に試しても登録されず、記録を読み書きできない。 |
 | [E1-02](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-02) | 本人の記録を保存して訂正する | 端末Aで訂正し端末Bで再取得すると訂正後の値が見える。未認証の取得・更新は拒否し、元の記録は変わらない。 |
 | [E1-03](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-03) | 生活上の方針を管理する | 期間限定の休止中は該当する提案を止め、終了後に元の方針を適用する。今回だけの例外は翌回に引き継がない。 |
-| [E1-04](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-04) | 保存と復元を検証する | 当日の新規登録、写真、訂正を含む復旧試験で、最後に保存完了を通知した版まで件数、内容、写真のチェックサムが一致する。 |
+| [E1-04](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-04) | 保存と復元を検証する | 毎日深夜にDBをバックアップする。障害時点から24時間以内の復元点を別環境に復元し、取得時点の登録・訂正の件数と内容を照合する。写真は別途検証する。 |
 | [E1-05](https://github.com/users/shuichiro-hayafuji/projects/4?query=E1-05) | 予定とタスクの接続先を確かめる | 予定表と専用リストについて、読み取り可否、書き込み可否、登録先での再取得結果を別々に記録する。権限不足を登録成功と表示しない。 |
 | [E2-01](https://github.com/users/shuichiro-hayafuji/projects/4?query=E2-01) | 残高と入出金予定を更新する | 確定・見込み・未確認を根拠とともに区別する。通常月と増額月、単発の入金、複数の収入源が重なる期間を個別に訂正できる。候補作成はE2-09で検証する。 |
 | [E2-02](https://github.com/users/shuichiro-hayafuji/projects/4?query=E2-02) | カード請求の変化を反映する | カード購入の利用月と支払月を別々に扱う。支払日を変更すると旧日の出金が消え、新日に一度だけ計上する。請求総額に含まれる定期券やスキップ分を再加算しない。 |
