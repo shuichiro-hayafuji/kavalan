@@ -68,3 +68,14 @@ func (q *Queue) stored(fn func(*journal, func() error) error) error {
 		return nil
 	})
 }
+
+// ExportJournal は移行時に予定、方針、操作の経過をまとめて読み出す。外部送信は行わない。
+func (q *Queue) ExportJournal() ([]byte, error) {
+	var data []byte
+	err := q.locked(false, func(j *journal, _ func() error) error {
+		var e error
+		data, e = json.Marshal(j)
+		return e
+	})
+	return data, err
+}
