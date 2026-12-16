@@ -438,6 +438,11 @@ func TestOwnerDatabase(t *testing.T) {
 		client = "web"
 		login(fixture.Subject, fixture.WebClient, 204)
 	})
+	checkWeeklyHandoff(t, send, plan, &route, func() {
+		restart()
+		client = "ios"
+		login(fixture.Subject, fixture.IOSClient, 204)
+	})
 	route = ""
 	other := fixture
 	other.Subject = "other"
