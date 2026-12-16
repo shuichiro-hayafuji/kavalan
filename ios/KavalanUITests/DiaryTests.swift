@@ -1642,6 +1642,19 @@ final class DiaryTests: XCTestCase {
     press("内訳を閉じる")
   }
 
+  @MainActor func testChatFactWindow() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    reach(app.buttons["食費を維持して、交際費は副業なしでいくら使える？"], in: app)
+    let title = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "試算前の入出金")).firstMatch
+    reach(title, in: app, back: true)
+    XCTAssertTrue(app.staticTexts["入金　確定 0件 ・ 見込み 0件"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["出金　確定 0件 ・ 見込み 0件"].exists)
+    XCTAssertTrue(app.staticTexts["試算前の入出金はどちらも0件です。使える額と必要な手取りは暫定です。"].exists)
+  }
+
   @MainActor func testBudgetChat() throws {
     let app = XCUIApplication()
     app.launch()

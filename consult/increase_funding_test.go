@@ -32,6 +32,9 @@ func TestIncreaseFunding(t *testing.T) {
 	if e != nil || len(r.Funding) != 1 || len(r.Proposals) > 0 || !r.LocalPreview {
 		t.Fatal(r.Text, e)
 	}
+	if len(r.FactWindows) != 1 || r.FactWindows[0] != (FactWindow{Start: s.Start, End: rule.First, EstimatedIncome: 1, EstimatedExpense: 1}) {
+		t.Fatal(r.FactWindows)
+	}
 	f := r.Funding[0]
 	if f.Through != rule.First || f.ExcludedCount != 1 || f.Current.Total != 26 || f.Proposed.Total != 76 || len(f.Current.Deadlines) != 1 || f.Current.Deadlines[0].Date != rule.First || len(f.Current.DebitRisks) != 1 || f.Current.DebitRisks[0].Additional != 76 {
 		t.Fatalf("%+v", f)

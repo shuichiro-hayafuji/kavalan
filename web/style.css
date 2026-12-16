@@ -337,3 +337,18 @@ div[role="alert"] {
 .input-notice button {
   margin: 10px 6px 0 0;
 }
+
+.fact-window {
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+.fact-window strong {
+  display: block;
+  color: #86371e;
+  margin-bottom: 6px;
+}
+.fact-window summary {
+  cursor: pointer;
+  color: #155d4c;
+  font-weight: 600;
+}

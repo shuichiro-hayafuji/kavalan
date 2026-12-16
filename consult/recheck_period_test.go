@@ -54,6 +54,9 @@ func TestRecheckPeriod(t *testing.T) {
 			if e != nil || len(re.Reply.DraftChoices) == 0 || re.Reply.DraftChoices[0] != adjustOffset || !strings.Contains(re.Reply.Text, tc.label) {
 				t.Fatal(tc, e, re.Reply.Text)
 			}
+			if !reflect.DeepEqual(re.Reply.FactWindows, b.Snapshot().factWindows(&re.Reply)) {
+				t.Fatal("最新の入出金の集計がありません")
+			}
 			return re
 		}
 		ref := change(id, 1, tc.after, "one")

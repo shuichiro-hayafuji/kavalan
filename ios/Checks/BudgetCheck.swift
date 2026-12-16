@@ -22,6 +22,10 @@ import Foundation
       }
     }
     let room = try await BudgetChat().ask("食費を維持して、交際費は副業なしでいくら使える？")
+    let facts = room.last!.FactWindows!.first!
+    precondition(facts.Start == initial.start && facts.End == initial.end && facts.Warning == nil)
+    precondition(facts.income == "入金　確定 0件 ・ 見込み 5件")
+    precondition(facts.expense == "出金　確定 1件 ・ 見込み 5件")
     let social = room.last!.Rooms!.first!
     precondition(social.UnknownFacts == 1 && social.Unknown.Income == 1)
     precondition(social.Unknown.Undated == 1 && social.Unknown.Debit == 0)

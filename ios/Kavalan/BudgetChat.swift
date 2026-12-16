@@ -227,7 +227,16 @@ struct BudgetChat {
     let Row: FactInput.Row
     var id: String { Row.Candidate.Fact.ID }
   }
+  struct FactWindow: Decodable {
+    let Start, End: String
+    let ConfirmedIncome, EstimatedIncome, ConfirmedExpense, EstimatedExpense: Int
+    let Warning: String?
+    var title: String { "試算前の入出金　" + Start + " 〜 " + End }
+    var income: String { "入金　確定 " + String(ConfirmedIncome) + "件 ・ 見込み " + String(EstimatedIncome) + "件" }
+    var expense: String { "出金　確定 " + String(ConfirmedExpense) + "件 ・ 見込み " + String(EstimatedExpense) + "件" }
+  }
   struct Reply: Decodable {
+    let FactWindows: [FactWindow]?
     let DelayIncome: BudgetChat.TrialIncome?
     let TrialIncome: BudgetChat.TrialIncome?
     let ServiceEnds: [ServiceEnd]?

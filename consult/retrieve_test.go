@@ -32,6 +32,10 @@ func TestRetrieveAnswer(t *testing.T) {
 	if w.Code != 200 || calls != 3 {
 		t.Fatal(w.Code, calls)
 	}
+	var reply Reply
+	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.FactWindows) != 1 || reply.FactWindows[0].End != fixture().End {
+		t.Fatal("復元対象の回答に試算前の登録状況がありません")
+	}
 	q := replyLookup{ThreadID: id, RequestID: token, Version: "v1", Revision: 1}
 	check := func(key replyLookup, status int) {
 		raw, _ := json.Marshal(key)

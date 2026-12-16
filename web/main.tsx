@@ -109,6 +109,15 @@ type Reply = {
   ServiceEnds?: ServiceEnd[];
   Rechecked?: boolean;
   Reallocated?: boolean;
+  FactWindows?: {
+    Start: string;
+    End: string;
+    ConfirmedIncome: number;
+    EstimatedIncome: number;
+    ConfirmedExpense: number;
+    EstimatedExpense: number;
+    Warning?: string;
+  }[];
   BudgetChecks?: BudgetCheck[];
   Spending?: Spending[];
   DraftChoices?: string[];
@@ -1120,6 +1129,17 @@ function App() {
         )}
         {messages.map(({ user, text, reply, saved }, i) => (
           <div key={i} className={user ? "user" : "answer"}>
+            {reply?.FactWindows?.map(window => (
+              <div key={window.End} className="fact-window">
+                {window.Warning && <strong>{window.Warning}</strong>}
+                <details>
+                  <summary>試算前の入出金　{calendarRange(window.Start, window.End)}</summary>
+                  <p>入金　確定 {window.ConfirmedIncome}件 ・ 見込み {window.EstimatedIncome}件</p>
+                  <p>出金　確定 {window.ConfirmedExpense}件 ・ 見込み {window.EstimatedExpense}件</p>
+                  <small>回答時点の登録分です。生活費の予算と仮の変更は含みません。</small>
+                </details>
+              </div>
+            ))}
             {!!reply?.BudgetChecks?.length && <ChatBudgetChecks checks={reply.BudgetChecks} />}
             <p style={{ whiteSpace: "pre-line" }}>{text}</p>
             {saved && <BudgetReceipt saved={saved} version={version} />}

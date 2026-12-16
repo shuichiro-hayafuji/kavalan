@@ -85,6 +85,7 @@ type Reply struct {
 	stopCompared    bool
 	Rechecked       bool `json:",omitempty"`
 	periods         *periodChoice
+	FactWindows     []FactWindow  `json:",omitempty"`
 	BudgetChecks    []BudgetCheck `json:",omitempty"`
 	DraftChoices    []string      `json:",omitempty"`
 	newWait         *newClarification

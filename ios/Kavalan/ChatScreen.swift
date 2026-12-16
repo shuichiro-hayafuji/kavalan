@@ -65,6 +65,22 @@ struct ChatScreen: View {
                       Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
                   }
                 } else {
+                  if let windows = line.reply?.FactWindows {
+                    ForEach(windows, id: \.End) { window in
+                      VStack(alignment: .leading, spacing: 5) {
+                        if let warning = window.Warning {
+                          Label(warning, systemImage: "exclamationmark.circle").font(.subheadline.bold())
+                        }
+                        DisclosureGroup(window.title) {
+                          VStack(alignment: .leading, spacing: 4) {
+                            Text(window.income)
+                            Text(window.expense)
+                            Text("回答時点の登録分です。生活費の予算と仮の変更は含みません。")
+                          }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.font(.footnote)
+                      }
+                    }
+                  }
                   if let checks = line.reply?.BudgetChecks, !checks.isEmpty {
                     ChatBudgetChecks(checks: checks)
                   }

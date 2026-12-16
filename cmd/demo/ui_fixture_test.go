@@ -42,6 +42,9 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		return b
 	}
 	s := sample()
+	if name == "testChatFactWindow" {
+		s.Facts = nil
+	}
 	if name == "testMonthlySeasonal" {
 		s.Evidence = map[string]consult.Evidence{}
 		for i, date := range []string{"2031-12-22", "2032-01-22", "2032-02-22"} {

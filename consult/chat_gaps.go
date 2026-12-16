@@ -59,6 +59,7 @@ func (s Snapshot) checkChatBudgets(r *Reply) {
 	if r.allocation == nil && !r.stopCompared && len(r.Rooms)+len(r.Proposals)+len(r.Funding)+len(r.Advice) == 0 {
 		return
 	}
+	r.FactWindows = s.factWindows(r)
 	if len(r.Rooms) == 1 && r.Rooms[0].Draft && r.newWait != nil {
 		draft, _ := s.withAddedPeriods(r.newWait.rows)
 		if gaps := draft.budgetGaps(); len(gaps) > 0 {
