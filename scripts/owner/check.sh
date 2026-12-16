@@ -25,8 +25,8 @@ trap cleanup EXIT
 openssl rand -hex 32 > "$tmp/password"
 echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$tmp/fixture"
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks,postgreschecks -o "$tmp/fixture.test" ./internal/postgres
-GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks -o "$tmp/keys.test" ./internal/identity
-for cmd in kavalan pgmigrate pgbackup; do
+GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks -o "$tmp/keys.test" ./internal/identity/keyfeed
+for cmd in kavalan pgmigrate pgbackup verification; do
   GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -o "$tmp/$cmd" "./cmd/$cmd"
 done
 mv "$tmp/kavalan" "$tmp/api"
@@ -190,10 +190,17 @@ echo "Owner read-only backup and independent restore OK"
 # 署名鍵のあるコンテナは外部通信なし。APIには公開鍵専用ソケットだけを渡す。
 compose up --pull never -d keys
 test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q keys)")" = none
-for n in {1..30}; do
-  if compose exec -T api test -S /run/verification/keys.sock; then break; fi
-  sleep 1
-done
+keys_ready() {
+  for n in {1..30}; do
+    if compose exec -T keys /keys.test -test.run '^TestFixtureReady$' 2>/dev/null | grep -qx PASS; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+keys_ready
+docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$(compose ps -q keys)" |
+  python3 -c 'import sys; mounts=set(sys.stdin.read().split()); assert {"/keys.test","/run/verification"} <= mounts <= {"/keys.test","/run/verification","/tmp","/var/lib/postgresql/data"}'
+compose exec -T keys sh -ec 'test ! -e /run/secrets/owner.json && test ! -S /var/run/postgresql/.s.PGSQL.5432 && test ! -e /archive && test ! -e /run/kavalan/api.sock'
 compose exec -T api sh -ec 'test -S /run/verification/keys.sock && test ! -e /tmp/fixture-key && test ! -e /keys.test'
 if compose exec -T api touch /run/verification/unexpected >"$tmp/deny" 2>&1; then exit 1; fi
 grep -qi 'read-only file system' "$tmp/deny"
@@ -209,14 +216,21 @@ client_request() {
     request -H 'X-Kavalan-Client: ios' "$@"
   fi
 }
-login_fixture() {
-  local client=$1 kind=$2 expected=$3 jar="$tmp/$1.jar"
+begin_fixture() {
+  local client=$1 kind=$2 jar="$tmp/$1.jar"
   test "$(client_request "$client" -X POST -c "$jar" "$base/v1/login/start")" = 200
   python3 -c 'import json,sys; print(json.dumps(dict(Nonce=json.load(sys.stdin)["Nonce"],Client=sys.argv[1],Case=sys.argv[2])))' "$client" "$kind" <"$tmp/body" |
     compose exec -T keys /keys.test -test.run '^TestFixtureToken$' |
     python3 -c 'import json,sys; token=json.loads(sys.stdin.readline()); assert isinstance(token,str) and sys.stdin.read().strip()=="PASS"; print(json.dumps(token))' >"$tmp/token"
+}
+finish_fixture() {
+  local client=$1 expected=$2 jar="$tmp/$1.jar"
   test "$(client_request "$client" -b "$jar" -c "$jar" -H 'Content-Type: application/json' --data-binary "@$tmp/token" "$base/v1/login/finish")" = "$expected"
   : >"$tmp/token"
+}
+login_fixture() {
+  begin_fixture "$1" "$2"
+  finish_fixture "$1" "$3"
 }
 read_day() {
   test "$(client_request "$1" -b "$tmp/$1.jar" "$base/v1/day?date=2032-02-14")" = 200
@@ -247,3 +261,21 @@ for client in web ios; do
   read_day "$client" 4 63500
 done
 echo "Owner signed Web and iOS requests, shared records and re-login OK"
+
+# 発行済みセッションは維持し、再ログイン時には配信中の鍵だけを使う。
+begin_fixture web owner
+compose restart -t 2 keys
+keys_ready
+finish_fixture web 401
+read_day ios 4 63500
+login_fixture web owner 204
+read_day web 4 63500
+begin_fixture ios owner
+compose stop -t 2 keys
+finish_fixture ios 401
+read_day web 4 63500
+compose start keys
+keys_ready
+login_fixture ios owner 204
+read_day ios 4 63500
+echo "Owner key rotation, outage and recovery OK"
