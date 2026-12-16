@@ -1031,7 +1031,7 @@ export function ScheduleEditor({
     <main className="intake">
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
+          <small>KAVALAN{KAVALAN_DEMO ? "　/　DEMO" : "　/　本人用"}</small>
           <h1>繰り返し・カード請求</h1>
         </div>
         <button
@@ -1052,7 +1052,7 @@ export function ScheduleEditor({
           : error
             ? "期間未取得"
             : "期間を取得中"}
-        　・　架空データ専用
+        　・　{KAVALAN_DEMO ? "架空データ専用" : "本人用の記録"}
       </div>
       <section
         key={review?.ID || (match.active ? "match" : income.length ? "income" : draft ? "edit" : "list")}
@@ -1595,25 +1595,27 @@ export function ScheduleEditor({
                     void suggest(false, o.Text);
                   }}>{o.Label}</button>)}
                 </div>}
-                <button
-                  onClick={() => {
-                    setExplanation(
-                      "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円",
-                    );
-                    setError("");
-                  }}
-                >
-                  架空の教材費を入力
-                </button>
-                <button
-                  onClick={() => {
-                    const first = data.Start === "2032-03-15" ? "2032年3月31日" : data.Start;
-                    setExplanation("見本定期券は" + first + "から3か月ごとに5,678円を見本カードで購入、翌月10日に引落");
-                    setError("");
-                  }}
-                >
-                  架空の定期券を入力
-                </button>
+                {KAVALAN_DEMO && (<>
+                  <button
+                    onClick={() => {
+                      setExplanation(
+                        "教材費は毎月20日に2,400円を支払い、4月と8月は6,000円",
+                      );
+                      setError("");
+                    }}
+                  >
+                    架空の教材費を入力
+                  </button>
+                  <button
+                    onClick={() => {
+                      const first = data.Start === "2032-03-15" ? "2032年3月31日" : data.Start;
+                      setExplanation("見本定期券は" + first + "から3か月ごとに5,678円を見本カードで購入、翌月10日に引落");
+                      setError("");
+                    }}
+                  >
+                    架空の定期券を入力
+                  </button>
+                </>)}
                 <p>給与は勤務日ではなく入金日で指定します。「給与は2032年4月15日から毎月手取り12000円入金」「給与は2032年6月15日が最終入金日」</p>
                 <p>登録済みの支出を終了するときは「動画は2032年3月31日が最終利用日」のように入力します。カードの定期購入は初回の年月日、周期、1回分の金額、カード名、翌月の引落日を入力します。</p>
                 <p>

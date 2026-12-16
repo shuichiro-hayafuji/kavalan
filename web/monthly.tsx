@@ -295,7 +295,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
     <main className="intake monthly">
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
+          <small>KAVALAN{KAVALAN_DEMO ? "　/　DEMO" : "　/　本人用"}</small>
           <h1>月額支出を探す</h1>
         </div>
         <button
@@ -341,9 +341,9 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
                 if (f) void analyze(f);
               }}
             />
-            <button disabled={busy} onClick={() => analyze(sample)}>
+            {KAVALAN_DEMO && <button disabled={busy} onClick={() => analyze(sample)}>
               架空の明細で試す
-            </button>
+            </button>}
             <details>
               <summary>銀行・カードの公式明細から探す</summary>
               <label>明細の種類
@@ -392,7 +392,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
               <p>
                 架空の明細専用です。UTF-8、正の円整数で、カードの請求総額は除いてください。種類はbank、card、walletです。
               </p>
-              <pre>{sample.split("\n").slice(0, 2).join("\n")}</pre>
+              <pre>{KAVALAN_DEMO ? sample.split("\n").slice(0, 2).join("\n") : "kind,source,id,date,merchant,amount"}</pre>
             </details>
           </article>
         ) : review?.Overlap ? (

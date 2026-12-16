@@ -348,7 +348,7 @@ export function Intake({
       }
     });
   }
-  function read(file?: File, example = sample) {
+  function read(file?: File, example = "") {
     return run(async () => {
       setReport(undefined);
       const handoff = file?.name.endsWith(".statement");
@@ -549,7 +549,7 @@ export function Intake({
     <main className="intake">
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
+          <small>KAVALAN{KAVALAN_DEMO ? "　/　DEMO" : "　/　本人用"}</small>
           <h1>入出金の取り込み</h1>
         </div>
         <button
@@ -561,12 +561,12 @@ export function Intake({
             })
           }
         >
-          {pendingTarget ? origin + "に戻る" : fromFunding ? (done ? "資金繰りに戻る" : "試算に戻る") : "相談に戻る"}
+          {pendingTarget ? origin + "に戻る" : fromFunding ? (done ? "資金繰りに戻る" : "試算に戻る") : KAVALAN_DEMO ? "相談に戻る" : "ホームに戻る"}
         </button>
       </header>
       <div className="context">
         {done?.Current.Forecast.Periods[0]?.Start ?? start} 〜{" "}
-        {done?.Current.Forecast.Periods.at(-1)?.End ?? end}　・　架空データ専用
+        {done?.Current.Forecast.Periods.at(-1)?.End ?? end}　・　{KAVALAN_DEMO ? "架空データ専用" : "本人用の記録"}
       </div>
       <section
         key={
@@ -617,7 +617,7 @@ export function Intake({
             <p>{done.Count}件を反映しました。</p>
             <SavedForecast current={done.Current} />
             <button className="primary" onClick={() => close(true)}>
-              {pendingTarget ? origin + "で確認する" : "予算を相談する"}
+              {pendingTarget ? origin + "で確認する" : KAVALAN_DEMO ? "予算を相談する" : "ホームに戻る"}
             </button>
           </article>
         ) : pendingTarget && !batch ? (
@@ -644,7 +644,7 @@ export function Intake({
               <p>
                 架空の予定を1行に1件、最大10件まで入力できます。空行は読み飛ばします。年を省略すると、予測期間内で日付が一つに決まる場合だけ年を補います。
               </p>
-              {[
+              {KAVALAN_DEMO && [
                 "4月3日に交通費を2400円支払い",
                 "4月5日に副業で8000円入金",
                 "固定費を4月2日に変更",
@@ -678,7 +678,7 @@ export function Intake({
               >
                 入力候補を作る
               </button>
-              <small>端末内で例と同じ書き方を読み取ります。給与や賞与は実際に入る手取り額を入力してください。額面からの換算は行いません。</small>
+              <small>{KAVALAN_DEMO ? "デモサーバーで入力例と同じ書き方を読み取ります。" : "入力内容を本人用サーバーで読み取ります。"}給与や賞与は実際に入る手取り額を入力してください。額面からの換算は行いません。</small>
               {ai && (
                 <>
                   <p>
@@ -799,7 +799,7 @@ export function Intake({
             <article>
               <h2>明細を選ぶ</h2>
               <p>
-                共通CSVまたは週次の取得結果（.statement）を使います。デモ用のデータだけを選んでください。
+                共通CSVまたは週次の取得結果（.statement）を使います。検証中は架空のデータだけを選んでください。
               </p>
               <button
                 className="primary"
@@ -819,31 +819,33 @@ export function Intake({
                   e.target.value = "";
                 }}
               />
-              <button disabled={busy} onClick={() => read()}>
-                サンプルで試す
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  read(
-                    undefined,
-                    "kind,source,id,date,yen,category,confidence,included\nbank,sample,pay,2032-04-16,82000,給与,confirmed,false",
-                  )
-                }
-              >
-                給与の照合を試す
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  read(
-                    undefined,
-                    "kind,source,id,date,yen,category,confidence,included\nbank,sample,debit,2032-05-27,-13800,口座振替,confirmed,false",
-                  )
-                }
-              >
-                固定費の照合を試す
-              </button>
+              {KAVALAN_DEMO && (<>
+                <button disabled={busy} onClick={() => read(undefined, sample)}>
+                  サンプルで試す
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    read(
+                      undefined,
+                      "kind,source,id,date,yen,category,confidence,included\nbank,sample,pay,2032-04-16,82000,給与,confirmed,false",
+                    )
+                  }
+                >
+                  給与の照合を試す
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    read(
+                      undefined,
+                      "kind,source,id,date,yen,category,confidence,included\nbank,sample,debit,2032-05-27,-13800,口座振替,confirmed,false",
+                    )
+                  }
+                >
+                  固定費の照合を試す
+                </button>
+              </>)}
             </article>
           </>
         ) : review ? (
