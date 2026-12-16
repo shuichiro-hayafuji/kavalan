@@ -3,7 +3,7 @@ import Foundation
 import Network
 
 // 架空の応答だけで、端末内のループバックに戻れるかを確認する。
-// ブラウザを起動せず、認可コードやトークンを取得・転送しない。
+// 実際の認可コードやトークンを取得・転送しない。
 @main struct DeviceCallbackCheck {
   static let queue = DispatchQueue(label: "Kavalan.deviceTrial")
   final class Trial: @unchecked Sendable {
@@ -11,6 +11,7 @@ import Network
     let state = UUID().uuidString
     let listener: NWListener
     private var used = false
+    let browser = DispatchSemaphore(value: 0)
 
     init() throws {
       let parameters = NWParameters.tcp
@@ -50,9 +51,11 @@ import Network
         }
         let lines = text.components(separatedBy: "\r\n")
         let hosts = lines.filter { $0.lowercased().hasPrefix("host:") }
+        let safari = lines.contains { $0.lowercased().hasPrefix("user-agent:") && $0.contains("Safari/") }
         let accepted = !used && lines.first == "GET /auth/callback?state=\(state)&trial=local HTTP/1.1"
           && hosts == ["Host: 127.0.0.1:\(port.rawValue)"]
         if accepted { used = true }
+        if accepted && safari { browser.signal() }
         let status = accepted ? "204 No Content" : "400 Bad Request"
         let result = "HTTP/1.1 \(status)\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         conn.send(content: Data(result.utf8), completion: .contentProcessed { _ in conn.cancel() })
@@ -70,6 +73,17 @@ import Network
         let url = try trial.start()
         for (state, expected) in [(previous, 400), (trial.state, 204), (trial.state, 400)] {
           guard let dest = URL(string: url + "?state=" + state + "&trial=local") else { exit(1) }
+          if expected == 204 && CommandLine.arguments.contains("--browser") {
+            FileHandle.standardOutput.write(Data(("OPEN " + dest.absoluteString + "\n").utf8))
+            let received = await Task.detached {
+              trial.browser.wait(timeout: .now() + 35) == .success
+            }.value
+            guard received else {
+              print("Safari callback timed out")
+              exit(1)
+            }
+            continue
+          }
           var req = URLRequest(url: dest)
           req.timeoutInterval = 4
           let (_, reply) = try await session.data(for: req)
