@@ -406,7 +406,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
     <main className="intake">
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
+          <small>KAVALAN{KAVALAN_DEMO ? "　/　DEMO" : "　/　本人用"}</small>
           <h1>購入実績と予算残</h1>
         </div>
         <button
@@ -421,7 +421,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
           戻る
         </button>
       </header>
-      <div className="context">毎月15日〜翌月14日　・　架空データ専用</div>
+      <div className="context">毎月15日〜翌月14日　・　{KAVALAN_DEMO ? "架空データ専用" : "本人用の記録"}</div>
       <section
         key={review?.ID || (match.active ? "match" : draft?.ID) || index}
       >

@@ -13,3 +13,6 @@ assert.doesNotMatch(login, /\/v1\/(cashflow|health|day|consult|setup)/);
 assert.doesNotMatch(login + app, /\/v1\/mock-account/);
 for (const file of ["login.css", "app.css", "app-icon.svg"])
   assert.ok(asset(file).length);
+// 見本を本人の台帳へ投入する操作は配布用ビルドに含めない。
+const labels = app.replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
+assert.doesNotMatch(labels, /bank,sample,|サンプルで試す|照合を試す|見本定期券|架空の教材費を入力|架空の明細で試す|4月3日に交通費を2400円/);

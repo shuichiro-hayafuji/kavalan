@@ -297,7 +297,7 @@ export function HealthView({
     <main className="intake diary health">
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
+          <small>KAVALAN{KAVALAN_DEMO ? "　/　DEMO" : "　/　本人用"}</small>
           <h1>週の振り返り</h1>
         </div>
         <button disabled={editing} onClick={() => close(day || date)}>

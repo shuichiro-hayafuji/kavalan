@@ -632,13 +632,13 @@ export function Cashflow({
     <main className="flow">
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
+          <small>KAVALAN{KAVALAN_DEMO ? "　/　DEMO" : "　/　本人用"}</small>
           <h1>資金繰り</h1>
         </div>
-        <button onClick={close}>相談に戻る</button>
+        <button onClick={close}>{KAVALAN_DEMO ? "相談に戻る" : "ホームに戻る"}</button>
       </header>
       <div className="context">
-        <strong>架空データ</strong>
+        <strong>{KAVALAN_DEMO ? "架空データ" : "本人用の記録"}</strong>
         <span>{data && `毎月${data.Anchor}日始まり`}</span>
       </div>
       {data && error && (

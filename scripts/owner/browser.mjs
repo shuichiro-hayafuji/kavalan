@@ -231,6 +231,32 @@ async function setup(page) {
   );
   console.log("Owner Web first balance OK");
 }
+async function checkFinance(page) {
+  await page(click("資金繰り"));
+  await waitFor(page, text("毎月15日始まり"), "cashflow");
+  assert.equal(await page(text("本人用の記録")), true);
+  assert.equal(await page(text("DEMO")), false);
+  await page(click("ホームに戻る"));
+  await waitFor(
+    page,
+    "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='入出金を入力'&&!b.disabled)",
+    "home",
+  );
+  await page(click("入出金を入力"));
+  await waitFor(page, text("明細を選ぶ"), "import");
+  assert.equal(await page(text("本人用の記録")), true);
+  for (const forbidden of [
+    "DEMO",
+    "サンプルで試す",
+    "照合を試す",
+    "交通費を2400円",
+  ])
+    assert.equal(await page(text(forbidden)), false);
+  assert.equal(await page(text("入力候補を作る")), true);
+  assert.equal(await page(text("CSVファイルを選ぶ・取得結果を開く")), true);
+  await page(click("ホームに戻る"));
+  await waitFor(page, text("日々の記録と家計"), "back home");
+}
 async function checkDay(page) {
   await page(click("日々の記録"));
   await waitFor(
@@ -323,8 +349,10 @@ try {
     "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='入出金を入力'&&!b.disabled)",
     "ledger",
   );
-  if (opening) await page(click("ログアウト"));
-  else await checkDay(page);
+  if (opening) {
+    await checkFinance(page);
+    await page(click("ログアウト"));
+  } else await checkDay(page);
   await waitFor(page, loginLink, "sign out");
   const again = await open();
   await waitFor(again, loginLink, "logged out");

@@ -1,3 +1,7 @@
+// ビルド時に固定する。本人用の成果物には見本を入力する処理を含めない。
+declare global {
+  const KAVALAN_DEMO: boolean;
+}
 import { RecentConsultations } from "./recent";
 import { verifySession } from "./sessions";
 import { apiFetch } from "./transport";

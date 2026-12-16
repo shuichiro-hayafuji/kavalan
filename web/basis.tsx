@@ -214,7 +214,7 @@ export function Basis({
     <main className="intake">
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
+          <small>KAVALAN{KAVALAN_DEMO ? "　/　DEMO" : "　/　本人用"}</small>
           <h1>基準残高を更新</h1>
         </div>
         <button
@@ -229,7 +229,7 @@ export function Basis({
           戻る
         </button>
       </header>
-      <div className="context">日本時間　・　架空データ専用</div>
+      <div className="context">日本時間　・　{KAVALAN_DEMO ? "架空データ専用" : "本人用の記録"}</div>
       <section key={review?.ID || (match.active ? "match" : "edit")}>
         {data && (
           <article>

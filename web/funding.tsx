@@ -647,14 +647,14 @@ export function FundingEditor({
     <main className="intake flow">
       <header>
         <div>
-          <small>KAVALAN　/　DEMO</small>
+          <small>KAVALAN{KAVALAN_DEMO ? "　/　DEMO" : "　/　本人用"}</small>
           <h1>副業と支払いの試算</h1>
         </div>
         <button onClick={() => close()}>資金繰りへ</button>
       </header>
       <div className="context">
         <strong>{calendarRange(start, end)}</strong>
-        <span>予算込み ・ 架空データ専用</span>
+        <span>予算込み ・ {KAVALAN_DEMO ? "架空データ専用" : "本人用の記録"}</span>
       </div>
       <section key={result ? "result" : "edit"}>
         {result ? (
