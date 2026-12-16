@@ -897,6 +897,26 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(app.buttons.matching(identifier: "追加収入の予定を補う").count, 1)
   }
 
+  @MainActor func testPendingConflict() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    askPeriodBalance(field, in: app)
+    let group = app.buttons["照会と試算（1件）"]
+    reach(group, in: app)
+    reach(app.buttons["未確認の内訳を見る"], in: app)
+    reach(app.buttons.matching(identifier: "追加収入の予定を補う").element(boundBy: 1), in: app)
+    reach(app.buttons["最新の家計で相談する"], in: app)
+    XCTAssertTrue(app.staticTexts["restoredQuestion"].waitForExistence(timeout: 12))
+    waitForAction(field)
+    XCTAssertEqual(field.value as? String, "3月15日から4月14日までの家計期間末の残高は？")
+    XCTAssertFalse(group.exists)
+    reach(app.buttons["送信"], in: app)
+    XCTAssertTrue(group.waitForExistence(timeout: 12))
+  }
+
   @MainActor func testChatPendingEdit() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

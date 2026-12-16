@@ -1391,7 +1391,7 @@ export function App() {
       </section>
       <footer>
         {restoredQuestion && (
-          <div role="status">予定を更新しました。送信前に質問の期限を確認し、必要な条件を補ってください。</div>
+          <div role="status">質問を入力欄に戻しました。送信前に質問の期限を確認し、必要な条件を補ってください。</div>
         )}
         <form
           onSubmit={(e) => {

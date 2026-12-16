@@ -5,6 +5,7 @@ struct FactScreen: View {
   var pendingTarget: FactInput.PendingTarget?
   var trialIncome: BudgetChat.TrialIncome?
   var onIncomeSaved: (() -> Void)?
+  var onReask: (() -> Void)?
   @Environment(\.dismiss) private var dismiss
   @State private var basis: FactInput.Basis?
   @State private var editingPending = false
@@ -121,7 +122,14 @@ struct FactScreen: View {
           if !busy && saved == nil {
             if stale || basis == nil {
               if let pendingTarget {
-                Button(pendingTarget.origin + "に戻る") { dismiss() }
+                if stale && pendingTarget.fromChat, let onReask {
+                  Button("最新の家計で相談する") {
+                    onReask()
+                    dismiss()
+                  }
+                } else {
+                  Button(pendingTarget.origin + "に戻る") { dismiss() }
+                }
               } else if trialIncome != nil && stale {
                 Button("相談に戻る") { dismiss() }
               } else {
@@ -411,7 +419,7 @@ struct FactScreen: View {
       }
       if let pendingTarget {
         guard pendingTarget.version == b.Version else {
-          throw API.Issue("家計が更新されました。" + pendingTarget.origin + "から選び直してください。")
+          throw pendingTarget.conflict
         }
         let list: FactInput.PendingFacts = try await API.request("facts/pending")
         drafts = [FactInput.Draft(try list.selected(pendingTarget))]
@@ -426,7 +434,10 @@ struct FactScreen: View {
       }
       date = stamp
       basis = b
-    } catch { warning = error.localizedDescription }
+    } catch {
+      stale = (error as? API.Issue)?.conflict == true
+      warning = error.localizedDescription
+    }
   }
   private func openPending() async {
     guard !busy else { return }

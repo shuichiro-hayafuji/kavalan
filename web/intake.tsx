@@ -207,7 +207,10 @@ export function Intake({
       await action();
     } catch (e) {
       if (pendingTarget && e instanceof Error && e.message === "409") {
-        setError("家計が更新されました。" + origin + "から選び直してください。");
+        if ("key" in pendingTarget) {
+          setStale(true);
+          setError("予定が変わりました。質問を再送して最新の予定を確認してください。");
+        } else setError("家計が更新されました。資金繰りから選び直してください。");
         setBatch(undefined);
         setReview(undefined);
         return;
@@ -255,7 +258,8 @@ export function Intake({
               : r.Candidate.Fact.ID === pendingTarget.id),
         );
         if (data.Version !== pendingTarget.version || matches.length !== 1 || matches[0].Candidate.Select) {
-          setError("予定が変わりました。" + origin + "から選び直してください。");
+          if ("key" in pendingTarget) throw new Error("409");
+          setError("予定が変わりました。資金繰りから選び直してください。");
           return;
         }
         data.Rows = matches;

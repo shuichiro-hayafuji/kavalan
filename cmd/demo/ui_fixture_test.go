@@ -79,7 +79,7 @@ func uiBook(t *testing.T, name string) *consult.Book {
 		})
 		return b
 	}
-	if name == "testCashPending" || name == "testChatPendingEdit" || name == "testReaskThrough" {
+	if name == "testCashPending" || name == "testChatPendingEdit" || name == "testReaskThrough" || name == "testPendingConflict" {
 		s.Facts = append(s.Facts, consult.Fact{ID: "missing", Category: "追加収入", Date: "2032-04-10", Confidence: "unknown"})
 		book, e := consult.NewBook(s)
 		if e != nil {
