@@ -1,0 +1,100 @@
+//go:build postgreschecks
+
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/shuichiro-hayafuji/kavalan/consult"
+)
+
+// 追加照会はアプリ内で完結し、試算だけでは台帳に書き込まない。
+func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan *fixturePlan) {
+	t.Helper()
+	encode := func(v any) string {
+		t.Helper()
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	decode := func(raw string, v any) {
+		t.Helper()
+		if e := json.Unmarshal([]byte(raw), v); e != nil {
+			t.Fatal(e)
+		}
+	}
+	var book consult.Overview
+	decode(send("cashflow", "", 200), &book)
+	var review consult.Review
+	unknown := consult.Candidate{Select: true, Fact: consult.Fact{ID: "due", Category: "請求", Date: "2032-04-19", Confidence: "unknown"}, Evidence: consult.Evidence{Source: "private-source"}}
+	decode(send("facts/review", encode(consult.Intake{Version: book.Version, Rows: []consult.Candidate{unknown}}), 200), &review)
+	send("facts/confirm", encode(consult.ConfirmImport{ID: review.ID, Version: review.Version, OperationID: "add-due"}), 200)
+	original := send("cashflow", "", 200)
+	var thread struct{ ThreadID string }
+	decode(send("threads", "{}", 200), &thread)
+	ask := func(q string, rev uint64, code int) consult.Reply {
+		t.Helper()
+		body := encode(map[string]any{"Question": q, "ThreadID": thread.ThreadID, "Revision": rev})
+		raw := send("consult/chat", body, code)
+		var reply consult.Reply
+		if code == 200 {
+			decode(raw, &reply)
+		} else if raw != "" {
+			t.Fatal("unexpected body")
+		}
+		return reply
+	}
+	defer func() { plan.answer = nil }()
+	calls := 0
+	plan.answer = func(turn consult.Turn) string {
+		calls++
+		if strings.Contains(encode(turn), "private-source") {
+			t.Fatal("source disclosed")
+		}
+		switch len(turn.History) {
+		case 0:
+			return `{"Query":{"Kind":"budgets","Start":"2032-04-15","End":"2032-05-14","Category":"交際費"}}`
+		case 1:
+			var r consult.Selection
+			decode(turn.History[0].Result, &r)
+			if len(r.Budgets) != 1 || r.Budgets[0].Category != "交際費" || r.Budgets[0].Limit-r.Budgets[0].Spent != 60 {
+				t.Fatal("scope")
+			}
+			day := r.Budgets[0].Payment
+			return encode(map[string]any{"Query": consult.Query{Kind: "facts", Category: "請求", Start: day, End: day}})
+		case 2:
+			var r consult.Selection
+			decode(turn.History[1].Result, &r)
+			if len(r.Facts) != 1 || r.Facts[0].Yen != nil || r.Excluded[r.Facts[0].ID] != "確認待ち" {
+				t.Fatal("uncertainty")
+			}
+			return `{"Answer":"支払額は未確認です。"}`
+		}
+		t.Fatal("extra request")
+		return ""
+	}
+	reply := ask("指定した予算とその支払日の請求を調べて", 0, 200)
+	if calls != 3 || reply.Revision != 1 || len(reply.Sources) != 2 || !strings.Contains(reply.Sources[0].Scope, "交際費") || !strings.Contains(reply.Sources[1].Detail, "未確認1件") {
+		t.Fatal(reply.Sources)
+	}
+	for _, action := range []string{`{"Confirm":{"Number":1}}`, `{"Answer":"x","UI":"change"}`, `{"Query":{"Kind":"write"}}`} {
+		plan.answer = func(consult.Turn) string { return action }
+		ask("この相談の続き", 1, 502)
+	}
+	plan.answer = func(turn consult.Turn) string {
+		if len(turn.Previous) != 0 || len(turn.History) != 0 {
+			t.Fatal("other topic retained")
+		}
+		return `{"Answer":"新しい相談です"}`
+	}
+	if r := ask("別の相談です。新しい質問", 1, 200); r.Revision != 2 || r.PreviousCount != 0 {
+		t.Fatal("unexpected revision")
+	}
+	if send("cashflow", "", 200) != original {
+		t.Fatal("changed book")
+	}
+}

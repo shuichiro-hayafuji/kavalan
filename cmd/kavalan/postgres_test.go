@@ -418,6 +418,7 @@ func TestOwnerDatabase(t *testing.T) {
 		client = "web"
 		login(fixture.Subject, fixture.WebClient, 204)
 	})
+	checkOwnerQueries(t, send, plan)
 	route = ""
 	other := fixture
 	other.Subject = "other"
