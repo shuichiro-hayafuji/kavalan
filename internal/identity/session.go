@@ -32,13 +32,14 @@ type Sessions struct {
 	mu       sync.Mutex
 	entries  map[[32]byte]*entry
 	now      func() time.Time
+	lifetime time.Duration
 }
 
 func NewSessions(host string, web, ios *Google, next http.Handler) (*Sessions, error) {
 	if host == "" || strings.ContainsAny(host, "/ @?#\\\r\n\t") || next == nil || web == nil || ios == nil || web.verifier == nil || ios.verifier == nil || web.subject != ios.subject || web.presenter == ios.presenter {
 		return nil, ErrDenied
 	}
-	return &Sessions{host: host, web: web, ios: ios, next: next, entries: make(map[[32]byte]*entry), now: time.Now}, nil
+	return &Sessions{host: host, web: web, ios: ios, next: next, entries: make(map[[32]byte]*entry), now: time.Now, lifetime: sessionLife}, nil
 }
 
 func setCookie(w http.ResponseWriter, value string, seconds int) {
@@ -145,17 +146,30 @@ func (s *Sessions) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(401)
 			return
 		}
-		s.issue(w, &entry{client: client, active: true}, sessionLife)
+		s.issue(w, &entry{client: client, active: true}, s.lifetime)
 		w.WriteHeader(204)
 	case "/v1/logout":
 		delete(s.entries, key)
 		s.mu.Unlock()
 		setCookie(w, "", -1)
 		w.WriteHeader(204)
+	case "/v1/session":
+		s.mu.Unlock()
+		if r.Method != "GET" || r.URL.RawQuery != "" {
+			w.WriteHeader(400)
+			return
+		}
+		if current == nil || !current.active {
+			w.WriteHeader(401)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(struct{ RemainingMS int64 }{current.until.Sub(now).Milliseconds()})
 	default:
 		allowed := current != nil && current.active
 		s.mu.Unlock()
 		if !allowed {
+			w.Header().Set("X-Kavalan-Session", "required")
 			w.WriteHeader(401)
 			return
 		}

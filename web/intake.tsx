@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { SavedForecast, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { MatchHistory } from "./match-history";
@@ -237,7 +238,7 @@ export function Intake({
   }, []);
   function openPending() {
     return run(async () => {
-      const res = await fetch("/v1/facts/pending", { cache: "no-store" });
+      const res = await apiFetch("/v1/facts/pending", { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const data: {
         Version: string;
@@ -353,7 +354,7 @@ export function Intake({
             await file.arrayBuffer(),
           )
         : example;
-      const response = await fetch("/v1/forecast-window");
+      const response = await apiFetch("/v1/forecast-window");
       if (!response.ok) throw Error();
       const {
         Version,

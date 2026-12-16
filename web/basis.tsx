@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { MatchedPayments, useMatching, type Pair } from "./reconcile";
 import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
@@ -69,7 +70,7 @@ export function Basis({
   const [review, setReview] = useState<Review>();
   const [operation, setOperation] = useState("");
   useEffect(() => {
-    fetch("/v1/basis")
+    apiFetch("/v1/basis")
       .then((r) => {
         if (!r.ok) throw Error();
         return r.json();

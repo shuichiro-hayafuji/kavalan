@@ -1,0 +1,46 @@
+.owner-entry {
+  justify-content: center;
+  padding: 7%;
+  background: #f3f7f5;
+}
+.owner-entry article {
+  display: grid;
+  gap: 16px;
+  margin: auto;
+  max-width: 380px;
+  padding: 28px;
+  border-radius: 20px;
+  background: white;
+  box-shadow: 0 8px 40px #16362a0d;
+}
+.owner-entry small {
+  letter-spacing: 0.18em;
+  color: #155d4c;
+}
+.owner-entry button {
+  min-height: 46px;
+}
+.owner-entry button:first-of-type {
+  background: #155d4c;
+  color: white;
+}
+.owner {
+  display: grid;
+  height: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.owner-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 5%;
+  background: #edf4f0;
+}
+.owner-bar button {
+  flex-shrink: 0;
+}
+.owner > main {
+  height: 100%;
+  width: 100%;
+}

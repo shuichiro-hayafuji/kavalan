@@ -1,3 +1,5 @@
+import { ReceiptImage } from "./receipt-image";
+import { apiFetch } from "./transport";
 import { HealthView } from "./health";
 import { Meals } from "./meals";
 import { useEffect, useRef, useState } from "react";
@@ -72,7 +74,7 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
     setDay(undefined);
     warn("");
     if (!date) return;
-    fetch("/v1/day?date=" + encodeURIComponent(date))
+    apiFetch("/v1/day?date=" + encodeURIComponent(date))
       .then((res) => {
         if (!res.ok) throw Error();
         return res.json();
@@ -310,11 +312,7 @@ export function Diary({ close }: { close: (changed: boolean) => void }) {
                   {day.Photos.map(({ ID }, i) => (
                     <details key={ID}>
                       <summary>レシート {i + 1} を開く</summary>
-                      <img
-                        loading="lazy"
-                        src={"/v1/day?photo=" + ID}
-                        alt={"レシート " + (i + 1)}
-                      />
+                      <ReceiptImage photo={ID} alt={"レシート " + (i + 1)} />
                     </details>
                   ))}
                 </>

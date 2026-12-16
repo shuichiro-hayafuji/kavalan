@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 type Period = {
   WorstDate: string;
   Additional: number;
@@ -47,7 +48,7 @@ export async function post<T>(
   body: unknown,
   plan = false,
 ): Promise<T> {
-  const res = await fetch("/v1/" + path, {
+  const res = await apiFetch("/v1/" + path, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

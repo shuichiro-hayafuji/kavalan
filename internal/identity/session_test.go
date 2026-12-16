@@ -118,7 +118,14 @@ func TestOwnerAcrossClients(t *testing.T) {
 		check(t, call(s, client, cookie, "/v1/login/finish", token), 401)
 		check(t, call(s, client, cookie, day, ""), 401)
 	}
+	check(t, call(s, "web", "", "/v1/session", ""), 401)
 	web := login(t, s, k, "web")
+	status := call(s, "web", web, "/v1/session", "")
+	check(t, status, 200)
+	var info struct{ RemainingMS int64 }
+	if json.Unmarshal(status.Body.Bytes(), &info) != nil || info.RemainingMS <= 0 || info.RemainingMS > sessionLife.Milliseconds() {
+		t.Fatal("session lifetime")
+	}
 	ios := login(t, s, k, "ios")
 	check(t, call(s, "ios", web, day, ""), 401)
 	check(t, call(s, "web", ios, day, ""), 401)
@@ -141,7 +148,12 @@ func TestOwnerAcrossClients(t *testing.T) {
 	if cs := w.Result().Cookies(); len(cs) != 1 || cs[0].MaxAge != -1 {
 		t.Fatal("logout")
 	}
-	check(t, call(s, "web", web, day, ""), 401)
+	check(t, call(s, "web", web, "/v1/session", ""), 401)
+	denied := call(s, "web", web, day, "")
+	check(t, denied, 401)
+	if denied.Header().Get("X-Kavalan-Session") != "required" {
+		t.Fatal("missing session notice")
+	}
 	check(t, call(s, "web", web, "/v1/day", writeDay), 401)
 	check(t, call(s, "ios", ios, day, ""), 200)
 	later := time.Now().Add(sessionLife)

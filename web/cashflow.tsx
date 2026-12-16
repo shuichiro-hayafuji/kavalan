@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { BudgetGaps, type BudgetGap } from "./budget-gaps";
 import {
   FundingComparison,
@@ -520,7 +521,7 @@ export function Cashflow({
       ctrl?.abort();
       const current = new AbortController();
       ctrl = current;
-      fetch("/v1/cashflow", { signal: current.signal, cache: "no-store" })
+      apiFetch("/v1/cashflow", { signal: current.signal, cache: "no-store" })
         .then((r) => {
           if (!r.ok) throw new Error();
           return r.json();

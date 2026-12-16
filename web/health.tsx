@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { type MealCoverage, intake, MealDetails } from "./meal-coverage";
 import { useEffect, useState } from "react";
 import { post } from "./api";
@@ -271,7 +272,7 @@ export function HealthView({
     set(undefined);
     warn("");
     if (day)
-      fetch("/v1/health?date=" + encodeURIComponent(day))
+      apiFetch("/v1/health?date=" + encodeURIComponent(day))
         .then((r) => {
           if (!r.ok) throw Error();
           return r.json();
