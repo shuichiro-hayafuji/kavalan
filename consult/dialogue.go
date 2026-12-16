@@ -199,6 +199,9 @@ func (s Snapshot) Discuss(ctx context.Context, question string, next Next) (Repl
 	if err := ctx.Err(); err != nil {
 		return Reply{}, err
 	}
+	if trial, _, ok, e := s.askExpense(strings.TrimRight(strings.TrimSpace(question), "？?。"), expenseTrial{}, balanceContext{}); ok {
+		return trial, e
+	}
 	r, local, e := s.holdQuestion(question, nil)
 	if !local {
 		r, local, e = s.followAllocation(nil, nil, strings.TrimRight(strings.TrimSpace(question), "？?。"))

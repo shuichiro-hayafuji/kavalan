@@ -32,6 +32,7 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	expense        expenseTrial
 	balance        balanceContext
 	recheckedBasis *dailyBasis
 	unit           *budgetUnit
@@ -81,6 +82,8 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	stop := t.stopView
 	offset := t.offset
 	balance := t.balance
+	expense := t.expense
+	var nextExpense expenseTrial
 	localBalance := false
 	invoice := t.invoice
 	localInvoice := false
@@ -109,7 +112,9 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	case "見込み入金を除いた上限で試算して":
 		reply, err = preview("exclude")
 	default:
-		if detail, ok := balance.follow(s, raw); ok {
+		if trial, x, ok, e := s.askExpense(raw, expense, balance); ok {
+			reply, nextExpense, err = trial, x, e
+		} else if detail, ok := balance.follow(s, raw); ok {
 			reply, localBalance = detail, true
 		} else if due, ok, e := s.increaseFunding(increaseDays, raw); ok {
 			reply, err = due, e
@@ -209,7 +214,10 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 			}
 		}
 	}
-	if localBalance {
+	if nextExpense.label != "" {
+		item.Question = "一度だけの支出"
+		item.Answer = "アプリ内で確認"
+	} else if localBalance {
 		item.Question = "未確認の入出金の内訳"
 		item.Answer = "アプリ内で確認"
 	} else if len(reply.Funding) > 0 && reply.Funding[0].Through != "" && reply.Funding[0].IncludeAwaitingExpenses {
@@ -283,6 +291,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	t.allocation = reply.allocation
 	t.stopView = reply.stopView
 	t.balance = reply.balance
+	t.expense = nextExpense
 	t.invoice = reply.invoice
 	t.recurring = reply.recurring
 	t.spending = reply.spending
