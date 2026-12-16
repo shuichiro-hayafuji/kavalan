@@ -8,22 +8,24 @@ case "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" in
   *) exit 1 ;;
 esac
 export CADDY_ARCH="$(docker image inspect caddy:2 --format '{{.Architecture}}')"
-project="kavalan-runtime-check-$(uuidgen | tr A-Z a-z)"
-tmp=$(mktemp -d)
+work=$(mktemp -d)
+export KAVALAN_RUNTIME_DIR="$work/local"
+tmp=$KAVALAN_RUNTIME_DIR
 export OWNER_BUILD="$tmp"
-compose() { docker compose -p "$project" -f scripts/owner/runtime.yaml "$@"; }
+runtime() { bash scripts/owner/runtime.sh "$@"; }
+compose() { docker compose -p "$(cat "$tmp/project")" -f scripts/owner/runtime.yaml "$@"; }
 cleanup() {
   status=$?
   set +e
-  if ((status)); then compose logs --tail=8 api db backup keys; fi
-  compose down -v --timeout 6 || status=1
-  rm -rf "$tmp"
+  if [[ -s "$tmp/project" && "$(cat "$tmp/project")" =~ ^kavalan-runtime-[0-9a-f-]{36}$ ]]; then
+    if ((status)); then compose logs --tail=8 api db backup keys; fi
+    compose down -v --timeout 6 || status=1
+  fi
+  rm -rf "$work"
   exit "$status"
 }
 trap cleanup EXIT
-openssl rand -hex 32 > "$tmp/password"
-echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' >"$tmp/owner.json"
-bash scripts/owner/build.sh
+runtime init
 compose config --format json | python3 -c '
 import json,sys
 services=json.load(sys.stdin)["services"]
@@ -35,23 +37,10 @@ assert {v["target"] for v in services["keys"]["volumes"]}=={"/verification","/ru
 assert services["keys"]["entrypoint"]==["/verification"]
 assert all(v["read_only"] for v in services["api"]["volumes"] if v["target"]!="/run/kavalan")
 '
-compose up --pull never -d --wait --wait-timeout 90 db
-compose run --rm --no-deps prepare
-for n in 1 2; do compose exec -T -u postgres db /pgmigrate; done
-compose exec -T -u postgres db psql -U postgres -d kavalan -v ON_ERROR_STOP=1 -c 'GRANT SELECT ON schema_migrations,owners,records,record_photos,consultations TO archivist'
-compose up --pull never -d api proxy keys backup
 base=https://owner.example.invalid
 request() {
   curl --noproxy '*' --max-time 5 --connect-to owner.example.invalid:443:127.0.0.1:19444 --cacert "$tmp/root.crt" -sS -o "$tmp/body" -w '%{http_code}' -H "Origin: $base" -H 'X-Kavalan-Client: web' "$@"
 }
-for n in {1..35}; do
-  if compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt >"$tmp/root.crt" 2>/dev/null && [[ -s "$tmp/root.crt" ]]; then break; fi
-  sleep 1
-done
-for n in {1..35}; do
-  if [[ "$(request "$base/v1/healthz")" == 204 ]]; then break; fi
-  sleep 1
-done
 test "$(request "$base/v1/healthz")" = 204
 test "$(request "$base/v1/cashflow")" = 401
 test "$(request -X POST "$base/v1/login/start")" = 200
@@ -63,3 +52,34 @@ for n in {1..30}; do
 done
 compose exec -T backup test -s /witness/private/latest
 echo "Owner runtime without test binaries OK"
+
+# 台帳投入は試験用の一時コンテナだけで行う。通常起動のマウントは変えない。
+arch=$(docker image inspect postgres:16-alpine --format '{{.Architecture}}')
+GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks,postgreschecks -o "$work/fixture.test" ./internal/postgres
+fixture() {
+  compose run --rm -T --no-deps -v "$work/fixture.test:/fixture.test:ro" --entrypoint /fixture.test api -test.run "^$1$" -test.v | grep "^--- PASS: $1 "
+}
+compose stop api backup
+fixture TestSeedOwner
+compose run --rm -T --no-deps --entrypoint /pgbackup backup capture-owner
+compose run --rm -T --no-deps --entrypoint cat backup /witness/private/latest >"$work/latest"
+cp "$tmp/root.crt" "$work/root.crt"
+runtime down
+cp "$tmp/owner.json" "$work/original"
+echo '{}' >"$tmp/owner.json"
+if runtime up >"$work/mismatch" 2>&1; then exit 1; fi
+grep -q '本人設定が異なります' "$work/mismatch"
+cp "$work/original" "$tmp/owner.json"
+cp "$tmp/dbid" "$work/dbid"
+echo 0 >"$tmp/dbid"
+if runtime up >"$work/mismatch" 2>&1; then exit 1; fi
+grep -q 'DBの識別子が異なります' "$work/mismatch"
+cp "$work/dbid" "$tmp/dbid"
+runtime up
+cmp "$tmp/root.crt" "$work/root.crt"
+test "$(request "$base/v1/healthz")" = 204
+# 再開中に定時退避が走っても、停止前の世代と照合する。
+key=$(python3 -c 'import sys; data=open(sys.argv[1],"rb").read(); assert len(data)==32; print(data.hex())' "$work/latest")
+compose exec -T backup cat "/witness/private/$key.proof" | cmp - "$work/latest"
+fixture TestReadOwner
+echo "Owner persistent restart and identity checks OK"
