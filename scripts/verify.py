@@ -148,6 +148,9 @@ def check_domains():
                  "./internal/health/application/...", "./internal/dayplan/...",
                  "./internal/consultation/...").splitlines()
     domain_dependencies(lines)
+    if any(dep.endswith("/identity/internal/testoidc")
+           for dep in read("go", "list", "-deps", "./cmd/kavalan").splitlines()):
+        raise ValueError("Synthetic signing keys in owner server")
 
 
 def local(swift):
