@@ -36,7 +36,7 @@ func (o Owner) Sessions(next http.Handler) (*Sessions, error) {
 	if !o.valid() {
 		return nil, ErrDenied
 	}
-	return o.sessions(next, nil)
+	return o.sessions(next, localKeys(keySocket))
 }
 
 func (o Owner) sessions(next http.Handler, keys http.RoundTripper) (*Sessions, error) {
