@@ -2,9 +2,9 @@ package consult
 
 import (
 	"strings"
-	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 type FactIntent = application.FactIntent
@@ -18,97 +18,31 @@ type Suggested struct {
 
 // Suggest は検証可能な候補だけを返し、確認用のIDや保存権限を渡さない。
 func (s Snapshot) Suggest(intent FactIntent, target string) (Suggested, error) {
-	if intent.DebitOnly && (!intent.Update || intent.Confirm || intent.NetIncome || intent.Yen != nil) {
-		return Suggested{}, ErrCandidate
+	var entries []domain.Entry
+	if intent.Update {
+		entries = s.projectionEntries()
 	}
-	if intent.NextMonthDay != nil && (!intent.Update || intent.Confirm || intent.NetIncome || intent.Yen != nil || intent.Date != "" || intent.OriginalDate != "" || *intent.NextMonthDay < 0 || *intent.NextMonthDay > 31) {
-		return Suggested{}, ErrCandidate
-	}
-	if intent.Confirm && (!intent.Update || intent.OriginalDate == "") {
-		return Suggested{}, ErrCandidate
-	}
-	if strings.TrimSpace(intent.Category) == "" || !intent.Update && (target != "" || intent.OriginalDate != "") || intent.Update && !intent.Confirm && intent.Date == "" && intent.Yen == nil && intent.NextMonthDay == nil {
-		return Suggested{}, ErrCandidate
-	}
-	for _, d := range []string{intent.OriginalDate, intent.Date} {
-		if d != "" {
-			if _, err := time.Parse(time.DateOnly, d); err != nil {
-				return Suggested{}, ErrCandidate
-			}
-		}
+	resolved, options, err := intent.Resolve(entries, target, s.since(), s.End)
+	if err != nil {
+		return Suggested{}, err
 	}
 	answer := Suggested{Version: s.Version}
-	var f Fact
-	if intent.Update {
-		for _, row := range s.Facts {
-			if intent.DebitOnly && (row.Yen == nil || *row.Yen >= 0) {
-				continue
-			}
-			if intent.Confirm && row.Confidence != "estimated" {
-				continue
-			}
-			if managedID(row.ID) || s.Evidence[row.ID].Included || s.linked[row.ID] != "" || strings.HasPrefix(row.ID, "csv/") && row.Confidence == "confirmed" {
-				continue
-			}
-			if row.Category != intent.Category || intent.OriginalDate != "" && intent.OriginalDate != row.Date || target != "" && row.ID != target {
-				continue
-			}
-			if intent.NextMonthDay != nil {
-				if row.Date < s.since() || row.Date > s.End || row.Date == "" {
-					continue
-				}
-				// 一部の月だけを除くと別の予定を一意の候補と誤認するため、元の日付を求める。
-				date, err := FollowingMonth(row.Date, *intent.NextMonthDay)
-				if err != nil {
-					return Suggested{}, err
-				}
-				intent.Date = date
-			}
-			answer.Options = append(answer.Options, row)
+	if len(options) > 0 {
+		for _, option := range options {
+			answer.Options = append(answer.Options, Fact(option))
 		}
-		if len(answer.Options) == 0 {
-			return Suggested{}, ErrCandidate
-		}
-		if len(answer.Options) > 1 {
-			return answer, nil
-		}
-		f = answer.Options[0]
-		answer.Options = nil
-		if intent.Yen != nil && f.Yen != nil && (*intent.Yen < 0) != (*f.Yen < 0) {
-			return Suggested{}, ErrCandidate
-		}
-	} else {
+		return answer, nil
+	}
+	f := Fact(resolved)
+	if !intent.Update {
 		key, err := identifier()
 		if err != nil {
 			return Suggested{}, err
 		}
-		f = Fact{ID: "manual/" + key, Category: intent.Category}
-	}
-	if intent.Date != "" {
-		f.Date = intent.Date
-	}
-	if intent.Yen != nil {
-		f.Yen = intent.Yen
-	}
-	f.Confidence = "estimated"
-	if intent.Confirm {
-		f.Confidence = "confirmed"
-	}
-	if f.Yen == nil || f.Date == "" {
-		f.Confidence = "unknown"
-	}
-	if intent.Update && !intent.Confirm {
-		for _, before := range s.Facts {
-			if before.ID == f.ID && before.Date == f.Date && (before.Yen == f.Yen || before.Yen != nil && f.Yen != nil && *before.Yen == *f.Yen) {
-				return Suggested{}, ErrCandidate
-			}
-		}
+		f.ID = "manual/" + key
 	}
 	c := Candidate{Fact: f, Evidence: Evidence{Source: "本人の説明"}}
 	if intent.NetIncome {
-		if intent.Update != intent.Confirm || f.Yen == nil || *f.Yen <= 0 {
-			return Suggested{}, ErrCandidate
-		}
 		c.Evidence.Source = "本人の説明（手取り額）"
 		if intent.Confirm {
 			c.Evidence.Source = "本人の説明（手取り額を確定）"
