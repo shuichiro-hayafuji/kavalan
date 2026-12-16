@@ -39,7 +39,7 @@ func TestPaymentMix(t *testing.T) {
 	}
 	row := r.Spending[0]
 	m := row.Mix
-	if row.Purchases != 22 || row.Later != 8 || m == nil || m.Debit != 2 || m.Charge != 7 || m.ATM != 5 || m.Prior != 0 || m.Budget != nil || !reflect.DeepEqual(m.Transfers, &TransferTotals{Charge: 15, ATM: 10, Excluded: 15, Estimated: 10, Count: 2}) {
+	if row.Purchases != 22 || row.Later != 8 || m == nil || m.Debit != 2 || m.Charge != 7 || m.ATM != 5 || m.Prior != 0 || m.Budget != nil || !reflect.DeepEqual(m.Transfers, &TransferTotals{Charge: 15, ATM: 10, Excluded: 15, Estimated: 10, Count: 2, ChargeAssigned: 7, ATMAssigned: 5, ChargeUnmatched: 8, ATMUnmatched: 5}) {
 		t.Fatal(row, m)
 	}
 	filtered, e := th.Discuss(t.Context(), s, 1, "socialだけなら？", nil)
@@ -100,7 +100,7 @@ func TestPaymentMixPair(t *testing.T) {
 		t.Fatal(e, r)
 	}
 	a, b := r.Spending[0], r.Spending[1]
-	want := &TransferTotals{Charge: 15, ATM: 10, Count: 2, Later: 12}
+	want := &TransferTotals{Charge: 15, ATM: 10, Count: 2, Later: 12, ChargeAssigned: 9, ATMAssigned: 7, ChargeUnmatched: 6, ATMUnmatched: 3}
 	if a.Purchases != 4 || a.Mix.Prior != 0 || !reflect.DeepEqual(a.Mix.Transfers, want) || b.Purchases != 12 || b.Mix.Prior != 12 || b.Mix.Transfers != nil || b.Mix.Charge != 5 || b.Mix.ATM != 7 {
 		t.Fatal(a, b, a.Mix, b.Mix)
 	}
@@ -123,7 +123,7 @@ func TestPaymentMixPair(t *testing.T) {
 		later int64
 	}{{"2032-02-14", 0}, {"2032-02-15", 3}} {
 		v, e := s.Select(Query{"payment_mix", s.Start, tc.end, ""})
-		if e != nil || !reflect.DeepEqual(v.Spending[0].Mix.Transfers, &TransferTotals{Charge: 15, Count: 1, Later: tc.later}) {
+		if e != nil || !reflect.DeepEqual(v.Spending[0].Mix.Transfers, &TransferTotals{Charge: 15, Count: 1, Later: tc.later, ChargeAssigned: 4 + tc.later, ChargeUnmatched: 11 - tc.later}) {
 			t.Fatal(e, v)
 		}
 	}
@@ -168,7 +168,7 @@ func TestPaymentMixReconcile(t *testing.T) {
 	}
 	// 照合前は見込み、照合後は確定。残高更新後は出金済みとして扱う。
 	for i, state := range []Snapshot{s, linked, linked} {
-		want := TransferTotals{Charge: 15, Count: 1, Later: 3}
+		want := TransferTotals{Charge: 15, Count: 1, Later: 3, ChargeAssigned: 5, ChargeUnmatched: 10}
 		if i == 0 {
 			want.Estimated = 15
 		}
@@ -180,5 +180,44 @@ func TestPaymentMixReconcile(t *testing.T) {
 		if e != nil || len(v.Spending) != 2 || !reflect.DeepEqual(v.Spending[0].Mix.Transfers, &want) || v.Spending[1].Mix.Prior != 3 || v.Spending[1].Mix.Transfers != nil {
 			t.Fatal(i, e, v.Spending)
 		}
+	}
+}
+
+func TestTransferCoverage(t *testing.T) {
+	s := spendingBook(t).Snapshot()
+	// 移動の名目だけから、購入に使ったチャージやATM出金とは判定しない。
+	q := Query{"payment_mix_pair", s.Start, s.Start, ""}
+	empty, e := s.Select(q)
+	if e != nil || empty.Spending[0].Mix.Transfers != nil {
+		t.Fatal(e, empty)
+	}
+	s.Budgets = []Budget{
+		{"one", "食費", s.Start, "2032-02-14", 20, 7, "daily", ""},
+		{"two", "食費", "2032-02-15", s.End, 20, 8, "daily", ""},
+	}
+	s.Purchases = []Purchase{
+		{"later", "two", s.End, "charge", "charge", "private-later", 8},
+		{"first", "one", s.Start, "charge", "charge", "private-first", 7},
+	}
+	prior := clone(s)
+	current, e := s.Select(Query{"payment_mix_period", s.Start, s.Start, ""})
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := current.Spending[0].Mix.Transfers
+	if a == nil || a.Count != 1 || a.ChargeAssigned != 7 || a.ChargeUnmatched != 8 || a.Later != 0 || a.ATM != 0 {
+		t.Fatal(a)
+	}
+	whole, e := s.Select(q)
+	if e != nil {
+		t.Fatal(e)
+	}
+	v := whole.Spending[0].Mix.Transfers
+	if v == nil || v.Count != 1 || v.ChargeAssigned != 15 || v.ChargeUnmatched != 0 || v.Later != 8 || whole.Spending[1].Mix.Transfers != nil || whole.Spending[1].Mix.Prior != 8 {
+		t.Fatal(v)
+	}
+	raw, _ := json.Marshal(whole)
+	if strings.Contains(string(raw), "private") || !strings.Contains(string(raw), `"ChargeUnmatched":0`) || !reflect.DeepEqual(s, prior) {
+		t.Fatal(string(raw))
 	}
 }

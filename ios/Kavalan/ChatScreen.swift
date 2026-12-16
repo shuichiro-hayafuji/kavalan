@@ -1060,14 +1060,25 @@ private struct SpendingCard: View {
           }
           if let t = m.Transfers {
             Text("対応する期間内の資金移動（" + String(t.Count) + "件）").bold()
-            LabeledContent("チャージ", value: yen(t.Charge))
-            LabeledContent("ATM出金", value: yen(t.ATM))
+            if t.Charge > 0 {
+              LabeledContent("チャージ", value: yen(t.Charge))
+              if let used = t.ChargeAssigned, let gap = t.ChargeUnmatched {
+                Text("範囲内の購入 " + yen(used) + "　差額 " + yen(gap)).font(.subheadline)
+              }
+            }
+            if t.ATM > 0 {
+              LabeledContent("ATM出金", value: yen(t.ATM))
+              if let used = t.ATMAssigned, let gap = t.ATMUnmatched {
+                Text("範囲内の購入 " + yen(used) + "　差額 " + yen(gap)).font(.subheadline)
+              }
+            }
+            Text("照会範囲外の利用もあり得るため、差額から手元の残高は分かりません。").font(.caption)
             LabeledContent("基準日前・残高反映済み", value: yen(t.Excluded))
             Text("口座から差し引く分 " + yen(t.Charge + t.ATM - t.Excluded))
             LabeledContent("うち見込み", value: yen(t.Estimated))
             if let later = t.Later, later > 0 {
               Text("この期間に移したうち、後の期間に使った分 " + yen(later))
-              Text("照会範囲内で確認できた購入分です。手元の残高は分かりません。").font(.caption)
+              Text("照会範囲内で確認できた購入分です。").font(.caption)
             }
             Text("購入に使った資金移動を各1回集計します。購入実績には加えません。").font(.caption)
           } else if !row.Category.isEmpty {

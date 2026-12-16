@@ -1279,6 +1279,8 @@ final class DiaryTests: XCTestCase {
       waitForAction(app.buttons[label])
       app.buttons[label].tap()
     }
+    XCTAssertTrue(app.staticTexts["範囲内の購入 950円　差額 50円"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["範囲内の購入 300円　差額 200円"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["この期間に移したうち、後の期間に使った分 350円"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["うち期間前に移した分 350円"].waitForExistence(timeout: 10))
     waitForAction(app.buttons["食費だけなら？"])
@@ -1293,6 +1295,7 @@ final class DiaryTests: XCTestCase {
       waitForAction(app.buttons[label])
       app.buttons[label].tap()
     }
+    XCTAssertTrue(app.staticTexts["範囲内の購入 600円　差額 400円"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["口座から差し引く分 1,500円"].waitForExistence(timeout: 10))
     waitForAction(app.buttons["食費だけなら？"])
     app.buttons["食費だけなら？"].tap()

@@ -197,6 +197,7 @@ struct BudgetChat {
   struct PaymentMix: Decodable {
     struct TransfersSummary: Decodable {
       let Charge, ATM, Count, Excluded, Estimated: Int
+      let ChargeAssigned, ATMAssigned, ChargeUnmatched, ATMUnmatched: Int?
       let Later: Int?
     }
     struct BudgetSummary: Decodable { let Limit, Spent, Remaining: Int }

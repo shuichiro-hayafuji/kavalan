@@ -138,6 +138,10 @@ import Foundation
     }
     precondition(current.Periods.allSatisfy { $0.Cards == nil })
     precondition(current.Periods[0].Purchases == 2061 && current.Automatic!.isEmpty)
+    let transfers = try await BudgetChat().ask("今月の購入実績と資金移動を比べて")
+    guard let total = transfers.last?.Spending?.first?.Mix?.Transfers else { preconditionFailure() }
+    precondition(total.ChargeAssigned == 1030 && total.ChargeUnmatched == 3970)
+    precondition(total.ATMAssigned == 1031 && total.ATMUnmatched == 6969)
     let change = PurchaseBook.Intake(
       Version: current.Version, Policy: .init(BudgetID: "food", Text: "菓子は控える"))
     let check = try await change.preview()

@@ -10,6 +10,8 @@ type PaymentMix struct {
 }
 
 type TransferTotals struct {
+	ChargeAssigned, ATMAssigned      int64
+	ChargeUnmatched, ATMUnmatched    int64
 	Charge, ATM, Excluded, Estimated int64
 	Count                            int
 	Later                            int64 `json:",omitempty"`
@@ -76,6 +78,14 @@ func (s Snapshot) paymentMix(row SpendingSummary, through string, categories map
 			}
 			v.Later += p.Amount
 		}
+		assigned := &v.ChargeAssigned
+		if p.Method == "atm" {
+			assigned = &v.ATMAssigned
+		}
+		if p.Amount <= 0 || p.Amount > math.MaxInt64-*assigned {
+			return nil, ErrCandidate
+		}
+		*assigned += p.Amount
 		if seen[id] {
 			continue
 		}
@@ -96,6 +106,14 @@ func (s Snapshot) paymentMix(row SpendingSummary, through string, categories map
 		} else if f.Confidence == "estimated" {
 			v.Estimated += n
 		}
+	}
+	if v := m.Transfers; v != nil {
+		// 照会範囲外の購入に使った分は特定しない。差額から手元残高は求められない。
+		if v.ChargeAssigned > v.Charge || v.ATMAssigned > v.ATM {
+			return nil, ErrCandidate
+		}
+		v.ChargeUnmatched = v.Charge - v.ChargeAssigned
+		v.ATMUnmatched = v.ATM - v.ATMAssigned
 	}
 	return m, nil
 }

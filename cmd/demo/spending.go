@@ -78,6 +78,13 @@ func spendingStep(t consult.Turn, m []string) (string, error) {
 						lines += fmt.Sprintf("この期間に口座から移したうち%d円は照会範囲内の後の期間に使っています。", v.Later)
 					}
 					lines += fmt.Sprintf("対応する期間内の資金移動%d円は購入実績に足していません。", v.Charge+v.ATM)
+					if v.Charge > 0 {
+						lines += fmt.Sprintf("チャージのうち照会範囲内の購入は%d円、差額は%d円です。", v.ChargeAssigned, v.ChargeUnmatched)
+					}
+					if v.ATM > 0 {
+						lines += fmt.Sprintf("ATM出金のうち照会範囲内の購入は%d円、差額は%d円です。", v.ATMAssigned, v.ATMUnmatched)
+					}
+					lines += "差額には範囲外の利用もあり得るため、手元の残高は分かりません。"
 				}
 			}
 		}

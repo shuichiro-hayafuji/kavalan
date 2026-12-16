@@ -95,7 +95,7 @@ type Proposal = {
 type Spending = {
   Mix?: {
     Debit: number; Charge: number; ATM: number; Prior: number;
-    Transfers?: { Later?: number; Charge: number; ATM: number; Count: number; Excluded: number; Estimated: number };
+    Transfers?: { ChargeAssigned?: number; ChargeUnmatched?: number; ATMAssigned?: number; ATMUnmatched?: number; Later?: number; Charge: number; ATM: number; Count: number; Excluded: number; Estimated: number };
     Budget?: { Limit: number; Spent: number; Remaining: number };
   };
   Start: string; End: string; Category: string;
@@ -176,13 +176,18 @@ function SpendingCard({ row }: { row: Spending }) {
       </p>}
       {t && <p>
         <b>対応する期間内の資金移動（{t.Count}件）</b><br />
-        チャージ　{yen(t.Charge)}<br />
-        ATM出金　{yen(t.ATM)}<br />
+        {t.Charge > 0 && <>チャージ　{yen(t.Charge)}<br />
+          {t.ChargeAssigned != null && t.ChargeUnmatched != null && <>
+            範囲内の購入 {yen(t.ChargeAssigned)}　差額 {yen(t.ChargeUnmatched)}<br /></>}</>}
+        {t.ATM > 0 && <>ATM出金　{yen(t.ATM)}<br />
+          {t.ATMAssigned != null && t.ATMUnmatched != null && <>
+            範囲内の購入 {yen(t.ATMAssigned)}　差額 {yen(t.ATMUnmatched)}<br /></>}</>}
+        <small>照会範囲外の利用もあり得るため、差額から手元の残高は分かりません。</small><br />
         基準日前・残高反映済み　{yen(t.Excluded)}<br />
         口座から差し引く分　{yen(t.Charge + t.ATM - t.Excluded)}<br />
         うち見込み　{yen(t.Estimated)}<br />
         {!!t.Later && <>この期間に移したうち、後の期間に使った分　{yen(t.Later)}<br />
-          <small>照会範囲内で確認できた購入分です。手元の残高は分かりません。</small><br /></>}
+          <small>照会範囲内で確認できた購入分です。</small><br /></>}
         <small>購入に使った資金移動を各1回集計します。購入実績には加えません。</small>
       </p>}
       {m && row.Category && <p><small>費目別の表示では資金移動の総額を省いています。</small></p>}

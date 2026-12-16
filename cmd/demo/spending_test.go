@@ -73,7 +73,7 @@ func TestPaymentMixPairChat(t *testing.T) {
 		t.Fatal(e, r)
 	}
 	a, b := r.Spending[0], r.Spending[1]
-	if a.Mix.Transfers.Later != 350 || b.Mix.Prior != 350 || b.Mix.Transfers != nil || b.Due != 600 {
+	if !strings.Contains(r.Text, "チャージのうち照会範囲内の購入は950円、差額は50円") || !strings.Contains(r.Text, "ATM出金のうち照会範囲内の購入は300円、差額は200円") || a.Mix.Transfers.Later != 350 || b.Mix.Prior != 350 || b.Mix.Transfers != nil || b.Due != 600 {
 		t.Fatal(a, b)
 	}
 }
