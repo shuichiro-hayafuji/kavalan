@@ -131,7 +131,7 @@ def domain_dependencies(lines):
                     continue
                 raise ValueError(f"Forbidden dependency {package} -> {dep}")
             if root == fact_input:
-                if dep in pure or dep in allowed[fact_input] or dep in ("regexp", "strconv", "unicode/utf8", module + "consult"):
+                if dep in pure or dep in allowed[fact_input] or dep in ("regexp", "strconv", "unicode/utf8"):
                     continue
                 raise ValueError(f"Forbidden dependency {package} -> {dep}")
             if root == domain and dep == "unicode/utf8":

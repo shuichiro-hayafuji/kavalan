@@ -8,24 +8,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/pay"
 )
 
 type Fields struct{ Action, Category, Direction, Date, OriginalDate, Amount string }
-type Group struct {
-	Recurring []consult.PayCorrection `json:",omitempty"`
-	Line      int
-	Choices   []consult.RowReview
-	Problem   string
-}
-type Groups struct {
-	application.ForecastWindow
-	AsOf   string
-	Groups []Group
-}
 
 // 金額・日付は原文全体から切り出す。部分一致で桁や月を落とさない。
 var paid = regexp.MustCompile(`[+−－-]?[0-9０-９.,，．万千億]+円`)
@@ -156,24 +144,6 @@ func Anchored(line string, f *Fields, window application.ForecastWindow) (applic
 	return v, nil
 }
 
-func CheckedSuggestions(s consult.Snapshot, v application.FactIntent) (consult.Suggested, error) {
-	out, e := s.Suggest(v, "")
-	if e != nil {
-		return consult.Suggested{}, e
-	}
-	if len(out.Options) > 40 {
-		return consult.Suggested{}, application.ErrCandidate
-	}
-	for _, f := range out.Options {
-		if choice, e := s.Suggest(v, f.ID); e == nil {
-			out.Rows = append(out.Rows, choice.Rows...)
-		} else if v.NextMonthDay != nil {
-			return consult.Suggested{}, e
-		}
-	}
-	return out, nil
-}
-
 // Batch は抽出器に渡す文字列と、本人が入力した原文の行番号を対応付ける。
 type Batch struct {
 	lines   []string
@@ -208,33 +178,37 @@ func Split(textInput string) (Batch, error) {
 	return Batch{lines, numbers}, nil
 }
 
-func (b Batch) Candidates(s consult.Snapshot, items []*Fields) (Groups, error) {
+type IntentLine struct {
+	Number int
+	Intent application.FactIntent
+	Err    error
+}
+
+// Intents は抽出件数の不一致だけを一括で拒否し、各行の解析結果は個別に返す。
+func (b Batch) Intents(window application.ForecastWindow, items []*Fields) ([]IntentLine, error) {
 	if len(b.lines) == 0 || items != nil && len(items) != len(b.lines) {
-		return Groups{}, application.ErrCandidate
+		return nil, application.ErrCandidate
 	}
-	result := Groups{ForecastWindow: s.Window(), AsOf: s.AsOf}
+	result := make([]IntentLine, 0, len(b.lines))
 	for i, line := range b.lines {
 		var v application.FactIntent
 		var e error
 		// 確定は本人が明記した書式に限り、モデルによる追加扱いを防ぐ。
 		if items == nil || strings.Contains(line, "確定") || strings.Contains(line, "翌月") {
-			v, e = Parse(line, s.Window())
+			v, e = Parse(line, window)
 		} else {
-			v, e = Anchored(line, items[i], s.Window())
+			v, e = Anchored(line, items[i], window)
 		}
-		g := Group{Line: b.numbers[i]}
-		if e == nil {
-			var options consult.Suggested
-			options, e = CheckedSuggestions(s, v)
-			g.Choices, g.Recurring = options.Rows, options.Recurring
-		}
-		if errors.Is(e, errServiceBoundary) || errors.Is(e, domain.ErrFollowingMonth) || errors.Is(e, errNetPay) || errors.Is(e, ErrSpecifyYear) || errors.Is(e, ErrInvalidDate) {
-			g.Problem = e.Error()
-		} else if len(g.Choices) == 0 {
-			g.Problem = "予定を特定できません。費目・日付・入出金の向きを確認してください。"
-		}
-		result.Groups = append(result.Groups, g)
-	}
 
+		result = append(result, IntentLine{Number: b.numbers[i], Intent: v, Err: e})
+	}
 	return result, nil
+}
+
+// Problem は本人の入力で解決できるエラーに限り文面を返す。
+func Problem(e error) string {
+	if errors.Is(e, errServiceBoundary) || errors.Is(e, domain.ErrFollowingMonth) || errors.Is(e, errNetPay) || errors.Is(e, ErrSpecifyYear) || errors.Is(e, ErrInvalidDate) {
+		return e.Error()
+	}
+	return ""
 }

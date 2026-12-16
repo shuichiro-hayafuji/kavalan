@@ -58,7 +58,7 @@ func Lines(b *consult.Book, extract Extract) http.HandlerFunc {
 				return
 			}
 		}
-		result, e := batch.Candidates(s, items)
+		result, e := s.Candidates(batch, items)
 		if e != nil {
 			w.WriteHeader(502)
 			return
