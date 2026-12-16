@@ -8,9 +8,10 @@
 
 ```mermaid
 flowchart LR
-  Mobile[SwiftUI] --> API[API Gateway + Cognito]
+  Mobile[SwiftUI] --> API[API Gateway]
   Web[React] --> API
   API --> Go[Go Lambda]
+  Go --> Keys[Google 公開鍵]
   Go --> DB[(東京 DynamoDB)]
   Go --> Photos[(東京 非公開 S3)]
   Go --> Backup[(大阪 復旧用 S3)]
@@ -18,6 +19,12 @@ flowchart LR
   Go --> Broker[AIの照会と試算]
   Broker --> Go
 ```
+
+**2026-12-16 本人決定**　iPhoneとWebのログインにGoogleを使う。本人だけが両端末から同じ記録を利用できる。Googleログインだけで外部サービスへのアクセスを許可しない。
+
+**本人判定の仮定**　構成図ではGoが直接IDトークンを検証する案を採用した。サーバーに本人の `sub` を事前登録し、初回ログインやメールアドレスの一致で登録しない。署名、発行元、有効期間、宛先、ログイン元、試行ごとの `nonce` を照合する。Webは宛先とログイン元が同じ場合に `azp` の省略を許す。iPhoneはサーバー宛てのトークンにiOS用の `azp` が付く想定で模擬した。実際のクライアント構成は未確認。[Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) を参照。
+
+`internal/identity` では試行の有効期間を5分、発行時刻の進みの許容を1分と仮置きする。検証の成否にかかわらず同じ試行を再利用できない。現段階の一度限りの判定は単一プロセス内に限る。端末との結び付け、複数の実行環境での試行の一括消費、追加認証、ログイン後のセッションとAPIへの接続は未実装。デモは架空データ専用のままとする。
 
 **仮定 A1**　認証済みの本人IDをサーバーで確定し、本人ID、記録種別、記録IDでデータを分離する。クライアントから本人IDの指定は受け付けない。版番号と操作IDを必須にする。同一操作の再送は同じ結果を返し、同じIDで内容が変われば拒否する。版が古い場合は差分を取得して再確認する。後勝ちの上書きより競合の説明が増えるが、訂正内容を保持できる。
 

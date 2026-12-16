@@ -15,7 +15,7 @@
 | 設計カード | 引き継ぐ前提と次の判断 |
 | --- | --- |
 | [D1 利用環境・言語とフレームワーク](https://github.com/users/shuichiro-hayafuji/projects/4?query=D1) | スマートフォンとPCでの提供形態、配布方法、クライアントとサーバーの技術を決める。[`planning.html`](planning.html) は予定・To Doの登録前確認を試す静的プロトタイプ。外部サービスへの送信は行わず、採用技術はD1で決める。 |
-| [D2 システム構成・データと外部連携](https://github.com/users/shuichiro-hayafuji/projects/4?query=D2) | 個人データの保護・復元・運用費、AIに渡す情報、金融取得と本体の受け渡しを決める。予定はOutlook、タスクはMicrosoft To Doに登録する要件で、実アカウントでの接続先・必要権限・登録結果の照合は検証が残る。 |
+| [D2 システム構成・データと外部連携](https://github.com/users/shuichiro-hayafuji/projects/4?query=D2) | 2026-12-16 本人決定。iPhoneとWebにGoogleログインを採用。[本人判定の仮定](docs/design.md#d1d2端末と保存)と実際のGoogle接続は分けて検証する。個人データの保護・復元・運用費、AIに渡す情報、金融取得と本体の受け渡しを決める。予定はOutlook、タスクはMicrosoft To Doに登録する要件で、実アカウントでの接続先・必要権限・登録結果の照合は検証が残る。 |
 | [D3 初期リリースと業務上の未決事項](https://github.com/users/shuichiro-hayafuji/projects/4?query=D3) | 家計・食事と体重・予定とTo Doを一緒に使える段階で日常利用を始める。初回に取り込む明細期間、予算分類、表示の初期値は試作で調整する。移行の方式と件数・金額の照合方法を決める。 |
 | [D4 Software factoryとマージ権限](https://github.com/users/shuichiro-hayafuji/projects/4?query=D4) | 2026-12-16 本人決定。根幹機能を含む全PRのレビューとマージをAIに委譲。必須チェックを省略せず、不具合は修正して再検証する。本番デプロイと外部サービスへの実変更には別途本人承認が必要。[D4](docs/design.md#d4変更とリリースの扱い) を参照。 |
 
