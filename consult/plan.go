@@ -63,10 +63,14 @@ func (s Snapshot) projectionWindow() domain.Window {
 	return domain.Window{Start: s.since(), End: s.End, Anchor: s.Anchor, Opening: s.Opening, Rebased: s.ForecastStart != ""}
 }
 
+func (s Snapshot) projectionEntry(f Fact) domain.Entry {
+	return domain.Entry{Fact: domain.Fact(f), Included: s.Evidence[f.ID].Included, Linked: s.linked[f.ID] != ""}
+}
+
 func (s Snapshot) projectionEntries() []domain.Entry {
 	entries := make([]domain.Entry, len(s.Facts))
 	for i, f := range s.Facts {
-		entries[i] = domain.Entry{Fact: domain.Fact(f), Included: s.Evidence[f.ID].Included, Linked: s.linked[f.ID] != ""}
+		entries[i] = s.projectionEntry(f)
 	}
 	return entries
 }
