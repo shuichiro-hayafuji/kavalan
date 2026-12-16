@@ -87,43 +87,90 @@ func (s Snapshot) askExpense(raw string, prior expenseTrial, balance balanceCont
 	case x.day == "" || x.day > x.end:
 		r.Text = fmt.Sprintf("%s%d円の支払日を%sの範囲で指定してください。カード払いの場合は引落日を使います。", x.label, x.amount, sourcePeriod(s.since(), x.end))
 	default:
-		result, err := s.compareExpense(x)
-		return result, x, true, err
+		summary, err := s.compareExpense(x)
+		if err != nil {
+			return Reply{}, x, true, err
+		}
+		return Reply{Version: s.Version, LocalPreview: true, Text: s.expenseText(x, []expenseSummary{summary}), Sources: []Source{s.expenseSource(x)}}, x, true, nil
 	}
 	return r, x, true, nil
 }
 
-func (s Snapshot) compareExpense(x expenseTrial) (Reply, error) {
-	if x.day < s.since() || x.day > x.end || x.end > s.End || x.amount <= 0 || x.amount > 999999999 {
-		return Reply{}, ErrChange
+// モデルには比較の集計だけを返す。費目や元の明細、日別推移は渡さない。
+type expenseSummary struct {
+	amount                            int64
+	CurrentClosing, ProposedClosing   int64
+	CurrentRequired, ProposedRequired int64
+	FirstIncrease                     *FundingIncrease
+	UnknownFacts, UndatedBudgets      int
+}
+
+func (x expenseTrial) valid(s Snapshot) bool {
+	_, _, err := dates(x.day, x.end)
+	return err == nil && x.day >= s.since() && x.end <= s.End && x.amount > 0 && x.amount <= 999999999
+}
+
+func (s Snapshot) compareExpense(x expenseTrial) (expenseSummary, error) {
+	if !x.valid(s) {
+		return expenseSummary{}, ErrChange
 	}
 	events, err := s.base()
 	if err != nil {
-		return Reply{}, err
+		return expenseSummary{}, err
 	}
 	w := s
 	w.End = x.end
 	before, err := w.scenario(events, nil, nil)
 	if err != nil {
-		return Reply{}, err
+		return expenseSummary{}, err
 	}
 	debit := -x.amount
 	after, err := w.scenario(append(events, forecast.Event{ID: "trial/expense", Date: x.day, Yen: &debit}), nil, nil)
 	if err != nil {
-		return Reply{}, err
+		return expenseSummary{}, err
 	}
 	a, b := before.Forecast.Days, after.Forecast.Days
 	current, proposed := summarizeFunding(before.Forecast, ""), summarizeFunding(after.Forecast, "")
-	msg := fmt.Sprintf("%sに%s%d円を予算外で支払うと、%sの日末残高は%d円から%d円になります（補填前）。期限までに必要な追加手取りは%d円から%d円になります。", x.day, x.label, x.amount, x.end, a[len(a)-1].Closing, b[len(b)-1].Closing, current.Total, proposed.Total)
-	if d := firstFundingIncrease(current, proposed); d != nil {
-		msg += fmt.Sprintf("最初に差が出るのは%sで、その日までにさらに%d円必要です。", d.Date, d.Extra)
+	unknown, _ := w.unknownCounts()
+	summary := expenseSummary{
+		amount:         x.amount,
+		CurrentClosing: a[len(a)-1].Closing, ProposedClosing: b[len(b)-1].Closing,
+		CurrentRequired: current.Total, ProposedRequired: proposed.Total,
+		FirstIncrease: firstFundingIncrease(current, proposed), UnknownFacts: unknown, UndatedBudgets: len(before.Undated),
 	}
-	if n, _ := w.unknownCounts(); n > 0 {
+	return summary, nil
+}
+
+func (s Snapshot) expenseSource(x expenseTrial) Source {
+	return source("一度だけの支出", sourcePeriod(s.since(), x.end), fmt.Sprintf("現行の予算と見込み入金を含め、%sの出金に%d円を一度だけ加えました。", x.day, x.amount))
+}
+
+func (s Snapshot) expenseText(x expenseTrial, results []expenseSummary) string {
+	first := results[0]
+	var msg string
+	if len(results) == 1 {
+		msg = fmt.Sprintf("%sに%s%d円を予算外で支払うと、%sの日末残高は%d円から%d円になります（補填前）。期限までに必要な追加手取りは%d円から%d円になります。", x.day, x.label, x.amount, x.end, first.CurrentClosing, first.ProposedClosing, first.CurrentRequired, first.ProposedRequired)
+	} else {
+		msg = fmt.Sprintf("%sに支払う場合の比較（%sまで）\n補填前の日末残高と必要な追加手取り\n現行　残高%d円、手取り%d円", x.day, x.end, first.CurrentClosing, first.CurrentRequired)
+		for _, v := range results {
+			msg += fmt.Sprintf("\n%d円の支出　残高%d円、手取り%d円", v.amount, v.ProposedClosing, v.ProposedRequired)
+		}
+		msg += "\n"
+	}
+	for _, v := range results {
+		if d := v.FirstIncrease; d != nil {
+			if len(results) == 1 {
+				msg += fmt.Sprintf("最初に差が出るのは%sで、その日までにさらに%d円必要です。", d.Date, d.Extra)
+			} else {
+				msg += fmt.Sprintf("%d円の案は%sまでに現行より%d円多く必要です。\n", v.amount, d.Date, d.Extra)
+			}
+		}
+	}
+	if n := first.UnknownFacts; n > 0 {
 		msg += fmt.Sprintf("未確認の入出金%d件を除いた暫定値です。", n)
 	}
-	if len(before.Undated) > 0 || len(s.budgetGapsThrough(x.end)) > 0 {
+	if first.UndatedBudgets > 0 || len(s.budgetGapsThrough(x.end)) > 0 {
 		msg += "未配分または未設定の予算があるため、必要額は暫定です。"
 	}
-	msg += "この支出は保存していません。"
-	return Reply{Version: s.Version, LocalPreview: true, Text: msg, Sources: []Source{source("一度だけの支出", sourcePeriod(s.since(), x.end), "現行の予算と見込み入金を含め、指定した支払日に一度だけ出金を加えました。")}}, nil
+	return msg + "この支出は保存していません。"
 }

@@ -872,6 +872,30 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["送信"], in: app)
   }
 
+  @MainActor func testCompareExpense() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    reach(app.buttons["予算を相談"], in: app)
+    let field = app.descendants(matching: .any)["question"]
+    func ask(_ text: String) {
+      reach(field, in: app)
+      if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { field.tap() }
+      field.typeText(text)
+      reach(app.buttons["送信"], in: app)
+    }
+    func answer(_ text: String) -> XCUIElement {
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+    ask("4月5日に宿泊費を5万円か3万円払うなら、4月14日まで資金は足りる？")
+    XCTAssertTrue(answer("50000円の支出　残高-55200円、手取り55200円").waitForExistence(timeout: 12))
+    XCTAssertTrue(answer("30000円の支出　残高-35200円、手取り35200円").exists)
+    XCTAssertTrue(app.buttons["照会と試算（2件）"].exists)
+    XCTAssertFalse(app.buttons["予算に反映"].exists)
+    ask("2万円なら？")
+    XCTAssertTrue(answer("2032-04-14の日末残高は-5200円から-25200円").waitForExistence(timeout: 12))
+  }
+
   @MainActor func testExpenseFollowup() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
