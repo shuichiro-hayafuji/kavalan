@@ -212,6 +212,12 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	if localBalance {
 		item.Question = "未確認の入出金の内訳"
 		item.Answer = "アプリ内で確認"
+	} else if len(reply.Funding) > 0 && reply.Funding[0].Through != "" && reply.Funding[0].IncludeAwaitingExpenses {
+		var ends []string
+		for _, f := range reply.Funding {
+			ends = append(ends, f.Through)
+		}
+		item.Answer = "確認待ちの支出を含めた必要手取りをアプリ内で表示。照会期限は" + strings.Join(ends, "、")
 	}
 	if localInvoice {
 		item.Question = "請求の追加照会"

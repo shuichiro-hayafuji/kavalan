@@ -177,3 +177,17 @@ func TestBalanceWarningComparison(t *testing.T) {
 		}
 	}
 }
+
+func TestBalanceExpenseQuestion(t *testing.T) {
+	s := sample()
+	n := int64(-700)
+	s.Facts = append(s.Facts, consult.Fact{ID: "early", Category: "期限当日", Date: "2032-04-14", Yen: &n, Confidence: "unknown"}, consult.Fact{ID: "late", Category: "期限後", Date: "2032-04-15", Yen: &n, Confidence: "unknown"})
+	r, err := s.Discuss(t.Context(), "4月14日までに未確認の出金も含めると副業はいくら必要？", simulate)
+	if err != nil || len(r.Funding) != 1 || r.Funding[0].PendingCount != 1 || r.Funding[0].Proposed.Total != 5900 || len(r.Sources) != 2 || !strings.Contains(r.Text, "5900円") || !strings.Contains(r.Text, "見込み入金") || len(r.Proposals) != 0 {
+		t.Fatal(err, r.Text)
+	}
+	bad, err := s.Discuss(t.Context(), "2月31日までの確認待ちの支出を含めると手取りはいくら必要？", simulate)
+	if err != nil || len(bad.Funding) > 0 || !strings.Contains(bad.Text, "期限を") {
+		t.Fatal(err, bad.Text)
+	}
+}
