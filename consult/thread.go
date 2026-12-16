@@ -214,7 +214,9 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 		reply.DraftChoices = append([]string{label}, reply.DraftChoices...)
 	}
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
-	if reply.dayRead {
+	if reply.weekRead {
+		item = historyItem{Question: "週次記録の照会", Answer: "アプリ内で確認"}
+	} else if reply.dayRead {
 		item = historyItem{Question: "日別記録の照会", Answer: "アプリ内で確認"}
 	}
 	// 端末内の候補から選んだサービス名は、次のモデル呼び出しの履歴に含めない。

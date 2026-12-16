@@ -7,6 +7,7 @@ import (
 
 	session "github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	weekly "github.com/shuichiro-hayafuji/kavalan/internal/weekly/application"
 )
 
 // ScheduleSummary は登録済みの計画のみ。件名や外部サービスのIDを渡さない。
@@ -14,10 +15,11 @@ type ScheduleSummary = dayplan.ScheduleSummary
 type ScheduleReader func(date string) (ScheduleSummary, error)
 
 type agent struct {
-	model    Next
-	book     *Book
-	plans    ScheduleReader
-	revision *int
+	model     Next
+	book      *Book
+	plans     ScheduleReader
+	revision  *int
+	weekPlans func() ([]dayplan.RecordedDay, error)
 }
 
 func (a *agent) read(skill session.Skill, version string) (string, error) {
@@ -96,4 +98,28 @@ func (a agent) current(version string) bool {
 	a.book.mu.Lock()
 	defer a.book.mu.Unlock()
 	return a.book.state.Version == version && (a.revision == nil || *a.revision == a.book.daily.revision)
+}
+
+// 週次照会では指定された集計を本人だけに返す。モデルに結果を送る二度目の呼び出しは行わない。
+func (a agent) weekReply(version string, skill session.Skill, detail string) (Reply, error) {
+	if a.book == nil || a.weekPlans == nil {
+		return Reply{}, ErrStep
+	}
+	if !a.current(version) {
+		return Reply{}, ErrStale
+	}
+	reader := weekly.Reader{Week: a.book.Week, Plans: a.weekPlans}
+	view, err := reader.Review(skill.Date, detail)
+	if err != nil {
+		return Reply{}, err
+	}
+	a.revision = &view.Revision
+	if !a.current(version) {
+		return Reply{}, ErrStale
+	}
+	text, err := view.Summary(detail)
+	if err != nil {
+		return Reply{}, err
+	}
+	return Reply{Version: version, weekRead: true, Text: text, Sources: []Source{source(skill.Kind, sourcePeriod(view.Start, view.End), "KAVALANに登録した記録を集計しました。")}}, nil
 }
