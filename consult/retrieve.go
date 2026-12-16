@@ -35,7 +35,7 @@ func (t *Thread) rememberReply(id string, r Reply) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.retired || t.revision != r.Revision || t.version != r.Version {
+	if t.expired() || t.retired || t.revision != r.Revision || t.version != r.Version {
 		return
 	}
 	t.forgetReply()
@@ -55,7 +55,7 @@ func (t *Thread) retrieve(q replyLookup) json.RawMessage {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r := t.recent
-	if r == nil || r.id != q.RequestID || q.Revision != t.revision || q.Version != t.version || !time.Now().Before(r.expires) {
+	if t.expired() || r == nil || r.id != q.RequestID || q.Revision != t.revision || q.Version != t.version || !time.Now().Before(r.expires) {
 		return nil
 	}
 	return r.data

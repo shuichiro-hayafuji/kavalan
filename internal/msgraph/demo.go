@@ -83,6 +83,15 @@ func (s *simulation) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		delete(s.items, path)
 		status = 204
+	case r.Method == "GET" && (path == "/me/calendars/calendar/events" || path == lists+"/tasks/tasks"):
+		var values []json.RawMessage
+		for key, item := range s.items {
+			if strings.HasPrefix(key, path+"/") {
+				values = append(values, item)
+			}
+		}
+		body, _ = json.Marshal(map[string]any{"value": values})
+		status = 200
 	case r.Method == "GET" && s.items[path] != nil:
 		status = 200
 		body = s.items[path]

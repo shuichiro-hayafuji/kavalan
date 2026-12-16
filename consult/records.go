@@ -35,6 +35,7 @@ func OpenStoredBook(ctx context.Context, store RecordStore, initial *Snapshot) (
 		return nil, ErrRecovery
 	}
 	b := &Book{threads: map[string]*Thread{}, completed: map[string]receipt{}, imports: map[string]importReceipt{}, records: &recordLog{store: store}}
+	b.sessions, _ = store.(SessionStore)
 	err := store.Load(ctx, func(n int, operation string, data, photo []byte) error {
 		var e entry
 		if n != b.records.revision+1 || json.Unmarshal(data, &e) != nil || e.Sequence != n || e.Format != 1 || e.operation() != operation || e.Day != nil && e.Day.Photo != nil {

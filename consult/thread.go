@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 )
@@ -34,6 +35,9 @@ func (s Snapshot) differences(changes []Change) []Difference {
 // Thread は認証済みの本人と一つの相談に限定した短期履歴。
 // この型を利用者間で共有しない。別の家計版を扱う場合は新しい相談を開始する。
 type Thread struct {
+	id             string
+	sessions       SessionStore
+	expires        time.Time
 	expense        expenseTrial
 	expenseOptions []expenseTrial
 	balance        balanceContext
@@ -73,7 +77,7 @@ type historyItem struct {
 
 func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, question string, next Next) (Reply, error) {
 	t.mu.Lock()
-	if t.retired || revision != t.revision || (t.version != "" && s.Version != t.version) {
+	if t.retired || t.expired() || revision != t.revision || (t.version != "" && s.Version != t.version) {
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
@@ -273,10 +277,14 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 	if ctx.Err() != nil {
 		return Reply{}, ctx.Err()
 	}
-	if t.retired || revision != t.revision {
+	if t.retired || t.expired() || revision != t.revision {
 		return Reply{}, ErrStale
 	}
-	t.previous = application.Remember(t.previous, string(b), changed)
+	history := application.Remember(t.previous, string(b), changed)
+	if err := t.persist(ctx, s.Version, t.revision+1, history, nextExpense); err != nil {
+		return Reply{}, err
+	}
+	t.previous = history
 	t.coverages = nil
 	for _, p := range reply.Proposals {
 		t.coverages = append(t.coverages, p.Result.Impact.Proposed)
