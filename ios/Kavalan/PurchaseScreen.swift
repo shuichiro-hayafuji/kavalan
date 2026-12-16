@@ -364,9 +364,17 @@ private struct PurchaseForm: View {
         if !draft.payment.isEmpty && !eligible.contains(where: { $0.ID == draft.payment }) {
           Text("登録時の出金").tag(draft.payment)
         }
-        ForEach(eligible, id: \.ID) { f in Text(f.label).tag(f.ID) }
+        ForEach(eligible, id: \.ID) { f in Text(draft.paymentLabel(book, f)).tag(f.ID) }
       }
       if let source = book.source(draft.payment) { Text(source.label).font(.footnote) }
+      if !draft.payment.isEmpty, let a = draft.allocation(book, draft.payment) {
+        Text("ほかの割当 " + yen(a.Assigned))
+        Text("今回の上限 " + yen(a.Remaining)).bold()
+        if let amount = Int(draft.amount), amount > a.Remaining {
+          Text("上限を" + yen(amount - a.Remaining) + "超えています。").foregroundStyle(.red)
+        }
+        Text("今回の購入を除いて計算しています。上限は手元の残高とは異なります。").font(.caption)
+      }
       if !canAdd { Text("チャージまたはATMの出金を先に入出金として登録し、ここで選んでください。").font(.footnote) }
       if draft.payment.isEmpty && draft.method == "card" {
         LabeledContent("引落日") {

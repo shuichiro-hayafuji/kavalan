@@ -138,6 +138,19 @@ import Foundation
     }
     precondition(current.Periods.allSatisfy { $0.Cards == nil })
     precondition(current.Periods[0].Purchases == 2061 && current.Automatic!.isEmpty)
+    let charge = current.Purchases!.first { $0.Method == "charge" }!
+    var corrected = PurchaseBook.Draft(current, period: p, record: charge)
+    precondition(current.Capacity?[charge.PaymentID]?.Remaining == 3970)
+    precondition(corrected.allocation(current, charge.PaymentID)?.Remaining == 5000)
+    corrected.amount = "5001"
+    do {
+      _ = try corrected.request(current)
+      preconditionFailure()
+    } catch is API.Issue {}
+    corrected.amount = "5000"
+    let full = try await corrected.request(current).preview()
+    precondition(full.AfterLedger?.Capacity?[charge.PaymentID]?.Remaining == 0)
+    try await FactInput.discard(id: full.ID)
     let transfers = try await BudgetChat().ask("今月の購入実績と資金移動を比べて")
     guard let total = transfers.last?.Spending?.first?.Mix?.Transfers else { preconditionFailure() }
     precondition(total.ChargeAssigned == 1030 && total.ChargeUnmatched == 3970)

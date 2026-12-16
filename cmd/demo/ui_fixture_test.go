@@ -57,7 +57,7 @@ func uiBook(t *testing.T, name string) *consult.Book {
 	if name == "testExistingHold" {
 		s.Budgets = append(s.Budgets, consult.Budget{ID: "travel", Category: "交通費", Start: s.Start, End: "2032-04-14", Mode: "unknown", Limit: 5300, Spent: 400})
 	}
-	if name == "testPaymentMixPair" {
+	if name == "testPaymentMixPair" || name == "testPurchaseCapacity" {
 		pairSpendingSample(&s)
 	}
 	if name == "testPaymentMix" {

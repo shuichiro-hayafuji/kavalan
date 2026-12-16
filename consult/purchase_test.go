@@ -193,3 +193,73 @@ func TestPurchaseOwnedPayment(t *testing.T) {
 		t.Fatal("照合後の取消")
 	}
 }
+
+func TestPurchaseCapacity(t *testing.T) {
+	s := splitInvoiceFixture(t)
+	old := s.Purchases[0]
+	s.Schedule.PostponementFees = map[string]int64{old.PaymentID: 2}
+	before := clone(s)
+	ledger, e := s.Ledger()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, ok := ledger.Capacity[old.PaymentID]; ok || ledger.Linked[old.PaymentID] != "bank" {
+		t.Fatal("照合元が重複")
+	}
+	if got := ledger.Capacity["bank"]; got != (PaymentCapacity{Assigned: 11, Remaining: 29, Method: "card", Bill: true}) {
+		t.Fatal(got)
+	}
+	if got := ledger.Capacity[billKey(s.Schedule.Bills[1])]; got.Assigned != 10 || got.Remaining != 0 || !got.Bill {
+		t.Fatal(got)
+	}
+	if !reflect.DeepEqual(s, before) {
+		t.Fatal("参照で変更")
+	}
+	// 訂正する購入だけを戻す。継続分と延期手数料は戻さない。
+	revised := old
+	revised.Amount = ledger.Capacity["bank"].Remaining + old.Amount
+	if _, e = s.applyPurchase(PurchaseChange{Purchase: revised}); e != nil {
+		t.Fatal(e)
+	}
+	full, e := s.Ledger()
+	if e != nil || full.Capacity["bank"].Remaining != 0 {
+		t.Fatal(e, full.Capacity)
+	}
+	revised.Amount++
+	if _, e = s.applyPurchase(PurchaseChange{Purchase: revised}); e != nil {
+		t.Fatal(e)
+	}
+	if !errors.Is(s.validatePurchases(), ErrCandidate) {
+		t.Fatal("超過を許可")
+	}
+}
+
+func TestTransferCapacity(t *testing.T) {
+	s := spendingBook(t).Snapshot()
+	s.Purchases = []Purchase{
+		{"p1", "f", s.Start, "charge", "charge", "見本", 2},
+		{"p2", "f", s.End, "charge", "charge", "見本", 2},
+	}
+	s.Facts = append(s.Facts, Fact{"pending", "未確認", s.Start, yen(-10), "unknown"})
+	b, e := s.Ledger()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if b.Capacity["charge"] != (PaymentCapacity{Assigned: 4, Remaining: 11, Method: "charge"}) || b.Capacity["atm"].Remaining != 10 || len(b.Capacity) != 3 {
+		t.Fatal(b.Capacity)
+	}
+	if _, e := s.applyPurchase(PurchaseChange{Purchase: s.Purchases[0], Remove: true}); e != nil {
+		t.Fatal(e)
+	}
+	b, e = s.Ledger()
+	if e != nil || b.Capacity["charge"].Remaining != 13 {
+		t.Fatal(e, b.Capacity)
+	}
+	s.Purchases[0].Method = "debit"
+	s.Purchases[0].PaymentID = "purchase/p2"
+	s.Facts = append(s.Facts, Fact{"purchase/p2", "購入専用", s.End, yen(-2), "confirmed"})
+	b, e = s.Ledger()
+	if e != nil || b.Capacity["charge"].Remaining != 15 || b.Capacity["charge"].Method != "" || len(b.Capacity) != 3 {
+		t.Fatal(e, b.Capacity)
+	}
+}

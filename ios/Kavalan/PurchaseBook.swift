@@ -22,6 +22,12 @@ struct PurchaseBook: Decodable {
     var label: String { Start + " 〜 " + End }
     func contains(_ date: String) -> Bool { Start <= date && date <= End }
   }
+  struct Allocation: Decodable {
+    let Assigned, Remaining: Int
+    let Method: String
+    let Bill: Bool
+  }
+  let Capacity: [String: Allocation]?
   let Linked: [String: String]?
   let Version: String
   let Periods: [Period]
@@ -128,8 +134,24 @@ struct PurchaseBook: Decodable {
       separate = false
       distinct = false
     }
+    func allocation(_ book: PurchaseBook, _ key: String) -> Allocation? {
+      let source = book.Linked?[key] ?? key
+      guard let base = book.Capacity?[source] else { return nil }
+      var returned = 0
+      if let old = original, (book.Linked?[old.PaymentID] ?? old.PaymentID) == source {
+        returned = old.Amount
+      }
+      let other = base.Assigned - returned
+      return Allocation(Assigned: other, Remaining: base.Remaining + returned,
+                        Method: base.Bill || other > 0 ? base.Method : "", Bill: base.Bill)
+    }
+    func paymentLabel(_ book: PurchaseBook, _ f: FactInput.Event) -> String {
+      guard let a = allocation(book, f.ID) else { return f.label }
+      return f.label + " ・ 上限 " + yen(a.Remaining)
+    }
     func eligible(_ book: PurchaseBook) -> [FactInput.Event] {
       (book.Payments ?? []).filter { f in
+        if let a = allocation(book, f.ID), !a.Method.isEmpty && a.Method != method { return false }
         if f.ID.hasPrefix("bill/") && method != "card" { return false }
         switch method {
         case "debit": return f.Date == use
@@ -175,6 +197,9 @@ struct PurchaseBook: Decodable {
         }
       } else if !eligible(book).contains(where: { $0.ID == (book.Linked?[payment] ?? payment) }) {
         throw API.Issue("支払方法と日付に合う出金を選んでください。")
+      }
+      if !payment.isEmpty, let a = allocation(book, payment), n > a.Remaining {
+        throw API.Issue("この出金に割り当てられるのは" + yen(a.Remaining) + "までです。")
       }
       if hasBill(book) && !separate { throw API.Issue("同月の請求に含まれていないか確認してください。") }
       if same(book) && !distinct { throw API.Issue("同日同額の購入・出金を確認してください。") }

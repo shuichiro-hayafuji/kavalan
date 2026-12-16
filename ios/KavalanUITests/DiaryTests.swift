@@ -2585,6 +2585,25 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.buttons["会費B　-915円 ・ 1か月ごと"].waitForExistence(timeout: 10))
   }
 
+  @MainActor func testPurchaseCapacity() throws {
+    let app = XCUIApplication()
+    app.launch()
+    waitForAction(app.buttons["購入実績と予算残"])
+    app.buttons["購入実績と予算残"].tap()
+    let entry = app.buttons.matching(identifier: "purchaseEntry")
+      .matching(NSPredicate(format: "label CONTAINS %@", "400円")).firstMatch
+    for _ in 0..<4 {
+      if entry.exists { break }
+      app.swipeUp()
+    }
+    waitForAction(entry)
+    entry.tap()
+    let limit = app.staticTexts["今回の上限 450円"]
+    if !limit.waitForExistence(timeout: 3) { app.swipeUp() }
+    XCTAssertTrue(limit.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["ほかの割当 550円"].exists)
+  }
+
   @MainActor func testPurchaseBook() throws {
     let app = XCUIApplication()
     app.launch()

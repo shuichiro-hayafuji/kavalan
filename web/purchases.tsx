@@ -43,7 +43,9 @@ type Purchase = {
   Method: string;
   PaymentID: string;
 };
+type Capacity = { Assigned: number; Remaining: number; Method: string; Bill: boolean };
 type Ledger = {
+  Capacity?: Record<string, Capacity>;
   ForecastStart: string;
   Linked?: Record<string, string>;
   PolicyWindows?: PolicyWindow[];
@@ -245,7 +247,23 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
     ledger?.BillDates?.some(
       (d) => d >= draft.Use && d.slice(0, 7) === payDate.slice(0, 7),
     );
-  const editing = ledger?.Purchases?.some((p) => p.ID === draft?.ID);
+  const original = ledger?.Purchases?.find((p) => p.ID === draft?.ID);
+  const editing = !!original;
+  const dateMatches = (f: Fact, p: Purchase) =>
+    p.Method === "card" ? f.Date >= p.Use : p.Method === "debit" ? f.Date === p.Use : f.Date <= p.Use;
+  const sourceID = (id: string) => ledger?.Linked?.[id] ?? id;
+  const capacity = (id: string) => {
+    const source = sourceID(id);
+    const base = ledger?.Capacity?.[source];
+    if (!base || !Number.isSafeInteger(base.Assigned) || !Number.isSafeInteger(base.Remaining)) return;
+    const restored = original && sourceID(original.PaymentID) === source ? original.Amount : 0;
+    const assigned = base.Assigned - restored;
+    const remaining = base.Remaining + restored;
+    if (!Number.isSafeInteger(remaining)) return;
+    const method = base.Bill || assigned > 0 ? base.Method : "";
+    return { assigned, remaining, method };
+  };
+  const allocation = draft?.PaymentID ? capacity(draft.PaymentID) : undefined;
   const edit = (p?: Purchase) => {
     match.reset();
     setSeparate(false);
@@ -299,7 +317,15 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
       const card = draft.Method === "card";
       if (!fresh && !cancel) {
         const payment = ledger.Payments?.find(f => f.ID === (ledger.Linked?.[draft.PaymentID] ?? draft.PaymentID));
-        if (!payment || (card ? payment.Date < draft.Use : draft.Method === "debit" ? payment.Date !== draft.Use : payment.Date > draft.Use)) {
+        if (allocation?.method && allocation.method !== draft.Method) {
+          setError("支払方法に合う出金を選んでください。");
+          return;
+        }
+        if (allocation && draft.Amount > allocation.remaining) {
+          setError("この出金に割り当てられるのは" + yen(allocation.remaining) + "までです。");
+          return;
+        }
+        if (!payment || !dateMatches(payment, draft)) {
           setError("購入日に合う出金を選んでください。");
           return;
         }
@@ -513,13 +539,23 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
                   {ledger.Linked?.[draft.PaymentID] && (
                     <option value={draft.PaymentID}>照合済みの出金</option>
                   )}
-                  {ledger.Payments?.map((f) => (
-                    <option key={f.ID} value={f.ID}>
-                      {payment(f)}
-                    </option>
-                  ))}
+                  {ledger.Payments?.map((f) => {
+                    const a = capacity(f.ID);
+                    if (a?.method && a.method !== draft.Method) return null;
+                    if (!dateMatches(f, draft) && f.ID !== draft.PaymentID) return null;
+                    return <option key={f.ID} value={f.ID} disabled={!dateMatches(f, draft)}>
+                      {payment(f)}{a && " ・ 上限 " + yen(a.remaining)}
+                    </option>;
+                  })}
                 </select>
               </label>
+              {allocation && <p>
+                ほかの割当 {yen(allocation.assigned)}<br />
+                <b>今回の上限 {yen(allocation.remaining)}</b><br />
+                {draft.Amount > allocation.remaining && <>
+                  上限を{yen(draft.Amount - allocation.remaining)}超えています。<br /></>}
+                <small>今回の購入を除いて計算しています。上限は手元の残高とは異なります。</small>
+              </p>}
               {(!draft.PaymentID || draft.PaymentID.startsWith("purchase/")) &&
                 draft.Method === "card" && (
                   <label>

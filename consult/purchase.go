@@ -35,7 +35,16 @@ type SpendingPeriod struct {
 	Start, End             string
 	Income, Purchases, Net int64
 }
+
+// PaymentCapacity は登録済み出金に割り当てられる額。口座や現金の残高とは別に扱う。
+type PaymentCapacity struct {
+	Assigned, Remaining int64
+	Method              string
+	Bill                bool
+}
+
 type Ledger struct {
+	Capacity        map[string]PaymentCapacity `json:",omitempty"`
 	ForecastStart   string
 	Linked          map[string]string `json:",omitempty"`
 	DefaultPolicies map[string]string `json:",omitempty"`
@@ -61,6 +70,11 @@ func (s Snapshot) validatePurchases() error {
 	if len(s.Purchases) == 0 && len(s.Schedule.PostponementFees) == 0 {
 		return nil
 	}
+	return s.checkAllocations(nil)
+}
+
+// 保存時の検証と購入入力画面で同じ割当額を使う。
+func (s Snapshot) checkAllocations(capacity map[string]PaymentCapacity) error {
 	payments := map[string]Fact{}
 	for _, f := range s.Facts {
 		payments[f.ID] = f
@@ -72,12 +86,14 @@ func (s Snapshot) validatePurchases() error {
 	used, spent := map[string]int64{}, map[string]int64{}
 	seen := map[string]bool{}
 	methods := map[string]string{}
+	bills := map[string]bool{}
 	for _, bill := range s.Schedule.Bills {
 		if len(bill.Payment) != 10 {
 			return ErrSchedule
 		}
 		id := s.paymentID("bill/" + bill.Card + "/" + bill.Payment[:7])
 		methods[id] = "card"
+		bills[id] = true
 		fee := s.Schedule.PostponementFees[billKey(bill)]
 		if fee < 0 || fee > bill.Amount {
 			return ErrSchedule
@@ -128,6 +144,17 @@ func (s Snapshot) validatePurchases() error {
 			}
 		default:
 			return ErrCandidate
+		}
+	}
+	if capacity != nil {
+		for _, f := range s.Facts {
+			if strings.HasPrefix(f.ID, "purchase/") || f.Yen == nil || *f.Yen >= 0 || f.Confidence == "unknown" || s.linked[f.ID] != "" {
+				continue
+			}
+			if *f.Yen == math.MinInt64 || used[f.ID] > -*f.Yen {
+				return ErrCandidate
+			}
+			capacity[f.ID] = PaymentCapacity{Assigned: used[f.ID], Remaining: -*f.Yen - used[f.ID], Method: methods[f.ID], Bill: bills[f.ID]}
 		}
 	}
 	return nil
@@ -217,7 +244,10 @@ func (s Snapshot) Ledger() (Ledger, error) {
 	if err != nil {
 		return Ledger{}, err
 	}
-	out := Ledger{ForecastStart: s.since(), Policies: s.Policies, DefaultPolicies: s.DefaultPolicies, PolicyWindows: s.PolicyWindows, Automatic: map[string]Fact{}, Version: s.Version, Purchases: s.Purchases, Budgets: append([]Budget{}, s.Budgets...)}
+	out := Ledger{Capacity: map[string]PaymentCapacity{}, ForecastStart: s.since(), Policies: s.Policies, DefaultPolicies: s.DefaultPolicies, PolicyWindows: s.PolicyWindows, Automatic: map[string]Fact{}, Version: s.Version, Purchases: s.Purchases, Budgets: append([]Budget{}, s.Budgets...)}
+	if err := s.checkAllocations(out.Capacity); err != nil {
+		return Ledger{}, err
+	}
 	// 照合済みの支払元は、実際に残高へ計上した明細を参照する。
 	for _, purchase := range s.Purchases {
 		if id := s.linked[purchase.PaymentID]; id != "" {
