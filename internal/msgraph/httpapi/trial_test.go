@@ -11,6 +11,8 @@ import (
 
 type trialState struct{}
 
+func (trialState) Choices() (dayplan.Choices, error) { return dayplan.Choices{}, nil }
+
 func (trialState) Preferences() (dayplan.Preferences, error) {
 	return dayplan.Preferences{Rules: []dayplan.Preference{{Title: "読書", Mode: dayplan.Low, Start: "2032-03-01"}}}, nil
 }

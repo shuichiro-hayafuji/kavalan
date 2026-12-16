@@ -223,6 +223,7 @@ extension API {
     case 404: throw Issue("相談や候補の期限が切れています。最新の記録を確認してください。")
     case 429: throw Issue("利用上限に達しました。時間をおいてお試しください。")
     case 504 where path == "consult/chat": throw Issue("回答が制限時間に間に合いませんでした。")
+    case 409 where path == "day/trial": throw Issue("週の判断が変わりました。最新の履歴を確認してください。", conflict: true)
     case 409: throw Issue("記録が更新されました。最新の内容を確認してください。", conflict: true)
     case 412 where path == "day/trial": throw Issue("この日は休止中です。活動の方針を確認してください。")
     case 422:

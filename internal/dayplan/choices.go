@@ -52,3 +52,32 @@ func (v *Choices) ReviseRule(revision int, title string, rule *WeekRule) error {
 	v.Revision++
 	return nil
 }
+
+// WeekSelection は端末が開いた時点の判断とその対象週を表す。
+type WeekSelection struct {
+	Start    string
+	Revision int
+}
+
+// Check は指定した週で最後に本人が採用した活動だけを日別試算へ渡す。
+func (s WeekSelection) Check(c Choices, d Day, costs []Cost) error {
+	if c.Revision != s.Revision || len(d.Activities) != 1 || !dateOK(d.Date) {
+		return ErrChoicesChanged
+	}
+	a := d.Activities[0]
+	for i := len(c.Records) - 1; i >= 0; i-- {
+		record := c.Records[i]
+		v := record.Advice.Input
+		if v.Start != s.Start || v.Title != a.Title {
+			continue
+		}
+		if record.Count <= 0 || record.Action == "skip" || d.Date < v.Start || d.Date > record.Advice.End || a.Minutes != v.Minutes || a.Priority != Medium || a.Fixed != nil || a.Due != "" || a.Optional {
+			return ErrChoicesChanged
+		}
+		if costs != nil && (len(costs) != 1 || costs[0].Yen == nil || *costs[0].Yen != v.Cost || costs[0].Category != v.Category) {
+			return ErrChoicesChanged
+		}
+		return nil
+	}
+	return ErrChoicesChanged
+}

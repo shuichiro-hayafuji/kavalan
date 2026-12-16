@@ -1,7 +1,7 @@
 import { DayPreferences } from "./daypreferences";
 import { useEffect, useState } from "react";
 import { post, yen } from "./api";
-export type Handoff = { Title: string; Minutes: number; Date: string; Cost?: number; Category?: string };
+export type Handoff = { Title: string; Minutes: number; Date: string; Cost?: number; Category?: string; Selection: { Start: string; Revision: number } };
 type Input = {
   Start: string;
   Title: string;
@@ -194,7 +194,7 @@ export function WeekChoice({
         warn("選択履歴が更新されました。最新の判断を確認してください。");
         return;
       }
-      open({ Date: date, Title: input.Title, Minutes: input.Minutes, Cost: input.Cost, Category: input.Category });
+      open({ Date: date, Title: input.Title, Minutes: input.Minutes, Cost: input.Cost, Category: input.Category, Selection: { Start: input.Start, Revision: revision } });
     } catch {
       warn("選択履歴を取得できません。再読み込みしてください。");
     } finally {

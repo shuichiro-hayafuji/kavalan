@@ -14,6 +14,7 @@ import (
 )
 
 type TrialReader interface {
+	Choices() (dayplan.Choices, error)
 	Preferences() (dayplan.Preferences, error)
 	History() (dayplan.History, error)
 }
@@ -47,9 +48,10 @@ func Trial(reader TrialReader, balances func(string) map[string]int64) http.Hand
 			return
 		}
 		var in struct {
-			Day     dayplan.Day
-			Costs   []dayplan.Cost
-			Details bool
+			Day       dayplan.Day
+			Selection *dayplan.WeekSelection
+			Costs     []dayplan.Cost
+			Details   bool
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		d.DisallowUnknownFields()
@@ -60,6 +62,17 @@ func Trial(reader TrialReader, balances func(string) map[string]int64) http.Hand
 		if identify(&in.Day) != nil {
 			w.WriteHeader(422)
 			return
+		}
+		if in.Selection != nil {
+			choices, e := reader.Choices()
+			if e != nil {
+				w.WriteHeader(503)
+				return
+			}
+			if in.Selection.Check(choices, in.Day, in.Costs) != nil {
+				w.WriteHeader(409)
+				return
+			}
 		}
 		prefs, err := reader.Preferences()
 		if err != nil {

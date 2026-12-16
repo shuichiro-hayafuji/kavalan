@@ -320,6 +320,13 @@ async function checkDayTrial(page) {
   await waitFor(page, text("試算結果（未登録）"), "day trial result");
   assert.equal(await page(text("09:00 〜 09:30")), true);
   assert.equal(await page("[...document.querySelectorAll('button')].some(b=>/確定|登録|削除/.test(b.innerText))"), false);
+  const peer = await open();
+  await proposeWeek(peer);
+  await peer(click("見送る"));
+  await waitFor(peer, text("見送り"), "peer skipped activity");
+  await page(click("この日の予定を試算"));
+  await waitFor(page, text("判断履歴が変わりました"), "stale day trial");
+  assert.equal(await page(text("試算結果（未登録）")), false);
   await page(click("週の振り返りに戻る"));
   await waitFor(page, text("翌週を考える"), "week after trial");
 }
@@ -365,8 +372,6 @@ async function checkWeek(page) {
   await checkDayTrial(page);
   await page(click("翌週を考える"));
   await waitFor(page, "!!document.querySelector('.week-choice fieldset:enabled')", "history after day trial");
-  await fillProposal(page);
-  await page(click("見送る"));
   await waitFor(page, text("見送り"), "skip after trial");
   assert.equal(await page(text("1日分を試算")), false);
   await page(click("予算相談へ"));
