@@ -25,6 +25,7 @@
 		9AD2945AD7D411BEFA41F80F /* PurchaseScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AA9BB20730C966FEC33F1B3 /* PurchaseScreen.swift */; };
 		A644A941F2B165E6D9E69508 /* PurchaseBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 788FA041BEDA98D4C5C70D7C /* PurchaseBook.swift */; };
 		AE2FF774897CBD507AB12703 /* Health.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2BAC5A5C0A6BBCC2729589 /* Health.swift */; };
+		5A926CE5F116B0E56F576149 /* WeekChoiceScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF2F765235198C6F8A1477DA /* WeekChoiceScreen.swift */; };
 		8A085CC088FA53588F13F94E /* WeekScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A06611671F749DE04F85B073 /* WeekScreen.swift */; };
 		0F260ECF688DA8C2B750C69B /* Weekly.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9187CBF45FAE6CAFE989481 /* Weekly.swift */; };
 		BEA2CBB0FF3747206F4D892D /* DiaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0EA38D839690579CB7F4E2 /* DiaryTests.swift */; };
@@ -60,6 +61,7 @@
 		45FCA1A8A5EA22E7D5E3C5B8 /* Kavalan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kavalan.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		524B1854A815CF9EEB28A37B /* Billing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Billing.swift; sourceTree = "<group>"; };
 		5A2BAC5A5C0A6BBCC2729589 /* Health.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Health.swift; sourceTree = "<group>"; };
+		CF2F765235198C6F8A1477DA /* WeekChoiceScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WeekChoiceScreen.swift; sourceTree = "<group>"; };
 		A06611671F749DE04F85B073 /* WeekScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WeekScreen.swift; sourceTree = "<group>"; };
 		B9187CBF45FAE6CAFE989481 /* Weekly.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Weekly.swift; sourceTree = "<group>"; };
 		5D253FA5A1118E17344DCCF1 /* KavalanUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KavalanUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -110,6 +112,7 @@
 				88E890DE9A131F354EF3A58D /* MealScreen.swift */,
 				7823BA70EB717AEB39A03F55 /* LocalAPI.swift */,
 				5A2BAC5A5C0A6BBCC2729589 /* Health.swift */,
+				CF2F765235198C6F8A1477DA /* WeekChoiceScreen.swift */,
 				A06611671F749DE04F85B073 /* WeekScreen.swift */,
 				B9187CBF45FAE6CAFE989481 /* Weekly.swift */,
 				2B338440E0D12F8485DC022A /* Cash.swift */,
@@ -278,6 +281,7 @@
 				E90D596E118CBC9B36D8E297 /* MealScreen.swift in Sources */,
 				1D0CEA787E7A0F1D09A5C350 /* LocalAPI.swift in Sources */,
 				AE2FF774897CBD507AB12703 /* Health.swift in Sources */,
+				5A926CE5F116B0E56F576149 /* WeekChoiceScreen.swift in Sources */,
 				8A085CC088FA53588F13F94E /* WeekScreen.swift in Sources */,
 				0F260ECF688DA8C2B750C69B /* Weekly.swift in Sources */,
 				FE4095CE18D0A6258DCF16D6 /* Cash.swift in Sources */,
