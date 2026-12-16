@@ -3,8 +3,6 @@ package consult
 import (
 	"fmt"
 	"strings"
-
-	"github.com/shuichiro-hayafuji/kavalan/forecast"
 )
 
 // BalanceDates は基準日の残高や期間合計を返す。明細や費目名は含めない。
@@ -25,7 +23,7 @@ func (s Snapshot) balanceDates(q Query) (Selection, error) {
 	if e != nil {
 		return Selection{}, e
 	}
-	required, e := forecast.Project(s.since(), s.End, s.Anchor, s.Opening, base, false)
+	required, e := s.required(base)
 	if e != nil {
 		return Selection{}, e
 	}
