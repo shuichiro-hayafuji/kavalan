@@ -4,7 +4,10 @@ import Network
 
 // 架空の応答だけで、端末内のループバックに戻れるかを確認する。
 // 実際の認可コードやトークンを取得・転送しない。
-@main struct DeviceCallbackCheck {
+#if !APP_TRIAL
+@main
+#endif
+struct DeviceCallbackCheck {
   static let queue = DispatchQueue(label: "Kavalan.deviceTrial")
   final class Trial: @unchecked Sendable {
     // 受信処理と一度限りの判定は同じ直列キューに限定する。
@@ -52,10 +55,29 @@ import Network
         let lines = text.components(separatedBy: "\r\n")
         let hosts = lines.filter { $0.lowercased().hasPrefix("host:") }
         let safari = lines.contains { $0.lowercased().hasPrefix("user-agent:") && $0.contains("Safari/") }
+        #if APP_TRIAL
+        if safari && lines.first == "GET /trial HTTP/1.1" && hosts == ["Host: 127.0.0.1:\(port.rawValue)"] {
+          let body = "Local browser trial"
+          let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: \(body.utf8.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" + body
+          BrowserTrialApp.record("landing")
+          conn.send(content: Data(reply.utf8), completion: .contentProcessed { _ in conn.cancel() })
+          return
+        }
+        #endif
         let accepted = !used && lines.first == "GET /auth/callback?state=\(state)&trial=local HTTP/1.1"
           && hosts == ["Host: 127.0.0.1:\(port.rawValue)"]
+        #if APP_TRIAL
+        if safari && !accepted && lines.first?.hasPrefix("GET /auth/callback?") == true {
+          BrowserTrialApp.record("rejected")
+        }
+        #endif
         if accepted { used = true }
-        if accepted && safari { browser.signal() }
+        if accepted && safari {
+          #if APP_TRIAL
+          BrowserTrialApp.record("received")
+          #endif
+          browser.signal()
+        }
         let status = accepted ? "204 No Content" : "400 Bad Request"
         let result = "HTTP/1.1 \(status)\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         conn.send(content: Data(result.utf8), completion: .contentProcessed { _ in conn.cancel() })
