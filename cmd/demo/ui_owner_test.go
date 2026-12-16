@@ -21,6 +21,9 @@ import (
 func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	t.Helper()
 	next := localHandler(book, nil)
+	if name == "testOwnerWeekConflict" {
+		next = competingWeek(t, next)
+	}
 	var mu sync.Mutex
 	var active bool
 	var started bool
