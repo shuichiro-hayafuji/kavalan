@@ -127,16 +127,19 @@ func (q *Queue) Resume(ctx context.Context, c *Client, key string) (Report, erro
 		if r == nil {
 			return ErrConflict
 		}
-		b := r.Plan
-		d := Destination{b.Kind, b.TargetID, Ready, Ready}
-		ops := delivery{c, d, b, q.now}
-		if err := application.Resume(ctx, r.Writes, r.Deletes, ops, save); err != nil {
+		if err := q.resumeRecord(ctx, c, r, save); err != nil {
 			return err
 		}
 		out = r.report()
 		return nil
 	})
 	return out, err
+}
+
+func (q *Queue) resumeRecord(ctx context.Context, c *Client, r *record, save func() error) error {
+	b := r.Plan
+	d := Destination{b.Kind, b.TargetID, Ready, Ready}
+	return application.Resume(ctx, r.Writes, r.Deletes, delivery{c, d, b, q.now}, save)
 }
 
 type delivery struct {

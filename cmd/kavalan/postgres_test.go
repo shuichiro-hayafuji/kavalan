@@ -14,6 +14,7 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
+	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
 	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
 	"github.com/shuichiro-hayafuji/kavalan/internal/weekly"
@@ -193,10 +194,12 @@ func TestOwnerDatabase(t *testing.T) {
 	}
 	route = "chatgpt"
 	send(chat, `{"Question":"test"}`, 404)
+	send("day/confirm", "{}", 404)
 	plan := &fixturePlan{}
+	_, graph, targets := msgraph.NewDemo()
 	restart := func() {
 		t.Helper()
-		h, err := ownerAPI(ctx, pool, fixture, plan)
+		h, err := ownerAPI(ctx, pool, fixture, connections{plan: plan, graph: graph, targets: targets})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,6 +272,48 @@ func TestOwnerDatabase(t *testing.T) {
 		t.Fatal("consult changed ledger")
 	}
 	checkExpenseContinuation(t, send, restart, login, &client, plan)
+	route = ""
+	const day = `{"Day":{"Date":"2032-02-13","Free":[{"Start":480,"End":540}],"Activities":[{"Title":"private-meeting","Minutes":30,"Priority":"medium"}]}}`
+	var draft struct {
+		Key     string
+		Preview msgraph.Preview
+	}
+	if json.Unmarshal([]byte(send("day/preview", day, 200)), &draft) != nil || draft.Key == "" || draft.Preview.Digest == "" {
+		t.Fatal("preview")
+	}
+	body := `{"Key":"` + draft.Key + `","Digest":"` + draft.Preview.Digest + `"}`
+	send("day/resume", body, 409)
+	send("day/resume", strings.TrimSuffix(body, "}")+`,"DeleteIDs":["other"]}`, 400)
+	send("day/confirm", strings.Replace(body, draft.Preview.Digest, "other", 1), 409)
+	send("day/task-options", "{}", 403)
+	route = "chatgpt"
+	send("day/confirm", body, 403)
+	route = ""
+	if strings.TrimSpace(send("day/history", "{}", 200)) != "{}" {
+		t.Fatal("early write")
+	}
+	savedDay := send("day/confirm", body, 200)
+	var days map[string]msgraph.DayStatus
+	if json.Unmarshal([]byte(savedDay), &days) != nil || len(days) != 1 || len(days[draft.Key].Events.Writes) != 1 || days[draft.Key].Events.Writes[0].Outcome != msgraph.Confirmed {
+		t.Fatal("confirm")
+	}
+	restart()
+	client = "ios"
+	send("day/resume", body, 401)
+	login(fixture.Subject, fixture.IOSClient, 204)
+	route = "chatgpt"
+	send("day/resume", body, 403)
+	thread = start()
+	summary := ask(0, question, 200)
+	last = plan.turns[len(plan.turns)-1]
+	if len(summary.Sources) != 1 || !strings.Contains(summary.Sources[0].Detail, "計画1件") || len(last.History) != 1 || strings.Contains(last.History[0].Result, "private-meeting") {
+		t.Fatal("schedule disclosure")
+	}
+	route = ""
+	send("day/resume", strings.Replace(body, draft.Preview.Digest, "other", 1), 409)
+	if send("day/resume", body, 200) != savedDay || send("day/history", "{}", 200) != savedDay {
+		t.Fatal("different schedule on retry")
+	}
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
