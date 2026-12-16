@@ -97,12 +97,17 @@ func (s Snapshot) base() ([]forecast.Event, error) {
 	return domain.Events(s.projectionEntries())
 }
 
-func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(Budget, string, int64)) (Scenario, error) {
-
+func (s Snapshot) projectionBudgets() []domain.Budget {
 	budgets := make([]domain.Budget, len(s.Budgets))
 	for i, b := range s.Budgets {
 		budgets[i] = domain.Budget(b)
 	}
+	return budgets
+}
+
+func (s Snapshot) scenario(base []forecast.Event, changes []Change, record func(Budget, string, int64)) (Scenario, error) {
+
+	budgets := s.projectionBudgets()
 	trial := make([]domain.Change, len(changes))
 	for i, c := range changes {
 		trial[i] = domain.Change(c)

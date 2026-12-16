@@ -2,8 +2,11 @@ package consult
 
 import (
 	"fmt"
-	"math"
+
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // RoomRequest は一つの費目の未使用分だけを変える読み取り専用の試算。
@@ -115,30 +118,11 @@ func (s Snapshot) spendingLimit(q RoomRequest, opts *fundingSelection) (Spending
 			break
 		}
 	}
-	if target.ID == "" || target.End < s.since() || target.Start > s.End {
-		return SpendingRoom{}, ErrChange
-	}
-	first, last := max(s.since(), target.Start), target.End
-	switch target.Mode {
-	case "daily":
-	case "hold":
-		last = first
-	case "dated":
-		first = target.Payment
-		if s.ForecastStart != "" {
-			first = max(first, s.since())
-		}
-		last = first
-	default:
-		return SpendingRoom{}, ErrChange
-	}
-	if first < s.since() || last > s.End {
-		return SpendingRoom{}, ErrChange
-	}
-	from, to, e := dates(first, last)
+	period, e := s.projectionWindow().RoomPeriod(domain.Budget(target))
 	if e != nil {
-		return SpendingRoom{}, ErrChange
+		return SpendingRoom{}, e
 	}
+	first, from, to := period.First, period.From, period.To
 	base, e := s.base()
 	if e != nil {
 		return SpendingRoom{}, e
@@ -195,75 +179,22 @@ func (s Snapshot) spendingLimit(q RoomRequest, opts *fundingSelection) (Spending
 		r.BudgetDaily = dailyRates(from, to, r.Remaining)
 	}
 	r.UnknownFacts, r.Unknown = s.unknownCounts()
+	budgets := s.projectionBudgets()
 	calc := func() (RoomLimit, error) {
-		normal, e := s.scenario(base, nil, nil)
-		if e != nil {
-			return RoomLimit{}, e
+		plan, err := application.SpendingLimit(s.projectionWindow(), base, budgets, target.ID, available)
+		if err != nil {
+			return RoomLimit{}, err
 		}
-		trial := func(amount int64) (Scenario, error) {
-			if amount > math.MaxInt64-target.Spent {
-				return Scenario{}, ErrChange
-			}
-			limit := target.Spent + amount
-			return s.scenario(base, []Change{{target.ID, &limit}}, nil)
-		}
-		zero, e := trial(0)
-		if e != nil {
-			return RoomLimit{}, e
-		}
-		current := summarizeFunding(normal.Forecast, "")
-		minimum := summarizeFunding(zero.Forecast, available)
 		if r.Simulation != nil {
-			r.Simulation.BeforeAvailable = minimum.BeforeAvailable
+			r.Simulation.BeforeAvailable = plan.BeforeAvailable
 		}
-		r.UndatedBudgets = len(zero.Undated)
-		result := RoomLimit{CurrentTotal: current.Total, MinimumTotal: minimum.Total, Deadlines: minimum.Deadlines}
-		if len(current.Deadlines) > 0 {
-			result.CurrentDeadline = current.Deadlines[0].Date
-		}
-		if minimum.Total > 0 {
-			return result, nil
-		}
-		// N日の日割りでは、k日目までの支出は floor(金額/N)*k と先頭k日分の余り。
-		// 使える残高をkで割り戻し、どの日の制約も超えない最小値を採る。一括払いはN=1。
-		n := int64(to.Sub(from)/(24*time.Hour)) + 1
-		var k int64
-		result.Maximum = math.MaxInt64
-		for _, d := range zero.Forecast.Days {
-			if d.Date < first {
-				continue
-			}
-			if k < n {
-				k++
-			}
-			quotient, rem := d.Closing/k, d.Closing%k
-			if quotient > (math.MaxInt64-rem)/n {
-				continue
-			}
-			if capacity := quotient*n + rem; capacity < result.Maximum || capacity == result.Maximum && result.Boundary == "" {
-				result.Maximum, result.Boundary = capacity, d.Date
-			}
-		}
-		best, e := trial(result.Maximum)
-		if e != nil {
-			return RoomLimit{}, e
-		}
-		result.Feasible = true
-		result.WithinBudget = min(r.Remaining, result.Maximum)
-		if target.Mode == "daily" {
+		r.UndatedBudgets = plan.UndatedBudgets
+		result := RoomLimit{Feasible: plan.Feasible, Maximum: plan.Maximum, WithinBudget: plan.WithinBudget, Boundary: plan.Boundary, CurrentTotal: plan.CurrentTotal, CurrentDeadline: plan.CurrentDeadline, MinimumTotal: plan.MinimumTotal, Deadlines: plan.Deadlines, DebitRisk: plan.DebitRisk}
+		if plan.Feasible && target.Mode == "daily" {
 			result.WithinDaily = dailyRates(from, to, result.WithinBudget)
-		}
-		for _, d := range best.Forecast.Days {
-			if d.Closing < 0 {
-				return RoomLimit{}, ErrChange
-			}
-			if d.DebitFirstGap > 0 && result.DebitRisk == nil {
-				result.DebitRisk = &Deadline{Date: d.Date, Additional: d.DebitFirstGap}
-			}
 		}
 		return result, nil
 	}
-
 	r.RoomLimit, e = calc()
 	if e != nil {
 		return SpendingRoom{}, e
