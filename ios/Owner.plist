@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>KavalanHost</key>
+  <string>$(KAVALAN_HOST)</string>
+  <key>GIDClientID</key>
+  <string>$(KAVALAN_IOS_CLIENT)</string>
+  <key>GIDServerClientID</key>
+  <string>$(KAVALAN_WEB_CLIENT)</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLSchemes</key>
+      <array><string>$(KAVALAN_GOOGLE_SCHEME)</string></array>
+    </dict>
+  </array>
+</dict>
+</plist>

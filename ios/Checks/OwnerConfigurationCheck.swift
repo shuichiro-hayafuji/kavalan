@@ -1,0 +1,44 @@
+import Foundation
+
+@main struct OwnerConfigurationCheck {
+  static func main() async throws {
+    let fixture: [String: Any] = [
+      "KavalanHost": "owner.example.invalid",
+      "GIDClientID": "123-ios.apps.googleusercontent.com",
+      "GIDServerClientID": "123-web.apps.googleusercontent.com",
+      "CFBundleURLTypes": [["CFBundleURLSchemes": ["com.googleusercontent.apps.123-ios"]]],
+    ]
+    guard let valid = OwnerConfiguration(fixture) else { exit(1) }
+    precondition(valid.origin == "https://owner.example.invalid")
+    for key in fixture.keys {
+      var missing = fixture
+      missing.removeValue(forKey: key)
+      precondition(OwnerConfiguration(missing) == nil)
+    }
+    for value in ["", "http://example.invalid", "a.example.invalid:80", "localhost", "127.0.0.1",
+      "a.local", "a.localhost", "a.example.invalid/", "a@b.example.invalid", "example.invalid\n",
+      "example.invalid?host=other.invalid", "a..invalid", "-bad.example.invalid"] {
+      var changed = fixture
+      changed["KavalanHost"] = value
+      precondition(OwnerConfiguration(changed) == nil)
+    }
+    for key in ["GIDClientID", "GIDServerClientID", "CFBundleURLTypes"] {
+      var changed = fixture
+      changed[key] = "invalid"
+      precondition(OwnerConfiguration(changed) == nil)
+    }
+    var duplicate = fixture
+    duplicate["GIDServerClientID"] = fixture["GIDClientID"]
+    precondition(OwnerConfiguration(duplicate) == nil)
+    var wrongScheme = fixture
+    wrongScheme["CFBundleURLTypes"] = [["CFBundleURLSchemes": ["com.googleusercontent.apps.123-other"]]]
+    precondition(OwnerConfiguration(wrongScheme) == nil)
+    precondition(API.ownerBuild && API.configuration == nil)
+    precondition(!API.permits(URL(string: API.origin + "/v1/day")!))
+    do {
+      _ = try await API.read("2032-02-13")
+      exit(1)
+    } catch is API.Issue {}
+    print("Unconfigured client refused before network access")
+  }
+}

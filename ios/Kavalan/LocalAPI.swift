@@ -29,7 +29,35 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
   }
 }
 
+// 配布用の接続先はビルド設定で固定する。受信したURLや利用者入力からは選ばない。
+struct OwnerConfiguration {
+  let origin, iosClient, webClient, scheme: String
+
+  init?(_ info: [String: Any]) {
+    guard let host = info["KavalanHost"] as? String, host.utf8.count <= 253,
+      host.wholeMatch(of: /([a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}/) != nil,
+      !host.hasSuffix(".local"), !host.hasSuffix(".localhost"),
+      let ios = info["GIDClientID"] as? String, let web = info["GIDServerClientID"] as? String,
+      ios != web,
+      [ios, web].allSatisfy({ $0.wholeMatch(of: /[0-9]+-[a-z0-9\-]+\.apps\.googleusercontent\.com/) != nil }),
+      let types = info["CFBundleURLTypes"] as? [[String: Any]], types.count == 1,
+      let urls = types.first?["CFBundleURLSchemes"] as? [String],
+      urls == [ios.split(separator: ".").reversed().joined(separator: ".")]
+    else { return nil }
+    origin = "https://" + host
+    iosClient = ios
+    webClient = web
+    scheme = urls[0]
+  }
+}
+
 enum API {
+  static let configuration = OwnerConfiguration(Bundle.main.infoDictionary ?? [:])
+  #if KAVALAN_SWIFT_CHECK || (DEBUG && targetEnvironment(simulator))
+    static let ownerBuild = false
+  #else
+    static let ownerBuild = true
+  #endif
   #if KAVALAN_SWIFT_CHECK
     static let origin: String = {
       guard let value = ProcessInfo.processInfo.environment["KAVALAN_CHECK_PORT"],
@@ -41,7 +69,7 @@ enum API {
     static let origin = ProcessInfo.processInfo.arguments.contains("-local-integration")
       ? "https://127.0.0.1:19443" : "http://127.0.0.1:18471"
   #else
-    static let origin = "http://127.0.0.1:18471"
+    static let origin = configuration?.origin ?? "https://unconfigured.invalid"
   #endif
   #if DEBUG && targetEnvironment(simulator)
     static let ownerDemo = ProcessInfo.processInfo.arguments.contains("-owner-demo")
@@ -57,9 +85,14 @@ enum API {
     return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
   }()
 
+  static func permits(_ url: URL) -> Bool {
+    url.absoluteString.hasPrefix(origin + "/v1/") && url.standardized.absoluteString.hasPrefix(origin + "/v1/")
+      && url.fragment == nil && (!ownerBuild || configuration != nil)
+  }
+
   static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-    guard ownerDemo else { return try await URLSession.shared.data(for: request) }
-    guard request.url?.absoluteString.hasPrefix(origin + "/v1/") == true else { throw Issue("接続先を確認してください。") }
+    guard let url = request.url, permits(url) else { throw Issue("接続先を確認してください。") }
+    guard ownerDemo || ownerBuild else { return try await URLSession.shared.data(for: request) }
     var req = request
     req.setValue("ios", forHTTPHeaderField: "X-Kavalan-Client")
     let result = try await ownerClient.data(for: req)
@@ -140,7 +173,7 @@ extension API {
   static func request<T: Decodable>(_ path: String, body: Data? = nil, simulatorKey: String? = nil)
     async throws -> T
   {
-    guard let url = URL(string: origin + "/v1/" + path), url.host == "127.0.0.1" else {
+    guard let url = URL(string: origin + "/v1/" + path), permits(url) else {
       throw Issue("接続先を確認してください。")
     }
     var request = URLRequest(url: url)
@@ -165,6 +198,7 @@ extension API {
     let data: Data
     let response: URLResponse
     if pairing || simulatorKey != nil {
+      guard !ownerBuild else { throw Issue("本人用アプリではシミュレータ用の接続を使えません。") }
       let config = URLSessionConfiguration.ephemeral
       config.httpShouldSetCookies = false
       config.httpCookieStorage = nil
