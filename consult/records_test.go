@@ -87,3 +87,34 @@ func TestStoredAdoption(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTransferLocal(t *testing.T) {
+	primary, backup := privateDir(t), privateDir(t)
+	b := openTest(t, primary, backup)
+	c := stageTest(t, b, -15, "saved")
+	want, err := b.Import(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dst memoryRecords
+	if _, err = TransferLocal(t.Context(), primary, backup, privateDir(t), &dst); err != ErrRecovery || len(dst) != 0 {
+		t.Fatal("witness", err)
+	}
+	if _, err = TransferLocal(t.Context(), primary, backup, "", &dst); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := OpenStoredBook(t.Context(), &dst, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := restored.Import(c); err != nil || !reflect.DeepEqual(want, got) {
+		t.Fatal("retry", err)
+	}
+	if _, err = b.Import(stageTest(t, b, -16, "updated")); err != nil {
+		t.Fatal(err)
+	}
+	var stale memoryRecords
+	if _, err = TransferLocal(t.Context(), primary, copyPrefix(t, backup, 2), "", &stale); err != ErrRecovery || len(stale) != 0 {
+		t.Fatal("incomplete source", err)
+	}
+}

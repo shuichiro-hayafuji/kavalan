@@ -47,9 +47,18 @@ func (b *Book) recoveryPoint() (RecoveryPoint, error) {
 	if err != nil {
 		return RecoveryPoint{}, ErrRecovery
 	}
-	return RecoveryPoint{Format: 1, Records: b.journal.sequence, DayRevision: d.revision,
+	var n int
+	var digest string
+	if b.records != nil {
+		n = b.records.revision
+	} else if b.journal != nil {
+		n, digest = b.journal.sequence, b.journal.previous
+	} else {
+		return RecoveryPoint{}, ErrRecovery
+	}
+	return RecoveryPoint{Format: 1, Records: n, DayRevision: d.revision,
 		Facts: len(s.Facts), Budgets: len(s.Budgets), Purchases: len(s.Purchases), Meals: len(s.Food.Meals), Weights: len(d.weights), Photos: photos,
-		JournalSHA256: b.journal.previous, ContentSHA256: sum(data)}, nil
+		JournalSHA256: digest, ContentSHA256: sum(data)}, nil
 }
 
 func inspectJournal(path string) (RecoveryPoint, error) {
