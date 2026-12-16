@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 // RecordStore は認証済みの一人分だけを扱う。Append の false は版または操作IDの競合を示す。
@@ -13,7 +15,9 @@ type RecordStore interface {
 }
 
 type recordLog struct {
-	store    RecordStore
+	store RecordStore
+	// 新たな予算採用のみ回答順を照合する。確定済みの旧履歴の移行では設定しない。
+	sessions SessionStore
 	revision int
 }
 
@@ -36,6 +40,7 @@ func OpenStoredBook(ctx context.Context, store RecordStore, initial *Snapshot) (
 	}
 	b := &Book{threads: map[string]*Thread{}, completed: map[string]receipt{}, imports: map[string]importReceipt{}, records: &recordLog{store: store}}
 	b.sessions, _ = store.(SessionStore)
+	b.records.sessions = b.sessions
 	err := store.Load(ctx, func(n int, operation string, data, photo []byte) error {
 		var e entry
 		if n != b.records.revision+1 || json.Unmarshal(data, &e) != nil || e.Sequence != n || e.Format != 1 || e.operation() != operation || e.Day != nil && e.Day.Photo != nil {
@@ -92,7 +97,12 @@ func (log *recordLog) append(ctx context.Context, e entry) error {
 	if err != nil {
 		return err
 	}
-	ok, err := log.store.Append(ctx, e.Sequence, e.operation(), data, photo)
+	var ok bool
+	if e.Choice != nil && log.sessions != nil {
+		ok, err = log.sessions.AppendAdoption(ctx, e.Sequence, application.Choice(*e.Choice), data)
+	} else {
+		ok, err = log.store.Append(ctx, e.Sequence, e.operation(), data, photo)
+	}
 	if err != nil {
 		return err
 	}

@@ -15,10 +15,14 @@ const latestBook = `(SELECT payload #>> '{State,Version}' FROM records WHERE own
 
 // SessionCurrent はキャッシュ済みの会話を使う前にも家計版と回答順を照合する。
 func (l *Ledger) SessionCurrent(ctx context.Context, id, version string, turn uint64) (bool, error) {
+	return sessionCurrent(ctx, l.pool, l.owner, id, version, turn)
+}
+
+func sessionCurrent(ctx context.Context, db connection, owner, id, version string, turn uint64) (bool, error) {
 	var ok bool
-	err := l.pool.QueryRow(ctx, `SELECT coalesce(`+latestBook+`=$3,false) AND
+	err := db.QueryRow(ctx, `SELECT coalesce(`+latestBook+`=$3,false) AND
  ($4::bigint=0 OR EXISTS(SELECT 1 FROM consultations WHERE owner_id=$1 AND thread_id=$2
- AND book_version=$3 AND turn=$4 AND expires_at>statement_timestamp()))`, l.owner, id, version, turn).Scan(&ok)
+ AND book_version=$3 AND turn=$4 AND expires_at>statement_timestamp()))`, owner, id, version, turn).Scan(&ok)
 	return ok, err
 }
 

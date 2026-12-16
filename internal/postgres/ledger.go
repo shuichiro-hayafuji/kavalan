@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 type connection interface {
@@ -58,6 +59,18 @@ func (l *Ledger) lockOwner(ctx context.Context, tx pgx.Tx) error {
 
 // Append は同じ版・操作の競合時に false を返す。最新の状態を読み直してから再送を照合する。
 func (l *Ledger) Append(ctx context.Context, revision int, operation string, data, photo []byte) (bool, error) {
+	return l.appendRecord(ctx, revision, operation, data, photo, nil)
+}
+
+// AppendAdoption は相談の更新と同じ所有者ロックを取得してから、回答を再照合する。
+func (l *Ledger) AppendAdoption(ctx context.Context, revision int, c application.Choice, data []byte) (bool, error) {
+	if c.Revision == 0 {
+		return false, nil
+	}
+	return l.appendRecord(ctx, revision, c.OperationID, data, nil, &c)
+}
+
+func (l *Ledger) appendRecord(ctx context.Context, revision int, operation string, data, photo []byte, choice *application.Choice) (bool, error) {
 	err := pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error {
 		if revision == 1 {
 			if _, err := tx.Exec(ctx, "INSERT INTO owners(id) VALUES($1) ON CONFLICT DO NOTHING", l.owner); err != nil {
@@ -66,6 +79,15 @@ func (l *Ledger) Append(ctx context.Context, revision int, operation string, dat
 		}
 		if err := l.lockOwner(ctx, tx); err != nil {
 			return err
+		}
+		if choice != nil {
+			valid, err := sessionCurrent(ctx, tx, l.owner, choice.ThreadID, choice.Version, choice.Revision)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				return conflict
+			}
 		}
 		result, err := tx.Exec(ctx, `INSERT INTO records(owner_id,revision,operation_id,payload)
  VALUES ($1,$2,NULLIF($3,''),$4::jsonb) ON CONFLICT DO NOTHING`, l.owner, revision, operation, data)
