@@ -59,5 +59,21 @@ import Foundation
     _ = try await restored.replacing([lower])
     let resumed = try await WeekOptions.read(.propose, activity)
     precondition(resumed.Advice?.Paused == 0 && resumed.Advice?.Suggested == 2)
+    let free = DayTrial.Slot(Start: 540, End: 600)
+    let selected = history.Past![0]
+    let current = try await WeekOptions.read(.choices, activity)
+    let trial = try await DayTrial.check(selected, revision: current.Revision, date: activity.Start, free: free)
+    precondition(!trial.ExternalCalendarRead && trial.Budget == nil)
+    precondition(trial.Review.Events[0].When.Start == 540 && trial.Review.Events[0].When.End == 570)
+    do {
+      _ = try await DayTrial.check(selected, revision: current.Revision, date: "2032-03-08", free: free)
+      fatalError("outside week")
+    } catch is API.Issue {}
+    let proposal = try await WeekOptions.read(.propose, activity)
+    try await proposal.decide(.skip, count: 0, reason: "", shared: nil)
+    do {
+      _ = try await DayTrial.check(selected, revision: current.Revision, date: activity.Start, free: free)
+      fatalError("stale choice")
+    } catch let issue as API.Issue { precondition(issue.conflict) }
   }
 }

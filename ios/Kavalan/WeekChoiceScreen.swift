@@ -93,6 +93,13 @@ struct WeekChoiceScreen: View {
             Text((item.Reason.isEmpty ? "理由なし" : item.Reason) + (item.Shared == nil ? "（今回のみ）" : "（方針に指定）"))
               .foregroundStyle(.secondary)
           }
+          if let saved, item.Count > 0,
+             index == past.lastIndex(where: { $0.Advice.Input.Title == item.Advice.Input.Title }),
+             let first = diaryDate(item.Advice.Input.Start), let last = diaryDate(item.Advice.End), first <= last {
+            NavigationLink("1日分を試算") {
+              DayTrialScreen(choice: item, revision: saved.Revision, range: first...last)
+            }
+          }
         }
       }
     }
