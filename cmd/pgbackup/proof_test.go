@@ -1,0 +1,114 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/recovery"
+)
+
+func testPrivate(t *testing.T) string {
+	d := t.TempDir()
+	if e := os.Chmod(d, 0700); e != nil {
+		t.Fatal(e)
+	}
+	return d
+}
+
+func fixturePoint(n int) recovery.Point {
+	at := time.Date(2032, 12, 31, 0, n, 0, 0, time.UTC)
+	return recovery.Point{Captured: at, Completed: at.Add(time.Second), Dump: recovery.Digest{byte(n)}, Inventory: recovery.Inventory{Rows: recovery.Digest{1}, Photos: map[string]recovery.Digest{}}}
+}
+
+func TestProofHistory(t *testing.T) {
+	archive, dir := testPrivate(t), testPrivate(t)
+	latest := filepath.Join(dir, "latest")
+	first, err := fixturePoint(1).SaveManifest(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(latest, first[:], 0600); err != nil {
+		t.Fatal(err)
+	}
+	second, err := savePoint(archive, dir, fixturePoint(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, e := savePoint(archive, dir, fixturePoint(2)); e != nil || got != second {
+		t.Fatal("retry", e)
+	}
+	if _, e := savePoint(archive, dir, fixturePoint(1)); e == nil {
+		t.Fatal("rollback")
+	}
+	third, err := fixturePoint(3).SaveManifest(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := proofPath(dir, third)
+	if err = os.WriteFile(path, first[:], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = savePoint(archive, dir, fixturePoint(3)); err == nil {
+		t.Fatal("collision")
+	}
+	if got, e := readProof(path); e != nil || got != first {
+		t.Fatal("overwritten")
+	}
+	if got, e := readProof(latest); e != nil || got != second {
+		t.Fatal("advanced")
+	}
+	if err = os.WriteFile(latest, []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = savePoint(archive, dir, fixturePoint(4)); err == nil {
+		t.Fatal("truncated")
+	}
+	for i, id := range []recovery.Digest{first, second} {
+		got, e := readProof(proofPath(dir, id))
+		if e != nil || got != id {
+			t.Fatal(i, e)
+		}
+		p, e := recovery.LoadManifest(archive, got)
+		if e != nil || !p.Captured.Equal(fixturePoint(i+1).Captured) {
+			t.Fatal(i, e)
+		}
+	}
+}
+
+func TestProofFirstCapture(t *testing.T) {
+	archive, dir := testPrivate(t), testPrivate(t)
+	id, e := savePoint(archive, dir, fixturePoint(1))
+	if e != nil {
+		t.Fatal(e)
+	}
+	latest := filepath.Join(dir, "latest")
+	if got, e := readProof(latest); e != nil || got != id {
+		t.Fatal(e)
+	}
+	other := fixturePoint(1)
+	other.Dump[0]++
+	if _, e = savePoint(archive, dir, other); e == nil {
+		t.Fatal("time collision")
+	}
+	path := proofPath(dir, id)
+	if e = os.Remove(path); e != nil {
+		t.Fatal(e)
+	}
+	if e = os.Symlink(latest, path); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = savePoint(archive, dir, fixturePoint(2)); e == nil {
+		t.Fatal("link")
+	}
+	if got, e := readProof(latest); e != nil || got != id {
+		t.Fatal("advanced")
+	}
+	if e = os.Remove(latest); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = savePoint(archive, dir, fixturePoint(3)); e == nil {
+		t.Fatal("lost latest")
+	}
+}
