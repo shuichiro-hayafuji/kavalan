@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { useEffect, useState, type ReactNode } from "react";
 import { calendarRange, post, yen } from "./api";
 
@@ -22,7 +23,7 @@ export function Opening({ children }: { children: ReactNode }) {
     setBusy(true);
     setError("");
     try {
-      const r = await fetch("/v1/setup", { cache: "no-store" });
+      const r = await apiFetch("/v1/setup", { cache: "no-store" });
       if (!r.ok) throw new Error();
       const next: Status = await r.json();
       setStatus(next);

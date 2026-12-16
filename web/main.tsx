@@ -1,4 +1,4 @@
-import { Opening } from "./opening";
+import { apiFetch } from "./transport";
 import { ChatBudgetChecks, type BudgetCheck } from "./budget-gaps";
 import {
   incomeNotices,
@@ -23,7 +23,6 @@ import {
 import { Purchases } from "./purchases";
 import { Cashflow } from "./cashflow";
 import { useEffect, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
 import "./style.css";
 
 import { ScheduleEditor, type ServiceEnd } from "./schedule";
@@ -452,7 +451,7 @@ function pendingLabel(p: PendingSummary) {
   ].filter(Boolean).join(" ・ ");
 }
 
-function App() {
+export function App() {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
@@ -499,7 +498,7 @@ function App() {
   async function refresh() {
     const id = ++request.current;
     try {
-      const res = await fetch("/v1/cashflow", { cache: "no-store" });
+      const res = await apiFetch("/v1/cashflow", { cache: "no-store" });
       if (!res.ok) throw new Error();
       const info: {
         Version: string;
@@ -1424,4 +1423,3 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")!).render(<Opening><App /></Opening>);

@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { useRef, useState } from "react";
@@ -186,7 +187,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
           data += String.fromCharCode(...bytes.subarray(i, i + 8192));
         return btoa(data);
       }));
-      const res = await fetch("/v1/basis");
+      const res = await apiFetch("/v1/basis");
       if (!res.ok) throw Error();
       const { Version } = await res.json();
       const result = await post<{ Report: Result; CSV: string; Excluded: number; Overlaps: number; Files: FileAudit[] }>(
@@ -218,7 +219,7 @@ export function Monthly({ close }: { close: (changed: boolean) => void }) {
               await source.arrayBuffer(),
             )
           : (source ?? "");
-      const res = await fetch("/v1/basis");
+      const res = await apiFetch("/v1/basis");
       if (!res.ok) throw Error();
       const { Version } = await res.json();
       const result = await post<Result>("facts/monthly", { Version, CSV });

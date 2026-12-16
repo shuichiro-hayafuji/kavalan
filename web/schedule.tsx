@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { useEffect, useState } from "react";
@@ -656,7 +657,7 @@ export function ScheduleEditor({
     setError("");
   };
   useEffect(() => {
-    fetch("/v1/schedule")
+    apiFetch("/v1/schedule")
       .then((r) => {
         if (!r.ok) throw Error();
         return r.json();

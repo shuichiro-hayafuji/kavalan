@@ -1,3 +1,5 @@
+import { ReceiptImage } from "./receipt-image";
+import { apiFetch } from "./transport";
 import type { Capacity, PurchaseBill } from "./purchases";
 import { FactCoverage } from "./fact-coverage";
 import { useState, useEffect, useRef } from "react";
@@ -165,7 +167,7 @@ export function Meals({
   useEffect(() => {
     let active = true;
     const get = async (path: string) => {
-      const r = await fetch("/v1/" + path);
+      const r = await apiFetch("/v1/" + path);
       if (!r.ok) throw Error();
       return r.json();
     };
@@ -677,10 +679,7 @@ export function Meals({
                       {lot.PhotoID && (
                         <details>
                           <summary>レシートを確認</summary>
-                          <img
-                            src={"/v1/day?photo=" + lot.PhotoID}
-                            alt="元のレシート"
-                          />
+                          <ReceiptImage photo={lot.PhotoID} alt="元のレシート" />
                         </details>
                       )}
                       {lot.PurchaseID && (
@@ -747,10 +746,7 @@ export function Meals({
                   {item?.lot.PhotoID && (
                     <details>
                       <summary>元のレシートを開く</summary>
-                      <img
-                        src={"/v1/day?photo=" + item.lot.PhotoID}
-                        alt="元のレシート"
-                      />
+                      <ReceiptImage photo={item.lot.PhotoID} alt="元のレシート" />
                     </details>
                   )}
                   {!m.Skipped && (
@@ -863,7 +859,7 @@ export function Meals({
                       </select>
                     </label>
                     {photo && (
-                      <img src={"/v1/day?photo=" + photo} alt="レシート" />
+                      <ReceiptImage photo={photo} alt="レシート" />
                     )}
                     {drafts.map((d, i) => (
                       <fieldset key={d.ID}>

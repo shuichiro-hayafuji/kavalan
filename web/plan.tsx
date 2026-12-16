@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { useEffect, useRef, useState } from "react";
 import { post } from "./api";
 type Status = {
@@ -26,7 +27,7 @@ export function usePlan(busy: boolean) {
   const disabled = busy || pending;
   async function refresh() {
     try {
-      const res = await fetch("/v1/plan");
+      const res = await apiFetch("/v1/plan");
       if (!res.ok) throw new Error(String(res.status));
       const data: Status = await res.json();
       if (typeof data.Enabled !== "boolean") throw new Error();

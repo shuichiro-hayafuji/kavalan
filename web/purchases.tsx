@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { FactCoverage } from "./fact-coverage";
 import { PolicyEditor, type PolicyWindow } from "./policy";
 import { useMatching, type Pair } from "./reconcile";
@@ -225,7 +226,7 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    fetch("/v1/purchases")
+    apiFetch("/v1/purchases")
       .then((r) => {
         if (!r.ok) throw Error();
         return r.json();

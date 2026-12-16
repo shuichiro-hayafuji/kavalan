@@ -1,3 +1,4 @@
+import { apiFetch } from "./transport";
 import { FactComplete, pendingNotice, type FactResult } from "./fact-receipt";
 import { FactCoverage } from "./fact-coverage";
 import { useEffect, useState } from "react";
@@ -54,7 +55,7 @@ export function MatchHistory({ close }: { close: (saved: boolean) => void }) {
   const [operation, setOperation] = useState("");
   const [saved, setSaved] = useState<FactResult>();
   useEffect(() => {
-    fetch("/v1/matches")
+    apiFetch("/v1/matches")
       .then((r) => {
         if (!r.ok) throw Error();
         return r.json();
