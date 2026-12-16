@@ -168,7 +168,7 @@ def local(swift):
     yield "Go race tests", go_tests
     yield "Local API vet", lambda: run("go", "vet", "-tags=localstack", "./cmd/demo")
     yield "Local API", lambda: run("go", "test", "-tags=localstack", "-run", "^TestLocalProxy(Health)?$", "./cmd/demo")
-    yield "PostgreSQL vet", lambda: run("go", "vet", "-tags=postgreschecks", "./internal/postgres", "./cmd/kavalan")
+    yield "PostgreSQL vet", lambda: run("go", "vet", "-tags=postgreschecks,ownerchecks", "./internal/postgres", "./cmd/kavalan")
     yield "PostgreSQL integration", lambda: run(sys.executable, "-B", "scripts/postgres_check.py")
     yield "UI fixture vet", lambda: run("go", "vet", "-tags=uichecks", "./cmd/demo", "./internal/plan")
     yield "UI fixtures", lambda: run(

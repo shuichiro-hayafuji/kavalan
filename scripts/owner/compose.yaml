@@ -13,7 +13,9 @@ services:
       - dbsocket:/var/run/postgresql
       - ./pg_hba.conf:/pg_hba.conf:ro
       - ./pg_ident.conf:/pg_ident.conf:ro
-      - ./roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
+      - ./roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+      - ./permissions.sql:/docker-entrypoint-initdb.d/02-permissions.sql:ro
+      - "${OWNER_BUILD:?}/fixture.test:/fixture.test:ro"
       - "${OWNER_BUILD:?}/password:/init-password:ro"
       - "${OWNER_BUILD:?}/pgmigrate:/pgmigrate:ro"
     healthcheck:
@@ -28,6 +30,8 @@ services:
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
+        chown daemon:daemon /archive /witness
+        chmod 0700 /archive /witness
         cp /fixture /run/secrets/owner.json
         chmod 0400 /run/secrets/owner.json
         chown 65534:65534 /run/secrets/owner.json /run/kavalan
@@ -35,6 +39,8 @@ services:
     volumes:
       - "${OWNER_BUILD:?}/fixture:/fixture:ro"
       - secret:/run/secrets
+      - archive:/archive
+      - witness:/witness
       - socket:/run/kavalan
   api:
     image: postgres:16-alpine
@@ -49,6 +55,41 @@ services:
       - dbsocket:/var/run/postgresql:ro
       - secret:/run/secrets:ro
       - socket:/run/kavalan
+  backup:
+    image: postgres:16-alpine
+    pull_policy: never
+    network_mode: none
+    user: daemon
+    cap_drop: [ALL]
+    read_only: true
+    entrypoint: ["/pgbackup", "watch-owner"]
+    volumes:
+      - "${OWNER_BUILD:?}/pgbackup:/pgbackup:ro"
+      - dbsocket:/var/run/postgresql:ro
+      - archive:/archive
+      - witness:/witness
+  drill:
+    image: postgres:16-alpine
+    pull_policy: never
+    network_mode: none
+    environment:
+      POSTGRES_PASSWORD_FILE: /init-password
+    command: ["postgres", "-c", "listen_addresses=", "-c", "hba_file=/pg_hba.conf", "-c", "ident_file=/pg_ident.conf"]
+    volumes:
+      - ./pg_hba.conf:/pg_hba.conf:ro
+      - ./pg_ident.conf:/pg_ident.conf:ro
+      - ./roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
+      - ./permissions.sql:/permissions.sql:ro
+      - "${OWNER_BUILD:?}/password:/init-password:ro"
+      - "${OWNER_BUILD:?}/pgbackup:/pgbackup:ro"
+      - "${OWNER_BUILD:?}/fixture.test:/fixture.test:ro"
+      - archive:/source/archive:ro
+      - witness:/source/witness:ro
+      - recovery:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(head -1 /var/lib/postgresql/data/postmaster.pid)\" = 1 && su-exec postgres pg_isready -U postgres"]
+      interval: 1s
+      retries: 60
   proxy:
     image: caddy:2
     platform: linux/${CADDY_ARCH:?}
@@ -65,3 +106,6 @@ volumes:
   secret:
   socket:
   tls:
+  archive:
+  witness:
+  recovery:

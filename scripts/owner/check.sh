@@ -16,7 +16,7 @@ compose() { docker compose -p "$project" -f scripts/owner/compose.yaml "$@"; }
 cleanup() {
   status=$?
   set +e
-  if ((status)); then compose logs --tail=8 api db; fi
+  if ((status)); then compose logs --tail=8 api db drill backup; fi
   compose down -v --timeout 6 || status=1
   rm -rf "$tmp"
   exit "$status"
@@ -24,7 +24,8 @@ cleanup() {
 trap cleanup EXIT
 openssl rand -hex 32 > "$tmp/password"
 echo '{"Host":"owner.example.invalid","Subject":"only-fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$tmp/fixture"
-for cmd in kavalan pgmigrate; do
+GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks,postgreschecks -o "$tmp/fixture.test" ./internal/postgres
+for cmd in kavalan pgmigrate pgbackup; do
   GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -o "$tmp/$cmd" "./cmd/$cmd"
 done
 mv "$tmp/kavalan" "$tmp/api"
@@ -34,6 +35,7 @@ cp web/dist/private/{index.html,app.js,app.css,login.html,login.js,login.css,app
 compose up --pull never -d --wait --wait-timeout 90 db
 compose run --rm --no-deps prepare
 for n in 1 2; do compose exec -T -u postgres db /pgmigrate; done
+compose exec -T -u postgres db psql -v ON_ERROR_STOP=1 -d kavalan -c 'GRANT SELECT ON schema_migrations,owners,records,record_photos,consultations TO archivist'
 compose up --pull never -d api proxy
 for service in api db; do
   test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q "$service")")" = none
@@ -88,3 +90,43 @@ ready
 test "$(auth -b "$tmp/cookies" -H 'Content-Type: application/json' -d '"expired"' "$base/v1/login/finish")" = 401
 test "$(auth -X POST "$base/v1/login/start")" = 200
 echo "Owner TLS, DB permissions, login boundary and restart OK"
+
+compose exec -T api sh -ec 'test ! -e /archive && test ! -e /witness'
+denied archivist 'SELECT current_user'
+compose exec -T -u nobody db /fixture.test -test.run '^TestSeedOwner$' -test.v | grep '^--- PASS: TestSeedOwner '
+compose up --pull never -d backup
+test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q backup)")" = none
+ready_backup() {
+  for n in {1..30}; do
+    if compose exec -T backup test -s /witness/private/latest; then return; fi
+    sleep 1
+  done
+  compose logs --tail=5 backup
+  exit 1
+}
+ready_backup
+for role in archivist postgres kavalan; do
+  if compose exec -T backup psql -v ON_ERROR_STOP=1 -U "$role" -d kavalan -c 'DELETE FROM consultations WHERE false' >"$tmp/deny" 2>&1; then exit 1; fi
+  grep -Eq 'Peer authentication failed|permission denied' "$tmp/deny"
+done
+compose exec -T backup cat /witness/private/latest >"$tmp/latest"
+compose restart -t 3 backup
+ready_backup
+compose exec -T backup cat /witness/private/latest | cmp "$tmp/latest" -
+compose exec -T backup psql -U archivist -d kavalan -Atc "SELECT count(*) FROM record_photos" | grep -qx 1
+if compose exec -T backup psql -v ON_ERROR_STOP=1 -U archivist -d kavalan -c "UPDATE records SET payload=payload WHERE false" >"$tmp/deny" 2>&1; then exit 1; fi
+grep -q 'permission denied' "$tmp/deny"
+compose up --pull never -d --wait --wait-timeout 90 drill
+test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q drill)")" = none
+compose exec -T drill sh -ec 'cp -R /source/archive /source/witness /; chown -R postgres:postgres /archive /witness'
+compose exec -T -u postgres drill /pgbackup restore
+if compose exec -T -u postgres drill /pgbackup restore; then exit 1; fi
+compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE restored RENAME TO kavalan'
+compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d kavalan -f /permissions.sql
+compose restart -t 6 drill
+compose up --pull never -d --wait --wait-timeout 90 drill
+compose exec -T -u nobody drill /fixture.test -test.run '^TestReadOwner$' -test.v | grep '^--- PASS: TestReadOwner '
+if compose exec -T -u nobody drill psql -v ON_ERROR_STOP=1 -U kavalan -d kavalan -c 'DELETE FROM records WHERE false' >"$tmp/deny" 2>&1; then exit 1; fi
+grep -q 'permission denied' "$tmp/deny"
+test "$(compose exec -T api psql -U kavalan -d kavalan -Atc 'SELECT turn FROM consultations')" = 1
+echo "Owner read-only backup and independent restore OK"

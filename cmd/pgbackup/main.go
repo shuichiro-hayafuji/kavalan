@@ -80,6 +80,11 @@ func run(mode string) error {
 		log.Printf("復元照合済み 行数=%d 写真数=%d", p.Inventory.Count, len(p.Inventory.Photos))
 		return nil
 	}
+	db := database{"postgres", "postgres"}
+	if mode == "watch-owner" {
+		db = database{"kavalan", "archivist"}
+		mode = "watch"
+	}
 	if mode != "watch" && mode != "capture" {
 		return recovery.ErrIncomplete
 	}
@@ -123,12 +128,12 @@ func run(mode string) error {
 	if mode == "capture" {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 		defer cancel()
-		_, err = capture(ctx)
+		_, err = db.capture(ctx)
 		return err
 	}
 	report(w.Status(time.Now()), nil)
 	for {
-		_, err := w.Tick(ctx, time.Now, capture)
+		_, err := w.Tick(ctx, time.Now, db.capture)
 		s := w.Status(time.Now())
 		report(s, err)
 		time.Sleep(min(time.Minute, max(time.Second, time.Until(s.Next))))

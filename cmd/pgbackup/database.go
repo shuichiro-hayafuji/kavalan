@@ -19,14 +19,16 @@ import (
 
 const socket = "/var/run/postgresql"
 
-func pg(ctx context.Context, tool string, args ...string) *exec.Cmd {
+type database struct{ name, user string }
+
+func (db database) pg(ctx context.Context, tool string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, tool, args...)
-	cmd.Env = []string{"PGHOST=" + socket, "PGUSER=postgres", "PATH=/usr/local/bin:/usr/bin:/bin"}
+	cmd.Env = []string{"PGHOST=" + socket, "PGUSER=" + db.user, "PATH=/usr/local/bin:/usr/bin:/bin"}
 	return cmd
 }
 
-func snapshot(ctx context.Context, name string, run func(pgx.Tx) error) error {
-	conn, err := pgx.Connect(ctx, "host="+socket+" user=postgres dbname="+name+" timezone=UTC sslmode=disable")
+func (db database) snapshot(ctx context.Context, run func(pgx.Tx) error) error {
+	conn, err := pgx.Connect(ctx, "host="+socket+" user="+db.user+" dbname="+db.name+" timezone=UTC sslmode=disable")
 	if err != nil {
 		return err
 	}
@@ -94,9 +96,9 @@ func photos(ctx context.Context, tx pgx.Tx) recovery.OpenPhoto {
 	}
 }
 
-func capture(ctx context.Context) (recovery.Point, error) {
+func (db database) capture(ctx context.Context) (recovery.Point, error) {
 	var p recovery.Point
-	err := snapshot(ctx, "postgres", func(tx pgx.Tx) error {
+	err := db.snapshot(ctx, func(tx pgx.Tx) error {
 		started := time.Now()
 		var token string
 		if err := tx.QueryRow(ctx, "SELECT pg_export_snapshot()").Scan(&token); err != nil {
@@ -113,7 +115,7 @@ func capture(ctx context.Context) (recovery.Point, error) {
 		defer os.Remove(f.Name())
 		defer f.Close()
 		hash := sha256.New()
-		cmd := pg(ctx, "pg_dump", "--format=custom", "--snapshot="+token, "postgres")
+		cmd := db.pg(ctx, "pg_dump", "--format=custom", "--snapshot="+token, db.name)
 		cmd.Stdout = io.MultiWriter(f, hash)
 		if cmd.Run() != nil || f.Sync() != nil || f.Close() != nil {
 			return recovery.ErrDump
@@ -150,15 +152,16 @@ func restore(ctx context.Context, p recovery.Point) error {
 	if _, err := f.Seek(0, 0); err != nil {
 		return err
 	}
-	if err := pg(ctx, "createdb", "restored").Run(); err != nil {
+	db := database{"restored", "postgres"}
+	if err := db.pg(ctx, "createdb", db.name).Run(); err != nil {
 		return err
 	}
-	cmd := pg(ctx, "pg_restore", "--single-transaction", "--exit-on-error", "--dbname=restored")
+	cmd := db.pg(ctx, "pg_restore", "--single-transaction", "--exit-on-error", "--dbname="+db.name)
 	cmd.Stdin = f
 	if err := cmd.Run(); err != nil {
 		return err
 	}
-	return snapshot(ctx, "restored", func(tx pgx.Tx) error {
+	return db.snapshot(ctx, func(tx pgx.Tx) error {
 		inv, err := inventory(ctx, tx)
 		if err != nil {
 			return err
