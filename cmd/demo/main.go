@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/httpapi"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/plan"
 )
@@ -250,14 +251,14 @@ func apiRoutes(b *consult.Book, c *plan.Connection, persistent bool, q *msgraph.
 	mux.HandleFunc("POST /v1/week/", choiceHandler(b, q))
 	mux.HandleFunc("POST /v1/week/review", weeklyHandler(b, q))
 	mux.HandleFunc("POST /v1/week/reflection", weeklyHandler(b, q))
-	mux.HandleFunc("POST /v1/facts/suggest", suggest(b))
+	mux.HandleFunc("POST /v1/facts/suggest", httpapi.Suggest(b))
 	mux.HandleFunc("POST /v1/day/task-line", taskText(nil))
 	mux.HandleFunc("POST /v1/day/lines", dayText(nil))
-	mux.HandleFunc("POST /v1/facts/lines", extractHandler(b, nil))
+	mux.HandleFunc("POST /v1/facts/lines", httpapi.Lines(b, nil))
 	if c != nil {
 		mux.HandleFunc("POST /v1/day/task-extract", taskText(c.ExtractTask))
 		mux.HandleFunc("POST /v1/day/extract", dayText(c.ExtractDay))
-		mux.HandleFunc("POST /v1/facts/extract", extractHandler(b, c.Extract))
+		mux.HandleFunc("POST /v1/facts/extract", httpapi.Lines(b, c.Extract))
 		mux.HandleFunc("POST /v1/facts/balance-extract", consult.BalanceExtraction(b, c.ExtractBalance))
 		mux.HandleFunc("POST /v1/facts/recurring-extract", consult.RecurringExtraction(b, c.ExtractRecurring))
 	}
