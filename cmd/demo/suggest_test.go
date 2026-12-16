@@ -39,12 +39,12 @@ func TestExplanation(t *testing.T) {
 		t.Fatal(options)
 	}
 	id := options.Options[0].ID
-	moved := request(explanation{q, id, options.Version}, 200).Rows[0]
+	moved := request(explanation{Text: q, Target: id, Version: options.Version}, 200).Rows[0]
 	if moved.Status != "updated" || moved.Before.Date != "2032-03-27" || moved.Candidate.Fact.Date != "2032-04-02" || moved.Candidate.Fact.ID != id {
 		t.Fatal(moved)
 	}
-	request(explanation{q, id, "stale"}, 409)
-	request(explanation{q, "income1", options.Version}, 422)
+	request(explanation{Text: q, Target: id, Version: "stale"}, 409)
+	request(explanation{Text: q, Target: "income1", Version: options.Version}, 422)
 	for _, q := range []string{"4月31日に交通費を500円支払い", "交通費を2,00円支払い", "固定費を削除", "給与を0円入金", "3月27日の固定費を3月27日に変更"} {
 		request(explanation{Text: q}, 422)
 	}

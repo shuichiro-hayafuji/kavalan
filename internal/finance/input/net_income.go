@@ -1,4 +1,4 @@
-package main
+package input
 
 import (
 	"errors"
@@ -9,17 +9,17 @@ import (
 )
 
 var errNetPay = errors.New(consult.PayQuestion)
-var incomeLine = regexp.MustCompile(`^(?:` + dateToken + `[のに]?)?(給与|給料|賞与|ボーナス|サインオンボーナス|入社一時金|業務委託報酬|報酬|副業収入|副業|追加収入|手当)(?:は|の|で|が|、)?(.+)$`)
-var confirmedNet = regexp.MustCompile(`^(?:` + dateToken + `に)?(.+)で確定(?:した|する)?。?$`)
+var incomeLine = regexp.MustCompile(`^(?:` + DateToken + `[のに]?)?(給与|給料|賞与|ボーナス|サインオンボーナス|入社一時金|業務委託報酬|報酬|副業収入|副業|追加収入|手当)(?:は|の|で|が|、)?(.+)$`)
+var confirmedNet = regexp.MustCompile(`^(?:` + DateToken + `に)?(.+)で確定(?:した|する)?。?$`)
 var splitPayDigit = regexp.MustCompile(`[0-9][[:space:]　]+[0-9]`)
 
 // モデルが金額を一つだけ選んでも、額面と手取りを原文全体で区別する。
 func parseNetIncome(line string, window consult.ForecastWindow) (consult.FactIntent, error) {
 	var v consult.FactIntent
-	if splitPayDigit.MatchString(narrow(line)) {
+	if splitPayDigit.MatchString(Narrow(line)) {
 		return v, errNetPay
 	}
-	m := incomeLine.FindStringSubmatch(narrow(strings.Join(strings.Fields(line), "")))
+	m := incomeLine.FindStringSubmatch(Narrow(strings.Join(strings.Fields(line), "")))
 	if m == nil {
 		return v, errNetPay
 	}
@@ -35,7 +35,7 @@ func parseNetIncome(line string, window consult.ForecastWindow) (consult.FactInt
 	if !ok {
 		return v, errNetPay
 	}
-	date, err := factDate(m[1], window)
+	date, err := FactDate(m[1], window)
 	if err != nil {
 		return v, err
 	}
@@ -43,7 +43,7 @@ func parseNetIncome(line string, window consult.ForecastWindow) (consult.FactInt
 	if confirmation != nil {
 		v.Update, v.Confirm, v.OriginalDate = true, true, date
 		if confirmation[1] != "" {
-			v.Date, err = factDate(confirmation[1], window)
+			v.Date, err = FactDate(confirmation[1], window)
 		}
 	}
 	return v, err

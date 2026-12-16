@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/httpapi"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
@@ -59,6 +60,8 @@ func records(b *consult.Book, read weekly.ReadPlans) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"Enabled":false}`)
 	})
+	mux.HandleFunc("POST /v1/facts/suggest", httpapi.Suggest(b))
+	mux.HandleFunc("POST /v1/facts/lines", httpapi.Lines(b, nil))
 	week := weekly.Handler(b, read)
 	mux.HandleFunc("POST /v1/week/review", week)
 	mux.HandleFunc("POST /v1/week/reflection", week)

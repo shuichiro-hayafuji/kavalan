@@ -1,4 +1,4 @@
-package main
+package input
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 )
 
 var serviceLetter = regexp.MustCompile(`[a-zA-Zａ-ｚＡ-Ｚ]`)
-var serviceLine = regexp.MustCompile(`^(?:` + strings.ReplaceAll(dateToken, "[0-9]", "[0-9０-９]") + `[にの]?)?[ 　]*([a-zA-Zａ-ｚＡ-Ｚぁ-んァ-ヶ一-龠ー0-9０-９][a-zA-Zａ-ｚＡ-Ｚぁ-んァ-ヶ一-龠ー0-9０-９ .・&+　-]{0,47}?)[ 　]*` + paymentLabel + `?([をがでは])(.+)$`)
+var serviceLine = regexp.MustCompile(`^(?:` + strings.ReplaceAll(DateToken, "[0-9]", "[0-9０-９]") + `[にの]?)?[ 　]*([a-zA-Zａ-ｚＡ-Ｚぁ-んァ-ヶ一-龠ー0-9０-９][a-zA-Zａ-ｚＡ-Ｚぁ-んァ-ヶ一-龠ー0-9０-９ .・&+　-]{0,47}?)[ 　]*` + paymentLabel + `?([をがでは])(.+)$`)
 var serviceTail = regexp.MustCompile(`^[ 　]*[a-zA-Zａ-ｚＡ-Ｚ0-9０-９]`)
 var serviceAmount = regexp.MustCompile(`[a-zA-Zａ-ｚＡ-Ｚ][ 　]*[0-9０-９,，]+円`)
 var serviceDate = regexp.MustCompile(`[0-9]+[年月日]|[0-9]+[-/][0-9]+`)
@@ -30,7 +30,7 @@ func parseService(line string, w consult.ForecastWindow) (consult.FactIntent, er
 		return consult.FactIntent{}, errServiceBoundary
 	}
 	name := m[2]
-	if serviceDate.MatchString(narrow(name)) || paid.MatchString(name) || relativeYear.MatchString(name) || strings.Contains(name, "確定") || splitPayDigit.MatchString(narrow(m[5])) {
+	if serviceDate.MatchString(Narrow(name)) || paid.MatchString(name) || RelativeYear.MatchString(name) || strings.Contains(name, "確定") || splitPayDigit.MatchString(Narrow(m[5])) {
 		return consult.FactIntent{}, consult.ErrCandidate
 	}
 	// 日付と金額の妥当性、確定の条件は既存の入力と同じ規則で確認する。

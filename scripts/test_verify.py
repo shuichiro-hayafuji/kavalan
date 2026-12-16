@@ -68,8 +68,12 @@ class DomainDependencies(unittest.TestCase):
         consultation = module + "internal/consultation/domain"
         session = module + "internal/consultation/application"
         valid += [consultation + " strings", session + " encoding/json io " + consultation]
+        fact_input = module + "internal/finance/input"
+        valid += [fact_input + " regexp strconv unicode/utf8 " + module + "consult"]
         verify.domain_dependencies(valid)
-        for package, dep in [(consultation, session), (session, "net/http"),
+        for package, dep in [(fact_input, "net/http"), (fact_input, "database/sql"),
+                             (fact_input, fact_input + "/httpapi"), (fact_input, module + "internal/plan"),
+                             (consultation, session), (session, "net/http"),
                              (session, app), (consultation, "encoding/json"), (plan, delivery), (plan, "context"), (delivery, "os"),
                              (delivery, module + "internal/msgraph"), (health, "image"), (health, meals), (meals, "net/http"),
                              (meals, "database/sql"), (meals, domain), (app, health),

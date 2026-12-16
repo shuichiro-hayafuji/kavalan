@@ -1,4 +1,4 @@
-package main
+package input
 
 import (
 	"errors"
@@ -9,15 +9,15 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
-var errSpecifyYear = errors.New("予測期間内で日付を一つに絞れません。西暦を含めて入力してください。")
-var errInvalidDate = errors.New("存在しない日付です。年月日を確認してください。")
+var ErrSpecifyYear = errors.New("予測期間内で日付を一つに絞れません。西暦を含めて入力してください。")
+var ErrInvalidDate = errors.New("存在しない日付です。年月日を確認してください。")
 
 // 年を明記した日付は期間外でも維持する。月日だけなら基準日以降の期間内で一意な年を使う。
-func factDate(raw string, window consult.ForecastWindow) (string, error) {
+func FactDate(raw string, window consult.ForecastWindow) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
-	parts := dateParts.FindStringSubmatch(narrow(raw))
+	parts := DateParts.FindStringSubmatch(Narrow(raw))
 	if parts == nil {
 		return "", consult.ErrCandidate
 	}
@@ -25,19 +25,19 @@ func factDate(raw string, window consult.ForecastWindow) (string, error) {
 	day, _ := strconv.Atoi(parts[3])
 	suffix := fmt.Sprintf("-%02d-%02d", month, day)
 	if _, err := time.Parse(time.DateOnly, "2000"+suffix); err != nil {
-		return "", errInvalidDate
+		return "", ErrInvalidDate
 	}
 	if parts[1] != "" {
 		date := parts[1] + suffix
 		if _, err := time.Parse(time.DateOnly, date); err != nil || parts[1] == "0000" {
-			return "", errInvalidDate
+			return "", ErrInvalidDate
 		}
 		return date, nil
 	}
 	start, e1 := time.Parse(time.DateOnly, window.Start)
 	end, e2 := time.Parse(time.DateOnly, window.End)
 	if e1 != nil || e2 != nil || end.Before(start) || end.After(start.AddDate(1, 0, 0)) {
-		return "", errSpecifyYear
+		return "", ErrSpecifyYear
 	}
 	var resolved string
 	for year := start.Year(); year <= end.Year(); year++ {
@@ -46,21 +46,12 @@ func factDate(raw string, window consult.ForecastWindow) (string, error) {
 			continue
 		}
 		if resolved != "" {
-			return "", errSpecifyYear
+			return "", ErrSpecifyYear
 		}
 		resolved = date
 	}
 	if resolved == "" {
-		return "", errSpecifyYear
+		return "", ErrSpecifyYear
 	}
 	return resolved, nil
-}
-
-// 相談の照会範囲は予測期間内に限る。期間外の予定も記録できる入力支援とはここが異なる。
-func consultationDate(t consult.Turn, raw string) string {
-	date, err := factDate(raw, consult.ForecastWindow{Start: t.Start, End: t.End})
-	if err != nil || date < t.Start || date > t.End {
-		return ""
-	}
-	return date
 }

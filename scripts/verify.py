@@ -99,6 +99,8 @@ def domain_dependencies(lines):
     domain = module + "internal/finance/domain"
     application = module + "internal/finance/application"
     allowed = {core: set(), domain: {core}, application: {domain, core}}
+    fact_input = module + "internal/finance/input"
+    allowed[fact_input] = set()
     health = module + "internal/health/domain"
     allowed[health] = set()
     allowed[module + "internal/health/application"] = {health}
@@ -120,6 +122,10 @@ def domain_dependencies(lines):
             raise ValueError("Unexpected package " + package)
         seen.add(package)
         for dep in imports:
+            if root == fact_input:
+                if dep in pure or dep in ("regexp", "strconv", "unicode/utf8", module + "consult"):
+                    continue
+                raise ValueError(f"Forbidden dependency {package} -> {dep}")
             if root == domain and dep == "unicode/utf8":
                 continue
             if root == session and dep in ("encoding/json", "io"):
@@ -137,7 +143,7 @@ def domain_dependencies(lines):
 
 def check_domains():
     lines = read("go", "list", "-f", '{{.ImportPath}} {{join .Imports " "}}',
-                 "./forecast/...", "./internal/finance/domain/...",
+                 "./forecast/...", "./internal/finance/domain/...", "./internal/finance/input",
                  "./internal/finance/application/...", "./internal/health/domain/...",
                  "./internal/health/application/...", "./internal/dayplan/...",
                  "./internal/consultation/...").splitlines()

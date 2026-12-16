@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
 	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
 	"github.com/shuichiro-hayafuji/kavalan/internal/weekly"
@@ -78,6 +80,26 @@ func TestOwnerDatabase(t *testing.T) {
 	send("setup", confirm, 200)
 	send("setup", confirm, 409)
 	send("day", `{"OperationID":"test","Date":"2032-02-13","Grams":54000}`, 200)
+	before := send("cashflow", "", 200)
+	const lines = `{"Text":"2月18日に交通費を700円支払い\n\n2月20日の給与は額面1000円"}`
+	var choices input.Groups
+	if json.Unmarshal([]byte(send("facts/lines", lines, 200)), &choices) != nil || len(choices.Groups) != 2 || len(choices.Groups[0].Choices) != 1 || choices.Groups[1].Line != 3 || choices.Groups[1].Problem == "" || len(choices.Groups[1].Choices) > 0 {
+		t.Fatal("unexpected suggestions")
+	}
+	var single consult.Suggested
+	if json.Unmarshal([]byte(send("facts/suggest", `{"Text":"2月18日に交通費を700円支払い"}`, 200)), &single) != nil || len(single.Rows) != 1 {
+		t.Fatal("unexpected single")
+	}
+	for _, row := range []consult.RowReview{choices.Groups[0].Choices[0], single.Rows[0]} {
+		f := row.Candidate.Fact
+		if row.Candidate.Select || f.Date != "2032-02-18" || f.Yen == nil || *f.Yen != -700 || f.Confidence != "estimated" {
+			t.Fatal("candidate")
+		}
+	}
+	send("facts/extract", lines, 404)
+	if before != send("cashflow", "", 200) {
+		t.Fatal("suggestion changed ledger")
+	}
 	const review = `{"Date":"2032-02-13","Detail":"weight"}`
 	const note = `{"Date":"2032-02-13","OperationID":"reflection-test","Reflection":"first","Revision":1}`
 	send("week/reflection", `{"Date":"2032-02-13","OperationID":"before-weight","Reflection":"old"}`, 409)
