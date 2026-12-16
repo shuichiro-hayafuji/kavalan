@@ -40,14 +40,18 @@ export function RuleSummary({ rules }: { rules?: Rule[] | null }) {
 }
 export type Applied = Rule[];
 export function DayPreferences({
-  date,
+  date: initial,
   titles,
+  onChange,
   lock,
 }: {
   date: string;
-  titles: string[];
+  titles?: string[];
+  onChange?: () => void;
   lock: (busy: boolean) => void;
 }) {
+  const [start, setStart] = useState(initial);
+  const date = titles ? initial : start;
   const [book, setBook] = useState<Book>();
   const [title, setTitle] = useState("");
   const [mode, setMode] = useState<Rule["Mode"]>("medium");
@@ -68,7 +72,7 @@ export function DayPreferences({
     };
   }, [reload]);
   const rules = book?.Rules ?? [];
-  const active = titles.includes(title) ? title : (titles[0] ?? "");
+  const active = titles ? (titles.includes(title) ? title : (titles[0] ?? "")) : title.trim();
   async function save(next: Rule[]) {
     if (!book) return;
     lock(true);
@@ -79,7 +83,9 @@ export function DayPreferences({
           Preferences: { Revision: book.Revision, Rules: next },
         }),
       );
+      onChange?.();
     } catch (e) {
+      onChange?.();
       setError(
         e instanceof Error && e.message === "409"
           ? "別の画面で方針が変わりました。再読み込みしてください。"
@@ -93,7 +99,7 @@ export function DayPreferences({
     <details className="day-source">
       <summary>活動の優先期間・休止（{rules.length}件）</summary>
       <small>
-        同じ名前の活動に適用します。期間が重なる場合は最後に追加した方針を使います。最上位は変わりません。デモ終了時に消えます。
+        同じ名前の活動に適用します。期間が重なる場合は最後に追加した方針を使います。最上位は変わりません。{KAVALAN_DEMO && "デモ終了時に消えます。"}
       </small>
       {rules.map((r, i) => (
         <article key={i}>
@@ -103,15 +109,17 @@ export function DayPreferences({
           </button>
         </article>
       ))}
-      {titles.length > 0 && (
+      {(!titles || titles.length > 0) && (
         <>
           <label>
             対象の活動
-            <select value={active} onChange={(e) => setTitle(e.target.value)}>
+            {titles ? <select value={active} onChange={(e) => setTitle(e.target.value)}>
               {titles.map((t) => (
                 <option key={t}>{t}</option>
               ))}
-            </select>
+            </select> : (
+              <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+            )}
           </label>
           <label>
             方針
@@ -126,7 +134,11 @@ export function DayPreferences({
               ))}
             </select>
           </label>
-          <small>開始日　{date || "予定の日付を選んでください"}</small>
+          {titles ? <small>開始日　{date || "予定の日付を選んでください"}</small> : (
+            <label>開始日
+              <input type="date" value={date} onChange={(e) => setStart(e.target.value)} />
+            </label>
+          )}
           <label>
             終了日（空欄なら継続）
             <input
@@ -136,7 +148,7 @@ export function DayPreferences({
               onChange={(e) => setEnd(e.target.value)}
             />
           </label>
-          <button onClick={() => setEnd(date)}>当日だけ</button>
+          <button disabled={!date} onClick={() => setEnd(date)}>当日だけ</button>
           <button
             disabled={!date}
             onClick={() => {
@@ -148,6 +160,9 @@ export function DayPreferences({
             日曜まで
           </button>
           <button onClick={() => setEnd("")}>期限なし</button>
+          {!titles && active && date && (
+            <p>追加する方針　{describe({ Title: active, Mode: mode, Start: date, End: end })}</p>
+          )}
           <p>
             <button
               disabled={!book || !date || !active || (!!end && end < date)}
