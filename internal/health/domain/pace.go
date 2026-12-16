@@ -5,19 +5,6 @@ import (
 	"time"
 )
 
-// HealthGoal は指定日から有効。本人が確定した値だけを保存する。
-type HealthGoal struct {
-	HeightMM, Target, Burn, Aim, Low, High int
-	Mode                                   string
-}
-
-func (g HealthGoal) Valid() bool {
-	if g.HeightMM < 1 || g.HeightMM > 3000 || g.Target <= 0 || g.Target > 99999 || g.Burn <= 0 || g.Burn > 99999 {
-		return false
-	}
-	return g.Mode == "loss" && g.Aim > 0 && g.Aim <= 999999 && g.Low == 0 && g.High == 0 || g.Mode == "maintain" && g.Low > 0 && g.Low <= g.High && g.High <= 999999 && g.Aim == 0
-}
-
 type Pace struct {
 	Samples, LastGrams, NextGrams int
 	Last, Next, Arrival, Reason   string
