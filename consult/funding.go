@@ -1,7 +1,6 @@
 package consult
 
 import (
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -11,11 +10,7 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
-// Deferral は未消化の生活費から指定額を取り分け、指定日にまとめて引き落とす仮定。
-type Deferral struct {
-	BudgetID, Payment string
-	Amount, Fee       int64
-}
+type Deferral domain.Deferral
 
 type IncomeDelay struct {
 	FactID, Date string
@@ -273,35 +268,18 @@ func (s Snapshot) applyMoves(base []forecast.Event, moves []Deferral, result *Fu
 	if len(moves) == 0 {
 		return base, nil, nil
 	}
-	result.MoveCategories = make(map[string]string)
-	budgets := map[string]Budget{}
-	for _, b := range s.Budgets {
-		budgets[b.ID] = b
+	requests := make([]domain.Deferral, len(moves))
+	for i, m := range moves {
+		requests[i] = domain.Deferral(m)
 	}
-	var changes []Change
-	for _, m := range moves {
-		b, ok := budgets[m.BudgetID]
-		if !ok || b.End < s.since() || b.Start > s.End || m.Amount <= 0 || m.Amount > b.Limit-b.Spent || m.Fee < 0 || m.Fee > math.MaxInt64-m.Amount {
-			return nil, nil, ErrChange
-		}
-		result.MoveCategories[m.BudgetID] = b.Category
-		delete(budgets, m.BudgetID)
-		last := b.End
-		if b.Mode == "dated" {
-			last = b.Payment
-			if s.ForecastStart != "" {
-				last = max(last, s.since())
-			}
-		} else if b.Mode != "daily" && b.Mode != "hold" {
-			return nil, nil, ErrChange
-		}
-		if _, e := time.Parse(time.DateOnly, m.Payment); e != nil || last < s.since() || m.Payment <= last || m.Payment > s.End {
-			return nil, nil, ErrChange
-		}
-		limit := b.Limit - m.Amount
-		changes = append(changes, Change{b.ID, &limit})
-		debit := -(m.Amount + m.Fee)
-		base = append(base, forecast.Event{ID: "hypothesis/" + b.ID, Date: m.Payment, Yen: &debit, Budget: true})
+	plan, err := s.projectionWindow().DeferBudget(s.projectionBudgets(), requests)
+	if err != nil {
+		return nil, nil, err
 	}
-	return base, changes, nil
+	changes := make([]Change, len(plan.Changes))
+	for i, c := range plan.Changes {
+		changes[i] = Change(c)
+	}
+	result.MoveCategories = plan.Categories
+	return append(base, plan.Debits...), changes, nil
 }
