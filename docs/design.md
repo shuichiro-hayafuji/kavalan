@@ -66,6 +66,22 @@ Debugのシミュレータで起動引数 `-owner-demo` を指定すると、本
 
 画面試験ではループバック専用の模擬Cookieを使う。署名とSecure CookieはGo側の結合テストで別に確認する。実際のGoogleログインから記録の表示までの一連の操作と実機での保存先は未検証。失効時は未保存の入力を破棄する仮定で、保存結果が不明な場合も自動で再送しない。
 
+### WebとiPhoneの共有を確認する
+
+次の試験は架空の記録だけを使う。Web用の起動手順に `KAVALAN_SHARED_OWNER=1` を追加し、短時間モードを外す。試験用サーバーは10分間だけ動く。Webは `localhost:18473`、シミュレータは `127.0.0.1:18471` に接続する。通常デモや個別の画面テストは同時に起動しない。端末ごとに異なる模擬署名付きの認証結果を同じ検証処理に渡す。シミュレータは1台分の試験用識別子を使い、TLS側のセッションCookieは試験サーバー内で保持する。
+
+```sh
+npm --prefix web run build:owner-demo
+KAVALAN_OWNER_DEMO=1 KAVALAN_SHARED_OWNER=1 go test -tags ownerdemo -run '^TestOwnerWeb$' -v -count=1 -timeout 11m ./internal/identity
+```
+
+1. Chromeで [試験画面](http://localhost:18473/) を開き、本人としてログインする。「日々の記録」で当日の「未測定」を確認する。両端末は同じ日付を選び、日付をまたがずに試す。
+2. XcodeのKavalanスキームから、専用シミュレータで `KavalanUITests/DiaryTests/testOwnerLogout` だけを実行する。iPhone側で架空の体重を保存し、ログアウトする。
+3. Webで「再読み込み」を押し、63.75 kgが表示されたら「体重を訂正」で64.25 kgに更新する。
+4. 同じシミュレータで `KavalanUITests/DiaryTests/testOwnerReadBack` だけを実行する。訂正後の値が再読み込み前後で一致し、ログアウトすると記録が閉じることを確認する。Webで再読み込みし、訂正後の値が残っていることを確認する。
+
+`go test -race -tags ownerdemo -run '^TestSharedOwnerDay$' ./internal/identity` は同じ保存・訂正・再取得の流れに加えて、古い版での更新を拒否することとログアウトの範囲を検証する。個別の画面テスト `TestIsolatedUI` の `testOwnerReadBack` は訂正後の見本をあらかじめ作るため、端末間の共有を確認する場合は上記の手順を使う。
+
 ## D2　家計とAI
 
 **決定**　Factは残高と入出金予定。予定には見込みも含む。Assumptionは相談して決める予算。アプリが計算とUIを担当する。AIは必要なAPIリクエストを組み立て、応答に合わせて追加照会する。

@@ -72,6 +72,19 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["cashNotice"].exists)
   }
 
+  @MainActor func testOwnerReadBack() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    waitForAction(app.buttons["体重を訂正"])
+    XCTAssertEqual(app.staticTexts["measurement"].label, "64.25 kg")
+    reach(app.buttons["再読み込み"], in: app)
+    waitForAction(app.buttons["体重を訂正"])
+    XCTAssertEqual(app.staticTexts["measurement"].label, "64.25 kg")
+    reach(app.buttons["ログアウト"], in: app)
+    waitForAction(app.buttons["本人として試す"])
+    XCTAssertFalse(app.staticTexts["measurement"].exists)
+  }
+
   @MainActor func testOwnerInputExpiry() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)

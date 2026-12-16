@@ -4,14 +4,18 @@ package identity
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"image"
 	"image/png"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -64,7 +68,7 @@ func TestOwnerWeb(t *testing.T) {
 			return
 		}
 		now := time.Now()
-		token := signed(t, k, map[string]any{"iss": issuer, "sub": in.Account, "aud": "web", "azp": "web", "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "nonce": in.Nonce})
+		token := signed(t, k, map[string]any{"iss": issuer, "sub": in.Account, "aud": "web", "azp": r.Header.Get("X-Kavalan-Client"), "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "nonce": in.Nonce})
 		_, _ = w.Write([]byte(token))
 	})
 	mux.Handle("/v1/", proxy)
@@ -87,6 +91,22 @@ func TestOwnerWeb(t *testing.T) {
 		}
 		mux.ServeHTTP(w, r)
 	})}
+	if os.Getenv("KAVALAN_SHARED_OWNER") == "1" {
+		const iosAddr = "127.0.0.1:18471"
+		listener, err := net.Listen("tcp4", iosAddr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ios := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: simulatorBridge(mux, iosAddr, addr)}
+		done := make(chan error, 1)
+		go func() { done <- ios.Serve(listener) }()
+		defer func() {
+			_ = ios.Close()
+			if err := <-done; err != http.ErrServerClosed {
+				t.Error(err)
+			}
+		}()
+	}
 	t.Log(origin)
 	duration := 10 * time.Minute
 	if os.Getenv("KAVALAN_SHORT_SESSION") == "1" {
@@ -96,4 +116,117 @@ func TestOwnerWeb(t *testing.T) {
 	if err := server.ListenAndServe(); err != http.ErrServerClosed {
 		t.Fatal(err)
 	}
+}
+
+// simulatorBridge は1台のシミュレータ用。実際のセッションCookieは試験サーバー内に留める。
+// 端末には試行・セッションごとに異なるローカル試験用の識別子だけを渡す。
+func simulatorBridge(next http.Handler, local, backend string) http.Handler {
+	const alias = "kavalan_simulator_trial"
+	var mu sync.Mutex
+	var current *http.Cookie
+	var id string
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != local || r.Header.Get("X-Kavalan-Client") != "ios" || (r.Method != "GET" && r.Header.Get("Origin") != "http://"+local) || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+local) {
+			w.WriteHeader(403)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		in := r.CookiesNamed(alias)
+		r.Header.Del("Cookie")
+		if len(in) == 1 && in[0].Value == id && current != nil {
+			r.AddCookie(current)
+		}
+		r.Host = backend
+		if r.Header.Get("Origin") != "" {
+			r.Header.Set("Origin", "https://"+backend)
+		}
+		recorder := httptest.NewRecorder()
+		next.ServeHTTP(recorder, r)
+		reply := recorder.Result()
+		defer reply.Body.Close()
+		for name, values := range reply.Header {
+			if name != "Set-Cookie" {
+				w.Header()[name] = values
+			}
+		}
+		for _, cookie := range reply.Cookies() {
+			if cookie.Name != cookieName {
+				continue
+			}
+			current = nil
+			id = ""
+			if cookie.Value != "" && cookie.MaxAge >= 0 {
+				current = cookie
+				hash := sha256.Sum256([]byte(cookie.Value))
+				id = hex.EncodeToString(hash[:])
+			}
+			http.SetCookie(w, &http.Cookie{Name: alias, Path: "/", Value: id, MaxAge: cookie.MaxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		}
+		w.WriteHeader(reply.StatusCode)
+		_, _ = w.Write(recorder.Body.Bytes())
+	})
+}
+
+func TestSharedOwnerDay(t *testing.T) {
+	s, k := ownerApp(t)
+	web := login(t, s, k, "web")
+	const local = "127.0.0.1:18471"
+	bridge := simulatorBridge(s, local, host)
+	var cookie *http.Cookie
+	ios := func(path, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		method := "GET"
+		if body != "" {
+			method = "POST"
+		}
+		req := httptest.NewRequest(method, "https://"+local+path, bytes.NewBufferString(body))
+		req.Header.Set("X-Kavalan-Client", "ios")
+		req.Header.Set("Origin", "http://"+local)
+		req.Header.Set("Content-Type", "application/json")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		out := httptest.NewRecorder()
+		bridge.ServeHTTP(out, req)
+		check(t, out, want)
+		for _, v := range out.Result().Cookies() {
+			if v.Name != "kavalan_simulator_trial" || v.Value == web {
+				t.Fatal("試験用Cookie以外の応答")
+			}
+			cookie = v
+		}
+		return out
+	}
+	cookie = &http.Cookie{Name: cookieName, Value: web}
+	ios(day, "", 401)
+	var start struct{ Nonce string }
+	if json.Unmarshal(ios("/v1/login/start", "{}", 200).Body.Bytes(), &start) != nil || start.Nonce == "" {
+		t.Fatal("nonce")
+	}
+	trial := cookie
+	now := time.Now()
+	token := signed(t, k, map[string]any{"iss": issuer, "sub": "owner", "aud": "web", "azp": "ios", "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "nonce": start.Nonce})
+	ios("/v1/login/finish", `"`+token+`"`, 204)
+	if trial.Value == cookie.Value {
+		t.Fatal("試行後の識別子が変わっていません")
+	}
+	ios("/v1/day", writeDay, 200)
+	w := call(s, "web", web, day, "")
+	check(t, w, 200)
+	var d consult.DayView
+	if json.Unmarshal(w.Body.Bytes(), &d) != nil || d.Grams != 65000 || d.Revision != 1 {
+		t.Fatal("端末の保存結果")
+	}
+	correction := `{"Date":"2032-02-15","OriginalDate":"2032-02-15","Revision":1,"OperationID":"correct","Grams":64250}`
+	check(t, call(s, "web", web, "/v1/day", correction), 200)
+	ios("/v1/day", `{"Date":"2032-02-15","OriginalDate":"2032-02-15","Revision":1,"OperationID":"stale","Grams":70000}`, 409)
+	if json.Unmarshal(ios(day, "", 200).Body.Bytes(), &d) != nil || d.Grams != 64250 || d.Revision != 2 {
+		t.Fatal("訂正結果")
+	}
+	prior := cookie
+	ios("/v1/logout", "{}", 204)
+	cookie = prior
+	ios(day, "", 401)
+	check(t, call(s, "web", web, day, ""), 200)
 }
