@@ -77,12 +77,7 @@ func (v WeekInput) Recommend(p Preferences, choices Choices, booked map[string][
 				a.Other++
 			}
 		}
-		paused := false
-		for _, r := range p.Rules {
-			if r.Title == v.Title && r.Start <= date && (r.End == "" || r.End >= date) {
-				paused = r.Mode == Pause
-			}
-		}
+		paused := p.on(date)[v.Title].Mode == Pause
 		if paused {
 			a.Paused++
 		}
