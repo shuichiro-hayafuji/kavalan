@@ -42,7 +42,7 @@ func (p Point) CheckArchive(incident time.Time, dump io.Reader) error {
 	if !p.completeAt(incident) {
 		return ErrIncomplete
 	}
-	if incident.Sub(p.Captured) > 24*time.Hour {
+	if incident.Sub(p.Captured) > recoveryWindow {
 		return ErrExpired
 	}
 	if !matches(dump, p.Dump) {

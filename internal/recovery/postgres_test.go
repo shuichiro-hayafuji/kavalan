@@ -161,42 +161,54 @@ func TestSeparateRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	save(replacement)
-	var before, current Inventory
-	var dump []byte
-	captured := time.Now()
-	db.withSnapshot(t, func(snapshot string) {
-		// 別接続で訂正と写真の差し替えを確定した後に一覧を取得する。
-		db.sql(t, fmt.Sprintf("UPDATE receipts SET revision=3 WHERE id=1; UPDATE photos SET checksum='%x' WHERE id='sample0'", sha256.Sum256(replacement)))
-		before = db.inventory(t, snapshot)
-		if before.Rows != original.Rows || before.Photos["sample0"] != original.Photos["sample0"] {
-			t.Fatal("inconsistent snapshot")
+	var watch Watch
+	// 初回に退避先が利用できず、15分後の再試行で実際のダンプを作る。
+	unavailable := time.Now().Add(-15 * time.Minute)
+	ran, err := watch.Tick(t.Context(), func() time.Time { return unavailable }, func(context.Context) (Point, error) { return Point{}, ErrDump })
+	if !ran || err != ErrDump || !watch.Status(unavailable).Missing {
+		t.Fatal("first failure")
+	}
+	var id Digest
+	var point Point
+	ran, err = watch.Tick(t.Context(), time.Now, func(context.Context) (Point, error) {
+		var before, current Inventory
+		var dump []byte
+		captured := time.Now()
+		db.withSnapshot(t, func(snapshot string) {
+			// 別接続で訂正と写真の差し替えを確定した後に一覧を取得する。
+			db.sql(t, fmt.Sprintf("UPDATE receipts SET revision=3 WHERE id=1; UPDATE photos SET checksum='%x' WHERE id='sample0'", sha256.Sum256(replacement)))
+			before = db.inventory(t, snapshot)
+			if before.Rows != original.Rows || before.Photos["sample0"] != original.Photos["sample0"] {
+				t.Fatal("inconsistent snapshot")
+			}
+			db.sql(t, "INSERT INTO receipts VALUES(2,1,NULL)")
+			current = db.inventory(t, "")
+			if current.Count != 3 || current.Photos["sample0"] != sha256.Sum256(replacement) {
+				t.Fatal("concurrent write")
+			}
+			dump = docker(t, nil, "exec", db.id, "pg_dump", "-U", "postgres", "-Fc", "--snapshot="+snapshot, "postgres")
+		})
+		// DBの読み取りを終えてから、保管先のダンプと画像を照合する。
+		archive := filepath.Join(store, "db.dump")
+		if err := os.WriteFile(archive, dump, 0600); err != nil {
+			t.Fatal(err)
 		}
-		db.sql(t, "INSERT INTO receipts VALUES(2,1,NULL)")
-		current = db.inventory(t, "")
-		if current.Count != 3 || current.Photos["sample0"] != sha256.Sum256(replacement) {
-			t.Fatal("concurrent write")
+		stored, err := os.ReadFile(archive)
+		if err != nil {
+			t.Fatal(err)
 		}
-		dump = docker(t, nil, "exec", db.id, "pg_dump", "-U", "postgres", "-Fc", "--snapshot="+snapshot, "postgres")
+		point, err = Seal(captured, before, sha256.Sum256(dump), bytes.NewReader(stored), open, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = point.CheckRestored(current, open); err != ErrRecords {
+			t.Fatal("new data accepted", err)
+		}
+		id, err = point.SaveManifest(store)
+		return point, err
 	})
-	// DBの読み取りを終えてから、保管先のダンプと画像を照合する。
-	archive := filepath.Join(store, "db.dump")
-	if err := os.WriteFile(archive, dump, 0600); err != nil {
-		t.Fatal(err)
-	}
-	stored, err := os.ReadFile(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	point, err := Seal(captured, before, sha256.Sum256(dump), bytes.NewReader(stored), open, time.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = point.CheckRestored(current, open); err != ErrRecords {
-		t.Fatal("new data accepted", err)
-	}
-	id, err := point.SaveManifest(store)
-	if err != nil {
-		t.Fatal(err)
+	if !ran || err != nil || !watch.Status(time.Now()).Captured.Equal(point.Captured) {
+		t.Fatal("retry", err)
 	}
 	db.stop(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)

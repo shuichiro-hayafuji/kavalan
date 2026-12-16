@@ -5,7 +5,7 @@ import "time"
 // ProtectedPhotos は現行の写真と保持中の復元点から参照する全世代を返す。
 // 引数のpointsは照合済みのものに限る。実ファイルの削除は行わない。
 func ProtectedPhotos(now time.Time, keep time.Duration, current map[string]Digest, points []Point) (map[Digest]bool, error) {
-	if now.IsZero() || keep < 24*time.Hour || current == nil {
+	if now.IsZero() || keep < recoveryWindow || current == nil {
 		return nil, ErrIncomplete
 	}
 	protected := make(map[Digest]bool)
@@ -27,7 +27,7 @@ func ProtectedPhotos(now time.Time, keep time.Duration, current map[string]Diges
 			return nil, ErrIncomplete
 		}
 		age := now.Sub(p.Captured)
-		if age <= 24*time.Hour {
+		if age <= recoveryWindow {
 			fresh = true
 		}
 		if age <= keep && !include(p.Inventory.Photos) {

@@ -14,6 +14,8 @@
 
 [Lightsailの公開料金](https://aws.amazon.com/lightsail/pricing/)と[プラン仕様](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html)を使用。[東京のLightsail料金表](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonLightsail/current/ap-northeast-1/index.json)で地域を照合。[東京のS3料金表](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/ap-northeast-1/index.json)ではStandardの最初の50TBは月0.025ドル/GB、PUTは1,000回0.0047ドル、GETは10,000回0.0037ドル。再計算は `python3 scripts/sizing/estimate.py`。
 
+**1日2回の取得案**　1GBプランで毎日0.1GBのダンプをもう1つ保存し、管理情報と合わせて30日間にPUTとGETを各60回追加すると、7日保持で月約1,182円（約3円増）、30日保持で月約1,201円（約13円増）。管理情報の保存容量、追加の写真照合、再試行、旧版写真、通知の料金は含まない。保持日数と取得回数は未決定。
+
 ドメイン、通信料、転送枠超過、スナップショット、暗号鍵の追加費用、写真の旧版、監視、復旧作業時の追加サーバー、AI利用料を含まない。写真の誤削除対策に旧版を残す場合は、その保管量を別途加える。S3に写真を1部保存するだけでは誤削除から復旧できない。
 
 ## 同時負荷と復元のローカル試験
