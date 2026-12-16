@@ -850,15 +850,17 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["追加収入"].waitForExistence(timeout: 6))
     expand("periodUndated")
     expand("2032-03-15 〜 04-14")
+    XCTAssertTrue(app.staticTexts["生活費などの予算、-64,300円"].firstMatch.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["補填前の期末残高、-5,200円"].firstMatch.exists)
     reach(app.buttons["periodDay-2032-04-10"], in: app)
     XCTAssertTrue(app.staticTexts["食費"].waitForExistence(timeout: 6))
     app.navigationBars.buttons["BackButton"].tap()
     expand("2032-03-15 〜 04-14")
     expand("2032-04-15 〜 05-14")
     let risk = app.buttons["periodDay-2032-04-15"]
+    if !risk.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
     XCTAssertTrue(risk.waitForExistence(timeout: 6))
     XCTAssertTrue(risk.label.contains("出金が先なら"))
-    expand("2032-04-15 〜 05-14")
     expand("2032-08-15 〜 09-14")
     let last = app.buttons["periodDay-2032-09-14"]
     reach(last, in: app)

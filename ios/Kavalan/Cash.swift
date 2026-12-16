@@ -201,6 +201,15 @@ struct Cash: Decodable {
       RequiredPrior, PlannedPrior: Int
   }
   let Impact: [String: ImpactRow]
+  struct PeriodBalance: Decodable {
+    let End, RequiredOpening, PlannedOpening, Income, EstimatedIncome: String
+    let Expense, EstimatedExpense, Allocation, RequiredClosing, PlannedClosing: String
+    static func amount(_ value: String) -> String {
+      guard let n = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) else { return "確認できません" }
+      return n.formatted(.number.locale(Locale(identifier: "ja_JP"))) + "円"
+    }
+  }
+  let PeriodBalances: [String: PeriodBalance]?
   let Entries: [Entry]
   let Budgets: [Budget]?
   let MonthEnds, PeriodEnds, BeforePaydays: [Month]?

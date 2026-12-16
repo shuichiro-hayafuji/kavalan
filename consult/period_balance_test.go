@@ -1,0 +1,81 @@
+package consult
+
+import (
+	"math/big"
+	"testing"
+)
+
+func checkPeriodBalances(t *testing.T, s Snapshot) Overview {
+	t.Helper()
+	o, e := s.Cashflow()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(o.PeriodBalances) != len(o.Planned.Periods) {
+		t.Fatal(o.PeriodBalances)
+	}
+	for _, planned := range []bool{false, true} {
+		report := o.Required
+		if planned {
+			report = o.Planned
+		}
+		running := big.NewInt(s.Opening)
+		day := 0
+		for _, p := range report.Periods {
+			b := o.PeriodBalances[p.Start]
+			opening, closing, allocation := b.RequiredOpening, b.RequiredClosing, "0"
+			if planned {
+				opening, closing, allocation = b.PlannedOpening, b.PlannedClosing, b.Allocation
+			}
+			if b.End != p.End || running.String() != opening {
+				t.Fatal(p, b, running)
+			}
+			for _, value := range []string{b.Income, b.Expense, allocation} {
+				n, ok := new(big.Int).SetString(value, 10)
+				if !ok {
+					t.Fatal(value)
+				}
+				running.Add(running, n)
+			}
+			for report.Days[day].Date < p.End {
+				day++
+			}
+			if running.String() != closing || running.Cmp(big.NewInt(report.Days[day].Closing)) != 0 {
+				t.Fatal(planned, p, b, running)
+			}
+		}
+	}
+	return o
+}
+
+func TestPeriodBalances(t *testing.T) {
+	s := fundingFixture()
+	s.Budgets = append(s.Budgets, Budget{"food", "食費", s.Start, "2032-02-15", 11, 1, "daily", ""}, Budget{"free", "自由費", "2032-03-15", s.End, 15, 2, "hold", ""}, Budget{"pending", "未配分", s.Start, s.End, 20, 0, "unknown", ""})
+	s.Facts = append(s.Facts, Fact{"due", "必須支出", "2032-02-15", yen(-14), "estimated"}, Fact{"pending", "確認待ち", s.Start, yen(200), "unknown"}, Fact{"extra", "確定入金", "2032-03-14", yen(11), "confirmed"})
+	o := checkPeriodBalances(t, s)
+	a, b, c := o.PeriodBalances[s.Start], o.PeriodBalances["2032-02-15"], o.PeriodBalances["2032-03-15"]
+	if a.Income != "0" || a.Allocation != "-27" || a.PlannedClosing != "-17" || a.RequiredClosing != "10" ||
+		b.Income != "17" || b.EstimatedIncome != "6" || b.Expense != "-14" || b.EstimatedExpense != "-14" || b.Allocation != "-3" ||
+		c.Expense != "-5" || c.EstimatedExpense != "0" || c.Allocation != "-13" {
+		t.Fatal(a, b, c)
+	}
+	checkPeriodBalances(t, mealBillFixture(t))
+	s = evidenceFixture(t)
+	s.ForecastStart = "2032-02-14"
+	s.AsOf = "2032-02-14T10:00:00+09:00"
+	o = checkPeriodBalances(t, s)
+	if o.PeriodBalances[s.ForecastStart].Income != "0" || o.PeriodBalances["2032-02-15"].Income != "321" {
+		t.Fatal(o.PeriodBalances)
+	}
+}
+
+func TestPeriodBalanceLargeTotals(t *testing.T) {
+	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-04-17", Anchor: 15}
+	for _, d := range []string{s.Start, s.End} {
+		s.Facts = append(s.Facts, Fact{"in" + d, "入金", d, yen(5000000000000000000), "confirmed"}, Fact{"out" + d, "出金", d, yen(-5000000000000000000), "confirmed"})
+	}
+	b := checkPeriodBalances(t, s).PeriodBalances[s.Start]
+	if b.Income != "10000000000000000000" || b.Expense != "-10000000000000000000" {
+		t.Fatal(b)
+	}
+}

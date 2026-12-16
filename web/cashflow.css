@@ -168,3 +168,24 @@
   margin-top: 6px;
   padding: 6px 10px;
 }
+
+.flow .period-balance {
+  padding: 8px 10px;
+  margin: 8px 0;
+  background: white;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.flow .period-balance .entry {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.flow .period-balance .subtotal {
+  padding-left: 10px;
+  color: #52656c;
+  font-size: 12px;
+}
+.flow .period-balance .entry:last-child {
+  border-top: 1px solid #d9e4df;
+  font-weight: 700;
+}

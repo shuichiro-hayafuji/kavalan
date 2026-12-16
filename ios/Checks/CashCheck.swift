@@ -26,6 +26,17 @@ import Foundation
         precondition(periods[0].days.first?.Date == "2032-04-10")
         precondition(periods[1].days.first?.Date == "2032-04-15" && periods[1].debitCount > 0)
       }
+      precondition(Cash.PeriodBalance.amount("-10000000000000000000") == "-10,000,000,000,000,000,000円")
+      var opening = cash.Balance.Yen
+      for item in periods {
+        let b = cash.PeriodBalances![item.period.Start]!
+        precondition(b.End == item.period.End)
+        precondition(Int(planned ? b.PlannedOpening : b.RequiredOpening) == opening)
+        opening += Int(b.Income)! + Int(b.Expense)!
+        if planned { opening += Int(b.Allocation)! }
+        precondition(opening == item.period.Closing)
+        precondition(Int(planned ? b.PlannedClosing : b.RequiredClosing) == opening)
+      }
       var balance = cash.Balance.Yen
       var total = 0
       for day in report.Days {

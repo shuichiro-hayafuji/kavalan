@@ -290,6 +290,9 @@ private struct CashPeriods: View {
         let p = review.period
         Section {
           DisclosureGroup {
+            if let balance = cash.PeriodBalances?[p.Start], balance.End == p.End {
+              PeriodBalanceRows(balance: balance, planned: planned)
+            }
             LabeledContent("追加で必要な手取り", value: yen(p.Additional))
             if p.MaxGap > 0 {
               LabeledContent("最大不足額", value: yen(p.MaxGap) + " ・ " + p.WorstDate)
@@ -906,5 +909,32 @@ private struct FundingComparisonScreen: View {
       }
     }.navigationTitle(expenses != nil ? "確認待ちの支出を含めた場合" : risk == nil ? "見込み入金を除いた場合" : "未確認分を別払いにした場合").navigationBarTitleDisplayMode(
       .inline)
+  }
+}
+
+private struct PeriodBalanceRows: View {
+  let balance: Cash.PeriodBalance
+  let planned: Bool
+  private func row(_ title: String, _ value: String) -> some View {
+    let amount = Cash.PeriodBalance.amount(value)
+    return LabeledContent(title, value: amount).monospacedDigit()
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(title + "、" + amount))
+  }
+  var body: some View {
+    VStack(spacing: 6) {
+      row("期首残高", planned ? balance.PlannedOpening : balance.RequiredOpening)
+      row("入金合計", balance.Income)
+      if balance.EstimatedIncome != "0" {
+        row("うち見込み入金", balance.EstimatedIncome).font(.caption)
+      }
+      row("出金合計", balance.Expense)
+      if balance.EstimatedExpense != "0" {
+        row("うち見込み出金", balance.EstimatedExpense).font(.caption)
+      }
+      if planned { row("生活費などの予算", balance.Allocation) }
+      Divider()
+      row("補填前の期末残高", planned ? balance.PlannedClosing : balance.RequiredClosing).bold()
+    }.padding(.vertical, 6)
   }
 }

@@ -78,7 +78,20 @@ type Impact = {
   RequiredPrior: number;
   PlannedPrior: number;
 };
+type PeriodBalance = {
+  End: string;
+  RequiredOpening: string;
+  PlannedOpening: string;
+  Income: string;
+  EstimatedIncome: string;
+  Expense: string;
+  EstimatedExpense: string;
+  Allocation: string;
+  RequiredClosing: string;
+  PlannedClosing: string;
+};
 type Overview = {
+  PeriodBalances?: Record<string, PeriodBalance>;
   AwaitingExpenses?: ExpenseComparison;
   AwaitingUnavailable?: boolean;
   WithoutIncome?: Comparison;
@@ -296,11 +309,36 @@ function WarningDay({
   );
 }
 
+function PeriodBalanceRows({ balance: b, planned }: { balance: PeriodBalance; planned: boolean }) {
+  function row(label: string, amount: string, sub = false) {
+    return (
+      <div className={sub ? "entry subtotal" : "entry"}>
+        {label}<b>{BigInt(amount).toLocaleString("ja-JP")}円</b>
+      </div>
+    );
+  }
+  return (
+    <div className="period-balance">
+      {row("期首残高", planned ? b.PlannedOpening : b.RequiredOpening)}
+      {row("入金合計", b.Income)}
+      {b.EstimatedIncome !== "0" && row("うち見込み入金", b.EstimatedIncome, true)}
+      {row("出金合計", b.Expense)}
+      {b.EstimatedExpense !== "0" && row("うち見込み出金", b.EstimatedExpense, true)}
+      {planned && row("生活費などの予算", b.Allocation)}
+      {row("補填前の期末残高", planned ? b.PlannedClosing : b.RequiredClosing)}
+    </div>
+  );
+}
+
 function PeriodWarnings({
+  balances,
+  planned,
   report,
   excluded,
   breakdown,
 }: {
+  balances: Overview["PeriodBalances"];
+  planned: boolean;
   report: Report;
   excluded: Entry[];
   breakdown: (day: Day) => React.ReactNode;
@@ -334,6 +372,7 @@ function PeriodWarnings({
         const days = report.Days.filter(
           (d) => period.Start <= d.Date && d.Date <= period.End,
         );
+        const balance = balances?.[period.Start];
         const last = days.at(-1);
         if (!last) return null;
         const alerts = days.filter(
@@ -367,6 +406,7 @@ function PeriodWarnings({
                 <small>{flags.join(" ・ ") || "反映分では不足なし"}</small>
               </div>
             </summary>
+            {balance?.End === period.End && <PeriodBalanceRows balance={balance} planned={planned} />}
             <div className="entry">
               追加で必要な手取り<b>{yen(period.Additional)}</b>
             </div>
@@ -654,6 +694,8 @@ export function Cashflow({
               </div>
             )}
             <PeriodWarnings
+              balances={data.PeriodBalances}
+              planned={planned}
               report={report}
               excluded={excluded}
               breakdown={breakdown}
