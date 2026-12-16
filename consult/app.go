@@ -193,11 +193,11 @@ func AppWithSchedule(resolve ResolveBook, next Next, plans ScheduleReader) http.
 			w.WriteHeader(400)
 			return
 		}
+		actor := application.ReadOnly
+		if confirm || writesIntake {
+			actor = application.Owner
+		}
 		if intake != nil {
-			actor := application.ReadOnly
-			if writesIntake {
-				actor = application.Owner
-			}
 			b.importHTTP(w, r, intake, actor)
 			return
 		}
@@ -217,7 +217,7 @@ func AppWithSchedule(resolve ResolveBook, next Next, plans ScheduleReader) http.
 		} else if recheck {
 			result, err = b.recheck(c)
 		} else {
-			result, err = b.Adopt(c)
+			result, err = b.adopt(actor, c)
 		}
 		switch {
 		case errors.Is(err, ErrUnauthorized):

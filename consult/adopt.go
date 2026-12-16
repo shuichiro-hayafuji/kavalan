@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // Book は本人一人分の家計。NewBook はメモリのみ、OpenLocalBook は復元用の記録を持つ。
@@ -28,12 +29,7 @@ type Book struct {
 	completed       map[string]receipt
 }
 
-type Choice struct {
-	ThreadID, Version, OperationID string
-	Revision                       uint64
-	// Number は回答中に提示した案の番号。先頭を1とする。
-	Number int
-}
+type Choice application.Choice
 
 type Adoption struct {
 	Unknown          *RoomUnknown `json:",omitempty"`
@@ -120,18 +116,24 @@ var ErrConflict = application.ErrConflict
 // Adopt はアプリから受けた番号でサーバー内の差分を取得する。
 // 金額の再入力は受け付けず、再計算が成功してから家計の版を進める。
 func (b *Book) Adopt(c Choice) (Adoption, error) {
+	return b.adopt(application.Owner, c)
+}
+
+func (b *Book) adopt(actor application.Authority, c Choice) (Adoption, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if c.OperationID == "" || len(c.OperationID) > 128 || c.ThreadID == "" || c.Version == "" || c.Revision == 0 || c.Number <= 0 {
-		return Adoption{}, ErrChange
+	_, occupied := b.imports[c.OperationID]
+	done, exists := b.completed[c.OperationID]
+	var prior *application.Choice
+	if exists {
+		prior = (*application.Choice)(&done.choice)
 	}
-	if _, ok := b.imports[c.OperationID]; ok {
-		return Adoption{}, ErrConflict
+	cmd := application.Choice(c)
+	replay, err := cmd.Authorize(actor, b.state.Version, occupied, prior)
+	if err != nil {
+		return Adoption{}, err
 	}
-	if done, ok := b.completed[c.OperationID]; ok {
-		if done.choice != c {
-			return Adoption{}, ErrConflict
-		}
+	if replay {
 		var a Adoption
 		if err := json.Unmarshal(done.data, &a); err != nil {
 			return Adoption{}, err
@@ -140,17 +142,14 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 		a.Coverage = coverage(a.Current)
 		return a, nil
 	}
-	if c.Version != b.state.Version {
-		return Adoption{}, ErrStale
-	}
 	t := b.threads[c.ThreadID]
 	if t == nil {
 		return Adoption{}, ErrUnauthorized
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.expired() || t.retired || t.revision != c.Revision || t.version != c.Version {
-		return Adoption{}, ErrStale
+	if err := cmd.CheckAnswer(t.version, t.revision, !t.expired() && !t.retired && len(t.previous) > 0); err != nil {
+		return Adoption{}, err
 	}
 	var item historyItem
 	if err := json.Unmarshal([]byte(t.previous[len(t.previous)-1]), &item); err != nil {
@@ -167,16 +166,16 @@ func (b *Book) Adopt(c Choice) (Adoption, error) {
 	if err != nil {
 		return Adoption{}, err
 	}
-	byID := make(map[string]int, len(updated.Budgets))
-	for i, budget := range updated.Budgets {
-		byID[budget.ID] = i
+	budgets := updated.projectionBudgets()
+	revisions := make([]domain.BudgetRevision, len(diffs))
+	for i, d := range diffs {
+		revisions[i] = domain.BudgetRevision{ID: d.ID, Before: d.Before, After: d.After}
 	}
-	for _, d := range diffs {
-		i, ok := byID[d.ID]
-		if !ok || updated.Budgets[i].Limit != d.Before || d.After < updated.Budgets[i].Spent {
-			return Adoption{}, ErrStale
-		}
-		updated.Budgets[i].Limit = d.After
+	if !domain.ApplyRevisions(budgets, revisions) {
+		return Adoption{}, ErrStale
+	}
+	for i, b := range budgets {
+		updated.Budgets[i].Limit = b.Limit
 	}
 	report, err := updated.Compare(nil)
 	if err != nil {
