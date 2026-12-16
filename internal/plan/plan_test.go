@@ -91,6 +91,9 @@ func TestSignIn(t *testing.T) {
 			if !b.HttpOnly || b.SameSite != http.SameSiteLaxMode || u.Host != "auth.openai.com" || q.Get("nonce") == "" || q.Get("state") == "" || q.Get("redirect_uri") != callback || q.Get("code_challenge_method") != "S256" {
 				t.Fatal("start parameters")
 			}
+			if mode == "ok" && (q.Get("client_id") != agent || q.Get("agent_name_hint") != "KAVALAN" || q.Get("ext_agent_host_id") != c.Host) {
+				t.Fatal("initial registration")
+			}
 			claims := map[string]any{"aud": "issued", "iss": issuer, "nonce": q.Get("nonce"), "exp": time.Now().Add(time.Hour).Unix(), "sub": "fictional-user"}
 			scope := scopes
 			switch mode {
@@ -105,15 +108,23 @@ func TestSignIn(t *testing.T) {
 			if mode == "signature" {
 				id += "bad"
 			}
+			access := "test-access"
+			completed := 0
 			c.http.Transport = transport(func(r *http.Request) *http.Response {
 				switch r.URL.String() {
 				case auth + "/oauth/token":
-					if r.FormValue("client_id") != "issued" || digest(r.FormValue("code_verifier")) != q.Get("code_challenge") || r.FormValue("resource") != resource {
+					if r.FormValue("redirect_uri") != callback || r.FormValue("client_id") != "issued" || digest(r.FormValue("code_verifier")) != q.Get("code_challenge") || r.FormValue("resource") != resource {
 						t.Error("grant")
 					}
-					return response(200, fmt.Sprintf(`{"id_token":%q,"access_token":"test-access","refresh_token":"test-refresh","token_type":"Bearer","expires_in":3600,"scope":%q}`, id, scope))
+					return response(200, fmt.Sprintf(`{"id_token":%q,"access_token":%q,"refresh_token":"test-refresh","token_type":"Bearer","expires_in":3600,"scope":%q}`, id, access, scope))
 				case issuer + "/.well-known/jwks.json":
 					return response(200, fmt.Sprintf(`{"keys":[{"kty":"RSA","kid":"demo","alg":"RS256","e":"AQAB","n":%q}]}`, base64.RawURLEncoding.EncodeToString(k.N.Bytes())))
+				case resource + "/responses":
+					if r.Header.Get("Authorization") != "Bearer "+access {
+						t.Error("wrong session")
+					}
+					completed++
+					return response(200, delta(`{"Answer":"ok"}`)+done)
 				case resource + "/models":
 					return response(200, `{"models":[{"slug":"hidden","visibility":"hide","display_name":"Hide"},{"slug":"test","visibility":"list","display_name":"Demo"}]}`)
 				case auth + "/oauth/revoke":
@@ -153,6 +164,20 @@ func TestSignIn(t *testing.T) {
 			if visit(h, "/v1/consult/chat", sessionID, "{}").Code != 401 || visit(h, "/v1/plan/ack", "bad", "{}").Code != 401 || visit(h, "/v1/plan/ack", sessionID, "{}").Code != 200 {
 				t.Fatal("welcome gate")
 			}
+			ask := func(conn *Connection, browser string) {
+				t.Helper()
+				before := completed
+				book, err := consult.NewBook(consult.Snapshot{Version: "v", Start: "2031-03-15", End: "2031-04-14", Anchor: 15})
+				if err != nil {
+					t.Fatal(err)
+				}
+				handler := conn.Wrap(consult.App(func(*http.Request, bool) (*consult.Book, error) { return book, nil }, conn.Next))
+				reply := visit(handler, "/v1/consult/chat", browser, `{"Question":"test"}`)
+				if reply.Code != 200 || !strings.Contains(reply.Body.String(), `"Text":"ok"`) || completed != before+1 {
+					t.Fatal("inference did not complete", reply.Code, completed)
+				}
+			}
+			ask(c, sessionID)
 			file, _ := os.ReadFile(c.path)
 			for _, s := range []string{sessionID, "fictional-user", "test-access", "test-refresh", id} {
 				if strings.Contains(string(file), s) {
@@ -165,6 +190,43 @@ func TestSignIn(t *testing.T) {
 			reopened, e := Open(filepath.Dir(c.path))
 			if e != nil || reopened.active != nil || !reopened.Welcomed || reopened.Host != c.Host || reopened.Client != "issued" {
 				t.Fatal("registration")
+			}
+			// Macの試作で再起動を挟み、発行済みの登録と新しい認可を組み合わせる。
+			reopened.http.Transport = c.http.Transport
+			next := reopened.Wrap(http.NotFoundHandler())
+			restart := visit(next, "/v1/plan/start", "", "{}")
+			if json.Unmarshal(restart.Body.Bytes(), &a) != nil {
+				t.Fatal("restart")
+			}
+			again, err := url.Parse(a.URL)
+			if err != nil {
+				t.Fatal("restart URL")
+			}
+			first := q
+			q = again.Query()
+			if q.Get("client_id") != "issued" || q.Has("agent_name_hint") || q.Get("ext_agent_host_id") != c.Host || q.Get("redirect_uri") != callback {
+				t.Fatal("registration changed")
+			}
+			for _, field := range []string{"state", "nonce", "code_challenge"} {
+				if q.Get(field) == "" || q.Get(field) == first.Get(field) {
+					t.Fatal(field)
+				}
+			}
+			claims["nonce"] = q.Get("nonce")
+			id = signed(t, k, claims)
+			access = "new-access"
+			// 再認可のコールバックでは client_id が省略される場合がある。
+			returned := visit(next, "/auth/callback?code=second&state="+q.Get("state"), restart.Result().Cookies()[0].Value, "")
+			if returned.Header().Get("Location") != "/" || reopened.active == nil {
+				t.Fatal("returning callback")
+			}
+			current := returned.Result().Cookies()[0].Value
+			if current == sessionID || visit(next, "/v1/consult/chat", sessionID, "{}").Code != 401 {
+				t.Fatal("old session accepted")
+			}
+			ask(reopened, current)
+			if completed != 2 {
+				t.Fatal(completed)
 			}
 		})
 	}
