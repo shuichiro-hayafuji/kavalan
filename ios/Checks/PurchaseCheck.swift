@@ -41,6 +41,12 @@ import Foundation
     precondition(use.Used == 8700 && use.Later == 8700 && use.Due == 0)
     precondition(due.Earlier == 8700 && due.Due == 8700 && due.Used == 0)
     precondition(due.Items.first?.detail == "2032-04-14 利用 → 2032-05-08 引落（見込み）")
+    let net = try await BudgetChat().ask("今月と翌月の月間収支を比較して")
+    guard let totals = net.last, let detail = totals.Sources?.first else { preconditionFailure() }
+    precondition(totals.Text == detail.Detail && net.choose(0) == nil)
+    precondition(totals.Text.contains("購入 1件 \(saved.Periods[0].Purchases)円、差引 \(saved.Periods[0].Net)円"))
+    precondition(totals.Text.contains("確定入金と購入の登録なし。見込み入金1件は除外"))
+    precondition(!totals.Text.contains("見本の購入") && !totals.Text.contains("2032-05-08"))
     let spending = try await BudgetChat().ask("今月と翌月の日用品の購入実績とカード引落を比べて")
     let comparison = spending.last!.Spending!
     precondition(comparison.count == 2 && spending.choose(0) == nil)

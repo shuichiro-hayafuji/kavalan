@@ -116,3 +116,26 @@ func TestBalanceDateQuestions(t *testing.T) {
 		}
 	}
 }
+
+func TestLedgerQuestions(t *testing.T) {
+	s := sample()
+	s.Budgets[1].Spent = 27
+	paid := int64(-27)
+	s.Facts = append(s.Facts, consult.Fact{ID: "purchase/private", Date: "2032-04-14", Category: "日用品", Yen: &paid, Confidence: "confirmed"})
+	s.Purchases = []consult.Purchase{{ID: "private", BudgetID: "home", Use: "2032-04-14", Method: "debit", PaymentID: "purchase/private", Label: "非公開", Amount: 27}}
+	for _, tc := range []struct {
+		q, yes, no string
+		n          int
+	}{
+		{"今月と翌月の月間収支を比較して", "見込み入金1件は除外", "2032-05-15", 1},
+		{"今月の収支は？", "差引 -27円", "2032-04-15", 1},
+		{"月間収支は？", "2032-09-14", "非公開", 1},
+		{"4月15日から5月1日までの収支は？", "期間の一部", "-27円", 1},
+		{"4月15日から4月14日までの収支は？", "開始日", "差引", 0},
+	} {
+		r, e := s.Discuss(t.Context(), tc.q, simulate)
+		if e != nil || len(r.Sources) != tc.n || !strings.Contains(r.Text, tc.yes) || strings.Contains(r.Text, tc.no) || len(r.Proposals) != 0 || tc.n > 0 && r.Sources[0].Detail != r.Text {
+			t.Fatal(tc, e, r.Text)
+		}
+	}
+}

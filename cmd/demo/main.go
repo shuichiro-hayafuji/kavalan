@@ -65,6 +65,9 @@ func simulate(ctx context.Context, t consult.Turn) (string, error) {
 	if relativeYear.MatchString(t.Question) {
 		return operation("Answer", errSpecifyYear.Error())
 	}
+	if m := ledgerQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
+		return ledgerStep(t, m)
+	}
 	if m := balanceQuestion.FindStringSubmatch(strings.TrimSpace(t.Question)); m != nil {
 		return balanceStep(t, m)
 	}

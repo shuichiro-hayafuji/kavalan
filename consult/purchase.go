@@ -186,9 +186,34 @@ func (s *Snapshot) applyPurchase(c PurchaseChange) (int, error) {
 	return 0, ErrCandidate
 }
 
+func (s Snapshot) ledgerPeriods() ([]forecast.Period, error) {
+	result, err := s.Compare(nil)
+	if err != nil {
+		return nil, err
+	}
+	periods := result.Current.Forecast.Periods
+	if s.since() != s.Start {
+		from, e := time.Parse(time.DateOnly, s.Start)
+		to, err := time.Parse(time.DateOnly, s.End)
+		if e != nil || err != nil || from.After(to) || to.After(from.AddDate(10, 0, 0)) {
+			return nil, ErrCandidate
+		}
+		periods = nil
+		for !from.After(to) {
+			next := clamped(month(from), s.Anchor)
+			if !next.After(from) {
+				next = next.AddDate(0, 1, 0)
+			}
+			periods = append(periods, forecast.Period{Start: from.Format(time.DateOnly), End: min(s.End, next.AddDate(0, 0, -1).Format(time.DateOnly))})
+			from = next
+		}
+	}
+	return periods, nil
+}
+
 // Ledger の収支は確定入金と登録した購入だけ。支払いや資金移動は口座残高にのみ反映する。
 func (s Snapshot) Ledger() (Ledger, error) {
-	result, err := s.Compare(nil)
+	periods, err := s.ledgerPeriods()
 	if err != nil {
 		return Ledger{}, err
 	}
@@ -216,48 +241,20 @@ func (s Snapshot) Ledger() (Ledger, error) {
 			out.Payments = append(out.Payments, f)
 		}
 	}
-	periods := result.Current.Forecast.Periods
-	if s.since() != s.Start {
-		from, e := time.Parse(time.DateOnly, s.Start)
-		to, err := time.Parse(time.DateOnly, s.End)
-		if e != nil || err != nil || from.After(to) || to.After(from.AddDate(10, 0, 0)) {
-			return Ledger{}, ErrCandidate
-		}
-		periods = nil
-		for !from.After(to) {
-			next := clamped(month(from), s.Anchor)
-			if !next.After(from) {
-				next = next.AddDate(0, 1, 0)
-			}
-			periods = append(periods, forecast.Period{Start: from.Format(time.DateOnly), End: min(s.End, next.AddDate(0, 0, -1).Format(time.DateOnly))})
-			from = next
-		}
-	}
 	for _, period := range periods {
-		row := SpendingPeriod{Start: period.Start, End: period.End}
-		for _, f := range s.Facts {
-			if s.linked[f.ID] == "" && f.Date >= row.Start && f.Date <= row.End && f.Confidence == "confirmed" && f.Yen != nil && *f.Yen > 0 {
-				if row.Income > math.MaxInt64-*f.Yen {
-					return Ledger{}, ErrCandidate
-				}
-				row.Income += *f.Yen
-			}
+		totals, err := s.ledgerTotals(period.Start, period.End)
+		if err != nil {
+			return Ledger{}, err
 		}
+		row := SpendingPeriod{Start: totals.Start, End: totals.End, Income: totals.Income, Purchases: totals.Purchases, Net: totals.Net}
 		for _, p := range s.Purchases {
-			used := p.Use >= row.Start && p.Use <= row.End
 			if p.Method == "card" {
+				used := p.Use >= row.Start && p.Use <= row.End
 				if err := row.addCard(p, payments[s.paymentID(p.PaymentID)], used); err != nil {
 					return Ledger{}, err
 				}
 			}
-			if used {
-				if row.Purchases > math.MaxInt64-p.Amount {
-					return Ledger{}, ErrCandidate
-				}
-				row.Purchases += p.Amount
-			}
 		}
-		row.Net = row.Income - row.Purchases
 		out.Periods = append(out.Periods, row)
 	}
 	return out, nil

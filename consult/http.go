@@ -24,6 +24,7 @@ type BudgetRef struct{ ID, Category string }
 // FactLink は今回の照会に含まれるIDだけを返す。範囲外の側は空にする。
 type FactLink struct{ Scheduled, CSV string }
 type Selection struct {
+	LedgerTotals        []LedgerTotals      `json:",omitempty"`
 	BalanceDates        *BalanceDates       `json:",omitempty"`
 	InvoiceComparisons  []InvoiceComparison `json:",omitempty"`
 	Increases           *IncreaseReport     `json:",omitempty"`
@@ -65,6 +66,8 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 		return s.recurringQuery(q)
 	case "spending", "spending_period", "payment_mix", "payment_mix_period", "payment_mix_pair":
 		return s.spending(q)
+	case "ledger_period", "ledger_pair", "ledger_range":
+		return s.ledgerQuery(q)
 	case "month_ends", "period_ends", "before_paydays":
 		return s.balanceDates(q)
 	case "invoice_revision", "invoice_month_change":
