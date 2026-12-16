@@ -1,6 +1,9 @@
 package consult
 
-import "github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+import (
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
+)
 
 // Impact は補填を実際の入金に含めず、全期間で比較する。
 type Impact struct {
@@ -18,10 +21,7 @@ type CoveragePair struct {
 	Current, Proposed Coverage
 }
 
-type Coverage struct {
-	Total         int64
-	FirstDeadline string
-}
+type Coverage domain.Coverage
 
 type BudgetPayment struct {
 	ID, Date string
@@ -32,13 +32,7 @@ func coverage(s Scenario) Coverage {
 	return planCoverage(summarizeFunding(s.Forecast, ""))
 }
 
-func planCoverage(plan FundingPlan) Coverage {
-	c := Coverage{Total: plan.Total}
-	if len(plan.Deadlines) > 0 {
-		c.FirstDeadline = plan.Deadlines[0].Date
-	}
-	return c
-}
+func planCoverage(plan FundingPlan) Coverage { return Coverage(domain.PlanCoverage(plan)) }
 
 func (s Snapshot) impact(c Comparison) Impact {
 	a, b, increase := application.CompareFunding(c.Current.Forecast, c.Proposed.Forecast, "")
