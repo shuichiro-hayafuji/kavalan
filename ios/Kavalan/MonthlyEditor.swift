@@ -42,7 +42,9 @@ struct MonthlyEditor: View {
       Section("月額支出を探す") {
         Button("登録済みの銀行出金を調べる") { analyze(nil, "") }
         Button("利用明細CSVを追加して調べる") { picking = true }
-        Button("架空の月額明細で試す") { analyze(nil, Monthly.sample) }
+        #if DEBUG && targetEnvironment(simulator)
+          Button("架空の月額明細で試す") { analyze(nil, Monthly.sample) }
+        #endif
         if !error.isEmpty { Text(error).foregroundStyle(.red) }
         Text("基準日より前の履歴から、同じ支払元・利用先で直近2か月以上、24〜38日間隔で続く支出を探します。合算請求のサービス名は推測しません。").font(.footnote)
       }.fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText]) { result in
@@ -87,7 +89,11 @@ struct MonthlyEditor: View {
         Text(
           "銀行・カード・電子マネーの個別利用を正の円整数で入力します。UTF-8、256 KiB・1,000件まで。ファイルはMacで分析し、外部AIには送りません。各行は入出金に登録されません。"
         ).font(.footnote)
-        Text(Monthly.sample).font(.caption.monospaced()).textSelection(.enabled)
+        #if DEBUG && targetEnvironment(simulator)
+          Text(Monthly.sample).font(.caption.monospaced()).textSelection(.enabled)
+        #else
+          Text("kind,source,id,date,merchant,amount").font(.caption.monospaced()).textSelection(.enabled)
+        #endif
       }
     }
     Button("継続予定の一覧に戻る", action: leave)

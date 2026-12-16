@@ -340,16 +340,18 @@ private struct PurchaseForm: View {
           Text(b.Category + " ・ 残り " + yen(b.Limit - b.Spent)).tag(b.ID)
         }
       }
-      if draft.original == nil && draft.use == "2032-03-15" {
-        Button("架空のカード購入を入力") {
-          draft.label = "見本のタオル"
-          draft.amount = "1770"
-          draft.budget = "home"
-          draft.method = "card"
-          draft.payment = ""
-          draft.date = "2032-04-21"
+      #if DEBUG && targetEnvironment(simulator)
+        if draft.original == nil && draft.use == "2032-03-15" {
+          Button("架空のカード購入を入力") {
+            draft.label = "見本のタオル"
+            draft.amount = "1770"
+            draft.budget = "home"
+            draft.method = "card"
+            draft.payment = ""
+            draft.date = "2032-04-21"
+          }
         }
-      }
+      #endif
     }
     Section("口座の出金") {
       Picker("支払方法", selection: $draft.method) {

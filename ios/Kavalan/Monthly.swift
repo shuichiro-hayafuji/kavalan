@@ -11,18 +11,20 @@ enum Monthly {
     var drafts = [Draft]()
     var selected: [Draft] { drafts.filter { !$0.selection.isEmpty } }
   }
-  static let sample = """
-    kind,source,id,date,merchant,amount
-    card,見本カード,c1,2032-01-31,配信A,945
-    card,見本カード,c2,2032-02-29,配信A,945
-    card,見本カード,d1,2032-01-10,まとめ請求,420
-    card,見本カード,d2,2032-02-10,まとめ請求,420
-    card,見本カード,d3,2032-02-10,まとめ請求,420
-    bank,見本銀行,b1,2032-01-22,会費B,805
-    bank,見本銀行,b2,2032-02-22,会費B,915
-    wallet,見本ウォレット,w1,2032-01-21,通信C,1080
-    wallet,見本ウォレット,w2,2032-02-21,通信C,1080
-    """
+  #if KAVALAN_SWIFT_CHECK || (DEBUG && targetEnvironment(simulator))
+    static let sample = """
+      kind,source,id,date,merchant,amount
+      card,見本カード,c1,2032-01-31,配信A,945
+      card,見本カード,c2,2032-02-29,配信A,945
+      card,見本カード,d1,2032-01-10,まとめ請求,420
+      card,見本カード,d2,2032-02-10,まとめ請求,420
+      card,見本カード,d3,2032-02-10,まとめ請求,420
+      bank,見本銀行,b1,2032-01-22,会費B,805
+      bank,見本銀行,b2,2032-02-22,会費B,915
+      wallet,見本ウォレット,w1,2032-01-21,通信C,1080
+      wallet,見本ウォレット,w2,2032-02-21,通信C,1080
+      """
+  #endif
   struct Origin: Decodable {
     let File, Line: Int
     func label(_ files: [FileAudit]) -> String {

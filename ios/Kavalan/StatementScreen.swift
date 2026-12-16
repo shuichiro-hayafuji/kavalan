@@ -61,37 +61,51 @@ struct StatementScreen: View {
           } else {
             Section("明細ファイル") {
               Button("CSV・週次の取得結果を選択") { picking = true }
-              Text("共通CSVまたは週次の取得結果（.statement、512 KiB以内）を選んでください。架空データだけをMacのデモに送ります。").font(
+              Text("共通CSVまたは週次の取得結果（.statement、512 KiB以内）を選んでください。検証中は架空データだけを選んでください。").font(
                 .footnote)
-              Button("追加認証で停止した例") { sample(false) }
-              Button("週次取得に成功した例") { sample(true) }
-              Button("確定請求の照合例") { sample(true, service: "amex") }
-              Button("MyJCBのスキップ払いの例") { sample(true, service: "myjcb") }
+              #if DEBUG && targetEnvironment(simulator)
+                Button("追加認証で停止した例") { sample(false) }
+                Button("週次取得に成功した例") { sample(true) }
+                Button("確定請求の照合例") { sample(true, service: "amex") }
+                Button("MyJCBのスキップ払いの例") { sample(true, service: "myjcb") }
+              #endif
             }
             Section("共通形式の明細") {
-              Button("架空のCSVで試す") { read(nil) }
-              Button("給与の照合を試す") {
-                run {
-                  acquisition = nil
-                  statement = try await Statement.parse(
-                    basis.Version,
-                    "kind,source,id,date,yen,category,confidence,included\nbank,sample,pay,2032-04-16,82000,給与,confirmed,false"
-                  )
+              #if DEBUG && targetEnvironment(simulator)
+                Button("架空のCSVで試す") {
+                  run {
+                    acquisition = nil
+                    statement = try await Statement.parse(basis.Version, Statement.example)
+                  }
                 }
-              }
-              Button("固定費の照合を試す") {
-                run {
-                  acquisition = nil
-                  statement = try await Statement.parse(
-                    basis.Version,
-                    "kind,source,id,date,yen,category,confidence,included\nbank,sample,debit,2032-05-27,-13800,口座振替,confirmed,false"
-                  )
+                Button("給与の照合を試す") {
+                  run {
+                    acquisition = nil
+                    statement = try await Statement.parse(
+                      basis.Version,
+                      "kind,source,id,date,yen,category,confidence,included\nbank,sample,pay,2032-04-16,82000,給与,confirmed,false"
+                    )
+                  }
                 }
-              }
+                Button("固定費の照合を試す") {
+                  run {
+                    acquisition = nil
+                    statement = try await Statement.parse(
+                      basis.Version,
+                      "kind,source,id,date,yen,category,confidence,included\nbank,sample,debit,2032-05-27,-13800,口座振替,confirmed,false"
+                    )
+                  }
+                }
+              #endif
               Text("UTF-8、256 KiB・1,000件まで。銀行入出金とカード引落が対象です。各社の元データは次の列に変換してください。購入明細は対象外です。").font(
                 .footnote)
-              Text(Statement.example).font(.caption.monospaced()).textSelection(.enabled)
-              Text("選んだ内容はMacのデモに送ります。外部AIには送りません。").font(.footnote)
+              #if DEBUG && targetEnvironment(simulator)
+                Text(Statement.example).font(.caption.monospaced()).textSelection(.enabled)
+                Text("選んだ内容はMacのデモに送ります。外部AIには送りません。").font(.footnote)
+              #else
+                Text("kind,source,id,date,yen,category,confidence,included").font(.caption.monospaced()).textSelection(.enabled)
+                Text("選んだ内容は本人用サーバーに送ります。外部AIには送りません。").font(.footnote)
+              #endif
             }
           }
         }.disabled(busy || stale || pending != nil)
@@ -225,52 +239,53 @@ struct StatementScreen: View {
       }
     }
   }
-  private func read(_ url: URL?) {
+  private func read(_ url: URL) {
     run {
       acquisition = nil
-      if let url, url.pathExtension.lowercased() == "statement" {
+      if url.pathExtension.lowercased() == "statement" {
         let result = try await WeeklyStatement.open(url, version: basis.Version)
         acquisition = result.Report
         invoice = result.Invoice
         statement = result.Batch
         return
       }
-      if let url, url.pathExtension.lowercased() != "csv" {
+      if url.pathExtension.lowercased() != "csv" {
         throw API.Issue("CSVか週次の取得結果を選んでください。")
       }
-      let csv: String
-      if let url { csv = try await Statement.read(url) } else { csv = Statement.example }
+      let csv = try await Statement.read(url)
       statement = try await Statement.parse(basis.Version, csv)
     }
   }
-  private func sample(_ success: Bool, service: String = "smbc") {
-    run {
-      acquisition = nil
-      let card = service != "smbc"
-      let alias = service == "myjcb" ? "demo-jcb" : "demo-card"
-      let csv =
-        service == "myjcb"
-        ? "invoice,card,payment,amount,count,refunds,missing_use,missing_amount,verified,skip_count,skip_yen,changed\nmyjcb,demo-jcb,2032-08-10,144,3,0,1,1,true,1,40,1\n"
-        : card
-          ? "invoice,card,payment,amount,count,refunds,prior_payments\namex,demo-card,2032-08-10,127,4,1,1\n"
-          : success
-            ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,\(basis.Start),83,見本入金,confirmed,false"
-            : ""
-      let hash = SHA256.hash(data: Data(csv.utf8)).map { String(format: "%02x", $0) }.joined()
-      let report = WeeklyStatement.Acquisition(
-        ID: String(hash.prefix(32)),
-        Service: service, Alias: card ? alias : "weekly",
-        From: card ? "2032-08-01" : basis.Start, Through: card ? "2032-08-31" : basis.Start,
-        Started: "2020-01-01T00:00:00Z", Finished: "2020-01-01T00:01:00Z",
-        Outcome: success ? "saved" : "auth_required", Digest: success ? hash : "",
-        Saved: success ? "2020-01-01T00:00:30Z" : nil)
-      let result = try await WeeklyStatement.preview(
-        .init(Report: report, CSV: csv), version: basis.Version)
-      acquisition = result.Report
-      invoice = result.Invoice
-      statement = result.Batch
+  #if DEBUG && targetEnvironment(simulator)
+    private func sample(_ success: Bool, service: String = "smbc") {
+      run {
+        acquisition = nil
+        let card = service != "smbc"
+        let alias = service == "myjcb" ? "demo-jcb" : "demo-card"
+        let csv =
+          service == "myjcb"
+          ? "invoice,card,payment,amount,count,refunds,missing_use,missing_amount,verified,skip_count,skip_yen,changed\nmyjcb,demo-jcb,2032-08-10,144,3,0,1,1,true,1,40,1\n"
+          : card
+            ? "invoice,card,payment,amount,count,refunds,prior_payments\namex,demo-card,2032-08-10,127,4,1,1\n"
+            : success
+              ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,\(basis.Start),83,見本入金,confirmed,false"
+              : ""
+        let hash = SHA256.hash(data: Data(csv.utf8)).map { String(format: "%02x", $0) }.joined()
+        let report = WeeklyStatement.Acquisition(
+          ID: String(hash.prefix(32)),
+          Service: service, Alias: card ? alias : "weekly",
+          From: card ? "2032-08-01" : basis.Start, Through: card ? "2032-08-31" : basis.Start,
+          Started: "2020-01-01T00:00:00Z", Finished: "2020-01-01T00:01:00Z",
+          Outcome: success ? "saved" : "auth_required", Digest: success ? hash : "",
+          Saved: success ? "2020-01-01T00:00:30Z" : nil)
+        let result = try await WeeklyStatement.preview(
+          .init(Report: report, CSV: csv), version: basis.Version)
+        acquisition = result.Report
+        invoice = result.Invoice
+        statement = result.Batch
+      }
     }
-  }
+  #endif
   private func preview(_ file: Statement) {
     run {
       let decisions = pairs.indices.compactMap { i in choices[i].map { pairs[i].decision($0) } }
