@@ -1,18 +1,13 @@
 package consult
 
 import (
-	"math"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
-type WeekBudget struct {
-	Category, Start, End string
-	WeekSpent, Remaining int64
-}
-type WeekUse struct {
-	Date, Category, Label string
-	Amount                int64
-}
+type WeekBudget = domain.WeekBudget
+type WeekUse = domain.WeekUse
 type WeekMeal struct {
 	MealCoverage
 	Date           string
@@ -73,34 +68,11 @@ func (b *Book) Week(date, detail string) (WeekReview, error) {
 			out.Meals = append(out.Meals, WeekMeal{d.MealCoverage, d.Date, d.Kcal, d.Known, d.Partial, len(d.SkippedSlots)})
 		}
 	}
-	indexes := map[string]int{}
-	if detail == "budget" {
-		for _, v := range b.state.Budgets {
-			if v.Start > out.End || v.End < out.Start {
-				continue
-			}
-			indexes[v.ID] = len(out.Budgets)
-			out.Budgets = append(out.Budgets, WeekBudget{v.Category, v.Start, v.End, 0, v.Limit - v.Spent})
-		}
+	spending, err := domain.WeeklySpending(out.Start, out.End, b.state.projectionBudgets(), b.state.projectionPurchases(), detail == "budget")
+	if err != nil {
+		return WeekReview{}, ErrCandidate
 	}
-	for _, p := range b.state.Purchases {
-		if p.Use < out.Start || p.Use > out.End {
-			continue
-		}
-		if p.Amount <= 0 || p.Amount > math.MaxInt64-out.Spent {
-			return WeekReview{}, ErrCandidate
-		}
-		out.Spent += p.Amount
-		out.Count++
-		if detail == "budget" {
-			i, ok := indexes[p.BudgetID]
-			if !ok {
-				return WeekReview{}, ErrCandidate
-			}
-			v := &out.Budgets[i]
-			v.WeekSpent += p.Amount
-			out.Uses = append(out.Uses, WeekUse{p.Use, v.Category, p.Label, p.Amount})
-		}
-	}
+	out.Count, out.Spent = spending.Count, spending.Spent
+	out.Budgets, out.Uses = spending.Budgets, spending.Uses
 	return out, nil
 }
