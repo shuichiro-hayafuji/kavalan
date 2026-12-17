@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -33,6 +34,9 @@ const (
 var errSession = errors.New("ChatGPTの認可を確認できません")
 var errUpstream = errors.New("ChatGPTから結果を取得できません")
 var errQuota = errors.New("契約枠またはレート制限を確認してください")
+
+// このアプリが生成したUUIDv4形式だけを次の認可URLへ渡す。
+var savedHostID = regexp.MustCompile(`^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 type registration struct {
 	Host, Client, SubjectHash string
@@ -96,7 +100,7 @@ func Open(dir string) (*Connection, error) {
 			return nil, errSession
 		}
 		buf, e := os.ReadFile(c.path)
-		if e != nil || json.Unmarshal(buf, &c.registration) != nil || !strings.HasPrefix(c.Host, "urn:uuid:") || c.Client == agent || (c.Client == "") != (c.SubjectHash == "") {
+		if e != nil || json.Unmarshal(buf, &c.registration) != nil || !savedHostID.MatchString(c.Host) || c.Client == agent || (c.Client == "") != (c.SubjectHash == "") {
 			return nil, errSession
 		}
 	}
