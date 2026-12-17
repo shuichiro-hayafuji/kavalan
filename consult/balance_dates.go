@@ -56,7 +56,9 @@ func (s Snapshot) balanceDates(q Query) (Selection, error) {
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End, BalanceDates: v}
 	if q.Kind == "period_cash" {
 		o.Entries = entries
-		o.buildImpact(s.Opening)
+		if err := o.buildImpact(s.Opening); err != nil {
+			return Selection{}, err
+		}
 		v.Cash = o.cashPeriods(q.Start, q.End)
 		v.Through = q.End
 	} else if q.Kind == "before_paydays" {
