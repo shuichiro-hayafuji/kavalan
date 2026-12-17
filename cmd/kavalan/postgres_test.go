@@ -424,6 +424,15 @@ func TestOwnerDatabase(t *testing.T) {
 			t.Fatal("history after reconnect")
 		}
 	}
+	// 応答中に再認可が済んでいても、以前の認可で取得した結果は保存しない。
+	thread = start()
+	oldCalls := len(plan.turns)
+	plan.onNext = func() { plan.generation++ }
+	ask(0, question, 401)
+	if len(plan.turns) != oldCalls+1 || strings.Contains(send(sessions, "", 200), thread) {
+		t.Fatal("relinked during inference")
+	}
+	ask(0, question, 200)
 	// AIとの接続がなくても、本人は記録を追加できる。
 	plan.active = false
 	var current struct{ Revision int }
@@ -523,6 +532,25 @@ func TestOwnerDatabase(t *testing.T) {
 	checkPendingHandoff(t, send, connectDevice)
 	checkDraftHandoff(t, send, restart, login, &client)
 	checkPaydayHandoff(t, send, connectDevice)
+	checkPlanLimits(t, send, func(device string, provider ownerPlan) {
+		client = device
+		route = ""
+		h, e := ownerAPI(ctx, pool, fixture, connections{plan: provider})
+		if e != nil {
+			t.Fatal(e)
+		}
+		gateway, sign, e = identity.TestSessions(fixture, h)
+		if e != nil {
+			t.Fatal(e)
+		}
+		send("plan", "", 401)
+		presenter := fixture.IOSClient
+		if client == "web" {
+			presenter = fixture.WebClient
+		}
+		login(fixture.Subject, presenter, 204)
+		route = "chatgpt"
+	})
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
@@ -538,14 +566,23 @@ func TestOwnerDatabase(t *testing.T) {
 
 // 失効はスキルの実行を挟む2回の呼び出しの間にも起きる。
 type fixturePlan struct {
+	generation                   uint64
 	answer                       func(consult.Turn) string
 	onNext                       func()
 	active, expire, expireAnswer bool
 	turns                        []consult.Turn
 }
 
-func (f *fixturePlan) Connected() bool { return f.active }
-func (f *fixturePlan) Next(_ context.Context, t consult.Turn) (string, error) {
+func (f *fixturePlan) Grant() uint64 {
+	if !f.active {
+		return 0
+	}
+	return 1 + f.generation
+}
+func (f *fixturePlan) Next(_ context.Context, grant uint64, t consult.Turn) (string, error) {
+	if grant == 0 || grant != f.Grant() {
+		return "", consult.ErrUnauthorized
+	}
 	f.turns = append(f.turns, t)
 	if next := f.onNext; next != nil {
 		f.onNext = nil

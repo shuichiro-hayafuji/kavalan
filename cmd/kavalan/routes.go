@@ -56,7 +56,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 	mux.HandleFunc("POST /v1/setup", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusConflict) })
 	mux.HandleFunc("GET /v1/plan", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(struct{ Enabled, Connected bool }{plan != nil, plan != nil && plan.Connected()})
+		_ = json.NewEncoder(w).Encode(struct{ Enabled, Connected bool }{plan != nil, plan != nil && plan.Grant() != 0})
 	})
 	mux.HandleFunc("POST /v1/facts/suggest", httpapi.Suggest(b))
 	mux.HandleFunc("POST /v1/facts/lines", httpapi.Lines(b, nil))
@@ -117,7 +117,8 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if !plan.Connected() {
+			grant := plan.Grant()
+			if grant == 0 {
 				w.WriteHeader(http.StatusConflict)
 				return
 			}
@@ -126,34 +127,35 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
-			if !plan.Connected() || err == consult.ErrStale {
+			if plan.Grant() != grant || err == consult.ErrStale {
 				w.WriteHeader(http.StatusConflict)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(cards)
 		})
-		chat := consult.AppWithRecords(resolve, func(ctx context.Context, t consult.Turn) (string, error) {
-			if !plan.Connected() {
-				return "", consult.ErrUnauthorized
-			}
-			answer, err := plan.Next(ctx, t)
-			// 最後の応答でも、連携が切れていれば会話に保存しない。
-			if !plan.Connected() {
-				return "", consult.ErrUnauthorized
-			}
-			return answer, err
-		}, plans, read)
 		mux.HandleFunc("POST /v1/consult/chat", func(w http.ResponseWriter, r *http.Request) {
 			choice := r.Header.Values("X-Kavalan-Plan")
 			if len(choice) != 1 || choice[0] != "chatgpt" {
 				w.WriteHeader(http.StatusConflict)
 				return
 			}
-			if !plan.Connected() {
+			grant := plan.Grant()
+			if grant == 0 {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
+			chat := consult.AppWithRecords(resolve, func(ctx context.Context, t consult.Turn) (string, error) {
+				if plan.Grant() != grant {
+					return "", consult.ErrUnauthorized
+				}
+				answer, err := plan.Next(ctx, grant, t)
+				// 最後の応答でも、認可が変わっていれば会話に保存しない。
+				if plan.Grant() != grant {
+					return "", consult.ErrUnauthorized
+				}
+				return answer, err
+			}, plans, read)
 			chat.ServeHTTP(w, r)
 		})
 	}
