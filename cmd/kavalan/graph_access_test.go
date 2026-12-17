@@ -1,0 +1,94 @@
+//go:build postgreschecks
+
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
+)
+
+func checkGraphAccess(t *testing.T, send func(string, string, int) string, restart func(string, connections), route *string) {
+	t.Helper()
+	_, graph, targets := msgraph.NewDemo()
+	interrupted := graph.InterruptDemo()
+	access := connections{graph: graph, targets: targets, scopes: []string{"Calendars.Read", "Tasks.Read", "Tasks.ReadWrite.Shared"}, tasks: interrupted.Remaining}
+	const task = `{"Key":"standalone-no-deadline","Task":{"Title":"準備"}}`
+	day := `{"Day":{"Date":"` + time.Now().UTC().AddDate(0, 0, 5).Format(time.DateOnly) + `","Free":[{"Start":480,"End":540}],"Activities":[{"Title":"準備","Minutes":30,"Priority":"medium"}]}}`
+	restart("ios", access)
+	send("day/preview", day, 403)
+	send("day/task", task, 403)
+	send("day/task-options", "{}", 403)
+	access.scopes = []string{"Tasks.ReadWrite"}
+	access.targets.ToDo.Eligibility = msgraph.Denied
+	restart("web", access)
+	send("day/task", task, 403)
+	access.targets = targets
+	access.targets.ToDo.ID = "wrong-list"
+	restart("ios", access)
+	send("day/task-options", "{}", 403)
+	send("day/task", task, 403)
+	access.targets = targets
+	restart("web", access)
+	send("day/preview", day, 403)
+	*route = "chatgpt"
+	send("day/task", task, 403)
+	*route = ""
+	if interrupted.Tasks+interrupted.Events != 0 {
+		t.Fatal("sent before consent")
+	}
+	send("day/task", task, 503)
+	if interrupted.Tasks != 1 || len(interrupted.Remaining()) != 0 {
+		t.Fatal("provider refusal")
+	}
+	restart("ios", access)
+	send("day/task", strings.Replace(task, "準備", "変更", 1), 409)
+	saved := send("day/task", task, 200)
+	if saved != send("day/task", task, 200) || interrupted.Tasks != 2 {
+		t.Fatal("task replay")
+	}
+	tasks := interrupted.Remaining()
+	if len(tasks) != 1 || tasks[0].Due != "" || tasks[0].Title != "準備" {
+		t.Fatal("unexpected task")
+	}
+	access.scopes = []string{"Calendars.ReadWrite"}
+	restart("ios", access)
+	send("day/task-options", "{}", 403)
+	var draft struct {
+		Key     string
+		Preview msgraph.Preview
+	}
+	if json.Unmarshal([]byte(send("day/preview", day, 200)), &draft) != nil || draft.Preview.Digest == "" {
+		t.Fatal("calendar draft")
+	}
+	body := `{"Key":"` + draft.Key + `","Digest":"` + draft.Preview.Digest + `"}`
+	send("day/confirm", strings.Replace(body, draft.Preview.Digest, "invalid", 1), 409)
+	if interrupted.Events != 0 {
+		t.Fatal("early calendar write")
+	}
+	inspect := func(path string, want msgraph.State) {
+		t.Helper()
+		var days map[string]msgraph.DayStatus
+		if json.Unmarshal([]byte(send(path, body, 200)), &days) != nil {
+			t.Fatal("day history")
+		}
+		writes := days[draft.Key].Events.Writes
+		if len(writes) != 1 || writes[0].Outcome != want || interrupted.Events != 1 {
+			t.Fatal("calendar reconciliation", writes, interrupted.Events)
+		}
+	}
+	inspect("day/confirm", msgraph.Unknown)
+	changed := access
+	changed.targets.Calendar.ID = "other"
+	restart("web", changed)
+	send("day/resume", body, 409)
+	restart("web", access)
+	inspect("day/resume", msgraph.Confirmed)
+	inspect("day/resume", msgraph.Confirmed)
+	if interrupted.Deletes != 0 || len(interrupted.Remaining()) != 1 {
+		t.Fatal("changed unrelated task")
+	}
+}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/onboarding"
@@ -59,6 +60,8 @@ type connections struct {
 	plan    ownerPlan
 	graph   *msgraph.Client
 	targets msgraph.Check
+	scopes  []string
+	tasks   func() []dayplan.TaskOption
 }
 
 // 本人用APIでは、相談の回答順を確認できない永続化先を使わない。

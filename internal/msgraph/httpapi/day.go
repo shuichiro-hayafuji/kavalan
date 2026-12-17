@@ -117,6 +117,10 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				}
 				var options []dayplan.TaskOption
 				if len(in.Links) > 0 {
+					if !c.CurrentList(r.Context(), targets.ToDo) {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
 					options = tasks()
 				}
 				sources, err := in.Day.LinkSources(targets.ToDo.ID, in.Links, options)
