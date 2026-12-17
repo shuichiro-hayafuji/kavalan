@@ -1,5 +1,7 @@
 # 日常利用までの移行範囲と完了判定
 
+[全工程の進捗基準 v1](progress-v1.md) に従い、報告前に `python3 -B scripts/progress.py` でProjectから再集計する。全計画、初期版、移行、工程別の重み・達成率・寄与、日常利用可否、残作業と本人判断待ちを示す。
+
 2026-12-17 14:26:18 JST、[main e83e2e6](https://github.com/shuichiro-hayafuji/kavalan/tree/e83e2e6a090c72a06f89bd05393c62dfc99fd52f) を基準とする。[Project #4](https://github.com/users/shuichiro-hayafuji/projects/4) が現在の進捗の正本。本書は基準時点の対応表で、完了に応じて分母を書き換えない。初回調査の管理カード S0 は集計外。
 
 ## 何が終わると使えるか

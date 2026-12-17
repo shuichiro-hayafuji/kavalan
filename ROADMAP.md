@@ -1,5 +1,7 @@
 # KAVALAN プロダクト構想・ロードマップ
 
+[全工程の進捗基準 v1](docs/progress-v1.md) に従い、報告前に `python3 -B scripts/progress.py` でProjectから再集計する。全計画、初期版、移行、工程別の重み・達成率・寄与、日常利用可否、残作業と本人判断待ちを示す。
+
 **2026-12-17　[移行範囲と完了判定](docs/migration-scope.md)**　基準は main e83e2e6 の M01〜186 と S01〜22 の208件。進捗はProjectで親単位に数える。分割は親にまとめ、独立の追加は理由、必須区分、依存、完了への影響を S0 に記録し別集計する。ローカル合格と実環境での日常利用を区別する。
 
 作業のたびに [GitHub Project](https://github.com/users/shuichiro-hayafuji/projects/4) のREADME冒頭「毎回読むプロダクトポリシー」を全文読む。プロダクト全体の原則は同節を正本とする。
