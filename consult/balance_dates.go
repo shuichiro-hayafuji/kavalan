@@ -175,33 +175,16 @@ func BalanceDateTitle(kind string) string {
 	return ""
 }
 
-type CashPeriod struct {
-	RequiredRisk, PlannedRisk CashRisk
-	Start                     string
-	PeriodAmounts
-}
+type CashPeriod domain.CashPeriod
 
-// 照会範囲の前後だけを切り落とし、初日の残高には過去の収支を引き継ぐ。
 func (o Overview) cashPeriods(start, end string) ([]CashPeriod, error) {
-	totals, err := o.periodLedger().Balances(start, end, false)
+	periods, err := o.periodLedger().CashPeriods(start, end)
 	if err != nil {
 		return nil, err
 	}
 	var out []CashPeriod
-	i := 0
-	for _, p := range o.Planned.Periods {
-		if p.End < start || p.Start > end {
-			continue
-		}
-		from := max(start, p.Start)
-		for i < len(o.Planned.Days) && o.Planned.Days[i].Date < from {
-			i++
-		}
-		first := i
-		for i < len(o.Planned.Days) && o.Planned.Days[i].Date <= totals[from].End {
-			i++
-		}
-		out = append(out, CashPeriod{Start: from, PeriodAmounts: totals[from].PeriodAmounts, RequiredRisk: periodRisk(o.Required.Days[first:i]), PlannedRisk: periodRisk(o.Planned.Days[first:i])})
+	for _, row := range periods {
+		out = append(out, CashPeriod(row))
 	}
 	return out, nil
 }
