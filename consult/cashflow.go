@@ -179,18 +179,9 @@ func (s Snapshot) Cashflow() (Overview, error) {
 
 // 銀行側の費目が「振込」でも本人が給与と照合した入金は給与日として扱う。
 func (s Snapshot) salaryPayments() []Fact {
-	ids := map[string]bool{}
-	for _, f := range s.Facts {
-		if f.Category == "給与" {
-			id := s.paymentID(f.ID)
-			ids[id] = true
-		}
-	}
 	var payments []Fact
-	for _, f := range s.Facts {
-		if ids[f.ID] && s.linked[f.ID] == "" && !s.Evidence[f.ID].Included && f.Confidence != "unknown" && f.Yen != nil && *f.Yen > 0 && f.Date >= s.since() && f.Date <= s.End {
-			payments = append(payments, f)
-		}
+	for _, f := range s.projectionWindow().SalaryPayments(s.projectionEntries(), s.linked) {
+		payments = append(payments, Fact(f))
 	}
 	return payments
 }
