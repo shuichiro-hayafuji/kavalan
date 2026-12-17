@@ -160,7 +160,7 @@ type delivery struct {
 }
 
 func (o delivery) Expired(i int) bool {
-	return o.batch.Kind == Event && !o.now().Before(o.batch.Entries[i].Start)
+	return application.Expired(o.batch.Kind, o.batch.Entries[i].Start, o.now())
 }
 func (o delivery) Create(ctx context.Context, i int) Result {
 	return o.client.create(ctx, o.destination, o.batch.Entries[i], o.now)
@@ -193,14 +193,9 @@ func (c *Client) remove(ctx context.Context, r Removal) State {
 		Revision  string `json:"@odata.etag"`
 	}
 	state := c.call(ctx, http.MethodGet, path, nil, &got)
-	if state == Missing {
-		return Confirmed
-	}
-	if state != Ready {
-		return state
-	}
-	if got.ID != r.TaskID || got.Title != r.Title || got.Revision != r.Revision {
-		return Mismatch
+	current := dayplan.Source{ListID: d.ID, TaskID: got.ID, Title: got.Title, Revision: got.Revision}
+	if decision := application.RemovalState(dayplan.Source(r), current, state); decision != Ready {
+		return decision
 	}
 	if s := c.callWithRevision(ctx, http.MethodDelete, path, nil, nil, r.Revision); s != Ready {
 		return s

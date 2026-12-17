@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan/application"
 )
 
 const Skipped = dayplan.Skipped
@@ -136,7 +137,7 @@ func (c *Client) create(ctx context.Context, d Destination, e Entry, now func() 
 		r.Write = Mismatch
 		return r
 	}
-	if d.Kind == Event && !now().Before(e.Start) {
+	if application.Expired(d.Kind, e.Start, now()) {
 		r.Write = Skipped
 		return r
 	}

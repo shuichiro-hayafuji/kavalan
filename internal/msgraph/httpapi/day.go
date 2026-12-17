@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 )
 
@@ -208,7 +209,7 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				return
 			}
 			p, err := d.Preview()
-			if err != nil || !p.Review.MatchesDeletion(in.DeleteIDs) || q.ConfirmDay(d, in.Digest) != nil {
+			if err != nil || !application.ConfirmSelection(p.Review, in.Digest, p.Digest, in.DeleteIDs) || q.ConfirmDay(d, in.Digest) != nil {
 				w.WriteHeader(409)
 				return
 			}
