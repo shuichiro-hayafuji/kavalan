@@ -30,7 +30,7 @@ func (q expenseRequest) resolve(s Snapshot, prior, current expenseTrial, balance
 	if !x.valid(s) {
 		return expenseTrial{}, ErrStep
 	}
-	if len(balance.ends) > 0 && !slices.Contains(balance.ends, x.end) {
+	if len(balance.Ends) > 0 && !slices.Contains(balance.Ends, x.end) {
 		return expenseTrial{}, ErrStep
 	}
 	if len(results) > 0 && (x.day != current.day || x.end != current.end) {

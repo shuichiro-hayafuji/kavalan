@@ -141,7 +141,7 @@ func TestReaskWithLatestFacts(t *testing.T) {
 		{"undated", "private", "", yen(23), "unknown"},
 		{"later", "private", "2032-04-15", yen(-300), "unknown"},
 	}}
-	c := balanceContext{ends: []string{end, s.End}}
+	c := balanceContext{Ends: []string{end, s.End}}
 	prompt, _ := c.follow(s, "未確認の内訳は")
 	if prompt.ReaskQuestion != "" || len(prompt.DraftChoices) != 2 {
 		t.Fatal(prompt)
@@ -201,12 +201,12 @@ func TestReaskDateSelection(t *testing.T) {
 	if !ok || r.ReaskQuestion != "" || !strings.Contains(r.Text, "年月日") {
 		t.Fatal(r)
 	}
-	c := balanceContext{ends: []string{"2032-01-10", "2033-01-10"}, choosing: true, expenses: true}
+	c := balanceContext{Ends: []string{"2032-01-10", "2033-01-10"}, Choosing: true, Expenses: true}
 	r, ok = c.follow(s, "2032-01-10までの未確認の内訳は")
 	if !ok || len(r.Funding) != 0 || r.ReaskQuestion != "2032-01-10までの未確認の内訳は？" {
 		t.Fatal(r)
 	}
-	c.expenses = false
+	c.Expenses = false
 	r, ok = c.follow(s, "2033-01-10までの"+expenseNeed)
 	if !ok || len(r.Funding) != 1 || r.Funding[0].Through != "2033-01-10" {
 		t.Fatal(r)
