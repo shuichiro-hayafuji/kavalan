@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 )
 
 // NewDemo はデモ用の架空の保存先を作る。実際のネットワークとファイルを使わない。
@@ -100,7 +102,7 @@ func (s *simulation) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // DemoTasks は予定化する模擬タスクの選択専用。実アカウントでは使用できない。
-type DemoTask struct{ ID, Title, Due, Revision string }
+type DemoTask = dayplan.TaskOption
 
 func (c *Client) DemoTasks() []DemoTask {
 	s, ok := c.http.Transport.(*simulation)

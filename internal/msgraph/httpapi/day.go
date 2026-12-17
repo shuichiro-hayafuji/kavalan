@@ -2,12 +2,10 @@ package httpapi
 
 import (
 	"crypto/rand"
-
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -31,7 +29,7 @@ type DayInput struct {
 	Preferences     *dayplan.Preferences
 }
 
-func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgraph.Client, targets msgraph.Check, tasks func() []msgraph.DemoTask) http.Handler {
+func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgraph.Client, targets msgraph.Check, tasks func() []dayplan.TaskOption) http.Handler {
 	var mu sync.Mutex
 	drafts := map[string]msgraph.DayDraft{}
 	var keys []string
@@ -104,28 +102,18 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 					w.WriteHeader(422)
 					return
 				}
-				sources := map[string][]dayplan.Source{}
+				var options []dayplan.TaskOption
 				if len(in.Links) > 0 {
-					byID := map[string]msgraph.DemoTask{}
-					for _, task := range tasks() {
-						byID[task.ID] = task
-					}
-					for _, a := range in.Day.Activities {
-						id, linked := in.Links[a.Title]
-						if !linked {
-							continue
-						}
-						t, ok := byID[id]
-						if !ok || t.Title != a.Title || t.Due != a.Due {
-							w.WriteHeader(409)
-							return
-						}
-						sources[a.ID] = []dayplan.Source{{ListID: targets.ToDo.ID, TaskID: t.ID, Title: t.Title, Revision: t.Revision}}
-					}
-					if len(sources) != len(in.Links) {
-						w.WriteHeader(422)
-						return
-					}
+					options = tasks()
+				}
+				sources, err := in.Day.LinkSources(targets.ToDo.ID, in.Links, options)
+				if err == dayplan.ErrSelection {
+					w.WriteHeader(409)
+					return
+				}
+				if err != nil {
+					w.WriteHeader(422)
+					return
 				}
 				var b [16]byte
 				if _, err := rand.Read(b[:]); err != nil {
@@ -198,11 +186,7 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				return
 			}
 			p, err := d.Preview()
-			var ids []string
-			for _, v := range p.Review.Delete {
-				ids = append(ids, v.TaskID)
-			}
-			if err != nil || !slices.Equal(ids, in.DeleteIDs) || q.ConfirmDay(d, in.Digest) != nil {
+			if err != nil || !p.Review.MatchesDeletion(in.DeleteIDs) || q.ConfirmDay(d, in.Digest) != nil {
 				w.WriteHeader(409)
 				return
 			}
