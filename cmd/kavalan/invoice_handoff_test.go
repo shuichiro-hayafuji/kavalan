@@ -10,8 +10,7 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
-// 模擬端末間で請求額を再照会する。会話の履歴に前回の金額を複製しない。
-func checkInvoiceHandoff(t *testing.T, send func(string, string, int) string, plan *fixturePlan, reconnect func(string, string, int)) {
+func handoffJSON(t *testing.T) (func(any) string, func(string, any)) {
 	t.Helper()
 	encode := func(v any) string {
 		t.Helper()
@@ -27,6 +26,13 @@ func checkInvoiceHandoff(t *testing.T, send func(string, string, int) string, pl
 			t.Fatal(e)
 		}
 	}
+	return encode, decode
+}
+
+// 模擬端末間で請求額を再照会する。会話の履歴に前回の金額を複製しない。
+func checkInvoiceHandoff(t *testing.T, send func(string, string, int) string, plan *fixturePlan, reconnect func(string, string, int)) {
+	t.Helper()
+	encode, decode := handoffJSON(t)
 	var book consult.Overview
 	decode(send("cashflow", "", 200), &book)
 	var thread struct{ ThreadID string }
