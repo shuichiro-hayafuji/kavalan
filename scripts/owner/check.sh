@@ -384,6 +384,18 @@ if [[ ${1:-} = --capacity ]]; then
   for client in web ios; do login_fixture "$client" owner 204; done
   python3 -B scripts/owner/capacity.py "$tmp" restart
   capacity_metrics restart
+  original=$(owner_digest)
+  python3 -B scripts/owner/capacity.py "$tmp" concurrent "$project"
+  capacity_metrics capture
+  compose exec -T drill sh -ec '
+    mv /archive /earlier-archive
+    mv /witness /earlier-witness
+    cp -R /source/archive /source/witness /
+    chown -R postgres:postgres /archive /witness'
+  compose exec -T -u postgres drill /pgbackup restore
+  test "$(compose exec -T -u postgres drill psql -X -d restored -Atc 'SELECT count(*) FROM record_photos')" = 26
+  test "$original" = "$(owner_digest)"
+  compose exec -T drill sh -ec 'cd /sys/fs/cgroup; printf "capacity restore peak_bytes="; cat memory.peak; grep -qx "oom_kill 0" memory.events'
 fi
 # 台帳作成の試験は空の別プロジェクトで始める。最初の一時環境はここで片付ける。
 compose down -v --timeout 6
