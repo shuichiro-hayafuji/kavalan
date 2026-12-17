@@ -17,7 +17,7 @@ func TestDailyImpactParity(t *testing.T) {
 					for _, status := range []string{"confirmed", "estimated", "unknown"} {
 						s := fixture()
 						s.Opening, s.Anchor = opening, anchor
-						s.Facts = []Fact{{"in", "入金", day, yen(8), status}, {"out", "出金", "2032-02-14", yen(-7), "confirmed"}, {"later", "支出", s.End, yen(-6), "estimated"}, {"missing", "未定", "", nil, "unknown"}}
+						s.Facts = []Fact{{ID: "in", Category: "入金", Date: day, Yen: yen(8), Confidence: status}, {ID: "out", Category: "出金", Date: "2032-02-14", Yen: yen(-7), Confidence: "confirmed"}, {ID: "later", Category: "支出", Date: s.End, Yen: yen(-6), Confidence: "estimated"}, {ID: "missing", Category: "未定", Date: "", Yen: nil, Confidence: "unknown"}}
 						s.Budgets = []Budget{{"food", "食費", s.Start, s.End, 8, 0, mode, ""}}
 						o, err := s.Cashflow()
 						if err != nil {

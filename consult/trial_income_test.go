@@ -229,7 +229,7 @@ func TestDelayIncomeGuards(t *testing.T) {
 		}
 	}
 	x := clone(s)
-	x.Facts = append(x.Facts, Fact{"other", "給与", "2032-02-20", yen(6), "estimated"})
+	x.Facts = append(x.Facts, Fact{ID: "other", Category: "給与", Date: "2032-02-20", Yen: yen(6), Confidence: "estimated"})
 	candidate := x.delayIncome(f)
 	if candidate == nil || candidate.Row.Status != "review" || candidate.Row.Candidate.Distinct {
 		t.Fatal(candidate)

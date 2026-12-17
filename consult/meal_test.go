@@ -43,7 +43,7 @@ func TestReceiptBothOrders(t *testing.T) {
 				food.Food.Reference = &PaymentRef{"card_payment", "sample", "a"}
 			}
 			csvID := sourceID("card_payment", "sample", "a")
-			csv := Intake{Rows: []Candidate{{Fact: Fact{csvID, "card", "2032-02-15", yen(-12), "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}}
+			csv := Intake{Rows: []Candidate{{Fact: Fact{ID: csvID, Category: "card", Date: "2032-02-15", Yen: yen(-12), Confidence: "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}}
 			a, z := food, csv
 			if first {
 				a, z = z, a
@@ -55,7 +55,7 @@ func TestReceiptBothOrders(t *testing.T) {
 				if e != nil || r.ID != "" || len(r.Pairs) != 1 {
 					t.Fatal("ambiguous", e)
 				}
-				z.Decisions = []Decision{{csvID, "purchase/lunch", "same"}}
+				z.Decisions = []Decision{{CSV: csvID, Scheduled: "purchase/lunch", Choice: "same"}}
 			}
 			z.Version = b.Snapshot().Version
 			preview, err := b.ReviewFacts(z)
@@ -212,8 +212,8 @@ func TestReceiptChoiceSameDaySameAmount(t *testing.T) {
 		p := Purchase{ID: id, BudgetID: "f", Use: "2032-02-13", Method: "card", PaymentID: "purchase/" + id, Label: "昼食", Amount: 12}
 		mealCommit(t, b, Intake{Purchase: &PurchaseChange{Purchase: p, PaymentDate: []string{"2032-02-15", "2032-02-16"}[i], Distinct: i > 0}})
 	}
-	csv := Candidate{Fact: Fact{"csv/b", "引落明細", "2032-02-16", yen(-12), "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}
-	mealCommit(t, b, Intake{Rows: []Candidate{csv}, Decisions: []Decision{{"csv/b", "purchase/b", "same"}}})
+	csv := Candidate{Fact: Fact{ID: "csv/b", Category: "引落明細", Date: "2032-02-16", Yen: yen(-12), Confidence: "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}
+	mealCommit(t, b, Intake{Rows: []Candidate{csv}, Decisions: []Decision{{CSV: "csv/b", Scheduled: "purchase/b", Choice: "same"}}})
 	before := b.Snapshot()
 	ledger, err := before.Ledger()
 	if err != nil || ledger.Linked["purchase/b"] != "csv/b" || ledger.Automatic["purchase/a"].Date != "2032-02-15" {
@@ -326,7 +326,7 @@ func TestCorrectFoodLink(t *testing.T) {
 	in.Food.Reference = &PaymentRef{"card_payment", "sample", "a"}
 	mealCommit(t, b, in)
 	csvID := sourceID("card_payment", "sample", "a")
-	mealCommit(t, b, Intake{Rows: []Candidate{{Fact: Fact{csvID, "card", "2032-02-15", yen(-12), "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}})
+	mealCommit(t, b, Intake{Rows: []Candidate{{Fact: Fact{ID: csvID, Category: "card", Date: "2032-02-15", Yen: yen(-12), Confidence: "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}})
 	for _, id := range []string{"other", "taken", "later"} {
 		use := "2032-02-13"
 		if id == "later" {
@@ -410,7 +410,7 @@ func TestReceiptReferenceConflict(t *testing.T) {
 			food := lunch("")
 			food.Food.Reference = &PaymentRef{"card_payment", "sample", "receipt-ref"}
 			id := sourceID("card_payment", "sample", "receipt-ref")
-			f := Fact{id, "見本", "2032-02-15", yen(-13), "confirmed"}
+			f := Fact{ID: id, Category: "見本", Date: "2032-02-15", Yen: yen(-13), Confidence: "confirmed"}
 			if wrongDate {
 				f.Date = "2032-02-16"
 				f.Yen = yen(-12)
@@ -427,7 +427,7 @@ func TestReceiptReferenceConflict(t *testing.T) {
 			if e != nil || r.ID != "" || len(r.Pairs) != 1 || r.Pairs[0].CanLink || r.Pairs[0].Scheduled.ID != "purchase/lunch" {
 				t.Fatal("conflict", e, r.Pairs)
 			}
-			z.Decisions = []Decision{{id, "purchase/lunch", "same"}}
+			z.Decisions = []Decision{{CSV: id, Scheduled: "purchase/lunch", Choice: "same"}}
 			if _, e = b.ReviewFacts(z); !errors.Is(e, ErrCandidate) || !reflect.DeepEqual(before, b.Snapshot()) {
 				t.Fatal("forced link", e)
 			}
@@ -447,7 +447,7 @@ func TestReceiptReferenceChangedAfterLink(t *testing.T) {
 	food.Food.Reference = &PaymentRef{"card_payment", "sample", "changed"}
 	mealCommit(t, b, food)
 	id := sourceID("card_payment", "sample", "changed")
-	row := Candidate{Fact: Fact{id, "見本", "2032-02-15", yen(-12), "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}
+	row := Candidate{Fact: Fact{ID: id, Category: "見本", Date: "2032-02-15", Yen: yen(-12), Confidence: "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}
 	mealCommit(t, b, Intake{Rows: []Candidate{row}})
 	before := b.Snapshot()
 	if before.linked["purchase/lunch"] != id {
@@ -459,7 +459,7 @@ func TestReceiptReferenceChangedAfterLink(t *testing.T) {
 	if err != nil || r.ID != "" || len(r.Pairs) != 1 || r.Pairs[0].CanLink {
 		t.Fatal(err, r.Pairs)
 	}
-	change.Decisions = []Decision{{id, "purchase/lunch", "distinct"}}
+	change.Decisions = []Decision{{CSV: id, Scheduled: "purchase/lunch", Choice: "distinct"}}
 	mealCommit(t, b, change)
 	row.Fact.Yen = yen(-12)
 	r, err = b.ReviewFacts(Intake{Version: b.Snapshot().Version, Rows: []Candidate{row}})
@@ -484,7 +484,7 @@ func TestReceiptReferenceReview(t *testing.T) {
 		t.Run(tc.ref+"-"+tc.decision+"-"+tc.status, func(t *testing.T) {
 			b := spendingBook(t)
 			id := sourceID("card_payment", "sample", "a")
-			mealCommit(t, b, Intake{Rows: []Candidate{{Fact: Fact{id, "見本", "2032-02-15", yen(tc.amount), "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}})
+			mealCommit(t, b, Intake{Rows: []Candidate{{Fact: Fact{ID: id, Category: "見本", Date: "2032-02-15", Yen: yen(tc.amount), Confidence: "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}})
 			before := b.Snapshot()
 			in := lunch("")
 			in.Version = before.Version
@@ -492,7 +492,7 @@ func TestReceiptReferenceReview(t *testing.T) {
 				in.Food.Reference = &PaymentRef{"card_payment", "sample", tc.ref}
 			}
 			if tc.decision != "" {
-				in.Decisions = []Decision{{id, "purchase/lunch", tc.decision}}
+				in.Decisions = []Decision{{CSV: id, Scheduled: "purchase/lunch", Choice: tc.decision}}
 			}
 			r, err := b.ReviewFacts(in)
 			if err != nil || r.ID == "" || r.ReceiptReference != tc.status || (len(r.MatchedDebits) == 1) != tc.linked || !reflect.DeepEqual(before, b.Snapshot()) {
@@ -552,7 +552,7 @@ func mealBillFixture(t *testing.T) Snapshot {
 	s := splitInvoiceFixture(t)
 	s.linked = nil
 	s.Facts[len(s.Facts)-1].ID = "csv/bank"
-	if pairs, e := s.reconcileRows([]Decision{{"csv/bank", s.Facts[0].ID, "same"}}, map[string]bool{"csv/bank": true}); e != nil || len(pairs) > 0 {
+	if pairs, e := s.reconcileRows([]Decision{{CSV: "csv/bank", Scheduled: s.Facts[0].ID, Choice: "same"}}, map[string]bool{"csv/bank": true}); e != nil || len(pairs) > 0 {
 		t.Fatal(e, pairs)
 	}
 	return s

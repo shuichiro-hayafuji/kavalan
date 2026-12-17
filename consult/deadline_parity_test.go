@@ -11,7 +11,7 @@ import (
 func TestDeadlineParity(t *testing.T) {
 	h := sha256.New()
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"test", "費目", "2032-02-15", yen(-14), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "test", Category: "費目", Date: "2032-02-15", Yen: yen(-14), Confidence: "unknown"})
 	steps := []string{"未確認の内訳は", expenseNeed, "2032-02-14まで", "2032-02-15", "2月16日まで", "2032-02-14までの未確認の内訳", "2月15日までの" + expenseNeed, "他の質問"}
 	for _, ends := range [][]string{nil, {"2032-02-14"}, {"2032-02-14", "2032-02-15"}} {
 		var start balanceContext

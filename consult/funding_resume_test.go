@@ -42,7 +42,7 @@ func budgetAsker(t *testing.T, s Snapshot) func(*Thread, uint64, string, Next) R
 }
 
 func TestBudgetFundingResume(t *testing.T) {
-	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}}}
+	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{ID: "pay", Category: "手当", Date: "2032-04-17", Yen: yen(80), Confidence: "estimated"}}}
 	th := &Thread{id: "one"}
 	ask := budgetAsker(t, s)
 	ask(th, 0, "3費目", budgetGroup)
@@ -107,7 +107,7 @@ func TestBudgetFundingResume(t *testing.T) {
 func TestBudgetIncomeTimingResume(t *testing.T) {
 	for _, question := range []string{"この案で4月17日の手当を5月14日に延期", "この案で4月17日の手当が入らなかったら"} {
 		t.Run(question, func(t *testing.T) {
-			s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}, {"other", "その他", "2032-04-18", yen(5), "estimated"}}}
+			s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{ID: "pay", Category: "手当", Date: "2032-04-17", Yen: yen(80), Confidence: "estimated"}, {ID: "other", Category: "その他", Date: "2032-04-18", Yen: yen(5), Confidence: "estimated"}}}
 			original := clone(s)
 			th := &Thread{id: "one"}
 			ask := budgetAsker(t, s)
@@ -145,7 +145,7 @@ func TestBudgetIncomeTimingResume(t *testing.T) {
 }
 
 func TestInvalidStoredTiming(t *testing.T) {
-	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}}}
+	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{ID: "pay", Category: "手当", Date: "2032-04-17", Yen: yen(80), Confidence: "estimated"}}}
 	d := IncomeDelay{FactID: "pay", Date: s.End}
 	q := budgetQuestion{Rows: []NewBudgetRow{{Category: "食費", Start: s.Start, Mode: "rate", Yen: yen(10)}}, Amount: 5}
 	for _, f := range []budgetFunding{

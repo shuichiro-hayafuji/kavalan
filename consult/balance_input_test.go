@@ -41,7 +41,7 @@ func TestBalanceExplanation(t *testing.T) {
 }
 
 func TestBalanceCandidateDoesNotRebase(t *testing.T) {
-	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-05-14", Anchor: 15, Opening: 100, Facts: []Fact{{"debit", "交通", "2032-03-27", yen(-70), "confirmed"}}}
+	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-05-14", Anchor: 15, Opening: 100, Facts: []Fact{{ID: "debit", Category: "交通", Date: "2032-03-27", Yen: yen(-70), Confidence: "confirmed"}}}
 	b, e := NewBook(s)
 	if e != nil {
 		t.Fatal(e)

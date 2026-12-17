@@ -10,7 +10,7 @@ import (
 
 func TestProposalIncomeTiming(t *testing.T) {
 	s := fundingFixture()
-	s.Facts = append(s.Facts, Fact{"bonus", "賞与", "2032-03-01", yen(2), "estimated"})
+	s.Facts = append(s.Facts, Fact{ID: "bonus", Category: "賞与", Date: "2032-03-01", Yen: yen(2), Confidence: "estimated"})
 	b, err := NewBook(s)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestProposalTimingGuards(t *testing.T) {
 	for _, q := range []string{"この案で2月15日の給与を除外", "この案で2月15日の給与を2月14日に延期", "この案で2月14日の給与が入らなかったら"} {
 		s := fundingFixture()
 		if strings.HasSuffix(q, "除外") {
-			s.Facts = append(s.Facts, Fact{"pay2", "給与", "2032-02-15", yen(8), "estimated"})
+			s.Facts = append(s.Facts, Fact{ID: "pay2", Category: "給与", Date: "2032-02-15", Yen: yen(8), Confidence: "estimated"})
 		}
 		var th Thread
 		if _, e := th.Discuss(t.Context(), s, 0, "変更", homeProposal); e != nil {

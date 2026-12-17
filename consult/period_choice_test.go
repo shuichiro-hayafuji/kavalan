@@ -23,7 +23,7 @@ func choiceModel(rows []RepeatedBudgetRow) Next {
 }
 
 func TestSixPeriodChoice(t *testing.T) {
-	s := Snapshot{Version: "v", Start: "2031-12-15", End: "2032-06-14", Anchor: 15, Opening: 1000, Facts: []Fact{{"in", "受取", "2032-02-28", yen(2), "confirmed"}}}
+	s := Snapshot{Version: "v", Start: "2031-12-15", End: "2032-06-14", Anchor: 15, Opening: 1000, Facts: []Fact{{ID: "in", Category: "受取", Date: "2032-02-28", Yen: yen(2), Confidence: "confirmed"}}}
 	rows := []RepeatedBudgetRow{{Category: "食費", Mode: "rate", Yen: yen(3)}, {Category: "日用品", Mode: "dated", Yen: yen(7)}, {Category: "交際費", Mode: "dated", Yen: yen(9)}, {Category: "趣味", Mode: "daily", Yen: yen(20)}, {Category: "予備", Mode: "daily", Yen: yen(0)}}
 	backup := privateDir(t)
 	b, e := OpenLocalBook(privateDir(t), backup, s)

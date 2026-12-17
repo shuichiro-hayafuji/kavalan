@@ -111,7 +111,7 @@ func TestRecheckBlocksChangedBudget(t *testing.T) {
 }
 
 func TestRecheckNewBudgetAfterCorrection(t *testing.T) {
-	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 320, Facts: []Fact{{"income", "入金", "2032-04-18", yen(130), "estimated"}}}
+	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 320, Facts: []Fact{{ID: "income", Category: "入金", Date: "2032-04-18", Yen: yen(130), Confidence: "estimated"}}}
 	b, e := NewBook(s)
 	if e != nil {
 		t.Fatal(e)

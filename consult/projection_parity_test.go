@@ -13,13 +13,13 @@ import (
 func TestProjectionParity(t *testing.T) {
 	s := Snapshot{Version: "fixture", Start: "2031-12-15", End: "2032-06-14", Anchor: 15, AsOf: "2031-12-15T10:00:00+09:00", BalanceSource: "sample", Opening: 100,
 		Facts: []Fact{
-			{"paid", "反映済み", "2031-12-15", yen(-60), "confirmed"},
-			{"card", "翌月引落", "2032-01-10", yen(-45), "confirmed"},
-			{"pending", "未確認", "2032-01-12", yen(95), "unknown"},
-			{"unknown", "日付未定", "", yen(155), "unknown"},
-			{"missing", "金額未定", "2032-02-29", nil, "unknown"},
-			{"pay", "入金", "2032-02-15", yen(80), "estimated"},
-			{"late", "見通しの後", "2032-06-15", yen(-80), "estimated"},
+			{ID: "paid", Category: "反映済み", Date: "2031-12-15", Yen: yen(-60), Confidence: "confirmed"},
+			{ID: "card", Category: "翌月引落", Date: "2032-01-10", Yen: yen(-45), Confidence: "confirmed"},
+			{ID: "pending", Category: "未確認", Date: "2032-01-12", Yen: yen(95), Confidence: "unknown"},
+			{ID: "unknown", Category: "日付未定", Date: "", Yen: yen(155), Confidence: "unknown"},
+			{ID: "missing", Category: "金額未定", Date: "2032-02-29", Yen: nil, Confidence: "unknown"},
+			{ID: "pay", Category: "入金", Date: "2032-02-15", Yen: yen(80), Confidence: "estimated"},
+			{ID: "late", Category: "見通しの後", Date: "2032-06-15", Yen: yen(-80), Confidence: "estimated"},
 		},
 		Evidence: map[string]Evidence{"paid": {Source: "sample", Included: true}},
 		Budgets: []Budget{

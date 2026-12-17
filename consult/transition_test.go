@@ -11,8 +11,8 @@ import (
 func TestSixPeriodsIncomeTransition(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2031-12-15", End: "2032-06-14", Anchor: 15, Opening: 50,
 		Facts: []Fact{
-			{"contract", "業務委託報酬", "2032-03-15", yen(24), "estimated"},
-			{"bonus", "入社一時金", "2032-03-15", yen(30), "estimated"},
+			{ID: "contract", Category: "業務委託報酬", Date: "2032-03-15", Yen: yen(24), Confidence: "estimated"},
+			{ID: "bonus", Category: "入社一時金", Date: "2032-03-15", Yen: yen(30), Confidence: "estimated"},
 		}}
 	first, _ := time.Parse(time.DateOnly, s.Start)
 	for i, n := range []int64{31, 31, 29, 31, 30, 31} {

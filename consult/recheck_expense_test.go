@@ -49,7 +49,7 @@ func updatedExpenseWithTTL(t *testing.T, f Fact, ttl time.Duration) (*Book, http
 }
 
 func TestRecheckExpense(t *testing.T) {
-	b, h, c := updatedExpense(t, Fact{"pay", "updated", "2032-04-14", yen(6000), "confirmed"})
+	b, h, c := updatedExpense(t, Fact{ID: "pay", Category: "updated", Date: "2032-04-14", Yen: yen(6000), Confidence: "confirmed"})
 	saved := b.Snapshot()
 	body := encodeChoice(c)
 	for _, op := range []string{"confirm", "recheck"} {
@@ -93,7 +93,7 @@ func TestRecheckExpense(t *testing.T) {
 }
 
 func TestRecheckExpenseOverlap(t *testing.T) {
-	b, h, c := updatedExpense(t, Fact{"other", "private-bill", "2032-04-05", yen(-30000), "estimated"})
+	b, h, c := updatedExpense(t, Fact{ID: "other", Category: "private-bill", Date: "2032-04-05", Yen: yen(-30000), Confidence: "estimated"})
 	saved := b.Snapshot()
 	w := request(h, "recheck/expense", encodeChoice(c))
 	var ref refreshedProposal

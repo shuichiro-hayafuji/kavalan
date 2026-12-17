@@ -29,7 +29,7 @@ func TestAwaitingTrialParity(t *testing.T) {
 							s.Facts = append(s.Facts, r.Fact)
 						}
 					}
-					s.Facts = append(s.Facts, Fact{"manual", "単発", date, n, confidence})
+					s.Facts = append(s.Facts, Fact{ID: "manual", Category: "単発", Date: date, Yen: n, Confidence: confidence})
 					o, e := s.Cashflow()
 					if e != nil {
 						t.Fatal(e)

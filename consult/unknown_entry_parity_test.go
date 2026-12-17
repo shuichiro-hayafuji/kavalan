@@ -17,7 +17,7 @@ func TestUnknownEntryParity(t *testing.T) {
 						for _, state := range []string{"pending", "included", "linked"} {
 							s := fixture()
 							s.ForecastStart = base
-							f := Fact{"extra", "試験", d, v, confidence}
+							f := Fact{ID: "extra", Category: "試験", Date: d, Yen: v, Confidence: confidence}
 							s.Facts = append(s.Facts, f)
 							s.Evidence = map[string]Evidence{"extra": {Included: state == "included"}}
 							if state == "linked" {

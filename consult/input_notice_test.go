@@ -27,16 +27,16 @@ func TestForecastInputNotice(t *testing.T) {
 		}
 	}
 	check(true, true, true, "未設定")
-	s.Facts = []Fact{{"included", "入金", start, yen(20), "confirmed"}, {"later", "対象外", "2032-04-16", yen(-12), "confirmed"}, {"pending", "保留", end, yen(-15), "unknown"}}
+	s.Facts = []Fact{{ID: "included", Category: "入金", Date: start, Yen: yen(20), Confidence: "confirmed"}, {ID: "later", Category: "対象外", Date: "2032-04-16", Yen: yen(-12), Confidence: "confirmed"}, {ID: "pending", Category: "保留", Date: end, Yen: yen(-15), Confidence: "unknown"}}
 	s.Evidence = map[string]Evidence{"included": {Included: true}}
 	check(true, true, true, "未設定")
 	s.Budgets = []Budget{{ID: "f", Category: "食費", Start: start, End: end, Limit: 31, Mode: "unknown"}}
 	check(true, true, true, "支払日が未定")
 	s.Budgets[0].Mode = "daily"
 	check(false, true, false, "入出金予定")
-	s.Facts = append(s.Facts, Fact{"salary", "給与", end, yen(2), "estimated"})
+	s.Facts = append(s.Facts, Fact{ID: "salary", Category: "給与", Date: end, Yen: yen(2), Confidence: "estimated"})
 	check(false, true, false, "出金予定")
-	s.Facts = append(s.Facts, Fact{"rent", "家賃", end, yen(-5), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "rent", Category: "家賃", Date: end, Yen: yen(-5), Confidence: "confirmed"})
 	check(false, false, false, "")
 	s.Budgets[0].End = "2032-03-31"
 	check(false, false, true, "未設定の期間")

@@ -9,12 +9,12 @@ import (
 func TestAwaitingExpenses(t *testing.T) {
 	s := fixture()
 	s.Facts = append(s.Facts,
-		Fact{"later", "後", s.End, yen(-25), "unknown"},
-		Fact{"before", "先", s.Start, yen(-50), "unknown"},
-		Fact{"same", "同日", s.Start, yen(20), "estimated"},
-		Fact{"income", "未確認入金", s.Start, yen(100), "unknown"},
-		Fact{"undated", "未定", "", yen(-150), "unknown"},
-		Fact{"past", "期間外", "2032-02-12", yen(-180), "unknown"})
+		Fact{ID: "later", Category: "後", Date: s.End, Yen: yen(-25), Confidence: "unknown"},
+		Fact{ID: "before", Category: "先", Date: s.Start, Yen: yen(-50), Confidence: "unknown"},
+		Fact{ID: "same", Category: "同日", Date: s.Start, Yen: yen(20), Confidence: "estimated"},
+		Fact{ID: "income", Category: "未確認入金", Date: s.Start, Yen: yen(100), Confidence: "unknown"},
+		Fact{ID: "undated", Category: "未定", Date: "", Yen: yen(-150), Confidence: "unknown"},
+		Fact{ID: "past", Category: "期間外", Date: "2032-02-12", Yen: yen(-180), Confidence: "unknown"})
 	original := clone(s)
 	o, e := s.Cashflow()
 	if e != nil || o.AwaitingUnavailable || o.AwaitingExpenses == nil {
@@ -41,7 +41,7 @@ func TestAwaitingExpenses(t *testing.T) {
 
 func TestExpenseEvidence(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"expense", "確認待ち", s.End, yen(-90), "unknown"}, Fact{"income", "入金", s.End, yen(120), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "expense", Category: "確認待ち", Date: s.End, Yen: yen(-90), Confidence: "unknown"}, Fact{ID: "income", Category: "入金", Date: s.End, Yen: yen(120), Confidence: "unknown"})
 	q := FundingRequest{Version: s.Version, IncludeAwaitingExpenses: true}
 	f, e := s.Funding(q)
 	if e != nil || f.PendingCount != 1 || f.PendingAmount != 90 || f.Current.Total != 15 || f.Proposed.Total != 105 {
@@ -79,7 +79,7 @@ func TestExpenseEvidence(t *testing.T) {
 
 func TestExpenseFundingTiming(t *testing.T) {
 	s := fundingFixture()
-	s.Facts = append(s.Facts, Fact{"early", "前日", "2032-02-14", yen(-4), "unknown"}, Fact{"due", "当日", "2032-02-15", yen(-8), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "early", Category: "前日", Date: "2032-02-14", Yen: yen(-4), Confidence: "unknown"}, Fact{ID: "due", Category: "当日", Date: "2032-02-15", Yen: yen(-8), Confidence: "unknown"})
 	before := clone(s)
 	for _, tc := range []struct {
 		date          string
@@ -122,7 +122,7 @@ func TestOverflowLeavesPendingTrialUntouched(t *testing.T) {
 	for _, r := range plan.Rows {
 		s.Facts = append(s.Facts, r.Fact)
 	}
-	s.Facts = append(s.Facts, Fact{"small", "単発", s.Start, yen(-1), "unknown"}, Fact{"large", "単発", s.End, yen(-math.MaxInt64), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "small", Category: "単発", Date: s.Start, Yen: yen(-1), Confidence: "unknown"}, Fact{ID: "large", Category: "単発", Date: s.End, Yen: yen(-math.MaxInt64), Confidence: "unknown"})
 	before, err := s.base()
 	if err != nil {
 		t.Fatal(err)

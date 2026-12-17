@@ -16,7 +16,7 @@ func newFoodStep(_ context.Context, t Turn) (string, error) {
 }
 func TestCreateBudgetAndAdopt(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-01-15", End: "2032-03-14", Anchor: 15, Opening: 100,
-		Facts:   []Fact{{"income", "見本入金", "2032-02-15", yen(80), "estimated"}},
+		Facts:   []Fact{{ID: "income", Category: "見本入金", Date: "2032-02-15", Yen: yen(80), Confidence: "estimated"}},
 		Budgets: []Budget{{"food", "食費", "2032-01-15", "2032-02-14", 31, 0, "daily", ""}, {"social", "交際費", "2032-02-15", "2032-03-14", 9, 0, "dated", "2032-02-15"}}}
 	backup := privateDir(t)
 	book, err := OpenLocalBook(privateDir(t), backup, s)

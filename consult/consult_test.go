@@ -15,9 +15,9 @@ func fixture() Snapshot {
 	return Snapshot{
 		Version: "v1", Start: "2032-02-13", End: "2032-02-16", Anchor: 15, Opening: 100,
 		Facts: []Fact{
-			{"a", "rent", "2032-02-13", yen(-60), "confirmed"},
-			{"b", "salary", "", yen(200), "unknown"},
-			{"c", "bill", "2032-02-16", nil, "unknown"},
+			{ID: "a", Category: "rent", Date: "2032-02-13", Yen: yen(-60), Confidence: "confirmed"},
+			{ID: "b", Category: "salary", Date: "", Yen: yen(200), Confidence: "unknown"},
+			{ID: "c", Category: "bill", Date: "2032-02-16", Yen: nil, Confidence: "unknown"},
 		},
 		Budgets: []Budget{
 			{"f", "food", "2032-02-10", "2032-02-16", 35, 5, "daily", ""},
@@ -129,7 +129,7 @@ func TestBoundaries(t *testing.T) {
 
 func TestPendingAndSettled(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"p", "other", s.Start, yen(500), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "p", Category: "other", Date: s.Start, Yen: yen(500), Confidence: "unknown"})
 	s.Budgets[1].Start = "2032-02-01"
 	s.Budgets[1].Payment = "2032-02-12"
 	r, err := s.Compare(nil)

@@ -30,7 +30,7 @@ func TestIncomeTimingParity(t *testing.T) {
 				case 6:
 					s.Evidence = map[string]Evidence{"pay": {Included: true}}
 				case 7:
-					s.Facts = append(s.Facts, Fact{"extra", "fixture", "2032-03-10", yen(5), "estimated"})
+					s.Facts = append(s.Facts, Fact{ID: "extra", Category: "fixture", Date: "2032-03-10", Yen: yen(5), Confidence: "estimated"})
 				}
 				before := clone(s)
 				result, e := s.Funding(FundingRequest{Version: s.Version, ExcludeEstimatedIncome: all, Delays: changes})

@@ -44,7 +44,7 @@ func TestReconcileOrders(t *testing.T) {
 			if id != "" || len(p) != 1 || !p[0].CanLink || e != nil {
 				t.Fatal("missing pair", e)
 			}
-			d := Decision{p[0].CSV.ID, p[0].Scheduled.ID, "distinct"}
+			d := Decision{CSV: p[0].CSV.ID, Scheduled: p[0].Scheduled.ID, Choice: "distinct"}
 			if same {
 				d.Choice = "same"
 			}
@@ -99,7 +99,7 @@ func TestSingleLink(t *testing.T) {
 	b.ID = "bill/b"
 	c.ID = "series/c"
 	s := Snapshot{Facts: []Fact{a, b, c}}
-	if _, e := s.reconcile([]Decision{{a.ID, b.ID, "same"}, {a.ID, c.ID, "same"}}); !errors.Is(e, ErrCandidate) {
+	if _, e := s.reconcile([]Decision{{CSV: a.ID, Scheduled: b.ID, Choice: "same"}, {CSV: a.ID, Scheduled: c.ID, Choice: "same"}}); !errors.Is(e, ErrCandidate) {
 		t.Fatal(e)
 	}
 	s.Facts[0].Confidence = "estimated"
@@ -118,7 +118,7 @@ func TestIncomeReconcileOrdersAndRestore(t *testing.T) {
 				if e != nil {
 					t.Fatal(e)
 				}
-				plan := Candidate{Fact: Fact{"manual/pay", "給与", "2032-04-14", yen(50), confidence}, Evidence: Evidence{Source: "本人"}, Select: true}
+				plan := Candidate{Fact: Fact{ID: "manual/pay", Category: "給与", Date: "2032-04-14", Yen: yen(50), Confidence: confidence}, Evidence: Evidence{Source: "本人"}, Select: true}
 				csv, e := seed.ParseCSV(CSVInput{"v", header + "bank,test,one,2032-04-16,52,給与,confirmed,false\n"})
 				if e != nil {
 					t.Fatal(e)
@@ -153,7 +153,7 @@ func TestIncomeReconcileOrdersAndRestore(t *testing.T) {
 				if len(r.Pairs) != 1 || !r.Pairs[0].CanLink || r.ID != "" {
 					t.Fatal(r.Pairs, r.ID)
 				}
-				d := Decision{actual.Fact.ID, plan.Fact.ID, "distinct"}
+				d := Decision{CSV: actual.Fact.ID, Scheduled: plan.Fact.ID, Choice: "distinct"}
 				if same {
 					d.Choice = "same"
 				}
@@ -199,10 +199,10 @@ func TestIncomeReconcileOrdersAndRestore(t *testing.T) {
 }
 
 func TestIncomeMatchingBoundaries(t *testing.T) {
-	scheduled := Fact{"manual/1", "給与", "2032-03-15", yen(10), "estimated"}
-	actual := Fact{"csv/test", "振込", "2032-03-22", yen(10), "confirmed"}
+	scheduled := Fact{ID: "manual/1", Category: "給与", Date: "2032-03-15", Yen: yen(10), Confidence: "estimated"}
+	actual := Fact{ID: "csv/test", Category: "振込", Date: "2032-03-22", Yen: yen(10), Confidence: "confirmed"}
 	s := Snapshot{Version: "v", Start: "2032-03-01", End: "2032-03-31", Anchor: 15, Facts: []Fact{scheduled, actual}}
-	d := Decision{actual.ID, scheduled.ID, "same"}
+	d := Decision{CSV: actual.ID, Scheduled: scheduled.ID, Choice: "same"}
 	if p, e := s.reconcileRows([]Decision{d}, map[string]bool{actual.ID: true}); e != nil || len(p) > 0 {
 		t.Fatal(p, e)
 	}
@@ -244,7 +244,7 @@ func TestRecurringIncomeReconciliation(t *testing.T) {
 		actual := csv.Rows[0].Candidate
 		actual.Select = true
 		rule := Series{ID: "pay", Category: "給与", First: "2032-04-15", Every: 1, Yen: 50}
-		choice := Decision{actual.Fact.ID, "series/pay/2032-05", "same"}
+		choice := Decision{CSV: actual.Fact.ID, Scheduled: "series/pay/2032-05", Choice: "same"}
 		preview := func(bank bool, decisions ...Decision) ScheduleReview {
 			t.Helper()
 			v := b.Snapshot().Version
@@ -329,7 +329,7 @@ func TestManualDebitRoundTrip(t *testing.T) {
 			}
 			actual := csv.Rows[0].Candidate
 			actual.Select = true
-			manual := Candidate{Fact: Fact{"manual/bill", "固定費", "2032-04-10", yen(-24), "estimated"}, Evidence: Evidence{Source: "本人"}, Select: true}
+			manual := Candidate{Fact: Fact{ID: "manual/bill", Category: "固定費", Date: "2032-04-10", Yen: yen(-24), Confidence: "estimated"}, Evidence: Evidence{Source: "本人"}, Select: true}
 			first, second := manual, actual
 			if csvFirst {
 				first, second = second, first
@@ -357,7 +357,7 @@ func TestManualDebitRoundTrip(t *testing.T) {
 			if r := preview(second); r.ID != "" || len(r.Pairs) != 1 || !r.Pairs[0].CanLink || len(r.Rows[0].Matches) != 0 {
 				t.Fatal("review", r)
 			}
-			d := Decision{actual.Fact.ID, manual.Fact.ID, "distinct"}
+			d := Decision{CSV: actual.Fact.ID, Scheduled: manual.Fact.ID, Choice: "distinct"}
 			if same {
 				d.Choice = "same"
 			}
@@ -414,13 +414,13 @@ func TestManualDebitRoundTrip(t *testing.T) {
 }
 
 func TestManualDebitBoundaries(t *testing.T) {
-	a := Fact{"csv/first", "振替", "2032-04-10", yen(-24), "confirmed"}
-	b := Fact{"manual/one", "固定費", a.Date, a.Yen, "confirmed"}
+	a := Fact{ID: "csv/first", Category: "振替", Date: "2032-04-10", Yen: yen(-24), Confidence: "confirmed"}
+	b := Fact{ID: "manual/one", Category: "固定費", Date: a.Date, Yen: a.Yen, Confidence: "confirmed"}
 	s := Snapshot{Facts: []Fact{a, b}}
 	if p, e := s.reconcile(nil); e != nil || len(p) > 0 {
 		t.Fatal("unrelated update", p, e)
 	}
-	d := Decision{a.ID, b.ID, "same"}
+	d := Decision{CSV: a.ID, Scheduled: b.ID, Choice: "same"}
 	if p, e := s.reconcileRows([]Decision{d}, map[string]bool{b.ID: true}); e != nil || len(p) > 0 {
 		t.Fatal(p, e)
 	}
@@ -442,14 +442,14 @@ func TestManualDebitBoundaries(t *testing.T) {
 
 func TestManualDebitIncludedInBalance(t *testing.T) {
 	for _, included := range []bool{false, true} {
-		manual := Fact{"manual/one", "固定費", "2032-04-01", yen(-24), "confirmed"}
-		actual := Fact{"csv/one", "振替", manual.Date, manual.Yen, "confirmed"}
+		manual := Fact{ID: "manual/one", Category: "固定費", Date: "2032-04-01", Yen: yen(-24), Confidence: "confirmed"}
+		actual := Fact{ID: "csv/one", Category: "振替", Date: manual.Date, Yen: manual.Yen, Confidence: "confirmed"}
 		s := Snapshot{Version: "v", Opening: 100, Start: manual.Date, End: "2032-04-30", Anchor: 15, AsOf: "2032-04-01T09:00:00+09:00", BalanceSource: "test", Facts: []Fact{manual}, Evidence: map[string]Evidence{manual.ID: {Source: "test", Included: included}}}
 		choice := "included"
 		if included {
 			choice = "pending"
 		}
-		in := Intake{Version: "v", Rows: []Candidate{{Fact: actual, Select: true, BasisChoice: choice, Evidence: Evidence{Source: "bank/test", Included: !included}}}, Decisions: []Decision{{actual.ID, manual.ID, "same"}}}
+		in := Intake{Version: "v", Rows: []Candidate{{Fact: actual, Select: true, BasisChoice: choice, Evidence: Evidence{Source: "bank/test", Included: !included}}}, Decisions: []Decision{{CSV: actual.ID, Scheduled: manual.ID, Choice: "same"}}}
 		r, updated, _, err := s.inspect(in)
 		if err != nil || !updated.Evidence[actual.ID].Included || r.After.Forecast.Days[0].Closing != 100 {
 			t.Fatal("already reflected", err, updated.Evidence)
@@ -478,7 +478,7 @@ func TestReceiptReferenceReservesBothSides(t *testing.T) {
 			if free {
 				choice = "same"
 			}
-			choices = append(choices, Decision{p.CSV.ID, p.Scheduled.ID, choice})
+			choices = append(choices, Decision{CSV: p.CSV.ID, Scheduled: p.Scheduled.ID, Choice: choice})
 		}
 		if left, err := s.reconcile(choices); err != nil || len(left) != 0 || s.linked[x.ID] != a.ID || s.linked[y.ID] != b.ID {
 			t.Fatal(left, s.linked, err)

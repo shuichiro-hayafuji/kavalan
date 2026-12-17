@@ -13,10 +13,10 @@ func TestChatFactWindow(t *testing.T) {
 	s.BalanceSource = "demo"
 	s.Evidence = map[string]Evidence{"past": {Included: true}}
 	s.Facts = []Fact{
-		{"past", "反映済み", s.Start, yen(-9), "confirmed"},
-		{"pending", "確認待ち", s.Start, yen(16), "unknown"},
-		{"zero", "ゼロ", s.Start, yen(0), "confirmed"},
-		{"later", "期間外", "2032-07-15", yen(-30), "estimated"},
+		{ID: "past", Category: "反映済み", Date: s.Start, Yen: yen(-9), Confidence: "confirmed"},
+		{ID: "pending", Category: "確認待ち", Date: s.Start, Yen: yen(16), Confidence: "unknown"},
+		{ID: "zero", Category: "ゼロ", Date: s.Start, Yen: yen(0), Confidence: "confirmed"},
+		{ID: "later", Category: "期間外", Date: "2032-07-15", Yen: yen(-30), Confidence: "estimated"},
 	}
 	next := func(_ context.Context, turn Turn) (string, error) {
 		raw, _ := json.Marshal(turn)
@@ -32,12 +32,12 @@ func TestChatFactWindow(t *testing.T) {
 	if e != nil || len(before.FactWindows) != 1 || !strings.Contains(before.FactWindows[0].Warning, "試算前の入出金") {
 		t.Fatal(e, before.FactWindows)
 	}
-	s.Facts = append(s.Facts, Fact{"in", "給与", s.End, yen(7), "estimated"})
+	s.Facts = append(s.Facts, Fact{ID: "in", Category: "給与", Date: s.End, Yen: yen(7), Confidence: "estimated"})
 	after, e := s.Discuss(t.Context(), "日用品の上限", next)
 	if e != nil || len(after.FactWindows) != 1 || !strings.HasPrefix(after.FactWindows[0].Warning, "試算前の出金") || after.FactWindows[0].EstimatedIncome != 1 || before.FactWindows[0].EstimatedIncome != 0 {
 		t.Fatal(e, after.FactWindows)
 	}
-	s.Facts = append(s.Facts, Fact{"out", "出金", s.Start, yen(-7), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "out", Category: "出金", Date: s.Start, Yen: yen(-7), Confidence: "confirmed"})
 	windows := s.factWindows(&Reply{Funding: []FundingResult{{Through: s.Start}, {Through: s.Start}, {}}})
 	if len(windows) != 2 || !strings.HasPrefix(windows[0].Warning, "試算前の入金") || windows[1].Warning != "" || windows[1].ConfirmedExpense != 1 {
 		t.Fatal(windows)
@@ -66,13 +66,13 @@ func TestChatFactPeriods(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2031-12-15", ForecastStart: "2031-12-27", End: "2032-04-14", Anchor: 15,
 		BalanceSource: "test", AsOf: "2031-12-27T13:00:00+09:00",
 		Facts: []Fact{
-			{"old", "対象外", "2031-12-26", yen(9), "confirmed"},
-			{"a", "初日", "2031-12-27", yen(-1), "estimated"},
-			{"b", "期末", "2032-01-14", yen(-1), "confirmed"},
-			{"c", "翌期", "2032-01-15", yen(1), "confirmed"},
-			{"d", "期限", "2032-03-15", yen(1), "estimated"},
-			{"e", "期限後", "2032-03-16", yen(-1), "estimated"},
-			{"pending", "確認待ち", "2032-02-29", yen(-3), "unknown"},
+			{ID: "old", Category: "対象外", Date: "2031-12-26", Yen: yen(9), Confidence: "confirmed"},
+			{ID: "a", Category: "初日", Date: "2031-12-27", Yen: yen(-1), Confidence: "estimated"},
+			{ID: "b", Category: "期末", Date: "2032-01-14", Yen: yen(-1), Confidence: "confirmed"},
+			{ID: "c", Category: "翌期", Date: "2032-01-15", Yen: yen(1), Confidence: "confirmed"},
+			{ID: "d", Category: "期限", Date: "2032-03-15", Yen: yen(1), Confidence: "estimated"},
+			{ID: "e", Category: "期限後", Date: "2032-03-16", Yen: yen(-1), Confidence: "estimated"},
+			{ID: "pending", Category: "確認待ち", Date: "2032-02-29", Yen: yen(-3), Confidence: "unknown"},
 		}}
 	windows := s.factWindows(&Reply{Funding: []FundingResult{{Through: "2032-03-15"}, {}}})
 	if len(windows) != 2 || len(windows[0].Periods) != 4 {

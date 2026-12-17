@@ -13,7 +13,7 @@ func TestMonthlyBankReview(t *testing.T) {
 	for _, day := range []string{"2031-12-14", "2032-01-14"} {
 		id := sourceID("bank", "main", day)
 		s.Evidence[id] = Evidence{Source: "bank/main", Included: true}
-		s.Facts = append(s.Facts, Fact{id, "銀行出金", day, yen(-8), "confirmed"})
+		s.Facts = append(s.Facts, Fact{ID: id, Category: "銀行出金", Date: day, Yen: yen(-8), Confidence: "confirmed"})
 	}
 	b, e := NewBook(s)
 	if e != nil {

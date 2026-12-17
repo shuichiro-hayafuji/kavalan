@@ -16,7 +16,7 @@ func budgetGroup(_ context.Context, t Turn) (string, error) {
 }
 
 func TestNewGroupKeepsFood(t *testing.T) {
-	initial := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}}}
+	initial := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 340, Facts: []Fact{{ID: "pay", Category: "手当", Date: "2032-04-17", Yen: yen(80), Confidence: "estimated"}}}
 	book, err := NewBook(initial)
 	if err != nil {
 		t.Fatal(err)

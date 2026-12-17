@@ -20,7 +20,7 @@ func TestExpenseScopeParity(t *testing.T) {
 	for _, r := range plan.Rows {
 		s.Facts = append(s.Facts, r.Fact)
 	}
-	s.Facts = append(s.Facts, Fact{"manual", "単発", "2032-02-14", yen(-9), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "manual", Category: "単発", Date: "2032-02-14", Yen: yen(-9), Confidence: "unknown"})
 	for _, scope := range []*CardMonth{nil, {"A", "2032-02"}, {"B", "2032-02"}, {"A", "2032-03"}} {
 		for _, end := range []string{"2032-02-13", "2032-02-14", "2032-02-15", s.End} {
 			for _, all := range []bool{true, false} {

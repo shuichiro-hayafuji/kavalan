@@ -16,7 +16,7 @@ func TestPeriodBreakdownParity(t *testing.T) {
 			for _, status := range []string{"confirmed", "estimated", "unknown"} {
 				s := fixture()
 				s.Opening, s.Anchor = opening, anchor
-				s.Facts = []Fact{{"in", "取引", dates[1], yen(8), status}, {"out", "取引", dates[1], yen(-7), "confirmed"}, {"later", "支出", s.End, yen(-6), "estimated"}, {"unknown", "未定", "", nil, "unknown"}}
+				s.Facts = []Fact{{ID: "in", Category: "取引", Date: dates[1], Yen: yen(8), Confidence: status}, {ID: "out", Category: "取引", Date: dates[1], Yen: yen(-7), Confidence: "confirmed"}, {ID: "later", Category: "支出", Date: s.End, Yen: yen(-6), Confidence: "estimated"}, {ID: "unknown", Category: "未定", Date: "", Yen: nil, Confidence: "unknown"}}
 				s.Budgets = []Budget{{"food", "取引", s.Start, s.End, 8, 0, "daily", ""}}
 				o, err := s.Cashflow()
 				if err != nil {

@@ -13,16 +13,16 @@ func evidenceFixture(t *testing.T) Snapshot {
 	t.Helper()
 	s := fixture()
 	s.Facts = []Fact{
-		{"salary", "給与", "2032-02-14", yen(321), "estimated"},
-		{"csv/privateID", "振込先限定", "2032-02-15", yen(321), "confirmed"},
-		{"fee", "固定費", "2032-02-13", yen(-10), "confirmed"},
-		{"csv/fee", "振替", "2032-02-13", yen(-10), "confirmed"},
-		{"pending", "未定", "", nil, "unknown"},
+		{ID: "salary", Category: "給与", Date: "2032-02-14", Yen: yen(321), Confidence: "estimated"},
+		{ID: "csv/privateID", Category: "振込先限定", Date: "2032-02-15", Yen: yen(321), Confidence: "confirmed"},
+		{ID: "fee", Category: "固定費", Date: "2032-02-13", Yen: yen(-10), Confidence: "confirmed"},
+		{ID: "csv/fee", Category: "振替", Date: "2032-02-13", Yen: yen(-10), Confidence: "confirmed"},
+		{ID: "pending", Category: "未定", Date: "", Yen: nil, Confidence: "unknown"},
 	}
 	s.AsOf = "2032-02-13T09:00:00+09:00"
 	s.BalanceSource = "privateSource"
 	s.Evidence = map[string]Evidence{"csv/fee": {Source: "privateBank", Included: true}}
-	p, e := s.reconcileRows([]Decision{{"csv/privateID", "salary", "same"}, {"csv/fee", "fee", "same"}}, map[string]bool{"salary": true, "fee": true})
+	p, e := s.reconcileRows([]Decision{{CSV: "csv/privateID", Scheduled: "salary", Choice: "same"}, {CSV: "csv/fee", Scheduled: "fee", Choice: "same"}}, map[string]bool{"salary": true, "fee": true})
 	if e != nil || len(p) > 0 {
 		t.Fatal(p, e)
 	}
@@ -137,12 +137,12 @@ func TestRoomExclusionEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Facts = append(s.Facts,
-		Fact{"private-a", "見本入金", "", yen(912345), "unknown"},
-		Fact{"private-b", "見本出金", s.Start, yen(-912346), "unknown"},
-		Fact{"private-c", "見本不明", s.End, nil, "unknown"},
-		Fact{"private-d", "見本ゼロ", "", yen(0), "unknown"},
-		Fact{"old", "対象外", "2032-02-12", yen(-3), "unknown"},
-		Fact{"future", "対象外", "2032-03-18", yen(-3), "unknown"},
+		Fact{ID: "private-a", Category: "見本入金", Date: "", Yen: yen(912345), Confidence: "unknown"},
+		Fact{ID: "private-b", Category: "見本出金", Date: s.Start, Yen: yen(-912346), Confidence: "unknown"},
+		Fact{ID: "private-c", Category: "見本不明", Date: s.End, Yen: nil, Confidence: "unknown"},
+		Fact{ID: "private-d", Category: "見本ゼロ", Date: "", Yen: yen(0), Confidence: "unknown"},
+		Fact{ID: "old", Category: "対象外", Date: "2032-02-12", Yen: yen(-3), Confidence: "unknown"},
+		Fact{ID: "future", Category: "対象外", Date: "2032-03-18", Yen: yen(-3), Confidence: "unknown"},
 	)
 	s.Evidence = map[string]Evidence{"private-a": {Source: "secret-source"}}
 	r, err := s.SpendingLimit(q)
@@ -216,7 +216,7 @@ func TestRoomExclusionEvidence(t *testing.T) {
 func TestPendingEvidenceKeys(t *testing.T) {
 	s := fundingFixture()
 	for _, id := range []string{"private-a", "private-b", "csv/private-c", "series/private-d"} {
-		s.Facts = append(s.Facts, Fact{id, "同じ予定", s.Start, yen(-1), "unknown"})
+		s.Facts = append(s.Facts, Fact{ID: id, Category: "同じ予定", Date: s.Start, Yen: yen(-1), Confidence: "unknown"})
 	}
 	p := s.pendingFacts()
 	if len(p.Rows) != 2 {

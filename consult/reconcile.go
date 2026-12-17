@@ -51,7 +51,7 @@ func (s *Snapshot) matchedPayments(touched map[string]bool) (income, debits []Pa
 		for _, f := range s.Facts {
 			id := s.linked[f.ID]
 			if csv, ok := actual[id]; ok && (touched[id] || touched[f.ID]) {
-				pair := Pair{csv, f, s.Evidence[id].Source, true}
+				pair := Pair{CSV: csv, Scheduled: f, CSVSource: s.Evidence[id].Source, CanLink: true}
 				if bankIncome(csv) {
 					income = append(income, pair)
 				} else {

@@ -7,7 +7,7 @@ import (
 
 func TestBudgetHold(t *testing.T) {
 	s := Snapshot{Version: "v1", Start: "2032-02-13", End: "2032-02-16", Opening: 10, Anchor: 15,
-		Facts: []Fact{{"pay", "入金", "2032-02-13", yen(90), "confirmed"}, {"card", "請求", "2032-02-16", yen(-12), "confirmed"}, {"pending", "未確認", "2032-02-15", yen(-50), "unknown"}},
+		Facts: []Fact{{ID: "pay", Category: "入金", Date: "2032-02-13", Yen: yen(90), Confidence: "confirmed"}, {ID: "card", Category: "請求", Date: "2032-02-16", Yen: yen(-12), Confidence: "confirmed"}, {ID: "pending", Category: "未確認", Date: "2032-02-15", Yen: yen(-50), Confidence: "unknown"}},
 		Budgets: []Budget{
 			{"travel", "交通費", "2032-02-10", "2032-02-14", 40, 12, "hold", ""},
 			{"food", "食費", "2032-02-13", "2032-02-16", 20, 0, "daily", ""},

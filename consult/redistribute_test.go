@@ -9,7 +9,7 @@ import (
 
 func heldSample() Snapshot {
 	return Snapshot{Version: "v", Start: "2032-02-13", End: "2032-02-16", Anchor: 15, Opening: 10,
-		Facts:     []Fact{{"pay", "入金", "2032-02-15", yen(20), "estimated"}, {"bill", "確定請求", "2032-02-16", yen(-7), "confirmed"}},
+		Facts:     []Fact{{ID: "pay", Category: "入金", Date: "2032-02-15", Yen: yen(20), Confidence: "estimated"}, {ID: "bill", Category: "確定請求", Date: "2032-02-16", Yen: yen(-7), Confidence: "confirmed"}},
 		Budgets:   []Budget{{"b", "交通費", "2032-02-13", "2032-02-15", 25, 7, "hold", ""}},
 		Purchases: []Purchase{{"p", "b", "2032-02-13", "card", "bill", "見本", 7}}}
 }

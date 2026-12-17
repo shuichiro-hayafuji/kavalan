@@ -10,7 +10,7 @@ import (
 
 func TestAdviceCashflow(t *testing.T) {
 	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-02-13", End: "2032-02-18", Opening: 5,
-		Facts:    []Fact{{"pay", "給与", "2032-02-15", yen(30), "estimated"}},
+		Facts:    []Fact{{ID: "pay", Category: "給与", Date: "2032-02-15", Yen: yen(30), Confidence: "estimated"}},
 		Budgets:  []Budget{{"food", "食費", "2032-02-13", "2032-02-14", 10, 0, "dated", "2032-02-16"}, {"next", "食費", "2032-02-15", "2032-02-18", 12, 0, "daily", ""}},
 		Policies: map[string]string{"food": "外食は控える", "next": "昼食を優先"}}
 	initial := clone(s)
@@ -160,7 +160,7 @@ func TestBudgetRefDayAndScope(t *testing.T) {
 func TestDelayProtectsPriorDailyBudget(t *testing.T) {
 	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-03-15", End: "2032-03-18", Opening: 0,
 		Budgets: []Budget{{ID: "food", Category: "食費", Start: "2032-03-15", End: "2032-03-18", Limit: 40, Mode: "daily"}},
-		Facts:   []Fact{{"pay", "給与", "2032-03-17", yen(100), "confirmed"}}}
+		Facts:   []Fact{{ID: "pay", Category: "給与", Date: "2032-03-17", Yen: yen(100), Confidence: "confirmed"}}}
 	// 給与の翌日は最終日。先に3日分を確保すると10円だけ残る。
 	for _, n := range []int64{10, 11} {
 		a, e := s.Assess(Shopping{"v", "food", s.Start, s.Start, n})

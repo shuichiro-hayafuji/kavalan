@@ -9,13 +9,13 @@ func TestIncomeComparison(t *testing.T) {
 	s := fixture()
 	s.Opening = 20
 	s.Facts = []Fact{
-		{"one", "見込み", s.Start, yen(12), "estimated"},
-		{"two", "見込み", s.End, yen(30), "estimated"},
-		{"confirmed", "入金", s.Start, yen(10), "confirmed"},
-		{"bill", "支出", s.End, yen(-40), "estimated"},
-		{"skip", "不明", "", yen(20), "unknown"},
-		{"paired", "照合済み", s.Start, yen(10), "estimated"},
-		{"past", "過去", "2032-02-12", yen(50), "estimated"},
+		{ID: "one", Category: "見込み", Date: s.Start, Yen: yen(12), Confidence: "estimated"},
+		{ID: "two", Category: "見込み", Date: s.End, Yen: yen(30), Confidence: "estimated"},
+		{ID: "confirmed", Category: "入金", Date: s.Start, Yen: yen(10), Confidence: "confirmed"},
+		{ID: "bill", Category: "支出", Date: s.End, Yen: yen(-40), Confidence: "estimated"},
+		{ID: "skip", Category: "不明", Date: "", Yen: yen(20), Confidence: "unknown"},
+		{ID: "paired", Category: "照合済み", Date: s.Start, Yen: yen(10), Confidence: "estimated"},
+		{ID: "past", Category: "過去", Date: "2032-02-12", Yen: yen(50), Confidence: "estimated"},
 	}
 	s.linked = map[string]string{"paired": "confirmed"}
 	s.Budgets = []Budget{{ID: "daily", Category: "食費", Start: s.Start, End: s.End, Mode: "daily", Limit: 12}}
@@ -38,7 +38,7 @@ func TestIncomeComparisonPriorShortfall(t *testing.T) {
 	s := fixture()
 	s.Budgets = nil
 	s.Opening = 0
-	s.Facts = []Fact{{"first", "固定費", s.Start, yen(-20), "confirmed"}, {"pay", "入金", "2032-02-14", yen(25), "estimated"}, {"last", "支出", s.End, yen(-10), "confirmed"}}
+	s.Facts = []Fact{{ID: "first", Category: "固定費", Date: s.Start, Yen: yen(-20), Confidence: "confirmed"}, {ID: "pay", Category: "入金", Date: "2032-02-14", Yen: yen(25), Confidence: "estimated"}, {ID: "last", Category: "支出", Date: s.End, Yen: yen(-10), Confidence: "confirmed"}}
 	v, e := s.Cashflow()
 	if e != nil || v.WithoutIncome == nil {
 		t.Fatal(e)
@@ -58,7 +58,7 @@ func TestIncomeComparisonDebitOnly(t *testing.T) {
 	s := fixture()
 	s.Budgets = nil
 	s.Opening = 0
-	s.Facts = []Fact{{"pay", "入金", s.Start, yen(25), "estimated"}, {"debit", "支出", s.End, yen(-10), "confirmed"}, {"credit", "返金", s.End, yen(10), "confirmed"}}
+	s.Facts = []Fact{{ID: "pay", Category: "入金", Date: s.Start, Yen: yen(25), Confidence: "estimated"}, {ID: "debit", Category: "支出", Date: s.End, Yen: yen(-10), Confidence: "confirmed"}, {ID: "credit", Category: "返金", Date: s.End, Yen: yen(10), Confidence: "confirmed"}}
 	v, e := s.Cashflow()
 	if e != nil || v.WithoutIncome == nil {
 		t.Fatal(e)

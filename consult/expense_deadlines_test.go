@@ -9,11 +9,11 @@ import (
 
 func TestExpenseDeadlinesAcrossAnchor(t *testing.T) {
 	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-03-14", End: "2032-03-19", Opening: 80, Facts: []Fact{
-		{"a", "入金", "2032-03-15", yen(10), "confirmed"},
-		{"b", "出金", "2032-03-16", yen(-40), "confirmed"},
-		{"c", "入金", "2032-03-17", yen(100), "estimated"},
-		{"d", "出金", "2032-03-18", yen(-120), "confirmed"},
-		{"late", "期限後", "2032-03-19", yen(-400), "confirmed"},
+		{ID: "a", Category: "入金", Date: "2032-03-15", Yen: yen(10), Confidence: "confirmed"},
+		{ID: "b", Category: "出金", Date: "2032-03-16", Yen: yen(-40), Confidence: "confirmed"},
+		{ID: "c", Category: "入金", Date: "2032-03-17", Yen: yen(100), Confidence: "estimated"},
+		{ID: "d", Category: "出金", Date: "2032-03-18", Yen: yen(-120), Confidence: "confirmed"},
+		{ID: "late", Category: "期限後", Date: "2032-03-19", Yen: yen(-400), Confidence: "confirmed"},
 	}}
 	before := clone(s)
 	var th Thread
@@ -42,7 +42,7 @@ func TestExpenseDeadlinesAcrossAnchor(t *testing.T) {
 }
 
 func TestExpenseDebitRiskAndPrivacy(t *testing.T) {
-	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-04-05", End: "2032-04-14", Opening: 100, Facts: []Fact{{"id", "給与", "2032-04-05", yen(50000), "confirmed"}}}
+	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-04-05", End: "2032-04-14", Opening: 100, Facts: []Fact{{ID: "id", Category: "給与", Date: "2032-04-05", Yen: yen(50000), Confidence: "confirmed"}}}
 	r, e := s.Discuss(t.Context(), "比較", cardSteps(t, firstExpense, lessExpense, `{"Answer":"現行の予算を維持します。"}`))
 	if e != nil || len(r.ExpensePlans) != 3 {
 		t.Fatal(r, e)

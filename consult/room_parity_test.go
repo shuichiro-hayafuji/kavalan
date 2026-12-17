@@ -26,7 +26,7 @@ func TestRoomParity(t *testing.T) {
 						b.Payment = "2032-03-01"
 					}
 					if delta != 0 {
-						s.Facts = append(s.Facts, Fact{"extra", "test", s.Start, yen(delta), "confirmed"})
+						s.Facts = append(s.Facts, Fact{ID: "extra", Category: "test", Date: s.Start, Yen: yen(delta), Confidence: "confirmed"})
 					}
 					before := clone(s)
 					r, err := s.SpendingLimit(RoomRequest{s.Version, b.ID})

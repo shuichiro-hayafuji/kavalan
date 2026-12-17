@@ -132,7 +132,7 @@ func TestCorrectionLinkedPurchase(t *testing.T) {
 	food.Food.Reference = &PaymentRef{"card_payment", "sample", "a"}
 	mealCommit(t, b, food)
 	id := sourceID("card_payment", "sample", "a")
-	mealCommit(t, b, Intake{Rows: []Candidate{{Fact: Fact{id, "card", "2032-02-15", yen(-12), "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}})
+	mealCommit(t, b, Intake{Rows: []Candidate{{Fact: Fact{ID: id, Category: "card", Date: "2032-02-15", Yen: yen(-12), Confidence: "confirmed"}, Select: true, Evidence: Evidence{Source: "card_payment/sample"}}}})
 	before := b.Snapshot()
 	r, e := b.correct(correction{Date: "2032-02-13", Version: before.Version, Text: "bakeryの支出を14円に"})
 	if e != nil || r.Applied || !strings.Contains(r.Message, "照合済み") || !reflect.DeepEqual(before, b.Snapshot()) {

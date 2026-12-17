@@ -9,7 +9,7 @@ import (
 
 func TestExistingHold(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"extra", "臨時収入", "2032-02-15", yen(20), "estimated"})
+	s.Facts = append(s.Facts, Fact{ID: "extra", Category: "臨時収入", Date: "2032-02-15", Yen: yen(20), Confidence: "estimated"})
 	s.Budgets = append(s.Budgets, Budget{"other", "未配分の別費目", "2032-02-13", "2032-02-14", 8, 0, "unknown", ""})
 	backup := privateDir(t)
 	b, e := OpenLocalBook(privateDir(t), backup, s)

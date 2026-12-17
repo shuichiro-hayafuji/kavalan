@@ -9,7 +9,7 @@ import (
 )
 
 func TestDraftRoomBoundary(t *testing.T) {
-	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 390, Facts: []Fact{{"pay", "手当", "2032-04-17", yen(80), "estimated"}, {"missing", "未確認", "", nil, "unknown"}}}
+	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 390, Facts: []Fact{{ID: "pay", Category: "手当", Date: "2032-04-17", Yen: yen(80), Confidence: "estimated"}, {ID: "missing", Category: "未確認", Date: "", Yen: nil, Confidence: "unknown"}}}
 	book, e := NewBook(s)
 	if e != nil {
 		t.Fatal(e)

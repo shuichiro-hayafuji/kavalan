@@ -40,7 +40,7 @@ func TestExpenseOverlap(t *testing.T) {
 
 func TestExpenseOverlapModel(t *testing.T) {
 	s := expenseSample()
-	s.Facts = append(s.Facts, Fact{"hidden", "private", "2032-04-05", yen(-30000), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "hidden", Category: "private", Date: "2032-04-05", Yen: yen(-30000), Confidence: "unknown"})
 	var th Thread
 	r, err := th.Discuss(t.Context(), s, 0, "比較", cardSteps(t, firstExpense, lessExpense))
 	if err != nil || !r.ExpenseHeld || len(r.ExpensePlans) != 0 || !strings.Contains(r.Text, "比較は完了していません") || strings.Contains(r.Text, "private") {
@@ -57,7 +57,7 @@ func TestExpenseOverlapModel(t *testing.T) {
 
 func TestExpenseOverlapRecheckChoice(t *testing.T) {
 	for _, choice := range []string{keepExpense, separateExpense} {
-		b, _, c := updatedExpense(t, Fact{"other", "private", "2032-04-05", yen(-30000), "estimated"})
+		b, _, c := updatedExpense(t, Fact{ID: "other", Category: "private", Date: "2032-04-05", Yen: yen(-30000), Confidence: "estimated"})
 		saved := b.Snapshot()
 		re, err := b.recheckExpense(c)
 		if err != nil || !re.Reply.ExpenseHeld {

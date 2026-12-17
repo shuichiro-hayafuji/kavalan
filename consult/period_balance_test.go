@@ -51,7 +51,7 @@ func checkPeriodBalances(t *testing.T, s Snapshot) Overview {
 func TestPeriodBalances(t *testing.T) {
 	s := fundingFixture()
 	s.Budgets = append(s.Budgets, Budget{"food", "食費", s.Start, "2032-02-15", 11, 1, "daily", ""}, Budget{"free", "自由費", "2032-03-15", s.End, 15, 2, "hold", ""}, Budget{"pending", "未配分", s.Start, s.End, 20, 0, "unknown", ""})
-	s.Facts = append(s.Facts, Fact{"due", "必須支出", "2032-02-15", yen(-14), "estimated"}, Fact{"pending", "確認待ち", s.Start, yen(200), "unknown"}, Fact{"extra", "確定入金", "2032-03-14", yen(11), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "due", Category: "必須支出", Date: "2032-02-15", Yen: yen(-14), Confidence: "estimated"}, Fact{ID: "pending", Category: "確認待ち", Date: s.Start, Yen: yen(200), Confidence: "unknown"}, Fact{ID: "extra", Category: "確定入金", Date: "2032-03-14", Yen: yen(11), Confidence: "confirmed"})
 	o := checkPeriodBalances(t, s)
 	a, b, c := o.PeriodBalances[s.Start], o.PeriodBalances["2032-02-15"], o.PeriodBalances["2032-03-15"]
 	if a.Income != "0" || a.Allocation != "-27" || a.PlannedClosing != "-17" || a.RequiredClosing != "10" ||
@@ -72,7 +72,7 @@ func TestPeriodBalances(t *testing.T) {
 func TestPeriodBalanceLargeTotals(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-04-15", End: "2032-04-17", Anchor: 15}
 	for _, d := range []string{s.Start, s.End} {
-		s.Facts = append(s.Facts, Fact{"in" + d, "入金", d, yen(5000000000000000000), "confirmed"}, Fact{"out" + d, "出金", d, yen(-5000000000000000000), "confirmed"})
+		s.Facts = append(s.Facts, Fact{ID: "in" + d, Category: "入金", Date: d, Yen: yen(5000000000000000000), Confidence: "confirmed"}, Fact{ID: "out" + d, Category: "出金", Date: d, Yen: yen(-5000000000000000000), Confidence: "confirmed"})
 	}
 	b := checkPeriodBalances(t, s).PeriodBalances[s.Start]
 	if b.Income != "10000000000000000000" || b.Expense != "-10000000000000000000" {
@@ -84,10 +84,10 @@ func TestPeriodSources(t *testing.T) {
 	s := fundingFixture()
 	s.Budgets = []Budget{{"one", "共通", s.Start, "2032-02-15", 11, 1, "daily", ""}}
 	s.Facts = []Fact{
-		{"later", "共通", "2032-02-14", yen(-2), "estimated"},
-		{"early", "共通", s.Start, yen(-3), "confirmed"},
-		{"refund", "共通", s.Start, yen(2), "confirmed"},
-		{"excluded", "共通", s.Start, yen(-10), "unknown"},
+		{ID: "later", Category: "共通", Date: "2032-02-14", Yen: yen(-2), Confidence: "estimated"},
+		{ID: "early", Category: "共通", Date: s.Start, Yen: yen(-3), Confidence: "confirmed"},
+		{ID: "refund", Category: "共通", Date: s.Start, Yen: yen(2), Confidence: "confirmed"},
+		{ID: "excluded", Category: "共通", Date: s.Start, Yen: yen(-10), Confidence: "unknown"},
 	}
 	o := checkPeriodBalances(t, s)
 	a := o.PeriodBalances[s.Start].Sources

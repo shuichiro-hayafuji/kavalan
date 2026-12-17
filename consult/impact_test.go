@@ -49,7 +49,7 @@ func TestPreviewWithoutIncome(t *testing.T) {
 	s := fundingFixture()
 	s.Budgets[0].Payment = "2032-02-16"
 	s.Facts[1].Confidence = "estimated"
-	s.Facts = append(s.Facts, Fact{"bonus", "賞与", "2032-02-14", yen(2), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "bonus", Category: "賞与", Date: "2032-02-14", Yen: yen(2), Confidence: "confirmed"})
 	before := clone(s)
 	c, err := s.Compare([]Change{{"home", yen(18)}})
 	if err != nil {

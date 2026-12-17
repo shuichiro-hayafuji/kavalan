@@ -12,11 +12,11 @@ import (
 
 func expenseSample() Snapshot {
 	return Snapshot{Version: "v", Anchor: 15, Start: "2032-03-15", End: "2032-04-30", Opening: 40000, Facts: []Fact{
-		{"bill", "引落", "2032-04-10", yen(-15000), "confirmed"},
-		{"pay", "見込み", "2032-04-14", yen(2000), "estimated"},
-		{"later", "次回", "2032-04-15", yen(100000), "confirmed"},
-		{"unknown", "日付未定", "", yen(777), "unknown"},
-		{"outside", "期限後", "2032-04-16", nil, "unknown"},
+		{ID: "bill", Category: "引落", Date: "2032-04-10", Yen: yen(-15000), Confidence: "confirmed"},
+		{ID: "pay", Category: "見込み", Date: "2032-04-14", Yen: yen(2000), Confidence: "estimated"},
+		{ID: "later", Category: "次回", Date: "2032-04-15", Yen: yen(100000), Confidence: "confirmed"},
+		{ID: "unknown", Category: "日付未定", Date: "", Yen: yen(777), Confidence: "unknown"},
+		{ID: "outside", Category: "期限後", Date: "2032-04-16", Yen: nil, Confidence: "unknown"},
 	}}
 }
 

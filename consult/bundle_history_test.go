@@ -12,7 +12,7 @@ func TestBundleHistoryChanges(t *testing.T) {
 	a := Series{ID: "monthly-x-part-1", Category: "new", First: "2032-02-14", Last: "2032-02-14", Card: "card", Every: 1, MonthsLater: 1, PaymentDay: 15, Yen: -5}
 	b := Series{ID: "old", Category: "original", First: "2032-01-14", Last: "2032-04-14", Card: "card", Every: 1, MonthsLater: 1, PaymentDay: 15, Yen: -2, ByMonth: map[time.Month]int64{3: -9}}
 	data := ScheduleData{Monthly: map[string]string{"x": "continue"}, Rules: []Series{a, b}, BundleLinks: []BundleLink{{Part: "monthly-x-part-2", Rule: "old"}},
-		Origins: []BundleOrigin{{ID: "monthly-x", Name: "group", First: a.First, Amount: 7, Parts: []MonthlyPart{{"first", 5}, {"second", 2}}}},
+		Origins: []BundleOrigin{{ID: "monthly-x", Name: "group", First: a.First, Amount: 7, Parts: []MonthlyPart{{Category: "first", Amount: 5}, {Category: "second", Amount: 2}}}},
 		Bills:   []Bill{{Card: "card", Payment: "2032-04-20", Amount: 3, Included: map[string]int64{a.ID + "/2032-02": 3}, Confirmed: true}}}
 	plan, e := s.scheduleFor(data)
 	if e != nil {
@@ -65,7 +65,7 @@ func TestBundleHistoryRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := result.Candidates[0]
-	req := MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{{Key: c.Key, Category: "group", Choice: "continue", First: c.First, PaymentDay: 15, Amount: 7, Parts: []MonthlyPart{{"one", 5}, {"two", 2}}}}}
+	req := MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{{Key: c.Key, Category: "group", Choice: "continue", First: c.First, PaymentDay: 15, Amount: 7, Parts: []MonthlyPart{{Category: "one", Amount: 5}, {Category: "two", Amount: 2}}}}}
 	r, err := b.ReviewMonthly(req)
 	if err != nil || len(r.Bundles) != 1 {
 		t.Fatal(err)
