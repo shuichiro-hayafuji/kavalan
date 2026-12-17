@@ -20,13 +20,7 @@ type CashEntry struct {
 type MonthEnd = domain.MonthEnd
 type BeforePayday = domain.BeforePayday
 
-// DailyImpact の出金と予算は負の円額。補填の試算は残高に含めない。
-type DailyImpact struct {
-	RequiredOpening, PlannedOpening int64
-	Income, Expense, Allocation     int64
-	BeforeAllocation                int64
-	RequiredPrior, PlannedPrior     int64
-}
+type DailyImpact = domain.DailyImpact
 
 // CashAlerts は日末の補填期限と、入出金の順序だけで必要になる事前準備を区別する。
 type CashAlerts struct {
@@ -147,7 +141,9 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	if err := s.addBalanceDates(&o); err != nil {
 		return Overview{}, err
 	}
-	o.buildImpact(s.Opening)
+	if err := o.buildImpact(s.Opening); err != nil {
+		return Overview{}, err
+	}
 	o.PeriodBalances = o.periodBalances(s.since(), s.End, true)
 	o.InputNotice = o.inputNotice(len(current.Undated) > 0)
 	// 支出の試算だけで使う複製にカード分、単発分の順で追加する。
@@ -183,36 +179,14 @@ func (s Snapshot) addBalanceDates(o *Overview) error {
 	return err
 }
 
-// buildImpact は予測と同じ計上行を使う。期をまたいでも前日までの必要額は引き継ぐ。
-func (o *Overview) buildImpact(opening int64) {
-	o.Impact = make(map[string]DailyImpact, len(o.Planned.Days))
+func (o *Overview) buildImpact(opening int64) error {
+	rows := make(domain.DailyImpacts, len(o.Planned.Days))
 	for _, entry := range o.Entries {
-		if entry.Reason != "" || entry.Yen == nil {
-			continue
-		}
-		d := o.Impact[entry.Date]
-		switch {
-		case entry.Budget:
-			d.Allocation += *entry.Yen
-		case *entry.Yen > 0:
-			d.Income += *entry.Yen
-		default:
-			d.Expense += *entry.Yen
-		}
-		o.Impact[entry.Date] = d
+		rows.Record(entry.Date, entry.Yen, entry.Budget, entry.Reason != "")
 	}
-	required, planned := opening, opening
-	var requiredPrior, plannedPrior int64
-	for i, p := range o.Planned.Days {
-		r := o.Required.Days[i]
-		d := o.Impact[p.Date]
-		d.RequiredOpening, d.PlannedOpening = required, planned
-		d.RequiredPrior, d.PlannedPrior = requiredPrior, plannedPrior
-		// 前日までの予算を含めたまま、今日の予算のみを差し引く前の残高。
-		d.BeforeAllocation = p.Closing - d.Allocation
-		o.Impact[p.Date] = d
-		required, planned = r.Closing, p.Closing
-		requiredPrior += r.Additional
-		plannedPrior += p.Additional
+	if err := rows.Complete(opening, o.Required.Days, o.Planned.Days); err != nil {
+		return err
 	}
+	o.Impact = rows
+	return nil
 }
