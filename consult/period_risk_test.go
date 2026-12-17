@@ -25,10 +25,10 @@ func TestPeriodRiskRecovery(t *testing.T) {
 	}
 	p := query("15", "20")
 	a, b := p.RequiredRisk, p.PlannedRisk
-	if p.RequiredClosing != "10" || p.PlannedClosing != "5" || a.Closing == nil || *a.Closing != (GapRange{"2032-04-16", "2032-04-17", 10, 30, 3}) || b.Closing == nil || b.Closing.Maximum != 35 || b.Additional != 35 || b.FirstAdditional != "2032-04-16" {
+	if p.RequiredClosing != "10" || p.PlannedClosing != "5" || a.Closing == nil || *a.Closing != (GapRange{FirstDate: "2032-04-16", WorstDate: "2032-04-17", First: 10, Maximum: 30, Days: 3}) || b.Closing == nil || b.Closing.Maximum != 35 || b.Additional != 35 || b.FirstAdditional != "2032-04-16" {
 		t.Fatal(p, a.Closing, b.Closing)
 	}
-	if a.DebitFirst == nil || *a.DebitFirst != (GapRange{"2032-04-19", "2032-04-20", 40, 45, 2}) || b.DebitFirst == nil || b.DebitFirst.Maximum != 50 || b.Additional == b.DebitFirst.Maximum {
+	if a.DebitFirst == nil || *a.DebitFirst != (GapRange{FirstDate: "2032-04-19", WorstDate: "2032-04-20", First: 40, Maximum: 45, Days: 2}) || b.DebitFirst == nil || b.DebitFirst.Maximum != 50 || b.Additional == b.DebitFirst.Maximum {
 		t.Fatal(a.DebitFirst, b.DebitFirst)
 	}
 	for _, want := range []string{"初回は2032-04-16に10円", "最大は2032-04-17に35円", "出金が先なら", "2032-04-20に50円", "\n予算込み"} {
