@@ -18,7 +18,7 @@ func (v *stopView) question() *stopQuestionState {
 	return &stopQuestionState{Names: v.names, Cutoff: v.result.Cutoff, Exclude: v.exclude, Category: v.room.Category, Start: v.room.Start}
 }
 
-func (q *stopQuestionState) restore(s Snapshot) (*stopView, error) {
+func (q *stopQuestionState) restore(s Snapshot, allocation *AllocationRequest) (*stopView, error) {
 	if q == nil {
 		return nil, nil
 	}
@@ -28,10 +28,11 @@ func (q *stopQuestionState) restore(s Snapshot) (*stopView, error) {
 	}
 	v := &stopView{names: q.Names, result: selection.Stop, exclude: q.Exclude}
 	if q.Start != "" {
-		if _, err := time.Parse(time.DateOnly, q.Start); err != nil || q.Category == "" {
+		if _, err := time.Parse(time.DateOnly, q.Start); err != nil || (q.Category == "" && allocation == nil) {
 			return nil, ErrRecovery
 		}
 	}
+	v.room.Start = q.Start
 	if q.Category != "" {
 		switch q.Category {
 		case "食費", "日用品", "交際費":

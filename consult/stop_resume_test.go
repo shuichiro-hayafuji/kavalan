@@ -46,7 +46,7 @@ func TestStopResume(t *testing.T) {
 		t.Fatal("未採用の解約を引き継いでいます")
 	}
 	for _, invalid := range []stopQuestionState{{Names: []string{"動画"}, Cutoff: s.End}, {Names: []string{"不明"}, Cutoff: s.Start}, {Names: []string{"動画"}, Cutoff: s.Start, Category: "不明"}, {Names: []string{"動画"}, Cutoff: s.Start, Category: "食費", Start: "invalid"}} {
-		if _, err := invalid.restore(s); err != ErrRecovery {
+		if _, err := invalid.restore(s, nil); err != ErrRecovery {
 			t.Fatal(invalid, err)
 		}
 	}
