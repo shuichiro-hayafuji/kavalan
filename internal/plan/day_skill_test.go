@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 )
 
 func TestDayReadContract(t *testing.T) {
@@ -118,6 +120,40 @@ func TestDayReadStops(t *testing.T) {
 		w := visit(h, "/v1/consult/chat", "local", `{"Question":"2032-02-13の体重を教えて"}`)
 		if calls != 1 || w.Code != tc.want || w.Body.Len() != 0 || book.Snapshot().Version != "v" {
 			t.Fatal(tc, w.Code, calls)
+		}
+	}
+}
+
+func TestRejectMixedInstructionsBeforeTransport(t *testing.T) {
+	c := fresh(t)
+	c.Welcomed = true
+	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		return response(200, delta(`{"Answer":"unexpected"}`)+done)
+	})
+	ctx := context.WithValue(t.Context(), browserKey{}, "local")
+	const q = "2032-02-13の体重"
+	week, _, ok := application.WeekSkill("2032-02-13の週の振り返り")
+	if !ok {
+		t.Fatal("week")
+	}
+	day := consult.Exchange{Request: `{"DayRead":{"Kind":"体重","Date":"2032-02-13"}}`, Result: `"private"`}
+	for _, turn := range []consult.Turn{
+		{Question: q},
+		{Question: "予算", History: []consult.Exchange{day}},
+		{Question: q, DaySkills: application.DaySkills(q), StopAvailable: true},
+		{Question: q, DaySkills: application.DaySkills(q), ExpenseAvailable: true},
+		{Question: "2032-02-13の週の振り返り", DaySkills: []application.Skill{week}, History: []consult.Exchange{day}},
+		{Question: q, DaySkills: application.DaySkills("2032-02-14の体重")},
+		{Question: q, DaySkills: application.DaySkills("2032-02-13の体重と食事")},
+		{Question: q, DaySkills: application.DaySkills(q), Previous: []string{"private"}},
+		{Question: q, DaySkills: application.DaySkills(q), History: []consult.Exchange{{Request: `{"Query":{"Kind":"budgets"}}`, Result: "private"}}},
+		{Question: "予算", DaySkills: application.DaySkills(q)},
+	} {
+		if _, err := c.Next(ctx, turn); err != consult.ErrStep || calls != 0 {
+			t.Fatalf("err=%v calls=%d", err, calls)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 )
 
 // リクエストはサーバー側の固定された2経路のみ。モデルがURLや認証を指定することはない。
@@ -138,7 +139,10 @@ type browserKey struct{}
 
 func (c *Connection) Next(ctx context.Context, t consult.Turn) (string, error) {
 	prompt := instructions
-	if len(t.DaySkills) > 0 {
+	switch t.InferenceScope() {
+	case application.Denied:
+		return "", consult.ErrStep
+	case application.Daily, application.Weekly:
 		prompt = dayReadInstructions
 	}
 	raw, err := c.generate(ctx, prompt, t)
