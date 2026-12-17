@@ -52,6 +52,7 @@ elif [[ $# != 0 ]]; then
 fi
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks,postgreschecks -o "$tmp/fixture.test" ./internal/postgres
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks -o "$tmp/keys.test" ./internal/identity/keyfeed
+GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=ownerchecks,postgreschecks -o "$tmp/weekly.test" ./cmd/kavalan
 bash scripts/owner/build.sh
 compose up --pull never -d --wait --wait-timeout 90 db
 compose run --rm --no-deps prepare
@@ -342,3 +343,21 @@ ios_balance
 test "$(client_request ios -b "$tmp/ios.jar" -H 'Content-Type: application/json' -d '{"Balance":{"AsOf":"2032-02-13T12:00:00+09:00","Yen":1,"Source":"replacement"}}' "$base/v1/setup")" = 409
 ios_balance
 echo "Owner iOS initial balance and conflict OK"
+
+# 2番目の架空の家計を独立したDBに復元し、週の判断と日別の試算を比較する。
+compose stop -t 4 api
+compose exec -T -u nobody db /weekly.test -test.run '^TestSeedWeeklyDrill$' -test.v | tee "$tmp/weekly-before"
+grep '^--- PASS: TestSeedWeeklyDrill ' "$tmp/weekly-before"
+compose exec -T -u postgres db psql -v ON_ERROR_STOP=1 -d kavalan -c 'GRANT SELECT ON schema_migrations,owners,records,record_photos,consultations TO archivist'
+compose run --rm --no-deps --entrypoint /pgbackup backup capture-owner
+compose up --pull never -d --wait --wait-timeout 90 drill
+test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q drill)")" = none
+compose exec -T drill sh -ec 'cp -R /source/archive /source/witness /; chown -R postgres:postgres /archive /witness'
+compose exec -T -u postgres drill /pgbackup restore
+compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE restored RENAME TO kavalan'
+compose exec -T -u postgres drill psql -v ON_ERROR_STOP=1 -d kavalan -f /permissions.sql
+compose exec -T -u nobody drill /weekly.test -test.run '^TestReadWeeklyDrill$' -test.v | tee "$tmp/weekly-after"
+grep '^--- PASS: TestReadWeeklyDrill ' "$tmp/weekly-after"
+grep -E '^WEEKLY [0-9a-f]{64}$' "$tmp/weekly-before" >"$tmp/weekly-digest"
+grep -E '^WEEKLY [0-9a-f]{64}$' "$tmp/weekly-after" | cmp "$tmp/weekly-digest" -
+echo "Owner restored weekly choices and day trial OK"

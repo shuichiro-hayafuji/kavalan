@@ -4,6 +4,7 @@ services:
     extends: {file: runtime.yaml, service: db}
     volumes:
       - "${OWNER_BUILD:?}/fixture.test:/fixture.test:ro"
+      - "${OWNER_BUILD:?}/weekly.test:/weekly.test:ro"
   prepare:
     extends: {file: runtime.yaml, service: prepare}
   keys:
@@ -40,6 +41,7 @@ services:
       - "${OWNER_BUILD:?}/password:/init-password:ro"
       - "${OWNER_BUILD:?}/pgbackup:/pgbackup:ro"
       - "${OWNER_BUILD:?}/fixture.test:/fixture.test:ro"
+      - "${OWNER_BUILD:?}/weekly.test:/weekly.test:ro"
       - archive:/source/archive:ro
       - witness:/source/witness:ro
       - recovery:/var/lib/postgresql/data
