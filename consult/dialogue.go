@@ -183,7 +183,6 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 	weekly = weekly && a.weekPlans != nil && a.book != nil
 	if weekly {
 		turn.DaySkills = []session.Skill{week}
-		turn.ExpenseAvailable, turn.StopAvailable = false, false
 	}
 	reply := Reply{Version: s.Version, PreviousCount: len(previous), Sources: []Source{}}
 	period := sourcePeriod(turn.Start, turn.End)
@@ -196,6 +195,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 	history := modelHistory(previous)
 	// 日付と照会先が明示された日別確認では、前の相談内容を推論に渡さない。
 	if len(turn.DaySkills) > 0 {
+		turn.ExpenseAvailable, turn.StopAvailable = false, false
 		history = nil
 	}
 	var card, revised *Reply
