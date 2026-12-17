@@ -121,7 +121,10 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	if err := o.buildImpact(s.Opening); err != nil {
 		return Overview{}, err
 	}
-	o.PeriodBalances = o.periodBalances(s.since(), s.End, true)
+	o.PeriodBalances, err = o.periodLedger().Balances(s.since(), s.End, true)
+	if err != nil {
+		return Overview{}, err
+	}
 	o.InputNotice = o.inputNotice(len(current.Undated) > 0)
 	// 支出の試算だけで使う複製にカード分、単発分の順で追加する。
 	expenseEvents := append([]forecast.Event(nil), base...)

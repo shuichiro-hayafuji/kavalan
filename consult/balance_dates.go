@@ -59,7 +59,10 @@ func (s Snapshot) balanceDates(q Query) (Selection, error) {
 		if err := o.buildImpact(s.Opening); err != nil {
 			return Selection{}, err
 		}
-		v.Cash = o.cashPeriods(q.Start, q.End)
+		v.Cash, e = o.cashPeriods(q.Start, q.End)
+		if e != nil {
+			return Selection{}, e
+		}
 		v.Through = q.End
 	} else if q.Kind == "before_paydays" {
 		for _, row := range o.BeforePaydays {
@@ -179,8 +182,11 @@ type CashPeriod struct {
 }
 
 // 照会範囲の前後だけを切り落とし、初日の残高には過去の収支を引き継ぐ。
-func (o Overview) cashPeriods(start, end string) []CashPeriod {
-	totals := o.periodBalances(start, end, false)
+func (o Overview) cashPeriods(start, end string) ([]CashPeriod, error) {
+	totals, err := o.periodLedger().Balances(start, end, false)
+	if err != nil {
+		return nil, err
+	}
 	var out []CashPeriod
 	i := 0
 	for _, p := range o.Planned.Periods {
@@ -197,5 +203,5 @@ func (o Overview) cashPeriods(start, end string) []CashPeriod {
 		}
 		out = append(out, CashPeriod{Start: from, PeriodAmounts: totals[from].PeriodAmounts, RequiredRisk: periodRisk(o.Required.Days[first:i]), PlannedRisk: periodRisk(o.Planned.Days[first:i])})
 	}
-	return out
+	return out, nil
 }
