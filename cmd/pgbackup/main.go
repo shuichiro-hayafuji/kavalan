@@ -38,6 +38,24 @@ func report(s recovery.BackupStatus, err error) {
 	}
 }
 
+// 障害復旧では記録した発生時刻と世代を明示し、別の世代に切り替えない。
+func restoreTime(mode string, args []string, now time.Time) (time.Time, error) {
+	if mode == "restore" && len(args) <= 1 {
+		return now, nil
+	}
+	if mode != "restore-at" || len(args) != 2 {
+		return time.Time{}, recovery.ErrIncomplete
+	}
+	at, err := time.Parse(time.RFC3339Nano, args[1])
+	if err != nil || at.IsZero() || at.After(now) || at.UTC().Format(time.RFC3339Nano) != args[1] {
+		return time.Time{}, recovery.ErrIncomplete
+	}
+	if _, err := generationID(args[0]); err != nil {
+		return time.Time{}, err
+	}
+	return at, nil
+}
+
 func run(mode string, args ...string) error {
 	if mode == "retention-owner" && len(args) == 0 {
 		return compareRetention()
@@ -50,14 +68,14 @@ func run(mode string, args ...string) error {
 			return unpackCopy("/copy", "/staging", "/run/secrets/identity", args[0])
 		}
 	}
-	if len(args) > 0 && (mode != "restore" || len(args) != 1) {
-		return recovery.ErrIncomplete
-	}
 	ctx := context.Background()
-	if mode == "restore" {
+	if mode == "restore" || mode == "restore-at" {
+		incident, err := restoreTime(mode, args, time.Now())
+		if err != nil {
+			return err
+		}
 		var p recovery.Point
-		var err error
-		if len(args) == 1 {
+		if len(args) > 0 {
 			p, err = selectedPoint(store, proof, args[0])
 		} else {
 			p, err = latest()
@@ -67,11 +85,16 @@ func run(mode string, args ...string) error {
 		}
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 		defer cancel()
-		if err := restore(ctx, p); err != nil {
+		if err := restore(ctx, p, incident); err != nil {
 			return err
 		}
-		log.Printf("復元照合済み 行数=%d 写真数=%d", p.Inventory.Count, len(p.Inventory.Photos))
+		log.Printf("復元照合済み 行数=%d 写真数=%d 判定基準=%s 取得=%s 完了=%s",
+			p.Inventory.Count, len(p.Inventory.Photos), incident.UTC().Format(time.RFC3339Nano),
+			p.Captured.UTC().Format(time.RFC3339Nano), p.Completed.UTC().Format(time.RFC3339Nano))
 		return nil
+	}
+	if len(args) != 0 {
+		return recovery.ErrIncomplete
 	}
 	db := database{"postgres", "postgres"}
 	owner := mode == "watch-owner" || mode == "capture-owner"
