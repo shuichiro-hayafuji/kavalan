@@ -1521,3 +1521,37 @@ func TestModelExpenseTrial(t *testing.T) {
 		t.Fatal(calls)
 	}
 }
+
+func TestSavedHostID(t *testing.T) {
+	c := fresh(t)
+	dir := filepath.Dir(c.path)
+	original := c.Host
+	for name, host := range map[string]string{
+		"empty":   "urn:uuid:",
+		"foreign": "urn:uuid:fixture@example.invalid",
+		"suffix":  original + "?account=fixture",
+		"newline": original + "\n",
+		"version": "urn:uuid:00112233-4455-1677-8899-aabbccddeeff",
+		"variant": "urn:uuid:00112233-4455-4677-7899-aabbccddeeff",
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := json.Marshal(registration{Host: host})
+			if err != nil || os.WriteFile(c.path, data, 0600) != nil {
+				t.Fatal("fixture")
+			}
+			if got, err := Open(dir); got != nil || err != errSession {
+				t.Fatal("invalid host accepted")
+			}
+			if after, err := os.ReadFile(c.path); err != nil || string(after) != string(data) {
+				t.Fatal("registration overwritten")
+			}
+		})
+	}
+	if err := c.save(registration{Host: original}, false); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(dir)
+	if err != nil || again.Host != original {
+		t.Fatal("lost host")
+	}
+}
