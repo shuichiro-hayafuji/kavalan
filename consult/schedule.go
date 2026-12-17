@@ -47,37 +47,8 @@ func (s Snapshot) scheduleFor(data ScheduleData) (Schedule, error) {
 }
 
 func buildSchedule(from, to time.Time, rules []Series, bills []Bill) (Schedule, error) {
-	lines, err := domain.AllocateBills(from, to, rules, bills)
-	if err != nil {
-		return Schedule{}, err
-	}
-	out := Schedule{Lines: lines}
-	for _, b := range bills {
-		k := b.Card + "/" + b.Payment[:7]
-		value := -b.Amount
-		confidence := "estimated"
-		if b.Confirmed {
-			confidence = "confirmed"
-		}
-		out.Rows = append(out.Rows, Candidate{Fact: Fact{ID: "bill/" + k, Category: b.Card + " 請求", Date: b.Payment, Yen: &value, Confidence: confidence}, Evidence: Evidence{Source: "カード別請求"}})
-	}
-	for _, line := range lines {
-		if line.Remaining == 0 {
-			continue
-		}
-		value := line.Remaining
-		confidence := "estimated"
-		source := "利用日 " + line.Use
-		if line.Card != "" {
-			source += " ・ " + line.Card
-		}
-		if line.Review {
-			confidence = "unknown"
-			source += " ・ 請求への包含を要確認"
-		}
-		out.Rows = append(out.Rows, Candidate{Fact: Fact{ID: "series/" + line.Key, Category: line.Category, Date: line.Payment, Yen: &value, Confidence: confidence}, Evidence: Evidence{Source: source}})
-	}
-	return out, nil
+	rows, lines, err := application.ScheduleRows(from, to, rules, bills)
+	return Schedule{Lines: lines, Rows: rows}, err
 }
 
 type BillRevision = domain.BillRevision

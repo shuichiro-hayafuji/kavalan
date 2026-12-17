@@ -2,50 +2,19 @@ package consult
 
 import (
 	"fmt"
-	"math"
+
 	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
-// LedgerTotals は利用日で集計する。支払元や品名は返さない。
-type LedgerTotals struct {
-	Start, End                                 string
-	Income, Purchases, Net                     int64
-	IncomeCount, PurchaseCount, EstimatedCount int
-	Partial                                    bool
-}
+type LedgerTotals domain.LedgerTotals
 
 func (s Snapshot) ledgerTotals(start, end string) (LedgerTotals, error) {
-	row := LedgerTotals{Start: start, End: end}
-	for _, f := range s.Facts {
-		if s.linked[f.ID] != "" || f.Date < start || f.Date > end || f.Yen == nil || *f.Yen <= 0 {
-			continue
-		}
-		switch f.Confidence {
-		case "estimated":
-			row.EstimatedCount++
-		case "confirmed":
-			if row.Income > math.MaxInt64-*f.Yen {
-				return LedgerTotals{}, ErrCandidate
-			}
-			row.Income += *f.Yen
-			row.IncomeCount++
-		}
-	}
-	for _, p := range s.Purchases {
-		if p.Use < start || p.Use > end {
-			continue
-		}
-		if p.Amount <= 0 || row.Purchases > math.MaxInt64-p.Amount {
-			return LedgerTotals{}, ErrCandidate
-		}
-		row.Purchases += p.Amount
-		row.PurchaseCount++
-	}
-	row.Net = row.Income - row.Purchases
-	return row, nil
+	row, err := s.purchaseLedger().Totals(start, end)
+	return LedgerTotals(row), purchaseError(err)
 }
-
 func (s Snapshot) ledgerQuery(q Query) (Selection, error) {
 	one := q.Kind == "ledger_period" || q.Kind == "ledger_pair"
 	if q.Category != "" || one && q.Start != q.End {
