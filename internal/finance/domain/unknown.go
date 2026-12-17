@@ -10,9 +10,13 @@ func (w Window) Unknown(e Entry) bool {
 		(e.Date == "" || e.Date >= w.Start && e.Date <= w.End)
 }
 
+func (w Window) UnknownBy(f Entry, end string) bool {
+	return f.Date <= end && w.Unknown(f)
+}
+
 func (w Window) UnknownThrough(entries []Entry, end string) (count int, unknown RoomUnknown) {
 	for _, f := range entries {
-		if f.Date > end || !w.Unknown(f) {
+		if !w.UnknownBy(f, end) {
 			continue
 		}
 		count++

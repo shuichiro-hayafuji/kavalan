@@ -1,5 +1,7 @@
 package consult
 
+import "github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+
 // EvidenceRequest は本人が回答の照会条件で内訳を開くときだけ使う。
 type EvidenceRequest struct {
 	Through                 string
@@ -63,30 +65,19 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 			return nil, err
 		}
 	}
+	var details []application.EvidenceRow
 	if room || scoped {
-		rows := []EvidenceRow{}
-		for _, f := range s.Facts {
-			if !s.roomUnknown(f) || f.Date > end {
-				continue
-			}
-			role := "入出金"
-			if f.Yen != nil && *f.Yen > 0 {
-				role = "入金"
-			} else if f.Yen != nil && *f.Yen < 0 {
-				role = "出金"
-			}
-			rows = append(rows, EvidenceRow{PendingKey: s.pendingKey(f), TrialDebit: applied["fact/"+f.ID], Role: role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: "確認待ち", Yen: f.Yen})
+		details = application.UnknownEvidence(s.projectionWindow(), s.projectionEntries(), end, applied)
+	} else {
+		if s.validateRange(in.Query) != nil {
+			return nil, ErrCandidate
 		}
-		return rows, nil
+		details = s.factSelection(in.Query).Evidence()
 	}
-	if s.validateRange(in.Query) != nil {
-		return nil, ErrCandidate
-	}
-	details := s.factSelection(in.Query).Evidence()
 	rows := make([]EvidenceRow, 0, len(details))
 	for _, row := range details {
 		f := row.Fact
-		rows = append(rows, EvidenceRow{PendingKey: s.pendingKey(Fact(f)), Role: row.Role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: row.Reason, Yen: f.Yen, Group: row.Group, Outside: row.Outside})
+		rows = append(rows, EvidenceRow{PendingKey: s.pendingKey(Fact(f)), TrialDebit: row.TrialDebit, Role: row.Role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: row.Reason, Yen: f.Yen, Group: row.Group, Outside: row.Outside})
 	}
 	return rows, nil
 }
