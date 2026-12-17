@@ -34,7 +34,7 @@ func TestBundleHistoryChanges(t *testing.T) {
 		}
 	}
 	first := group.Months[0].Lines[0]
-	if first.Remaining != -2 || first.Payment != "2032-03-15" || len(first.Invoices) != 1 || first.Invoices[0] != (BundlePayment{"2032-04-20", 3, true}) {
+	if first.Remaining != -2 || first.Payment != "2032-03-15" || len(first.Invoices) != 1 || first.Invoices[0] != (BundlePayment{Payment: "2032-04-20", Amount: 3, Confirmed: true}) {
 		t.Fatal(first)
 	}
 	if !reflect.DeepEqual(saved, data) {
