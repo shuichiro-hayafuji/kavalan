@@ -191,6 +191,49 @@ owner_digest() {
 }
 original=$(owner_digest)
 compose run --rm --no-deps --entrypoint /pgbackup backup capture-owner
+# 架空DBの照合済み世代を暗号化する。書き出し側に秘密鍵を渡さない。
+GOPROXY=off go run -tags=ownerchecks ./scripts/owner/fixturekey.go
+encrypted_id=$(compose run --rm --no-deps -T --entrypoint cat backup /witness/private/latest | python3 -c 'import sys;print(sys.stdin.buffer.read().hex())')
+[[ "$encrypted_id" =~ ^[a-f0-9]{64}$ ]]
+offline=(--rm --pull never --network none --mount "type=bind,src=$tmp/pgbackup,dst=/pgbackup,readonly" --entrypoint sh)
+docker run "${offline[@]}" \
+  --mount "type=volume,src=${project}_archive,dst=/archive,readonly,volume-nocopy" \
+  --mount "type=volume,src=${project}_witness,dst=/witness,readonly,volume-nocopy" \
+  --mount "type=bind,src=$tmp/recipient,dst=/public,readonly" postgres:16-alpine -ec '
+  umask 077
+  mkdir -p /run/secrets /copy
+  cat /public >/run/secrets/recipient
+  chown daemon:daemon /copy /run/secrets /run/secrets/recipient
+  test ! -e /run/secrets/identity
+  su-exec daemon /pgbackup export "$1"
+  cat "/copy/$1.age"
+' export "$encrypted_id" >"$tmp/offline.age"
+test -s "$tmp/offline.age"
+# 復元側は元のDB、ダンプ、控えをマウントしない。切断時はDB作成前に止める。
+docker run "${offline[@]}" \
+  --mount "type=bind,src=$tmp/identity,dst=/secret,readonly" \
+  --mount "type=bind,src=$tmp/offline.age,dst=/offline.age,readonly" \
+  --mount "type=bind,src=$PWD/scripts/owner/roles.sql,dst=/roles.sql,readonly" postgres:16-alpine -ec '
+  test ! -e /archive && test ! -e /witness
+  umask 077
+  mkdir -p /run/secrets /staging /copy
+  cat /secret >/run/secrets/identity
+  head -c 128 /offline.age >"/copy/$1.age"
+  chown -R postgres:postgres /run/secrets /staging /copy "$PGDATA" /var/run/postgresql
+  if su-exec postgres /pgbackup unpack "$1"; then exit 1; fi
+  test ! -e "/staging/$1"
+  cat /offline.age >"/copy/$1.age"
+  su-exec postgres /pgbackup unpack "$1"
+  mv "/staging/$1/archive" /archive
+  mv "/staging/$1/witness" /witness
+  su-exec postgres initdb -D "$PGDATA" -U postgres --auth-local=peer --auth-host=reject >/dev/null
+  su-exec postgres pg_ctl -D "$PGDATA" -l "$PGDATA/log" -o "-c listen_addresses= -c unix_socket_directories=/var/run/postgresql" -w start
+  su-exec postgres psql -X -v ON_ERROR_STOP=1 -d postgres -f /roles.sql
+  su-exec postgres /pgbackup restore "$1"
+  test "$(su-exec postgres psql -X -d restored -Atc "SELECT count(*) FROM record_photos")" = 2
+  su-exec postgres pg_ctl -D "$PGDATA" -m fast -w stop
+' unpack "$encrypted_id"
+echo "Owner encrypted generation independent restore OK"
 first=$(python3 -c 'import sys;print(sys.stdin.buffer.read().hex())' <"$tmp/latest")
 compose up --pull never -d --wait --wait-timeout 90 drill
 test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q drill)")" = none
