@@ -124,6 +124,10 @@ func (t *Thread) checkSession(ctx context.Context, version string, revision uint
 	return nil
 }
 
+func (t *Thread) current(version string, revision uint64) bool {
+	session := domain.Session{Version: t.version, Revision: t.revision, Expires: t.expires, Retired: t.retired}
+	return session.Current(time.Now(), version, revision)
+}
 func (t *Thread) expired() bool { return !t.expires.IsZero() && !time.Now().Before(t.expires) }
 
 func (t *Thread) persist(ctx context.Context, version string, turn uint64, previous []string, x expenseTrial, state sessionState) error {
@@ -132,17 +136,11 @@ func (t *Thread) persist(ctx context.Context, version string, turn uint64, previ
 	}
 
 	// 再起動後に過去の未採用案を確定できないよう、会話の要約と試算に必要な入力だけを残す。
-	for _, raw := range previous {
-		var h historyItem
-		if json.Unmarshal([]byte(raw), &h) != nil {
-			return ErrRecovery
-		}
-		data, err := json.Marshal(historyItem{Question: h.Question, Answer: h.Answer, LocalHold: h.LocalHold, LocalAllocation: h.LocalAllocation})
-		if err != nil {
-			return err
-		}
-		state.History = append(state.History, string(data))
+	history, ok := application.SaveHistory(previous)
+	if !ok {
+		return ErrRecovery
 	}
+	state.History = history
 	state.Expense.Held = x.held
 	state.Expense.Label, state.Expense.Day, state.Expense.End, state.Expense.Amount = x.label, x.day, x.end, x.amount
 	data, err := json.Marshal(state)
@@ -171,24 +169,19 @@ func (b *Book) restoreThread(id string) (*Thread, error) {
 	if err != nil {
 		return nil, err
 	}
-	if turn == 0 || !time.Now().Before(expiry) {
+	session := domain.Session{Version: b.state.Version, Revision: turn, Expires: expiry}
+	if !session.Restorable(time.Now()) {
 		return nil, ErrUnauthorized
 	}
 	var state sessionState
-	if json.Unmarshal(data, &state) != nil || len(state.History) == 0 || len(state.History) > 8 {
+	if json.Unmarshal(data, &state) != nil {
 		return nil, ErrRecovery
 	}
-	for i, raw := range state.History {
-		var h historyItem
-		if json.Unmarshal([]byte(raw), &h) != nil || len(h.Alternatives) > 0 || h.Card != nil || h.Daily != nil {
-			return nil, ErrRecovery
-		}
-		clean, err := json.Marshal(h)
-		if err != nil {
-			return nil, ErrRecovery
-		}
-		state.History[i] = string(clean)
+	history, ok := application.RestoreHistory(state.History)
+	if !ok {
+		return nil, ErrRecovery
 	}
+	state.History = history
 	wait, err := state.BudgetQuestion.restore(b.state)
 	if err != nil {
 		return nil, err

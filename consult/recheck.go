@@ -287,7 +287,8 @@ func (b *Book) previousChoice(c Choice) (expiredProposal, error) {
 		return expiredProposal{}, ErrConflict
 	}
 	old, ok := prev.proposals[c.ThreadID]
-	if !ok || !now.Before(old.expires) || old.revision != c.Revision || c.Number <= 0 {
+	session := domain.Session{Version: prev.version, Revision: old.revision, Expires: old.expires}
+	if !ok || !session.CanRecheck(now, c.Version, c.Revision, c.Number) {
 		return expiredProposal{}, ErrStale
 	}
 	return old, nil
