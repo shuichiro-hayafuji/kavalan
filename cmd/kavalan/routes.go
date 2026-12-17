@@ -100,12 +100,30 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 		})
 	}
 	if services.graph != nil && queueErr == nil {
-		days := dayapi.Handler(b.ActivityBudgets, q, services.graph, services.targets, nil)
+		targets := services.targets.Delegated(services.scopes)
+		tasks := services.tasks
+		if targets.ToDo.ID == "" {
+			tasks = nil
+		}
+		days := dayapi.Handler(b.ActivityBudgets, q, services.graph, targets, tasks)
 		for _, name := range []string{"preview", "categories", "compare", "confirm", "resume", "missed", "history", "task", "task-options"} {
 			mux.HandleFunc("POST /v1/day/"+name, func(w http.ResponseWriter, r *http.Request) {
 				if len(r.Header.Values("X-Kavalan-Plan")) > 0 {
 					w.WriteHeader(http.StatusForbidden)
 					return
+				}
+				switch name {
+				case "task", "task-options":
+					if tasks == nil || !services.graph.CurrentList(r.Context(), targets.ToDo) {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
+				case "history", "missed": // 本人の保存済み記録を扱う。
+				default:
+					if targets.Calendar.ID == "" {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
 				}
 				days.ServeHTTP(w, r)
 			})

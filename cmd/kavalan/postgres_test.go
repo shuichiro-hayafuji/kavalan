@@ -229,7 +229,7 @@ func TestOwnerDatabase(t *testing.T) {
 	_, graph, targets := msgraph.NewDemo()
 	restart := func() {
 		t.Helper()
-		h, err := ownerAPI(ctx, pool, fixture, connections{plan: plan, graph: graph, targets: targets})
+		h, err := ownerAPI(ctx, pool, fixture, connections{plan: plan, graph: graph, targets: targets, scopes: []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -532,10 +532,10 @@ func TestOwnerDatabase(t *testing.T) {
 	checkPendingHandoff(t, send, connectDevice)
 	checkDraftHandoff(t, send, restart, login, &client)
 	checkPaydayHandoff(t, send, connectDevice)
-	checkPlanLimits(t, send, func(device string, provider ownerPlan) {
+	restartOwner := func(device string, services connections) {
 		client = device
 		route = ""
-		h, e := ownerAPI(ctx, pool, fixture, connections{plan: provider})
+		h, e := ownerAPI(ctx, pool, fixture, services)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -549,8 +549,12 @@ func TestOwnerDatabase(t *testing.T) {
 			presenter = fixture.WebClient
 		}
 		login(fixture.Subject, presenter, 204)
+	}
+	checkPlanLimits(t, send, func(device string, provider ownerPlan) {
+		restartOwner(device, connections{plan: provider})
 		route = "chatgpt"
 	})
+	checkGraphAccess(t, send, restartOwner, &route)
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
