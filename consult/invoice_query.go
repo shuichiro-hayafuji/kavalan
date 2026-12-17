@@ -74,3 +74,25 @@ func (v InvoiceSummary) Description() string {
 	}
 	return msg
 }
+
+// InvoiceDetails は残高に反映した請求と、同じ月の未確認分を分ける。
+func (r Selection) InvoiceDetails() string {
+	if len(r.Invoices) == 0 {
+		return "指定した条件で残高に反映する請求が見つかりません。支出がないとは限りません。カード名、引落期間、請求の登録状況を確認してください。"
+	}
+	var msg strings.Builder
+	for _, v := range r.Invoices {
+		msg.WriteString(v.Description())
+		if v.Purchases > 0 {
+			fmt.Fprintf(&msg, "購入実績の合計は%d円です。", v.Purchases)
+		}
+		for _, line := range v.Lines {
+			if line.Pending > 0 {
+				fmt.Fprintf(&msg, "%sは%d円が未確認です。", line.Category, line.Pending)
+			} else {
+				fmt.Fprintf(&msg, "%sは%d円を含みます。", line.Category, line.Included)
+			}
+		}
+	}
+	return msg.String()
+}
