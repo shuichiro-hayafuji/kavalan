@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/consult"
@@ -59,14 +60,21 @@ func retainedHeap() int64 {
 
 func measureBook(t *testing.T, store consult.RecordStore, ids []string, foreign *consult.Book) int64 {
 	before := retainedHeap()
+	var start, end runtime.MemStats
+	runtime.ReadMemStats(&start)
+	at := time.Now()
 	book, err := consult.OpenStoredBook(t.Context(), store, nil)
+	elapsed := time.Since(at)
+	runtime.ReadMemStats(&end)
 	if err != nil {
 		t.Fatal(err)
 	}
 	delta := retainedHeap() - before
 	runtime.KeepAlive(book)
+	_, indexed := store.(consult.PhotoReader)
+	t.Logf("photos=%d indexed=%t open_alloc=%d open_us=%d", len(ids), indexed, end.TotalAlloc-start.TotalAlloc, elapsed.Microseconds())
 	day, err := book.Day(trialDay)
-	if err != nil || day.Revision != len(ids) || len(day.Photos) != len(ids) {
+	if err != nil || day.Revision != len(ids)+2 || day.Grams != 52300 || len(day.Photos) != len(ids) {
 		t.Fatal("count", err)
 	}
 	handler := func(b *consult.Book) http.Handler {
@@ -119,6 +127,17 @@ func TestPhotoSizing(t *testing.T) {
 		openBook(t, foreign, &seed)
 	}
 	ids, total := trialPhotos(t, b)
+	edits := []consult.DayChange{
+		{OperationID: "weight", Revision: len(ids), Date: trialDay, Grams: 52000},
+		{OperationID: "correction", Revision: len(ids) + 1, Date: trialDay, OriginalDate: trialDay, Grams: 52300},
+	}
+	if b != nil {
+		for _, change := range edits {
+			if _, e := b.SaveDay(change); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
 	second := openBook(t, foreign, nil)
 	openBook(t, store, nil) // 初回接続と大きな行の読み出しを計測から除く。
 	// 同じ保存先から任意の原本取得機能だけを隠し、旧方式と比較する。
@@ -131,4 +150,34 @@ func TestPhotoSizing(t *testing.T) {
 	if eager-lazy < int64(total)/2 {
 		t.Fatal("originals retained")
 	}
+	// 同じ操作を起動後に再送しても訂正内容と版は変えない。
+	reopened := openBook(t, store, nil)
+	raw, e := store.ReadPhoto(ctx, 2)
+	if e != nil || fmt.Sprintf("%x", sha256.Sum256(raw)) != ids[0] {
+		t.Fatal("original", e)
+	}
+	input := consult.DayChange{OperationID: "p0", Date: trialDay, Photo: raw}
+	var start, end runtime.MemStats
+	runtime.ReadMemStats(&start)
+	at := time.Now()
+	v, e := reopened.SaveDay(input)
+	elapsed := time.Since(at)
+	runtime.ReadMemStats(&end)
+	if e != nil || v != 1 {
+		t.Fatal("photo replay", e)
+	}
+	t.Logf("photos=%d replay_alloc=%d replay_us=%d", len(ids), end.TotalAlloc-start.TotalAlloc, elapsed.Microseconds())
+	for _, change := range edits {
+		if rev, e := reopened.SaveDay(change); e != nil || rev != change.Revision+1 {
+			t.Fatal("weight replay", e)
+		}
+	}
+	if d, e := reopened.Day(trialDay); e != nil || d.Revision != len(ids)+2 || d.Grams != 52300 || len(d.Photos) != len(ids) {
+		t.Fatal("revision", e)
+	}
+	input.Photo = raw[:len(raw)-1]
+	if _, e := reopened.SaveDay(input); e != consult.ErrConflict {
+		t.Fatal("changed replay", e)
+	}
+
 }
