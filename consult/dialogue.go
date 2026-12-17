@@ -73,6 +73,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	policyRead    bool
 	dayRead       bool
 	weekRead      bool
 	ExpenseHeld   bool          `json:",omitempty"`
@@ -202,6 +203,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 	var ranges []Query
 	var notices, balances []string
 	var provisional bool
+	var policy policyEvidence
 	var increases *IncreaseReport
 	var due *Reply
 	increaseCalls := 0
@@ -264,6 +266,12 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 				}
 				if pendingExpenseTrials && len(reply.Funding) > 1 {
 					action.Answer = "期限別の試算を比較しました。以下は未確認の入出金を除いた残高です。\n" + action.Answer
+				}
+			} else {
+				reply.policyRead = policy.checked
+				action.Answer = policy.answer(action.Answer)
+				if policy.paused && len(balances) > 0 {
+					action.Answer += "\n" + strings.Join(balances, "\n")
 				}
 			}
 			if due != nil {
@@ -551,7 +559,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 				return Reply{}, err
 			}
 			reply.Advice = append(reply.Advice, advice)
-			reply.Sources = append(reply.Sources, shoppingSource(advice))
+			src := shoppingSource(advice)
+			policy.shopping(s, *action.Shopping, advice, &src)
+			reply.Sources = append(reply.Sources, src)
 			result = advice
 		} else if action.StopTogether != nil {
 			req := *action.StopTogether
@@ -613,6 +623,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 				reply.BudgetPairs = append(reply.BudgetPairs, *pair)
 			}
 			src := selectionSource(*action.Query, selected)
+			policy.selection(s, *action.Query, selected, &src)
 			if action.Query.Kind == "facts" {
 				if note := selected.factNotice(src); note != "" && !slices.Contains(notices, note) {
 					notices = append(notices, note)
