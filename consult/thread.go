@@ -288,7 +288,12 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 		return Reply{}, ErrStale
 	}
 	history := application.Remember(t.previous, string(b), changed)
-	if err := t.persist(ctx, s.Version, t.revision+1, history, nextExpense, pendingBudget(reply.newWait, reply.pendingFunding)); err != nil {
+	// 配分の指定額などを復元できない場合は解約だけを引き継がない。
+	savedStop := reply.stopView
+	if reply.allocation != nil {
+		savedStop = nil
+	}
+	if err := t.persist(ctx, s.Version, t.revision+1, history, nextExpense, pendingBudget(reply.newWait, reply.pendingFunding), savedStop); err != nil {
 		return Reply{}, err
 	}
 	t.previous = history

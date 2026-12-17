@@ -89,7 +89,8 @@ func (q *budgetQuestion) restore(s Snapshot) (*newClarification, error) {
 }
 
 type sessionState struct {
-	BudgetQuestion *budgetQuestion `json:",omitempty"`
+	Stop           *stopQuestionState `json:",omitempty"`
+	BudgetQuestion *budgetQuestion    `json:",omitempty"`
 	History        []string
 	Expense        struct {
 		Held            bool
@@ -114,11 +115,11 @@ func (t *Thread) checkSession(ctx context.Context, version string, revision uint
 
 func (t *Thread) expired() bool { return !t.expires.IsZero() && !time.Now().Before(t.expires) }
 
-func (t *Thread) persist(ctx context.Context, version string, turn uint64, previous []string, x expenseTrial, question *budgetQuestion) error {
+func (t *Thread) persist(ctx context.Context, version string, turn uint64, previous []string, x expenseTrial, question *budgetQuestion, stop *stopView) error {
 	if t.sessions == nil {
 		return nil
 	}
-	state := sessionState{BudgetQuestion: question}
+	state := sessionState{BudgetQuestion: question, Stop: stop.question()}
 	// 再起動後に過去の未採用案を確定できないよう、会話の要約と試算に必要な入力だけを残す。
 	for _, raw := range previous {
 		var h historyItem
@@ -181,8 +182,12 @@ func (b *Book) restoreThread(id string) (*Thread, error) {
 	if err != nil {
 		return nil, err
 	}
+	stop, err := state.Stop.restore(b.state)
+	if err != nil {
+		return nil, err
+	}
 	x := state.Expense
-	t := &Thread{newWait: wait, pendingFunding: state.BudgetQuestion.funding(), id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
+	t := &Thread{stopView: stop, newWait: wait, pendingFunding: state.BudgetQuestion.funding(), id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
 		expense: expenseTrial{held: x.Held, label: x.Label, day: x.Day, end: x.End, amount: x.Amount}}
 	b.threads[id] = t
 	return t, nil
@@ -193,7 +198,7 @@ func (b *Book) installFollowUp(id string, t *Thread) error {
 	t.id, t.sessions = id, b.sessions
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := t.persist(ctx, t.version, t.revision, t.previous, t.expense, pendingBudget(t.newWait, t.pendingFunding)); err != nil {
+	if err := t.persist(ctx, t.version, t.revision, t.previous, t.expense, pendingBudget(t.newWait, t.pendingFunding), t.stopView); err != nil {
 		return err
 	}
 	b.threads[id] = t

@@ -497,6 +497,17 @@ func TestOwnerDatabase(t *testing.T) {
 		client = "web"
 		login(fixture.Subject, fixture.WebClient, 204)
 	})
+	route = "chatgpt"
+	checkStopHandoff(t, send, func() {
+		restart()
+		client = "ios"
+		login(fixture.Subject, fixture.IOSClient, 204)
+	}, func() {
+		restart()
+		client = "web"
+		login(fixture.Subject, fixture.WebClient, 204)
+	})
+	route = ""
 	checkDraftHandoff(t, send, restart, login, &client)
 	other := fixture
 	other.Subject = "other"
