@@ -39,6 +39,14 @@ func report(s recovery.BackupStatus, err error) {
 }
 
 func run(mode string, args ...string) error {
+	if len(args) == 1 {
+		switch mode {
+		case "export":
+			return exportCopy(store, proof, "/copy", "/run/secrets/recipient", args[0])
+		case "unpack":
+			return unpackCopy("/copy", "/staging", "/run/secrets/identity", args[0])
+		}
+	}
 	if len(args) > 0 && (mode != "restore" || len(args) != 1) {
 		return recovery.ErrIncomplete
 	}

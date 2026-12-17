@@ -40,7 +40,7 @@ func TestGenerationCopy(t *testing.T) {
 	p, id, raw := generation(t, dir)
 	k := identity(t)
 	var out bytes.Buffer
-	if err := encrypt(&out, k.Recipient(), id, p, bytes.NewReader(raw)); err != nil {
+	if err := Encrypt(&out, k.Recipient(), id, p, bytes.NewReader(raw)); err != nil {
 		t.Fatal(err)
 	}
 	data := out.Bytes()
@@ -48,7 +48,7 @@ func TestGenerationCopy(t *testing.T) {
 		t.Fatal("visible payload")
 	}
 	var restored bytes.Buffer
-	got, e := decrypt(bytes.NewReader(data), k, id, &restored)
+	got, e := Decrypt(bytes.NewReader(data), k, id, &restored)
 	if e != nil || !bytes.Equal(restored.Bytes(), raw) || got.Inventory.Photos["private-photo"] != p.Inventory.Photos["private-photo"] {
 		t.Fatal("round trip", e)
 	}
@@ -70,14 +70,14 @@ func TestGenerationCopy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			restored.Reset()
-			if p, e := decrypt(bytes.NewReader(tc.input), tc.key, tc.expected, &restored); e != ErrCopy || !p.Completed.IsZero() {
+			if p, e := Decrypt(bytes.NewReader(tc.input), tc.key, tc.expected, &restored); e != ErrCopy || !p.Completed.IsZero() {
 				t.Fatal("accepted")
 			}
 		})
 	}
 	for _, input := range [][]byte{nil, raw[:len(raw)-1]} {
 		out.Reset()
-		if encrypt(&out, k.Recipient(), id, p, bytes.NewReader(input)) != ErrCopy {
+		if Encrypt(&out, k.Recipient(), id, p, bytes.NewReader(input)) != ErrCopy {
 			t.Fatal("invalid dump")
 		}
 	}
