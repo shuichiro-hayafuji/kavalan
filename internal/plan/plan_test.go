@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/plan/skills"
 )
 
 type transport func(*http.Request) *http.Response
@@ -348,7 +349,7 @@ func TestExtractScope(t *testing.T) {
 			Instructions string
 			Input        []struct{ Content string }
 		}
-		if json.NewDecoder(r.Body).Decode(&request) != nil || request.Instructions != extractInstructions || len(request.Input) != 1 || request.Input[0].Content != `["test"]` {
+		if json.NewDecoder(r.Body).Decode(&request) != nil || request.Instructions != skills.Facts || len(request.Input) != 1 || request.Input[0].Content != `["test"]` {
 			t.Error("unexpected model context")
 		}
 		return response(200, delta("[null]")+done)
@@ -382,9 +383,9 @@ func TestPlanningExtractScope(t *testing.T) {
 		path, prompt string
 		extract      func(*Connection, context.Context, []string) (string, error)
 	}{
-		{"/v1/day/extract", dayInstructions, (*Connection).ExtractDay},
-		{"/v1/facts/recurring-extract", recurringInstructions, (*Connection).ExtractRecurring},
-		{"/v1/day/task-extract", taskInstructions, (*Connection).ExtractTask},
+		{"/v1/day/extract", skills.Schedule, (*Connection).ExtractDay},
+		{"/v1/facts/recurring-extract", skills.Recurring, (*Connection).ExtractRecurring},
+		{"/v1/day/task-extract", skills.Task, (*Connection).ExtractTask},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			c := fresh(t)
@@ -578,7 +579,7 @@ func TestRecurringExtractionEndToEnd(t *testing.T) {
 			Instructions string
 			Input        []struct{ Content string }
 		}
-		if json.NewDecoder(r.Body).Decode(&request) != nil || request.Instructions != recurringInstructions || len(request.Input) != 1 || request.Input[0].Content != `["`+text+`"]` {
+		if json.NewDecoder(r.Body).Decode(&request) != nil || request.Instructions != skills.Recurring || len(request.Input) != 1 || request.Input[0].Content != `["`+text+`"]` {
 			t.Error("unexpected input")
 		}
 		return response(200, delta(`{"Category":"教材費","Day":"20日","Normal":"2400円","Special":"6000円","Months":["4月","8月"],"Direction":"払って","Increase":""}`)+done)
