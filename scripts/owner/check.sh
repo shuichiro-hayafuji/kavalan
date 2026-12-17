@@ -47,6 +47,8 @@ services:
 YAML
   configs+=(-f "$tmp/compare.yaml")
   seed=/previous.test
+elif [[ $# = 1 && $1 = --capacity ]]; then
+  :
 elif [[ $# != 0 ]]; then
   exit 2
 fi
@@ -364,6 +366,25 @@ read_day ios 4 63500
 echo "Owner key rotation, outage and recovery OK"
 node scripts/owner/browser.mjs "$project" "$tmp"
 read_day ios 5 64500
+if [[ ${1:-} = --capacity ]]; then
+  capacity_metrics() {
+    local service
+    for service in api db proxy; do
+      printf "capacity %s %s peak_bytes=" "$1" "$service"
+      compose exec -T "$service" sh -ec 'cd /sys/fs/cgroup; cat memory.peak; grep -qx "oom_kill 0" memory.events'
+    done
+  }
+  compose restart api
+  ready
+  for client in web ios; do login_fixture "$client" owner 204; done
+  python3 -B scripts/owner/capacity.py "$tmp" register
+  capacity_metrics register
+  compose restart api
+  ready
+  for client in web ios; do login_fixture "$client" owner 204; done
+  python3 -B scripts/owner/capacity.py "$tmp" restart
+  capacity_metrics restart
+fi
 # 台帳作成の試験は空の別プロジェクトで始める。最初の一時環境はここで片付ける。
 compose down -v --timeout 6
 project="kavalan-owner-$(uuidgen | tr A-Z a-z)"
