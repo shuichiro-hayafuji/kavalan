@@ -53,6 +53,26 @@ class VerificationTests(unittest.TestCase):
             self.assertIn("FAILED Whitespace", log.getvalue())
 
 class DomainDependencies(unittest.TestCase):
+    def test_package_roles(self):
+        module = verify.MODULE
+        core = [module + name for name in sorted(verify.BUSINESS)]
+        good = core + [module + "internal/postgres " + module + "internal/finance/application"]
+        verify.package_dependencies(good)
+        for package, dep in (
+                ("internal/newarea", "time"),
+                ("internal/finance/domain/new", "time"),
+                ("internal/finance/domain", "net/http"),
+                ("internal/finance/application", module + "consult"),
+                ("internal/plan/skills", "net/http"),
+                ("internal/plan/skills", module + "internal/postgres"),
+                ("internal/postgres", module + "consult"),
+                ("consult", module + "internal/plan"),
+                ("internal/identity", module + "internal/identity/internal/testoidc")):
+            with self.subTest(package=package, dep=dep), self.assertRaises(ValueError):
+                verify.package_dependencies(good + [module + package + " " + dep])
+        verify.package_dependencies(good + [module + "internal/identity " +
+                                             module + "internal/identity/internal/testoidc"], fixtures=True)
+
     def test_boundaries(self):
         module = "github.com/shuichiro-hayafuji/kavalan/"
         core = module + "forecast"

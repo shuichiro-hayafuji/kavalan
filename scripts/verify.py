@@ -153,21 +153,84 @@ def domain_dependencies(lines):
         raise ValueError("Missing domain package")
 
 
+MODULE = "github.com/shuichiro-hayafuji/kavalan/"
+# 純粋層は domain_dependencies で標準ライブラリも含めて検査する。
+BUSINESS = {
+    "forecast", "internal/finance/domain", "internal/finance/application",
+    "internal/finance/input", "internal/finance/input/pay", "internal/health/domain",
+    "internal/health/application", "internal/consultation/domain",
+    "internal/consultation/application", "internal/dayplan",
+    "internal/dayplan/application", "internal/weekly/application",
+}
+# アダプターはモジュール内で直接参照できるパッケージを限定する。
+ADAPTERS = {
+    "consult": BUSINESS - {"internal/dayplan/application"} | {"internal/statement"},
+    "internal/finance/input/httpapi": {"consult", "internal/finance/input"},
+    "internal/identity": {"internal/identity/keyfeed"},
+    "internal/identity/keyfeed": set(),
+    "internal/identity/internal/testoidc": set(),
+    "internal/msgraph": {"internal/dayplan", "internal/dayplan/application",
+                         "internal/weekly/application"},
+    "internal/msgraph/httpapi": {"internal/dayplan", "internal/dayplan/application",
+                                 "internal/msgraph"},
+    "internal/onboarding": {"consult"},
+    "internal/plan": {"consult", "internal/plan/skills"},
+    "internal/plan/skills": {"internal/consultation/application"},
+    "internal/postgres": {"internal/consultation/application", "internal/finance/application"},
+    "internal/recovery": set(),
+    "internal/recovery/portable": {"internal/recovery"},
+    "internal/statement": set(),
+    "internal/transfer": {"consult", "internal/msgraph", "internal/postgres"},
+    "internal/unixhttp": set(),
+    "internal/weekly": {"consult", "internal/dayplan", "internal/msgraph",
+                        "internal/weekly/application"},
+}
+COMMANDS = {"cmd/" + name for name in (
+    "demo", "graphcheck", "kavalan", "pgbackup", "pgmigrate", "recovery",
+    "statement", "verification",
+)} | {"scripts/owner"}
+
+
+def package_dependencies(lines, fixtures=False):
+    business = []
+    classified = BUSINESS | ADAPTERS.keys() | COMMANDS
+    for line in lines:
+        path, *imports = line.split()
+        package = path.removeprefix(MODULE)
+        if not path.startswith(MODULE) or package not in classified:
+            raise ValueError("Unclassified package " + path)
+        if package in BUSINESS:
+            business.append(line)
+            continue
+        if package in COMMANDS:
+            continue
+        for dep in imports:
+            if not dep.startswith(MODULE):
+                if package == "internal/plan/skills" and dep not in {"strings", "fmt"}:
+                    raise ValueError(f"Forbidden dependency {package} -> {dep}")
+                continue
+            target = dep.removeprefix(MODULE)
+            if fixtures and package == "internal/identity" and target == "internal/identity/internal/testoidc":
+                continue
+            if target not in ADAPTERS[package]:
+                raise ValueError(f"Forbidden dependency {package} -> {target}")
+    domain_dependencies(business)
+
+
 def check_domains():
-    lines = read("go", "list", "-f", '{{.ImportPath}} {{join .Imports " "}}',
-                 "./forecast/...", "./internal/finance/domain/...", "./internal/finance/input", "./internal/finance/input/pay",
-                 "./internal/finance/application/...", "./internal/health/domain/...",
-                 "./internal/health/application/...", "./internal/dayplan/...",
-                 "./internal/consultation/...", "./internal/weekly/application/...").splitlines()
-    domain_dependencies(lines)
+    listing = ["go", "list", "-f", '{{.ImportPath}} {{join .Imports " "}}']
+    package_dependencies(read(*listing, "./...").splitlines())
+    tags = "localstack,postgreschecks,ownerchecks,swiftchecks,uichecks,ownerdemo,recoverychecks"
+    package_dependencies(read(*listing, "-tags=" + tags, "./...").splitlines(), fixtures=True)
+    package_dependencies(read("env", "GOOS=linux", "CGO_ENABLED=0", *listing, "./...").splitlines())
     allowed = {"cmd/verification", "internal/identity/keyfeed", "internal/unixhttp"}
-    module = "github.com/shuichiro-hayafuji/kavalan/"
-    for dep in read("go", "list", "-deps", "./cmd/verification").splitlines():
-        if dep.startswith(module) and dep.removeprefix(module) not in allowed:
-            raise ValueError("Unexpected verification dependency: " + dep)
-    if any(dep.endswith("/identity/internal/testoidc")
-           for dep in read("go", "list", "-deps", "./cmd/kavalan").splitlines()):
-        raise ValueError("Synthetic signing keys in owner server")
+    for prefix in ([], ["env", "GOOS=linux", "CGO_ENABLED=0"]):
+        for dep in read(*prefix, "go", "list", "-deps", "./cmd/verification").splitlines():
+            if dep.startswith(MODULE) and dep.removeprefix(MODULE) not in allowed:
+                raise ValueError("Unexpected verification dependency: " + dep)
+        if any(dep.endswith("/identity/internal/testoidc")
+               for dep in read(*prefix, "go", "list", "-deps", "./cmd/kavalan").splitlines()):
+            raise ValueError("Synthetic signing keys in owner server")
 
 
 def local(swift):
