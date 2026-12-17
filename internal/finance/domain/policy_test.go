@@ -23,3 +23,31 @@ func TestPolicyPrecedence(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestPolicyPeriodAt(t *testing.T) {
+	w := Window{Start: "2032-02-28", End: "2032-03-01"}
+	budgets := []Budget{{ID: "a", Category: "食費", Start: "2032-02-15", End: "2032-03-14"}}
+	for _, note := range []string{"", "今期"} {
+		p := Policies{Period: map[string]string{"a": note}, Windows: []PolicyWindow{{Category: "食費", Start: "2032-02-29", End: "2032-02-29", Pause: true}}}
+		b, spans, e := p.PeriodAt(w, budgets, "食費", "2032-02-29")
+		if e != nil || b == nil || b.ID != "a" || len(spans) != 3 {
+			t.Fatal(b, spans, e)
+		}
+		for i, day := range []string{w.Start, "2032-02-29", w.End} {
+			want := PolicySpan{Start: day, End: day, Text: note}
+			if i == 1 {
+				want.Pause = true
+				want.Text = ""
+			}
+			if spans[i] != want {
+				t.Fatal(spans)
+			}
+		}
+		if _, _, err := p.PeriodAt(w, append(budgets, budgets[0]), "食費", w.Start); err != ErrPolicy {
+			t.Fatal("ambiguous")
+		}
+		if _, _, err := p.PeriodAt(w, budgets, "食費", "2032-02-27"); err != ErrPolicy {
+			t.Fatal("past")
+		}
+	}
+}

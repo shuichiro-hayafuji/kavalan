@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -122,4 +123,42 @@ func (w PolicyWindow) description() string {
 		return "方針を休止"
 	}
 	return w.Text
+}
+
+// PeriodAt は検索日を含む予算が一つのときに、その予算と見通しが重なる期間を返す。
+// 文面が同じでも、休止期間と方針を指定していない期間は分ける。
+func (s Policies) PeriodAt(w Window, budgets []Budget, category, day string) (*Budget, []PolicySpan, error) {
+	if _, _, err := Dates(day, day); err != nil || day < w.Start || day > w.End || strings.TrimSpace(category) == "" {
+		return nil, nil, ErrPolicy
+	}
+	var found *Budget
+	for _, b := range budgets {
+		if b.Category != category || day < b.Start || day > b.End {
+			continue
+		}
+		if found != nil {
+			return nil, nil, ErrPolicy
+		}
+		found = &b
+	}
+	if found == nil {
+		return nil, nil, nil
+	}
+	start, end, e := Dates(max(w.Start, found.Start), min(w.End, found.End))
+	if e != nil {
+		return nil, nil, ErrPolicy
+	}
+	var spans []PolicySpan
+	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
+		span, _ := s.Effective(*found, d.Format(time.DateOnly))
+		if n := len(spans); n > 0 {
+			last := &spans[n-1]
+			if span.Text == last.Text && span.Pause == last.Pause {
+				last.End = span.End
+				continue
+			}
+		}
+		spans = append(spans, span)
+	}
+	return found, spans, nil
 }
