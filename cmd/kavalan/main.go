@@ -49,8 +49,10 @@ func config(path string) (identity.Owner, error) {
 
 // ownerPlan は本人の契約枠だけを対象とする。各推論でも接続の有効性を照合する。
 type ownerPlan interface {
-	Connected() bool
-	Next(context.Context, consult.Turn) (string, error)
+	// Grant は未接続なら0、再認可のたびに異なる世代を返す。
+	Grant() uint64
+	// Next は指定した世代の認可だけを使う。
+	Next(context.Context, uint64, consult.Turn) (string, error)
 }
 
 type connections struct {
