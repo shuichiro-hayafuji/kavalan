@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { Opening } from "./opening";
 import { App } from "./main";
 import { OwnerAccess } from "./owner";
 import { apiFetch } from "./transport";
@@ -25,6 +26,12 @@ createRoot(document.getElementById("root")!).render(
       mock("別のアカウントで試す", "other"),
     ]}
   >
-    <App />
+    {KAVALAN_DEMO ? (
+      <App />
+    ) : (
+      <Opening owner>
+        <App owner />
+      </Opening>
+    )}
   </OwnerAccess>,
 );

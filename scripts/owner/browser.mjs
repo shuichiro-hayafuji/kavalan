@@ -8,15 +8,22 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const [project, dir] = process.argv.slice(2);
-assert.match(project, /^kavalan-owner-[0-9a-f-]{36}$/);
-assert.equal(dir, process.env.OWNER_BUILD);
+const journey = project.startsWith("kavalan-check-");
+if (journey) {
+  assert.match(project, /^kavalan-check-[0-9a-f-]{36}$/);
+  assert.equal(dir, process.env.LOCAL_BUILD);
+  assert.ok(["create", "compare", "restored"].includes(process.argv[4]));
+} else {
+  assert.match(project, /^kavalan-owner-[0-9a-f-]{36}$/);
+  assert.equal(dir, process.env.OWNER_BUILD);
+}
 const opening = process.argv[4] === "opening";
 const host = "owner.example.invalid";
-const origin = "https://" + host;
+const origin = journey ? "https://127.0.0.1:19443" : "https://" + host;
 const tls = connect({
   host: "127.0.0.1",
-  port: 19444,
-  servername: host,
+  port: journey ? 19443 : 19444,
+  ...(journey ? {} : { servername: host }),
   ca: readFileSync(dir + "/root.crt"),
 });
 await once(tls, "secureConnect");
@@ -36,7 +43,9 @@ const browser = spawn(
     "--no-proxy-server",
     "--user-data-dir=" + dir + (opening ? "/opening" : "/browser"),
     "--remote-debugging-pipe",
-    "--host-resolver-rules=MAP " + host + " 127.0.0.1:19444, MAP * ~NOTFOUND",
+    journey
+      ? "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
+      : "--host-resolver-rules=MAP " + host + " 127.0.0.1:19444, MAP * ~NOTFOUND",
     "--ignore-certificate-errors-spki-list=" + pin,
     "about:blank",
   ],
@@ -481,37 +490,44 @@ async function checkDay(page) {
 const timeout = setTimeout(() => browser.kill("SIGKILL"), 60000);
 try {
   const page = await open();
-  if (!opening) {
-    await login(page, "other");
-    await waitFor(page, text("本人を確認できませんでした"), "reject other");
-    assert.equal(
-      await page(
-        "fetch('/v1/session',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.status)",
-      ),
-      401,
+  if (journey) {
+    const { run } = await import("../local/journey.mjs");
+    await run({ page, click, text, waitFor, setup, phase: process.argv[4] });
+    assert.equal(external, false);
+    assert.deepEqual(logins, [204]);
+  } else {
+    if (!opening) {
+      await login(page, "other");
+      await waitFor(page, text("本人を確認できませんでした"), "reject other");
+      assert.equal(
+        await page(
+          "fetch('/v1/session',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.status)",
+        ),
+        401,
+      );
+      await page("location.replace('/')");
+    }
+    await login(page, "owner");
+    if (opening) await setup(page);
+    await waitFor(page, text("日々の記録と家計"), "owner app");
+    await waitFor(
+      page,
+      "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='入出金を入力'&&!b.disabled)",
+      "ledger",
     );
-    await page("location.replace('/')");
+    if (opening) {
+      await checkFinance(page);
+      await checkWeek(page);
+      await page(click("ログアウト"));
+    } else await checkDay(page);
+    await waitFor(page, loginLink, "sign out");
+    const again = await open();
+    await waitFor(again, loginLink, "logged out");
+    assert.equal(await again(text("購入実績と予算残")), false);
+    assert.deepEqual(logins, opening ? [204, 204] : [401, 204]);
+    assert.equal(external, false);
+    console.log("Owner isolated browser login and logout OK");
   }
-  await login(page, "owner");
-  if (opening) await setup(page);
-  await waitFor(page, text("日々の記録と家計"), "owner app");
-  await waitFor(
-    page,
-    "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='入出金を入力'&&!b.disabled)",
-    "ledger",
-  );
-  if (opening) {
-    await checkFinance(page);
-    await checkWeek(page);
-    await page(click("ログアウト"));
-  } else await checkDay(page);
-  await waitFor(page, loginLink, "sign out");
-  const again = await open();
-  await waitFor(again, loginLink, "logged out");
-  assert.equal(await again(text("購入実績と予算残")), false);
-  assert.deepEqual(logins, opening ? [204, 204] : [401, 204]);
-  assert.equal(external, false);
-  console.log("Owner isolated browser login and logout OK");
 } finally {
   clearTimeout(timeout);
   browser.kill();
