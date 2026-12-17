@@ -252,6 +252,9 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 		}
 		item.Answer = "確認待ちの支出を含めた必要手取りをアプリ内で表示。照会期限は" + strings.Join(ends, "、")
 	}
+	if reply.invoiceRead {
+		item.Answer = "カード請求をアプリ内で確認"
+	}
 	if localInvoice {
 		item.Question = "請求の追加照会"
 		item.Answer = "アプリ内で確認"

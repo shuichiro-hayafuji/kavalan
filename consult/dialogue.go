@@ -73,6 +73,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	invoiceRead   bool
 	policyRead    bool
 	dayRead       bool
 	weekRead      bool
@@ -202,6 +203,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 	var card, revised *Reply
 	var ranges []Query
 	var notices, balances []string
+	var bills []Source
 	var provisional bool
 	var policy policyEvidence
 	var increases *IncreaseReport
@@ -257,6 +259,14 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 			return a.weekReply(s.Version, week, detail)
 		}
 		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
+			// 同じカードの別月や別カードの照会結果を混ぜず、未確認額も計算側の表記を使う。
+			for _, bill := range bills {
+				text := bill.Detail
+				if len(turn.History) > 1 {
+					text = bill.Scope + "\n" + text
+				}
+				notices = append(notices, text)
+			}
 			// 追加照会で確定分だけを取得しても、先に見つけた未確認分は消さない。
 			if provisional || len(notices) > 0 {
 				notices = append(notices, balances...)
@@ -624,6 +634,17 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 			}
 			src := selectionSource(*action.Query, selected)
 			policy.selection(s, *action.Query, selected, &src)
+			switch action.Query.Kind {
+			case "invoices", "invoice_revision", "invoice_month_change":
+				reply.invoiceRead = true
+				bill := src
+				if action.Query.Kind == "invoices" {
+					bill.Detail = selected.InvoiceDetails()
+				}
+				if !slices.Contains(bills, bill) {
+					bills = append(bills, bill)
+				}
+			}
 			if action.Query.Kind == "facts" {
 				if note := selected.factNotice(src); note != "" && !slices.Contains(notices, note) {
 					notices = append(notices, note)
