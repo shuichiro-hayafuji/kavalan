@@ -29,3 +29,19 @@ func TestDeadlineSelection(t *testing.T) {
 		t.Fatal(fresh)
 	}
 }
+
+func TestSavedDeadlineRange(t *testing.T) {
+	const first, last = "2032-02-15", "2032-03-14"
+	good := Deadlines{Ends: []string{last, first}, Choosing: true, Expenses: true}
+	if !good.Valid(first, last) {
+		t.Fatal(good)
+	}
+	for _, bad := range []Deadlines{
+		{}, {Ends: []string{first, first}}, {Ends: []string{"2032-02-14"}}, {Ends: []string{"2032-02-31"}},
+		{Ends: []string{"2032-03-15"}}, {Ends: []string{first}, Selected: last}, {Ends: []string{first}, Expenses: true},
+	} {
+		if bad.Valid(first, last) {
+			t.Fatal(bad)
+		}
+	}
+}

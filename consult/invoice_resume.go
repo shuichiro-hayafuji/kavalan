@@ -1,5 +1,7 @@
 package consult
 
+import "github.com/shuichiro-hayafuji/kavalan/internal/consultation/domain"
+
 // 金額や差額は持ち越さない。月の一部だけを指定した場合も、元の範囲で照会し直す。
 type invoiceQuestion struct {
 	Queries []Query
@@ -22,7 +24,7 @@ func (v *invoiceQuestion) restore(s Snapshot) (invoiceContext, error) {
 	if v == nil {
 		return c, nil
 	}
-	if len(v.Queries) == 0 || len(v.Queries) > 6 {
+	if len(v.Queries) == 0 || len(v.Queries) > domain.MaxSteps {
 		return c, ErrRecovery
 	}
 	for _, q := range v.Queries {

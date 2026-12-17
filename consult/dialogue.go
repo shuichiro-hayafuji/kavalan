@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	session "github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
+	consultation "github.com/shuichiro-hayafuji/kavalan/internal/consultation/domain"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
@@ -332,7 +333,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 			reply.Text = action.Answer
 			return reply, nil
 		}
-		if len(turn.History) >= 6 {
+		if len(turn.History) >= consultation.MaxSteps {
 			return Reply{}, ErrLimit
 		}
 		var result any

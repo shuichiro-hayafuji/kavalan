@@ -1,5 +1,8 @@
 package domain
 
+// MaxSteps は1回の質問で実行する照会・試算の合計上限。
+const MaxSteps = 6
+
 // Allowed は照会・試算・返答だけを許す。本人用操作と表示制御は含めない。
 func Allowed(name string) bool {
 	switch name {

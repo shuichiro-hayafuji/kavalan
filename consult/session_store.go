@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/domain"
 	finance "github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
@@ -88,7 +89,15 @@ func (q *budgetQuestion) restore(s Snapshot) (*newClarification, error) {
 	return &newClarification{rows: proposal.Result.Differences, amount: &q.Amount, keepFood: q.KeepFood}, nil
 }
 
+func (c balanceContext) deadlines() *domain.Deadlines {
+	if len(c.Ends) == 0 {
+		return nil
+	}
+	return (*domain.Deadlines)(&c)
+}
+
 type sessionState struct {
+	Deadlines      *domain.Deadlines  `json:",omitempty"`
 	Invoice        *invoiceQuestion   `json:",omitempty"`
 	Allocation     *AllocationRequest `json:",omitempty"`
 	Stop           *stopQuestionState `json:",omitempty"`
@@ -195,9 +204,20 @@ func (b *Book) restoreThread(id string) (*Thread, error) {
 	if err != nil {
 		return nil, err
 	}
+	var balance balanceContext
+	if d := state.Deadlines; d != nil {
+		if !d.Valid(b.state.since(), b.state.End) {
+			return nil, ErrRecovery
+		}
+		balance = balanceContext(*d)
+	}
 	x := state.Expense
-	t := &Thread{invoice: invoice, allocation: state.Allocation, stopView: stop, newWait: wait, pendingFunding: state.BudgetQuestion.funding(), id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
-		expense: expenseTrial{held: x.Held, label: x.Label, day: x.Day, end: x.End, amount: x.Amount}}
+	t := &Thread{
+		id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
+		balance: balance, invoice: invoice, allocation: state.Allocation, stopView: stop,
+		newWait: wait, pendingFunding: state.BudgetQuestion.funding(),
+		expense: expenseTrial{held: x.Held, label: x.Label, day: x.Day, end: x.End, amount: x.Amount},
+	}
 	b.threads[id] = t
 	return t, nil
 }
@@ -207,7 +227,11 @@ func (b *Book) installFollowUp(id string, t *Thread) error {
 	t.id, t.sessions = id, b.sessions
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := t.persist(ctx, t.version, t.revision, t.previous, t.expense, sessionState{Invoice: t.invoice.question(), BudgetQuestion: pendingBudget(t.newWait, t.pendingFunding), Stop: t.stopView.question(), Allocation: t.allocation}); err != nil {
+	state := sessionState{
+		Deadlines: t.balance.deadlines(), Invoice: t.invoice.question(),
+		BudgetQuestion: pendingBudget(t.newWait, t.pendingFunding), Stop: t.stopView.question(), Allocation: t.allocation,
+	}
+	if err := t.persist(ctx, t.version, t.revision, t.previous, t.expense, state); err != nil {
 		return err
 	}
 	b.threads[id] = t

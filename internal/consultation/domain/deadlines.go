@@ -1,6 +1,9 @@
 package domain
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // Deadlines は同じ相談で照会した期限だけを選択肢にする。金額や入出金の内容は持たない。
 type Deadlines struct {
@@ -35,4 +38,17 @@ func (d *Deadlines) Resolve(expenses bool) bool {
 	}
 	d.Choosing, d.Expenses = true, expenses
 	return false
+}
+
+// Valid は保存した候補と選択状態を現在の見通しの範囲で検証する。
+func (d Deadlines) Valid(start, end string) bool {
+	if len(d.Ends) == 0 || len(d.Ends) > MaxSteps || d.Expenses && !d.Choosing || d.Selected != "" && !slices.Contains(d.Ends, d.Selected) {
+		return false
+	}
+	for i, v := range d.Ends {
+		if _, err := time.Parse(time.DateOnly, v); err != nil || v < start || v > end || slices.Contains(d.Ends[:i], v) {
+			return false
+		}
+	}
+	return true
 }

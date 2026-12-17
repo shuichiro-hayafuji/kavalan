@@ -295,7 +295,10 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 		return Reply{}, ErrStale
 	}
 	history := application.Remember(t.previous, string(b), changed)
-	state := sessionState{Invoice: reply.invoice.question(), BudgetQuestion: pendingBudget(reply.newWait, reply.pendingFunding), Stop: reply.stopView.question(), Allocation: reply.allocation}
+	state := sessionState{
+		Deadlines: reply.balance.deadlines(), Invoice: reply.invoice.question(),
+		BudgetQuestion: pendingBudget(reply.newWait, reply.pendingFunding), Stop: reply.stopView.question(), Allocation: reply.allocation,
+	}
 	if err := t.persist(ctx, s.Version, t.revision+1, history, nextExpense, state); err != nil {
 		return Reply{}, err
 	}
