@@ -7,7 +7,10 @@ import random
 import struct
 import subprocess
 import sys
+import threading
+import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ORIGIN = "https://owner.example.invalid"
@@ -78,6 +81,47 @@ def check(root, label, client):
     report(label, times)
 
 
+def concurrent(root, project):
+    _, ids = json.loads((root / "trial.json").read_text())
+    ready = threading.Barrier(3, timeout=30)
+    stop = threading.Event()
+
+    def read(client):
+        samples = []
+        while not stop.is_set():
+            key = ids[len(samples) % len(ids)]
+            start = time.monotonic()
+            raw, ms = request(root, client, "?photo=" + key)
+            if hashlib.sha256(raw).hexdigest() != key:
+                raise ValueError("photo mismatch")
+            samples.append((start, time.monotonic(), ms))
+            if len(samples) == len(ids):
+                ready.wait()
+        return samples
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        readers = [pool.submit(read, client) for client in ("ios", "web")]
+        try:
+            ready.wait()
+            begin = time.monotonic()
+            subprocess.run(["docker", "compose", "-p", project, "-f", "scripts/owner/compose.yaml",
+                            "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "backup",
+                            "-ec", '/pgbackup capture-owner; cd /sys/fs/cgroup; '
+                            'printf "capacity backup peak_bytes="; cat memory.peak; '
+                            'grep -qx "oom_kill 0" memory.events'], check=True, timeout=120)
+            end = time.monotonic()
+        finally:
+            stop.set()
+    print(f"capacity compose_capture_s={end-begin:.2f}")
+    for reader, client in zip(readers, ("ios", "web")):
+        samples = reader.result()
+        report(client + "-parallel", [ms for _, _, ms in samples[:len(ids)]])
+        during = [ms for a, b, ms in samples if begin <= a and b <= end]
+        if not during:
+            raise ValueError("no concurrent reads")
+        report(client + "-backup", during)
+
+
 if __name__ == "__main__":
     directory = Path(sys.argv[1])
     mode = sys.argv[2]
@@ -86,5 +130,7 @@ if __name__ == "__main__":
         check(directory, "web-read", "web")
     elif mode == "restart":
         check(directory, "ios-restart", "ios")
+    elif mode == "concurrent":
+        concurrent(directory, sys.argv[3])
     else:
         raise ValueError("unknown mode")
