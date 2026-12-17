@@ -75,7 +75,7 @@ func (q *budgetQuestion) restore(s Snapshot) (*newClarification, error) {
 		if err != nil {
 			return nil, ErrRecovery
 		}
-		if _, _, err = s.applyIncomeTiming(base, FundingRequest{Delays: f.Delays, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome}); err != nil {
+		if _, err = s.previewInputs(base, FundingRequest{Delays: f.Delays, ExcludeEstimatedIncome: f.ExcludeEstimatedIncome}, false, &FundingResult{}); err != nil {
 			return nil, ErrRecovery
 		}
 	}

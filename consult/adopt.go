@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
-	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // Book は本人一人分の家計。NewBook はメモリのみ、OpenLocalBook は復元用の記録を持つ。
@@ -163,20 +162,14 @@ func (b *Book) adopt(actor application.Authority, c Choice) (Adoption, error) {
 	if len(diffs) == 0 {
 		return Adoption{}, ErrChange
 	}
-	updated, err := clone(b.state).prepareProposal(diffs)
+	budgets, err := application.AdoptBudget(b.state.budgetWindow(), diffs, newBudgetID)
 	if err != nil {
 		return Adoption{}, err
 	}
-	budgets := updated.projectionBudgets()
-	revisions := make([]domain.BudgetRevision, len(diffs))
-	for i, d := range diffs {
-		revisions[i] = domain.BudgetRevision{ID: d.ID, Before: d.Before, After: d.After}
-	}
-	if !domain.ApplyRevisions(budgets, revisions) {
-		return Adoption{}, ErrStale
-	}
+	updated := clone(b.state)
+	updated.Budgets = make([]Budget, len(budgets))
 	for i, b := range budgets {
-		updated.Budgets[i].Limit = b.Limit
+		updated.Budgets[i] = Budget(b)
 	}
 	report, err := updated.Compare(nil)
 	if err != nil {

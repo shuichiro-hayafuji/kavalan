@@ -82,26 +82,6 @@ func (s Snapshot) Funding(q FundingRequest) (FundingResult, error) {
 }
 
 // 日付変更後に重なる入金と、変更前から同日同額だった入金を確認する。
-// 試算から除外した見込み入金は重複しない。開始日の基準残高に含まれた入金は確認する。
-func (s Snapshot) overlapsTrial(events []forecast.Event, date string, net int64) bool {
-	counted := map[string]bool{}
-	for _, event := range events {
-		if event.Yen == nil || *event.Yen != net {
-			continue
-		}
-		if event.Date == date {
-			return true
-		}
-		counted[event.ID] = true
-	}
-	for _, f := range s.Facts {
-		if f.Date == date && f.Yen != nil && *f.Yen == net && (s.Evidence[f.ID].Included || counted["fact/"+s.paymentID(f.ID)]) {
-			return true
-		}
-	}
-	return false
-}
-
 func (s Snapshot) validPendingScope(scope *CardMonth) bool {
 	if scope == nil {
 		return true
@@ -157,32 +137,27 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 			return FundingResult{}, e
 		}
 	}
-	delays, excluded, e := s.applyIncomeTiming(base, q)
-	if e != nil {
-		return FundingResult{}, e
-	}
-	base, e = s.applyTrial(base, q, distinct, &result)
+	plan, e := s.previewInputs(base, q, distinct, &result)
 	if e != nil {
 		return FundingResult{}, e
 	}
 	var withoutMoves FundingPlan
 	if len(q.Moves) > 0 {
-		unchanged, err := s.scenario(base, nil, nil)
+		unchanged, err := s.scenario(plan.BeforeMoves, nil, nil)
 		if err != nil {
 			return FundingResult{}, err
 		}
 		withoutMoves = summarizeFunding(unchanged.Forecast, q.AvailableFrom)
 	}
-	base, changes, e := s.applyMoves(base, q.Moves, &result)
-	if e != nil {
-		return FundingResult{}, e
+	var changes []Change
+	for _, change := range plan.Deferred.Changes {
+		changes = append(changes, Change(change))
 	}
-	after, e := s.scenario(base, changes, nil)
+	after, e := s.scenario(plan.Events, changes, nil)
 	if e != nil {
 		return FundingResult{}, ErrChange
 	}
-	result.ExcludedCount = excluded
-	result.Delays = delays
+
 	result.UnknownFacts, result.Unknown = s.unknownCounts()
 	result.CurrentUndated, result.ProposedUndated = len(before.Undated), len(after.Undated)
 	result.Current, result.Proposed, result.FirstIncrease = application.CompareFunding(before.Forecast, after.Forecast, q.AvailableFrom)
@@ -192,64 +167,26 @@ func (s Snapshot) funding(q FundingRequest, distinct bool) (FundingResult, error
 	return result, nil
 }
 
-func (s Snapshot) applyTrial(base []forecast.Event, q FundingRequest, distinct bool, result *FundingResult) ([]forecast.Event, error) {
-	// 実際の入金を選ぶ処理が終わってから、仮の手取りを一度だけ加える。
-	if q.TrialNet != nil {
-		net := *q.TrialNet
-		overlap := s.overlapsTrial(base, q.AvailableFrom, net)
-		if distinct && !overlap {
-			return nil, ErrChange
-		}
-		if overlap && !distinct {
-			result.HeldTrial = &net
-		} else {
-			result.DistinctTrial = distinct
-			result.TrialNet = &net
-			base = append(base, forecast.Event{ID: "trial/net", Date: q.AvailableFrom, Yen: &net})
-		}
+func (s Snapshot) previewInputs(base []forecast.Event, q FundingRequest, distinct bool, result *FundingResult) (application.FundingPreview, error) {
+	input := application.FundingInputs{Window: s.projectionWindow(), Entries: s.projectionEntries(), Linked: s.linked, Available: q.AvailableFrom, Trial: q.TrialNet, Distinct: distinct, Exclude: q.ExcludeEstimatedIncome}
+	for _, d := range q.Delays {
+		input.Delays = append(input.Delays, domain.IncomeDelay(d))
 	}
-	return base, nil
-}
-
-// 予算の比較・カードへの振替・手動の試算で同じ入金条件を使う。
-func (s Snapshot) applyIncomeTiming(base []forecast.Event, q FundingRequest) ([]DelayedIncome, int, error) {
-	if q.ExcludeEstimatedIncome && len(q.Delays) > 0 {
-		return nil, 0, ErrChange
+	for _, m := range q.Moves {
+		input.Moves = append(input.Moves, domain.Deferral(m))
 	}
-	if len(q.Delays)+len(q.Moves) > 100 {
-		return nil, 0, ErrLimit
+	if len(q.Moves) > 0 {
+		input.Budgets = s.projectionBudgets()
 	}
-	if !q.ExcludeEstimatedIncome && len(q.Delays) == 0 {
-		return nil, 0, nil
-	}
-	changes := make([]domain.IncomeDelay, len(q.Delays))
-	for i, d := range q.Delays {
-		changes[i] = domain.IncomeDelay(d)
-	}
-	rows, count, err := s.projectionWindow().ApplyIncomeTiming(base, s.projectionEntries(), q.ExcludeEstimatedIncome, changes)
-	var delays []DelayedIncome
-	for _, r := range rows {
-		delays = append(delays, DelayedIncome{IncomeDelay(r.IncomeDelay), r.Category, r.Original})
-	}
-	return delays, count, err
-}
-
-func (s Snapshot) applyMoves(base []forecast.Event, moves []Deferral, result *FundingResult) ([]forecast.Event, []Change, error) {
-	if len(moves) == 0 {
-		return base, nil, nil
-	}
-	requests := make([]domain.Deferral, len(moves))
-	for i, m := range moves {
-		requests[i] = domain.Deferral(m)
-	}
-	plan, err := s.projectionWindow().DeferBudget(s.projectionBudgets(), requests)
+	plan, err := input.Preview(base)
 	if err != nil {
-		return nil, nil, err
+		return application.FundingPreview{}, err
 	}
-	changes := make([]Change, len(plan.Changes))
-	for i, c := range plan.Changes {
-		changes[i] = Change(c)
+	result.ExcludedCount = plan.Excluded
+	for _, r := range plan.Delays {
+		result.Delays = append(result.Delays, DelayedIncome{IncomeDelay(r.IncomeDelay), r.Category, r.Original})
 	}
-	result.MoveCategories = plan.Categories
-	return append(base, plan.Debits...), changes, nil
+	result.TrialNet, result.HeldTrial, result.DistinctTrial = plan.Trial, plan.Held, distinct
+	result.MoveCategories = plan.Deferred.Categories
+	return plan, nil
 }

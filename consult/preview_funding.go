@@ -287,10 +287,11 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 		if e != nil {
 			return Reply{}, true, e
 		}
-		f.Delays, f.ExcludedCount, e = s.applyIncomeTiming(base, FundingRequest{ExcludeEstimatedIncome: opts.exclude, Delays: opts.delays})
-		if e != nil {
-			return Reply{}, true, e
+		preview, err := s.previewInputs(base, FundingRequest{ExcludeEstimatedIncome: opts.exclude, Delays: opts.delays, TrialNet: opts.trial, AvailableFrom: opts.available}, opts.distinct, &f)
+		if err != nil {
+			return Reply{}, true, err
 		}
+		base = preview.Events
 		if len(f.Delays) > 0 {
 			condition = fmt.Sprintf("両案で見込み入金%d件だけを除外・延期し、ほかの入金は予定どおりとした", len(f.Delays))
 		}
@@ -298,13 +299,6 @@ func (s Snapshot) compareProposalFunding(r Reply, opts fundingSelection, index, 
 			condition = fmt.Sprintf("両案から見込み入金%d件を除いた", f.ExcludedCount)
 		}
 		if opts.trial != nil {
-			if *opts.trial <= 0 || *opts.trial > 999999999 || s.availableDay(opts.available) != opts.available || opts.available == "" {
-				return Reply{}, true, ErrChange
-			}
-			base, e = s.applyTrial(base, FundingRequest{AvailableFrom: opts.available, TrialNet: opts.trial}, opts.distinct, &f)
-			if e != nil {
-				return Reply{}, true, e
-			}
 			opts.held = f.HeldTrial != nil
 		}
 		if a, e = original.scenario(base, nil, nil); e != nil {

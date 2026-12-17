@@ -38,3 +38,25 @@ func (c Choice) CheckAnswer(version string, revision uint64, active bool) error 
 	}
 	return nil
 }
+
+// AdoptBudget は指定された予算の差分だけを独立した複製に適用する。試算上の入出金は受け取らない。
+func AdoptBudget(w domain.BudgetWindow, diffs []domain.Difference, idFor func(domain.NewBudgetRow) string) ([]domain.Budget, error) {
+	if len(diffs) == 0 {
+		return nil, domain.ErrChange
+	}
+	budgets, err := w.Prepare(diffs, idFor)
+	if err == domain.ErrBudgetChanged {
+		return nil, ErrStale
+	}
+	if err != nil {
+		return nil, err
+	}
+	revisions := make([]domain.BudgetRevision, len(diffs))
+	for i, d := range diffs {
+		revisions[i] = domain.BudgetRevision{ID: d.ID, Before: d.Before, After: d.After}
+	}
+	if !domain.ApplyRevisions(budgets, revisions) {
+		return nil, ErrStale
+	}
+	return budgets, nil
+}

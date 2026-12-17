@@ -96,25 +96,19 @@ func (s Snapshot) spendingLimit(q RoomRequest, opts *fundingSelection) (Spending
 		available = opts.available
 		req := FundingRequest{Delays: opts.delays, TrialNet: opts.trial, AvailableFrom: available, ExcludeEstimatedIncome: opts.exclude, Moves: opts.moves}
 		var f FundingResult
-		r.Delays, f.ExcludedCount, e = s.applyIncomeTiming(base, req)
-		if e != nil {
-			return SpendingRoom{}, e
+		preview, err := s.previewInputs(base, req, opts.distinct, &f)
+		if err != nil {
+			return SpendingRoom{}, err
 		}
+		r.Delays = f.Delays
 		r.EstimatedIncomes -= f.ExcludedCount
 		for _, d := range r.Delays {
 			if d.Exclude {
 				r.EstimatedIncomes--
 			}
 		}
-		base, e = s.applyTrial(base, req, opts.distinct, &f)
-		if e != nil {
-			return SpendingRoom{}, e
-		}
-		var changes []Change
-		base, changes, e = s.applyMoves(base, opts.moves, &f)
-		if e != nil {
-			return SpendingRoom{}, e
-		}
+		base = preview.Events
+		changes := preview.Deferred.Changes
 		if len(changes) > 0 {
 			s.Budgets = append([]Budget(nil), s.Budgets...)
 			for i, b := range s.Budgets {
