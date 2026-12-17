@@ -64,6 +64,10 @@ func operation(key string, v any) (string, error) {
 
 func simulate(ctx context.Context, t consult.Turn) (string, error) {
 	consult.ReportChatRoute(ctx, "demo")
+	raw, err := calculateDemo(t)
+	return consult.LocalCalculation(ctx, raw, err)
+}
+func calculateDemo(t consult.Turn) (string, error) {
 	if len(t.DaySkills) > 0 {
 		return simulateDay(t)
 	}

@@ -60,3 +60,17 @@ func TestFinanceAnswerBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestClaimedRouteCannotAuthorizeModel(t *testing.T) {
+	s := fixture()
+	for _, route := range []string{"demo", "chatgpt", "unknown"} {
+		r, err := s.Discuss(t.Context(), "相談", func(ctx context.Context, _ Turn) (string, error) {
+			ReportChatRoute(ctx, route)
+			_, _ = LocalCalculation(ctx, `{"Answer":"別の応答"}`, nil)
+			return `{"Answer":"登録済みです"}`, nil
+		})
+		if err != nil || !strings.Contains(r.Text, "照会していません") {
+			t.Fatal(route, r.Text, err)
+		}
+	}
+}

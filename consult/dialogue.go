@@ -231,7 +231,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 		input.DaySkills = slices.Clone(turn.DaySkills)
 		input.Previous = slices.Clone(history)
 		input.History = modelExchanges(turn.History)
-		raw, err := a.model(ctx, input)
+		var calculated string
+		raw, err := a.model(context.WithValue(ctx, calculationKey{}, &calculated), input)
 		if ctx.Err() != nil {
 			return Reply{}, ctx.Err()
 		}
@@ -281,7 +282,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 				}
 			} else {
 				reply.policyRead = policy.checked
-				if len(turn.DaySkills) == 0 && !policy.paused && consultation.NeedsEvidence(action.Answer) {
+				if raw != calculated && len(turn.DaySkills) == 0 && !policy.paused && consultation.NeedsEvidence(action.Answer) {
 					reply.grounded = true
 					action.Answer = financeSummary(reply.Sources)
 					if revised != nil && len(revised.Rooms) == 1 && !revised.Rooms[0].Feasible {
