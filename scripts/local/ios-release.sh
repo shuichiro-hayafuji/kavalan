@@ -19,6 +19,13 @@ app=pathlib.Path(sys.argv[1])
 info=plistlib.loads((app/'Info.plist').read_bytes())
 if info['CFBundleSupportedPlatforms'] != ['iPhoneOS'] or not info.get('NSCameraUsageDescription'):
     raise SystemExit('実機向け設定を確認してください')
+if info.get("CFBundleIdentifier") != "dev.kavalan.Kavalan" or info.get("NSAppTransportSecurity",{}).get("NSAllowsArbitraryLoads"):
+    raise SystemExit("仮の配布識別子かHTTPS設定が一致しません")
+if (app/"embedded.mobileprovision").exists() or (app/"_CodeSignature").exists():
+    raise SystemExit("署名なしの検証用アプリに署名情報があります")
+for part in app.rglob("*"):
+    if part.suffix.lower() in {".p12",".p8",".key",".pem",".mobileprovision"} or part.name in {"owner.json","password","registration.json"}:
+        raise SystemExit("アプリにサーバー用設定または鍵が含まれています")
 binary=(app/'Kavalan').read_bytes()
 if b'mock-account' in binary or b'-local-integration' in binary:
     raise SystemExit('ローカル専用の認証処理が残っています')
