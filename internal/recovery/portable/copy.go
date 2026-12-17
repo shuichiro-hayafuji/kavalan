@@ -11,7 +11,7 @@ import (
 
 var ErrCopy = errors.New("暗号化コピーの鍵、世代、内容を確認してください")
 
-func encrypt(out io.Writer, public *age.X25519Recipient, id recovery.Digest, p recovery.Point, dump io.Reader) error {
+func Encrypt(out io.Writer, public *age.X25519Recipient, id recovery.Digest, p recovery.Point, dump io.Reader) error {
 	if public == nil {
 		return ErrCopy
 	}
@@ -22,7 +22,7 @@ func encrypt(out io.Writer, public *age.X25519Recipient, id recovery.Digest, p r
 	return nil
 }
 
-func decrypt(in io.Reader, secret *age.X25519Identity, id recovery.Digest, staging io.Writer) (recovery.Point, error) {
+func Decrypt(in io.Reader, secret *age.X25519Identity, id recovery.Digest, staging io.Writer) (recovery.Point, error) {
 	if secret == nil {
 		return recovery.Point{}, ErrCopy
 	}
