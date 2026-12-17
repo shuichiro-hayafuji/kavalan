@@ -66,7 +66,7 @@ class DomainDependencies(unittest.TestCase):
                 ("internal/plan/skills", "net/http"),
                 ("internal/plan/skills", module + "internal/postgres"),
                 ("internal/postgres", module + "consult"),
-                ("consult", module + "internal/plan"),
+                ("consult", module + "internal/plan"), ("consult", "os"),
                 ("internal/identity", module + "internal/identity/internal/testoidc")):
             with self.subTest(package=package, dep=dep), self.assertRaises(ValueError):
                 verify.package_dependencies(good + [module + package + " " + dep])

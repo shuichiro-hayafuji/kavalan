@@ -164,7 +164,8 @@ BUSINESS = {
 }
 # アダプターはモジュール内で直接参照できるパッケージを限定する。
 ADAPTERS = {
-    "consult": BUSINESS - {"internal/dayplan/application"} | {"internal/statement"},
+    "consult": BUSINESS - {"internal/dayplan/application"} | {"internal/statement", "internal/localjournal"},
+    "internal/localjournal": set(),
     "internal/finance/input/httpapi": {"consult", "internal/finance/input"},
     "internal/identity": {"internal/identity/keyfeed"},
     "internal/identity/keyfeed": set(),
@@ -204,6 +205,8 @@ def package_dependencies(lines, fixtures=False):
             continue
         if package in COMMANDS:
             continue
+        if package == "consult" and {"os", "path/filepath"} & set(imports):
+            raise ValueError("Local storage belongs in the journal adapter")
         for dep in imports:
             if not dep.startswith(MODULE):
                 if package == "internal/plan/skills" and dep not in {"strings", "fmt"}:
