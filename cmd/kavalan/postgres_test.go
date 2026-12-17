@@ -555,6 +555,7 @@ func TestOwnerDatabase(t *testing.T) {
 		route = "chatgpt"
 	})
 	checkGraphAccess(t, send, restartOwner, &route)
+	checkStatementHandoff(t, send, restartOwner)
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {

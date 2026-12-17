@@ -118,11 +118,14 @@ struct WeeklyStatement: Decodable {
     var serviceName: String {
       ["smbc": "三井住友銀行", "myjcb": "MyJCB", "amex": "アメックス"][Service] ?? "取得元不明"
     }
-    var startedInJapan: String {
+    var startedInJapan: String { japan(Started) }
+    var savedInJapan: String? { Saved.map(japan) }
+    var finishedInJapan: String { japan(Finished) }
+    private func japan(_ stamp: String) -> String {
       let parser = ISO8601DateFormatter()
       parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-      guard let date = parser.date(from: Started) ?? ISO8601DateFormatter().date(from: Started)
-      else { return Started }
+      guard let date = parser.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+      else { return stamp }
       let f = DateFormatter()
       f.locale = Locale(identifier: "ja_JP")
       f.timeZone = TimeZone(identifier: "Asia/Tokyo")

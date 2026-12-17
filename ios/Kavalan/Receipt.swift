@@ -18,6 +18,15 @@ struct ReceiptReading {
     return items.reduce(0) { $0 + $1.price } != total
   }
 
+  var reviewMessage: String {
+    let summary = items.isEmpty
+      ? "端末内で読み取りましたが、食品を判別できませんでした。"
+      : "端末内で読み取りました。食品と金額を原本と照合し、食べた量を入力してください。"
+    return ([summary] + reviewNotes).joined(separator: " ")
+  }
+
+  static let recognitionFailure = "端末内の文字認識を実行できませんでした。写真は外部AIに送信しません。手入力で補ってください。"
+
   var reviewNotes: [String] {
     var notes: [String] = []
     if date == nil { notes.append("購入日は未確認のため記録日を仮置きしました。") }
