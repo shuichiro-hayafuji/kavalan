@@ -3,15 +3,13 @@ package consult
 import (
 	"errors"
 
-	"strings"
-
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 type Query struct {
 	Kind, Start, End, Category string
 }
-type BudgetRef struct{ ID, Category string }
+type BudgetRef = application.BudgetRef
 
 // FactLink は今回の照会に含まれるIDだけを返す。範囲外の側は空にする。
 type FactLink application.FactLink
@@ -48,7 +46,6 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 		return Selection{}, errors.New("照会期間が不正です")
 	}
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End}
-	match := func(category string) bool { return q.Category == "" || category == q.Category }
 	switch q.Kind {
 	case "recurring_increase":
 		return s.increaseQuery(q)
@@ -93,40 +90,19 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 		return s.budgetPair(q)
 	case "policy_period":
 		return s.policyPeriod(q)
-	case "budget_refs":
-		if q.Start != q.End {
-			return Selection{}, errors.New("予算の検索日を一つ指定してください")
+	case "budget_refs", "budgets", "policies":
+		rows, err := application.BudgetQuery(q).Select(s.projectionBudgets(), s.savedPolicies(), s.since())
+		if err != nil {
+			return Selection{}, err
 		}
-		for _, b := range s.Budgets {
-			if match(b.Category) && b.Start <= q.Start && b.End >= q.Start {
-				r.Refs = append(r.Refs, BudgetRef{b.ID, b.Category})
+		r.Policies, r.PolicyScopes, r.Remaining, r.Refs = rows.Policies, rows.PolicyScopes, rows.Remaining, rows.Refs
+		if rows.Budgets != nil {
+			r.Budgets = make([]Budget, len(rows.Budgets))
+			for i, b := range rows.Budgets {
+				r.Budgets[i] = Budget(b)
 			}
 		}
-	case "budgets", "policies":
-		if q.Kind == "policies" {
-			if strings.TrimSpace(q.Category) == "" || q.Start != q.End || q.Start < s.since() {
-				return Selection{}, errors.New("方針は費目と対象日を一つずつ指定してください")
-			}
-			r.Policies = map[string]string{}
-			r.PolicyScopes = map[string]string{}
-			r.Remaining = map[string]int64{}
-		}
-		r.Budgets = []Budget{}
-		for _, b := range s.Budgets {
-			if match(b.Category) && b.Start <= q.End && b.End >= q.Start {
-				r.Budgets = append(r.Budgets, b)
-				if q.Kind == "policies" {
-					r.Remaining[b.ID] = b.Limit - b.Spent
-					note, scope := s.policyAt(b, q.Start)
-					if scope != "" {
-						r.PolicyScopes[b.ID] = scope
-					}
-					if note != "" {
-						r.Policies[b.ID] = note
-					}
-				}
-			}
-		}
+
 	default:
 		return Selection{}, errors.New("照会種別が不正です")
 	}
