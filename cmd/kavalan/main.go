@@ -123,7 +123,26 @@ func server(o identity.Owner, app http.Handler) (http.Handler, error) {
 	return mux, nil
 }
 
+// checkClient はビルド済みのiOSアプリから抽出した公開設定だけを照合する。
+// 本人識別子はサーバーの設定ファイルから外に出さない。
+func checkClient(path string, r io.Reader) bool {
+	o, err := config(path)
+	if err != nil {
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(r, 4097))
+	var fields []string
+	return err == nil && len(data) <= 4096 && json.Unmarshal(data, &fields) == nil &&
+		len(fields) == 3 && fields[0] == "https://"+o.Host && fields[1] == o.WebClient && fields[2] == o.IOSClient
+}
+
 func main() {
+	if len(os.Args) > 1 {
+		if len(os.Args) != 3 || os.Args[1] != "check-client" || !checkClient(os.Args[2], os.Stdin) {
+			log.Fatal("アプリとサーバーの接続設定を確認できません")
+		}
+		return
+	}
 	o, err := config("/run/secrets/owner.json")
 	if err != nil {
 		log.Fatal("本人設定を確認できません")

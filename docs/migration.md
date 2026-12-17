@@ -395,3 +395,18 @@ MacでローカルのDocker、Chrome、XcodeとiOS 26.5のシミュレータ、W
 4. バックアップを別のDBに復元し、APIを復元先につなぎ直して元のDBを停止する。両端末で残高見込み、食事、体重、予定、週次メモ、相談の版とログアウトを照合し、終了コード0と `Owner journey restored OK` を確認する。
 
 Google認証、推論、外部の予定・タスクは模擬する。照合する予定はアプリ内に保存した履歴。実サービス側の登録結果、実機の画面操作、配布用の署名、運用先の権限とバックアップ保持は各実環境の受け入れ条件で確認する。
+
+## M14　配布前のGoogleログイン設定の照合
+
+配布用アプリの接続先、Web用クライアントID、iOS用クライアントID、戻り先のURLスキームを確認する。URLスキームはiOS用クライアントIDのドメインを逆順にした値に限る。iOSが接続を拒否する `.local` と `.localhost` はサーバーでも受け付けない。
+
+`bash scripts/local/ios-release.sh` は架空の設定で署名せずにビルドし、生成したInfo.plistをiOSと同じ処理で読み込む。正しい組み合わせだけが通り、Web用クライアントIDや戻り先が異なる場合は失敗することを確認する。
+
+実際の成果物を照合する場合は、次の手順で公開設定3項目だけを照合用に取り出す。サーバーの本人設定をMacやアプリにコピーしない。
+
+```sh
+xcrun swiftc -enable-bare-slash-regex ios/Kavalan/LocalAPI.swift ios/Checks/OwnerConfigurationCheck.swift -o "$work/check"
+"$work/check" "$app/Info.plist" > "$work/public.json"
+```
+
+サーバー側で同じリビジョンの `kavalan check-client /run/secrets/owner.json < public.json` を実行し、終了コード0を確認する。実環境での実行は承認後に行う。このコマンドはAPIを起動せず、DBや認証先に接続しない。本人識別子は比較用ファイルに含めない。照合結果からは、Google側への登録、本人識別子の正しさ、証明書、署名鍵の取得可否は判断できない。ローカルComposeでは鍵取得用コンテナの外部通信を遮断している。実Googleでの両端末の再ログインと別人の拒否は別途確認する。

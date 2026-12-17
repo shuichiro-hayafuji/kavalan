@@ -26,6 +26,8 @@ func TestOwnerBinding(t *testing.T) {
 	}
 	for _, bad := range []Owner{
 		{}, {o.Host, "", o.WebClient, o.IOSClient}, {o.Host, "user@example.invalid", o.WebClient, o.IOSClient},
+		{"app.local", o.Subject, o.WebClient, o.IOSClient},
+		{"app.localhost", o.Subject, o.WebClient, o.IOSClient},
 		{"https://app.example.invalid", o.Subject, o.WebClient, o.IOSClient},
 		{o.Host, o.Subject, o.WebClient, o.WebClient}, {o.Host, o.Subject, "demo", o.IOSClient},
 	} {
