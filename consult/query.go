@@ -42,8 +42,8 @@ type Preview struct {
 }
 
 func (s Snapshot) Select(q Query) (Selection, error) {
-	if _, _, err := dates(q.Start, q.End); err != nil || q.Start < s.Start || q.End > s.End {
-		return Selection{}, errors.New("照会期間が不正です")
+	if err := s.validateRange(q); err != nil {
+		return Selection{}, err
 	}
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End}
 	switch q.Kind {
@@ -70,7 +70,7 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 	case "estimated_income":
 		r.Facts = s.estimatedIncome(q.Start, q.End, q.Category)
 	case "facts":
-		rows := application.SelectFacts(s.projectionEntries(), s.linked, s.since(), q.Start, q.End, q.Category)
+		rows := s.factSelection(q)
 		r.Excluded = rows.Excluded
 		r.Facts = make([]Fact, len(rows.Facts))
 		for i, f := range rows.Facts {
@@ -107,4 +107,14 @@ func (s Snapshot) Select(q Query) (Selection, error) {
 		return Selection{}, errors.New("照会種別が不正です")
 	}
 	return r, nil
+}
+
+func (s Snapshot) validateRange(q Query) error {
+	if _, _, err := dates(q.Start, q.End); err != nil || q.Start < s.Start || q.End > s.End {
+		return errors.New("照会期間が不正です")
+	}
+	return nil
+}
+func (s Snapshot) factSelection(q Query) application.FactSelection {
+	return application.SelectFacts(s.projectionEntries(), s.linked, s.since(), q.Start, q.End, q.Category)
 }

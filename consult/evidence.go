@@ -79,31 +79,14 @@ func (s Snapshot) evidenceRows(in EvidenceRequest) ([]EvidenceRow, error) {
 		}
 		return rows, nil
 	}
-	r, e := s.Select(in.Query)
-	if e != nil {
+	if s.validateRange(in.Query) != nil {
 		return nil, ErrCandidate
 	}
-	rows := make([]EvidenceRow, 0, len(r.Facts))
-	byID := make(map[string]Fact, len(r.Facts))
-	for _, f := range r.Facts {
-		byID[f.ID] = f
-	}
-	add := func(id, role string, group int, outside bool) {
-		if id == "" {
-			return
-		}
-		f := byID[id]
-		rows = append(rows, EvidenceRow{PendingKey: s.pendingKey(f), Role: role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: r.Excluded[id], Yen: f.Yen, Group: group, Outside: outside})
-		delete(byID, id)
-	}
-	for i, link := range r.Links {
-		add(link.Scheduled, "予定", i+1, link.CSV == "")
-		add(link.CSV, "明細", i+1, link.Scheduled == "")
-	}
-	for _, f := range r.Facts {
-		if _, ok := byID[f.ID]; ok {
-			add(f.ID, "入出金", 0, false)
-		}
+	details := s.factSelection(in.Query).Evidence()
+	rows := make([]EvidenceRow, 0, len(details))
+	for _, row := range details {
+		f := row.Fact
+		rows = append(rows, EvidenceRow{PendingKey: s.pendingKey(Fact(f)), Role: row.Role, Category: f.Category, Date: f.Date, Confidence: f.Confidence, Reason: row.Reason, Yen: f.Yen, Group: row.Group, Outside: row.Outside})
 	}
 	return rows, nil
 }
