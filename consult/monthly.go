@@ -41,17 +41,8 @@ type MonthlyResult struct {
 	NeedsReview         []MonthlyCandidate
 	Inspected, Ignored  int
 }
-type MonthlyPart domain.MonthlyPart
-type MonthlyChoice struct {
-	Pattern                      string
-	HighMonth                    int
-	HighTotal                    int64
-	Parts                        []MonthlyPart `json:",omitempty"`
-	Key, Choice, First, Category string
-	Amount                       int64
-	MonthsLater, PaymentDay      int
-	Distinct                     bool
-}
+type MonthlyPart = domain.MonthlyPart
+type MonthlyChoice = domain.MonthlyChoice
 type MonthlyReview struct {
 	Reuse        map[string]string
 	OverlapToken string
@@ -257,60 +248,43 @@ func (b *Book) ReviewMonthly(in MonthlyReview) (ScheduleReview, error) {
 			return ScheduleReview{}, ErrSchedule
 		}
 		req.monthly[d.Key] = d.Choice
-		switch d.Choice {
-		case "once", "cancelled":
-			if d.Pattern != "" || d.HighMonth != 0 || d.HighTotal != 0 || len(d.Parts) > 0 || d.Category != "" || d.Amount != 0 || d.First != "" || d.MonthsLater != 0 || d.PaymentDay != 0 || d.Distinct {
-				return ScheduleReview{}, ErrSchedule
-			}
-		case "continue":
-			if (c.Kind == "bank" || len(c.Matches) > 0) && !d.Distinct || d.Amount <= 0 || d.Amount > 999999999 || strings.TrimSpace(d.Category) == "" || d.First < analysis.Start || d.First > analysis.End {
-				return ScheduleReview{}, ErrSchedule
-			}
-			byMonth, err := d.seasonalAmounts(c)
-			if err != nil {
-				return ScheduleReview{}, err
-			}
-			rule := Series{ByMonth: byMonth, ID: "monthly-" + c.Key, First: d.First, Yen: -d.Amount, Category: d.Category, Every: 1, MonthsLater: d.MonthsLater, PaymentDay: d.PaymentDay}
-			if c.Kind == "card" {
-				rule.Card = c.Source
-			}
-			rules, err := monthlyRules(rule, d.Parts)
-			if err != nil {
-				return ScheduleReview{}, err
-			}
-			for _, old := range s.Schedule.Rules {
-				base, _, _ := strings.Cut(old.ID, "-part-")
-				if base == rule.ID {
-					return ScheduleReview{}, ErrSchedule
-				}
-			}
-			if len(d.Parts) > 0 {
-				req.origins = append(req.origins, BundleOrigin{ID: rule.ID, Name: strings.TrimSpace(d.Category), First: d.First, Amount: d.Amount, Parts: slices.Clone(d.Parts)})
-				if req.bundles == nil {
-					req.bundles = map[string]string{}
-				}
-				for _, r := range rules {
-					req.bundles[r.ID] = rule.ID
-				}
-			}
-			if c.Kind != "card" {
-				source := monthlyKey(merchant{Kind: c.Kind, Source: c.Source}, 0)
-				for _, r := range rules {
-					req.sources[r.ID] = source
-				}
-			}
-			req.Rules = append(req.Rules, rules...)
-		default:
-			return ScheduleReview{}, ErrSchedule
+		rule, err := d.Rule(c.Kind, c.Source, len(c.Matches) > 0, c.Hint != nil, analysis.Start, analysis.End)
+		if err != nil {
+			return ScheduleReview{}, err
 		}
+		if d.Choice != "continue" {
+			continue
+		}
+		rules, err := monthlyRules(rule, d.Parts)
+		if err != nil {
+			return ScheduleReview{}, err
+		}
+		for _, old := range s.Schedule.Rules {
+			base, _, _ := strings.Cut(old.ID, "-part-")
+			if base == rule.ID {
+				return ScheduleReview{}, ErrSchedule
+			}
+		}
+		if len(d.Parts) > 0 {
+			req.origins = append(req.origins, BundleOrigin{ID: rule.ID, Name: strings.TrimSpace(d.Category), First: d.First, Amount: d.Amount, Parts: slices.Clone(d.Parts)})
+			if req.bundles == nil {
+				req.bundles = map[string]string{}
+			}
+			for _, r := range rules {
+				req.bundles[r.ID] = rule.ID
+			}
+		}
+		if c.Kind != "card" {
+			source := monthlyKey(merchant{Kind: c.Kind, Source: c.Source}, 0)
+			for _, r := range rules {
+				req.sources[r.ID] = source
+			}
+		}
+		req.Rules = append(req.Rules, rules...)
 	}
 	return b.ReviewSchedule(req)
 }
 
 func monthlyRules(parent Series, parts []MonthlyPart) ([]Series, error) {
-	rows := make([]domain.MonthlyPart, len(parts))
-	for i, p := range parts {
-		rows[i] = domain.MonthlyPart(p)
-	}
-	return domain.MonthlyRules(parent, rows)
+	return domain.MonthlyRules(parent, parts)
 }
