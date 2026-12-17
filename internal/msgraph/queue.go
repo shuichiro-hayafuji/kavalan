@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -122,7 +123,16 @@ func (q *Queue) Reports() (map[string]Report, error) {
 // Resume は1回分の復旧処理。送信前に結果不明を永続化して、強制終了後の再送を防ぐ。
 func (q *Queue) Resume(ctx context.Context, c *Client, key string) (Report, error) {
 	var out Report
+	if c == nil {
+		return out, ErrConflict
+	}
 	err := q.locked(false, func(j *journal, save func() error) error {
+		// 日別計画の一部だけを単独操作として再開しない。
+		for _, d := range j.Days {
+			if slices.Contains(d.Keys, key) {
+				return ErrConflict
+			}
+		}
 		r := j.Batches[key]
 		if r == nil {
 			return ErrConflict

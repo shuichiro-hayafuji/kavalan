@@ -48,3 +48,61 @@ func TestDayTargetParity(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryChecksAllTargetsBeforeWrite(t *testing.T) {
+	q, _ := fixture(t, Event)
+	d := draft()
+	p, b, e := d.prepare()
+	if e != nil || q.ConfirmDay(d, p.Digest) != nil {
+		t.Fatal("confirmation", e)
+	}
+	c, _ := mock(t)
+	ctx := t.Context()
+	for _, batch := range b {
+		if _, e := q.Resume(ctx, c, batch.Key); e != ErrConflict {
+			t.Fatal("partial", e)
+		}
+	}
+	check := Check{Calendar: d.Calendar, ToDo: d.List}
+	for _, modify := range []func(*Check){
+		func(c *Check) { c.ToDo.ID = "other" },
+		func(c *Check) { c.Calendar.ID = "other" },
+		func(c *Check) { c.ToDo.Eligibility = Denied },
+		func(c *Check) { c.Calendar.Read = Denied },
+	} {
+		changed := check
+		modify(&changed)
+		if e := q.Recover(ctx, c, changed); e != ErrConflict {
+			t.Fatal("destination", e)
+		}
+	}
+	if e := q.locked(false, func(j *journal, save func() error) error {
+		j.Batches[b[1].Key].Plan.Entries[0].Title = "changed"
+		return save()
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if e := q.Recover(ctx, c, check); e != ErrConflict && e != ErrJournal {
+		t.Fatal("changed content", e)
+	}
+}
+
+func TestRecoverStandaloneTask(t *testing.T) {
+	q, b := fixture(t, Task)
+	if err := q.Confirm(b); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := mock(t)
+	if e := q.Recover(t.Context(), c, Check{Calendar: target(Event)}); e != ErrConflict {
+		t.Fatal(e)
+	}
+	data := result(b.Entries[0], Task)
+	path := target(Task).path()
+	client, posts := mock(t, listOK, step{"POST", path, 201, data}, step{"GET", path + "/external", 200, data})
+	if err := q.Recover(t.Context(), client, Check{ToDo: target(Task)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Recover(t.Context(), client, Check{}); err != nil || len(*posts) != 1 {
+		t.Fatal(err)
+	}
+}
