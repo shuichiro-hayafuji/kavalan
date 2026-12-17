@@ -75,7 +75,7 @@ func auditRetention(archive, dir string, now time.Time, current map[string]recov
 		return nil, recovery.ErrManifest
 	}
 	out := map[int]coverage{}
-	for _, days := range []int{7, 30} {
+	for _, days := range []int{recovery.OwnerRetentionDays, 30} {
 		keep := time.Duration(days) * 24 * time.Hour
 		protected, e := recovery.ProtectedPhotos(now, keep, current, points)
 		if e != nil {
@@ -115,9 +115,13 @@ func compareRetention() error {
 	if err != nil {
 		return err
 	}
-	for _, days := range []int{7, 30} {
+	for _, days := range []int{recovery.OwnerRetentionDays, 30} {
 		c := result[days]
-		fmt.Printf("保持期間の試算 %d日 復元点=%d 保護対象の写真=%d枚（現用含む・重複除外） 削除なし\n", days, c.Points, c.Photos)
+		label := "参考"
+		if days == recovery.OwnerRetentionDays {
+			label = "保持方針"
+		}
+		fmt.Printf("%s %d日 復元点=%d 保護対象の写真=%d枚（現用含む・重複除外） 削除なし\n", label, days, c.Points, c.Photos)
 	}
 	return nil
 }
