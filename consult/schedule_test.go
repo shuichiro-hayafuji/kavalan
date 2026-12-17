@@ -221,7 +221,7 @@ func TestMultiMonthBillRevision(t *testing.T) {
 	if err != nil || r.ID == "" || len(r.BillDifferences) != 3 || r.Schedule.Lines[0].Remaining != 0 || !reflect.DeepEqual(b.Snapshot(), before) {
 		t.Fatal(err, r.BillDifferences)
 	}
-	want := []BundlePayment{{feb.Payment, 12, true}, {mar.Payment, 8, false}}
+	want := []BundlePayment{{Payment: feb.Payment, Amount: 12, Confirmed: true}, {Payment: mar.Payment, Amount: 8, Confirmed: false}}
 	if !reflect.DeepEqual(r.InvoicePayments[key], want) {
 		t.Fatal(r.InvoicePayments)
 	}

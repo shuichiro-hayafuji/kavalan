@@ -3,82 +3,23 @@ package consult
 import (
 	"fmt"
 	"strings"
-	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
-// InvoiceComparison は請求総額同士を比較する。口座の実出金や購入実績と合算しない。
-type InvoiceComparison struct {
-	Month              string
-	Current, Reference *BundlePayment
-	Delta              *int64 `json:",omitempty"`
-	Reason             string `json:",omitempty"`
-	AllocationChanged  bool   `json:",omitempty"`
-}
+type InvoiceComparison domain.InvoiceComparison
 
 func (s Snapshot) invoiceComparison(q Query) (Selection, error) {
-	start, end, e := dates(q.Start, q.End)
-	if e != nil || q.Start < s.since() || strings.TrimSpace(q.Category) == "" {
+	rows, err := s.projectionWindow().CompareInvoices(s.Schedule.Bills, s.Schedule.BillHistory, q.Category, q.Start, q.End, q.Kind == "invoice_month_change")
+	if err == domain.ErrInvoiceRange {
 		return Selection{}, ErrCandidate
 	}
-	from := month(start)
-	monthly := q.Kind == "invoice_month_change"
-	// 前月比の先頭月は比較元。指定範囲より前の金額を取り出さない。
-	if monthly {
-		from = from.AddDate(0, 1, 0)
-		if from.After(end) {
-			return Selection{}, ErrCandidate
-		}
-	}
-	bills := map[string]Bill{}
-	for _, b := range s.Schedule.Bills {
-		if b.Card != q.Category || b.Payment < q.Start || b.Payment > q.End {
-			continue
-		}
-		if _, e := time.Parse(time.DateOnly, b.Payment); e != nil || b.Amount < 0 {
-			return Selection{}, ErrSchedule
-		}
-		k := b.Payment[:7]
-		if _, ok := bills[k]; ok {
-			return Selection{}, ErrSchedule
-		}
-		bills[k] = b
+	if err != nil {
+		return Selection{}, err
 	}
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End}
-	for d := from; !d.After(end); d = d.AddDate(0, 1, 0) {
-		row := InvoiceComparison{Month: d.Format("2006-01")}
-		if b, ok := bills[row.Month]; !ok {
-			row.Reason = "照会範囲に請求なし"
-		} else {
-			row.Current = &BundlePayment{b.Payment, b.Amount, b.Confirmed}
-			if monthly {
-				if prior, ok := bills[d.AddDate(0, -1, 0).Format("2006-01")]; ok {
-					row.Reference = &BundlePayment{prior.Payment, prior.Amount, prior.Confirmed}
-				} else {
-					row.Reason = "照会範囲に前月の請求なし"
-				}
-			} else {
-				prev, ok := s.Schedule.BillHistory[billKey(b)]
-				switch {
-				case !ok:
-					row.Reason = "前回の記録なし"
-				case prev.First:
-					row.Reason = "初回登録"
-				case prev.Payment < q.Start || prev.Payment > q.End:
-					row.Reason = "前回の引落日は照会範囲外"
-				default:
-					if _, e := time.Parse(time.DateOnly, prev.Payment); e != nil || prev.Payment[:7] != row.Month || prev.Amount < 0 {
-						return Selection{}, ErrSchedule
-					}
-					row.Reference = &BundlePayment{prev.Payment, prev.Amount, prev.Confirmed}
-					row.AllocationChanged = prev.AllocationChanged
-				}
-			}
-			if row.Reference != nil {
-				delta := row.Current.Amount - row.Reference.Amount
-				row.Delta = &delta
-			}
-		}
-		r.InvoiceComparisons = append(r.InvoiceComparisons, row)
+	for _, row := range rows {
+		r.InvoiceComparisons = append(r.InvoiceComparisons, InvoiceComparison(row))
 	}
 	return r, nil
 }

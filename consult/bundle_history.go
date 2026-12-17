@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // BundleOrigin は登録時の比較基準。以後の出金には現在の予定だけを使う。
@@ -21,11 +23,7 @@ type BundleMember struct {
 	Reused                         bool
 }
 
-type BundlePayment struct {
-	Payment   string
-	Amount    int64
-	Confirmed bool
-}
+type BundlePayment = domain.BillPayment
 type BundleLine struct {
 	Allocation
 	Invoices []BundlePayment `json:",omitempty"`
@@ -162,7 +160,7 @@ func invoicePayments(bills []Bill) map[string][]BundlePayment {
 	for _, bill := range bills {
 		for key, amount := range bill.Included {
 			if amount > 0 {
-				invoices[key] = append(invoices[key], BundlePayment{bill.Payment, amount, bill.Confirmed})
+				invoices[key] = append(invoices[key], BundlePayment{Payment: bill.Payment, Amount: amount, Confirmed: bill.Confirmed})
 			}
 		}
 	}
