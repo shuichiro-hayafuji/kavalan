@@ -1,8 +1,6 @@
 package consult
 
 import (
-	"math"
-	"strings"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
@@ -19,29 +17,11 @@ type PurchaseChange struct {
 	Remove       bool
 }
 
-// CardActivity は購入に割り当てた分だけを利用日と引落日の両方から見る。請求総額は足さない。
-type CardActivity struct {
-	Used, Due, Later, Earlier int64
-	Items                     []CardActivityItem
-}
-type CardActivityItem struct {
-	ID, Label, Use, Payment, Confidence string
-	Amount                              int64
-}
-type SpendingPeriod struct {
-	Cards                  *CardActivity `json:",omitempty"`
-	Start, End             string
-	Income, Purchases, Net int64
-}
-
+type CardActivity = domain.CardActivity
+type CardActivityItem = domain.CardActivityItem
+type SpendingPeriod = domain.SpendingPeriod
 type PaymentCapacity = domain.PaymentCapacity
-
-// PurchaseBill は銀行明細との照合後も請求の識別子を維持する。
-type PurchaseBill struct {
-	ID, Card, Payment string
-	Remaining         int64
-	Confirmed         bool
-}
+type PurchaseBill = domain.PurchaseBill
 type Ledger struct {
 	BillOptions     []PurchaseBill             `json:",omitempty"`
 	Capacity        map[string]PaymentCapacity `json:",omitempty"`
@@ -70,70 +50,39 @@ func (s Snapshot) validatePurchases() error {
 	return s.checkAllocations(nil)
 }
 
-// 保存時の検証と購入入力画面で同じ割当額を使う。
+func (s Snapshot) purchaseLedger() domain.PurchaseLedger {
+	return domain.PurchaseLedger{Start: s.Start, End: s.End, Linked: s.linked, Bills: s.Schedule.Bills, Fees: s.Schedule.PostponementFees, Facts: s.Facts, Budgets: s.projectionBudgets(), Purchases: s.projectionPurchases()}
+}
+
+func purchaseError(err error) error {
+	if err == domain.ErrPurchase {
+		return ErrCandidate
+	}
+	return err
+}
+
 func (s Snapshot) checkAllocations(capacity map[string]PaymentCapacity) error {
-	ledger := domain.PurchaseLedger{Start: s.Start, End: s.End, Linked: s.linked, Bills: s.Schedule.Bills, Fees: s.Schedule.PostponementFees,
-		Facts: make([]domain.Fact, len(s.Facts)), Budgets: s.projectionBudgets(), Purchases: s.projectionPurchases()}
-	for i, v := range s.Facts {
-		ledger.Facts[i] = domain.Fact(v)
-	}
-	if err := ledger.CheckAllocations(capacity); err != domain.ErrPurchase {
-		return err
-	}
-	return ErrCandidate
+	return purchaseError(s.purchaseLedger().CheckAllocations(capacity))
+}
+
+func (c PurchaseChange) change() domain.PurchaseChange {
+	return domain.PurchaseChange{Purchase: domain.Purchase(c.Purchase), Remove: c.Remove, Distinct: c.Distinct, SeparateBill: c.SeparateBill, PaymentDate: c.PaymentDate}
 }
 
 func (s *Snapshot) applyPurchase(c PurchaseChange) (int, error) {
-	p := c.Purchase
-	pos := -1
-	for i, old := range s.Purchases {
-		if old.ID == p.ID {
-			pos = i
-			continue
-		}
-		if !c.Remove && !c.Distinct && old.Use == p.Use && old.Amount == p.Amount {
-			return 0, ErrCandidate
-		}
+	ledger := s.purchaseLedger()
+	n, e := ledger.ApplyPurchase(c.change())
+	for i, b := range ledger.Budgets {
+		s.Budgets[i].Spent = b.Spent
 	}
-	if pos < 0 && c.Remove {
-		return 0, ErrCandidate
+	if e != nil || n == 0 {
+		return n, purchaseError(e)
 	}
-	if pos >= 0 {
-		old := s.Purchases[pos]
-		if !c.Remove && old == p {
-			return 0, nil
-		}
-		if c.Remove && old != p {
-			return 0, ErrCandidate
-		}
-		for i, b := range s.Budgets {
-			if b.ID == old.BudgetID {
-				s.Budgets[i].Spent -= old.Amount
-			}
-		}
-		if c.Remove {
-			s.Purchases = append(s.Purchases[:pos], s.Purchases[pos+1:]...)
-			return 1, nil
-		}
+	s.Purchases = make([]Purchase, len(ledger.Purchases))
+	for i, p := range ledger.Purchases {
+		s.Purchases[i] = Purchase(p)
 	}
-	if p.Amount <= 0 {
-		return 0, ErrCandidate
-	}
-	for i, b := range s.Budgets {
-		if b.ID == p.BudgetID {
-			if b.Spent > math.MaxInt64-p.Amount {
-				return 0, ErrCandidate
-			}
-			s.Budgets[i].Spent += p.Amount
-			if pos >= 0 {
-				s.Purchases[pos] = p
-			} else {
-				s.Purchases = append(s.Purchases, p)
-			}
-			return 1, nil
-		}
-	}
-	return 0, ErrCandidate
+	return n, nil
 }
 
 func (s Snapshot) ledgerPeriods() ([]forecast.Period, error) {
@@ -167,157 +116,32 @@ func (s Snapshot) Ledger() (Ledger, error) {
 	if err != nil {
 		return Ledger{}, err
 	}
-	out := Ledger{Capacity: map[string]PaymentCapacity{}, ForecastStart: s.since(), Policies: s.Policies, DefaultPolicies: s.DefaultPolicies, PolicyWindows: s.PolicyWindows, Automatic: map[string]Fact{}, Version: s.Version, Purchases: s.Purchases, Budgets: append([]Budget{}, s.Budgets...)}
-	if err := s.checkAllocations(out.Capacity); err != nil {
-		return Ledger{}, err
+
+	report, err := s.purchaseLedger().Report(periods)
+	if err != nil {
+		return Ledger{}, purchaseError(err)
 	}
-	// 照合済みの支払元は、実際に残高へ計上した明細を参照する。
-	link := func(key string) {
-		if id := s.linked[key]; id != "" {
-			if out.Linked == nil {
-				out.Linked = map[string]string{}
-			}
-			out.Linked[key] = id
-		}
-	}
-	for _, purchase := range s.Purchases {
-		link(purchase.PaymentID)
-	}
-	for _, b := range s.Schedule.Bills {
-		out.BillDates = append(out.BillDates, b.Payment)
-		id := billKey(b)
-		if capacity, ok := out.Capacity[s.paymentID(id)]; ok && capacity.Bill {
-			// 初回の購入でも照合先の銀行明細から元の請求を選べるようにする。
-			link(id)
-			out.BillOptions = append(out.BillOptions, PurchaseBill{ID: id, Card: b.Card, Payment: b.Payment, Remaining: capacity.Remaining, Confirmed: b.Confirmed})
-		}
-	}
-	payments := make(map[string]Fact)
-	for _, f := range s.Facts {
-		payments[f.ID] = f
-		if strings.HasPrefix(f.ID, "purchase/") {
-			out.Automatic[f.ID] = f
-			continue
-		}
-		if f.Yen != nil && *f.Yen < 0 && f.Confidence != "unknown" && s.linked[f.ID] == "" {
-			out.Payments = append(out.Payments, f)
-		}
-	}
-	for _, period := range periods {
-		totals, err := s.ledgerTotals(period.Start, period.End)
-		if err != nil {
-			return Ledger{}, err
-		}
-		row := SpendingPeriod{Start: totals.Start, End: totals.End, Income: totals.Income, Purchases: totals.Purchases, Net: totals.Net}
-		for _, p := range s.Purchases {
-			if p.Method == "card" {
-				used := p.Use >= row.Start && p.Use <= row.End
-				if err := row.addCard(p, payments[s.paymentID(p.PaymentID)], used); err != nil {
-					return Ledger{}, err
-				}
-			}
-		}
-		out.Periods = append(out.Periods, row)
-	}
-	return out, nil
+	return Ledger{Capacity: report.Capacity,
+		ForecastStart: s.since(), Policies: s.Policies, DefaultPolicies: s.DefaultPolicies, PolicyWindows: s.PolicyWindows,
+		Automatic: report.Automatic, Version: s.Version, Purchases: s.Purchases, Budgets: append([]Budget{}, s.Budgets...), Linked: report.Linked,
+		BillOptions: report.BillOptions, BillDates: report.BillDates, Payments: report.Payments, Periods: report.Periods}, nil
 }
 
-func (row *SpendingPeriod) addCard(p Purchase, payment Fact, used bool) error {
-	due := payment.Date >= row.Start && payment.Date <= row.End
-	if !used && !due {
-		return nil
-	}
-	if row.Cards == nil {
-		row.Cards = &CardActivity{}
-	}
-	cards := row.Cards
-	if used {
-		if p.Amount > math.MaxInt64-cards.Used {
-			return ErrCandidate
-		}
-		cards.Used += p.Amount
-		if !due {
-			cards.Later += p.Amount
-		}
-	}
-	if due {
-		if p.Amount > math.MaxInt64-cards.Due {
-			return ErrCandidate
-		}
-		cards.Due += p.Amount
-		if !used {
-			cards.Earlier += p.Amount
-		}
-	}
-	cards.Items = append(cards.Items, CardActivityItem{p.ID, p.Label, p.Use, payment.Date, payment.Confidence, p.Amount})
-	return nil
-}
-
-// preparePayment は購入専用の出金のみを作成・訂正・削除する。
-// CSVや請求から参照した出金には触れない。
 func (s *Snapshot) preparePayment(c PurchaseChange) (int, error) {
-	p := c.Purchase
-	id := "purchase/" + p.ID
-	pos := -1
-	for i, f := range s.Facts {
-		if f.ID == id {
-			pos = i
-			break
-		}
+	ledger := s.purchaseLedger()
+	n, e := ledger.PreparePayment(c.change())
+	if e != nil || n == 0 {
+		return n, purchaseError(e)
 	}
-	if c.Remove || p.PaymentID != id {
-		if pos < 0 {
-			return 0, nil
-		}
-		s.Facts = append(s.Facts[:pos], s.Facts[pos+1:]...)
+	s.Facts = ledger.Facts
+	id := "purchase/" + c.Purchase.ID
+	if c.Remove || c.Purchase.PaymentID != id {
 		delete(s.Evidence, id)
-		return 1, nil
-	}
-	if p.Amount <= 0 {
-		return 0, ErrCandidate
-	}
-	date, confidence := p.Use, "confirmed"
-	switch p.Method {
-	case "card":
-		date, confidence = c.PaymentDate, "estimated"
-		if len(date) != 10 {
-			return 0, ErrCandidate
-		}
-		if !c.SeparateBill {
-			for _, b := range s.Schedule.Bills {
-				if len(b.Payment) != 10 {
-					return 0, ErrSchedule
-				}
-				if b.Payment >= p.Use && b.Payment[:7] == date[:7] {
-					return 0, ErrCandidate
-				}
-			}
-		}
-	case "debit":
-	default:
-		return 0, ErrCandidate
-	}
-	value := -p.Amount
-	f := Fact{ID: id, Date: date, Category: p.Label, Yen: &value, Confidence: confidence}
-	if pos >= 0 {
-		old := s.Facts[pos]
-		if samePayment(old, f) && old.Category == f.Category && old.Confidence == f.Confidence {
-			return 0, nil
-		}
-	}
-	for _, other := range s.Facts {
-		if other.ID != id && samePayment(other, f) && !potentialCSV(other) && !c.Distinct {
-			return 0, ErrCandidate
-		}
-	}
-	if pos < 0 {
-		s.Facts = append(s.Facts, f)
 	} else {
-		s.Facts[pos] = f
+		if s.Evidence == nil {
+			s.Evidence = map[string]Evidence{}
+		}
+		s.Evidence[id] = Evidence{Source: "購入時の手入力"}
 	}
-	if s.Evidence == nil {
-		s.Evidence = map[string]Evidence{}
-	}
-	s.Evidence[id] = Evidence{Source: "購入時の手入力"}
-	return 1, nil
+	return n, nil
 }

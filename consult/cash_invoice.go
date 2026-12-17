@@ -1,54 +1,10 @@
 package consult
 
-// CashInvoice の金額は内訳表示用の正数。残高には請求のFactだけを使う。
-type CashInvoice struct {
-	Previous          *BillRevision `json:",omitempty"`
-	Confirmed         bool
-	PostponementFee   int64 `json:",omitempty"`
-	Card, Payment     string
-	Total, Unassigned int64
-	Items             []InvoicePart
-}
+import "github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 
-type InvoicePart struct {
-	Label, Use, Payment, Reason     string
-	Included, OtherBills, Remaining int64
-}
+type CashInvoice = domain.CashInvoice
+type InvoicePart = domain.InvoicePart
 
 func (s Snapshot) invoices(plan Schedule, excluded map[string]string) map[string]*CashInvoice {
-	result := map[string]*CashInvoice{}
-	for _, b := range s.Schedule.Bills {
-		month := b.Payment[:7]
-		id := s.paymentID("bill/" + b.Card + "/" + month)
-		inv := &CashInvoice{Card: b.Card, Payment: b.Payment, Total: b.Amount, Unassigned: b.Amount, Items: []InvoicePart{}}
-		inv.Confirmed = b.Confirmed
-		if prev, ok := s.Schedule.BillHistory[billKey(b)]; ok {
-			inv.Previous = &prev
-		}
-		inv.PostponementFee = s.Schedule.PostponementFees[billKey(b)]
-		inv.Unassigned -= inv.PostponementFee
-		for _, l := range plan.Lines {
-			n := b.Included[l.Key]
-			if l.Card != b.Card || (n == 0 && (l.Payment[:7] != month || l.Remaining == 0)) {
-				continue
-			}
-			part := InvoicePart{Label: l.Category, Use: l.Use, Payment: l.Payment, Included: n, OtherBills: l.Covered - n, Remaining: -l.Remaining}
-			if l.Remaining != 0 {
-				part.Reason = excluded["fact/"+s.paymentID("series/"+l.Key)]
-				if l.Review {
-					part.Reason = "請求に含まれるか未確認のため、残りは別途計上していません"
-				}
-			}
-			inv.Items = append(inv.Items, part)
-			inv.Unassigned -= n
-		}
-		result[id] = inv
-	}
-	for _, p := range s.Purchases {
-		if inv := result[s.paymentID(p.PaymentID)]; inv != nil && p.Method == "card" {
-			inv.Items = append(inv.Items, InvoicePart{Label: p.Label, Use: p.Use, Included: p.Amount})
-			inv.Unassigned -= p.Amount
-		}
-	}
-	return result
+	return s.purchaseLedger().Invoices(plan.Lines, s.Schedule.BillHistory, excluded)
 }
