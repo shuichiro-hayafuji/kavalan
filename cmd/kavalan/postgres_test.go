@@ -497,6 +497,7 @@ func TestOwnerDatabase(t *testing.T) {
 		client = "web"
 		login(fixture.Subject, fixture.WebClient, 204)
 	})
+	checkDraftHandoff(t, send, restart, login, &client)
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
