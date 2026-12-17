@@ -123,7 +123,7 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 	if out.AsOf != "" {
 		basisDay = out.since()
 	}
-	rows, touched, blocked, err := state.ReviewRows(in.Rows, s.Version, s.projectionWindow(), s.AsOf != "", basisDay)
+	rows, touched, blocked, err := state.ReviewRows(in.Rows, s.incomeToken, s.projectionWindow(), s.AsOf != "", basisDay)
 	if err != nil {
 		return Review{}, Snapshot{}, 0, err
 	}

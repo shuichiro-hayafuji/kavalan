@@ -111,3 +111,12 @@ func (s Snapshot) checkIncome(in ScheduleInput, merged *ScheduleData, old Schedu
 }
 
 type RecurringIncomeMatch = application.RecurringIncomeMatch
+
+func (s Snapshot) incomeToken(r RowReview) (string, error) {
+	c := r.Candidate
+	data, err := json.Marshal([]any{s.Version, c.Fact, c.Evidence.Included, r.Matches, r.RecurringIncome})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
+}
