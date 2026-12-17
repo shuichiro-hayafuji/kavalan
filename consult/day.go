@@ -64,13 +64,24 @@ func (b *Book) SaveDay(d DayChange) (int, error) {
 	defer b.mu.Unlock()
 	return b.saveDay(d, false)
 }
+
+// replayDigest はメモリ内の再送判定専用。保存済みの形式は変えない。
+// 原本をBase64に変換せず、写真なしと空の写真も区別する。
+func (d DayChange) replayDigest() (string, string) {
+	var photoID string
+	if d.Photo != nil {
+		photoID = sum(d.Photo)
+		d.Photo = nil
+	}
+	raw, _ := json.Marshal(d)
+	return sum(raw) + photoID, photoID
+}
 func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 	if !validDay(d.Date) || strings.TrimSpace(d.OperationID) == "" || len(d.OperationID) > 128 || len(d.Photo) > 6<<20 {
 		return 0, ErrCandidate
 	}
 	log := &b.daily
-	raw, _ := json.Marshal(d)
-	digest := sum(raw)
+	digest, photoID := d.replayDigest()
 	if prior, ok := log.operations[d.OperationID]; ok {
 		if replay || prior.digest != digest {
 			return 0, ErrConflict
@@ -102,7 +113,7 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		if _, _, err = image.Decode(bytes.NewReader(d.Photo)); err != nil {
 			return 0, ErrCandidate
 		}
-		photo = PhotoRef{sum(d.Photo), "image/" + kind}
+		photo = PhotoRef{photoID, "image/" + kind}
 		if log.hasPhoto(photo.ID) {
 			return 0, ErrConflict
 		}
