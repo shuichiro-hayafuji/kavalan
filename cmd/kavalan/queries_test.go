@@ -11,7 +11,7 @@ import (
 )
 
 // 追加照会はアプリ内で完結し、試算だけでは台帳に書き込まない。
-func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan *fixturePlan, reconnect func(string)) {
+func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan *fixturePlan, reconnect func(string, string)) {
 	t.Helper()
 	encode := func(v any) string {
 		t.Helper()
@@ -29,11 +29,6 @@ func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan
 	}
 	var book consult.Overview
 	decode(send("cashflow", "", 200), &book)
-	var review consult.Review
-	unknown := consult.Candidate{Select: true, Fact: consult.Fact{ID: "due", Category: "請求", Date: "2032-04-19", Confidence: "unknown"}, Evidence: consult.Evidence{Source: "private-source"}}
-	decode(send("facts/review", encode(consult.Intake{Version: book.Version, Rows: []consult.Candidate{unknown}}), 200), &review)
-	send("facts/confirm", encode(consult.ConfirmImport{ID: review.ID, Version: review.Version, OperationID: "add-due"}), 200)
-	original := send("cashflow", "", 200)
 	var thread struct{ ThreadID string }
 	decode(send("threads", "{}", 200), &thread)
 	ask := func(q string, rev uint64, code int) consult.Reply {
@@ -49,6 +44,63 @@ func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan
 		return reply
 	}
 	defer func() { plan.answer = nil }()
+	const question = "残高を二つの期限で比較"
+	balance := func(turn consult.Turn) string {
+		switch len(turn.History) {
+		case 0:
+			return `{"Query":{"Kind":"period_cash","Start":"2032-04-15","End":"2032-04-18"}}`
+		case 1:
+			return `{"Query":{"Kind":"period_cash","Start":"2032-04-15","End":"2032-04-19"}}`
+		}
+		return `{"Answer":"全額確定済みで777円です。"}`
+	}
+	plan.answer = func(turn consult.Turn) string {
+		if len(turn.History) == 2 {
+			return `{"Answer":"二つの期限を確認しました。"}`
+		}
+		return balance(turn)
+	}
+	before := ask(question, 0, 200)
+	if len(before.Sources) != 2 || strings.Contains(before.Sources[1].Detail, "未確認の入出金") {
+		t.Fatal("更新前の範囲")
+	}
+	var review consult.Review
+	unknown := consult.Candidate{Select: true, Fact: consult.Fact{ID: "due", Category: "請求", Date: "2032-04-19", Confidence: "unknown"}, Evidence: consult.Evidence{Source: "private-source"}}
+	decode(send("facts/review", encode(consult.Intake{Version: book.Version, Rows: []consult.Candidate{unknown}}), 200), &review)
+	send("facts/confirm", encode(consult.ConfirmImport{ID: review.ID, Version: review.Version, OperationID: "add-due"}), 200)
+	original := send("cashflow", "", 200)
+
+	plan.answer = func(consult.Turn) string { t.Fatal("古い相談を推論した"); return "" }
+	ask(question, 1, 404)
+	decode(send("threads", "{}", 200), &thread)
+	plan.answer = balance
+	after := ask(question, 0, 200)
+	if before.Version == after.Version || len(after.Sources) != 2 || after.Sources[0].Detail != before.Sources[0].Detail ||
+		!strings.Contains(after.Sources[1].Detail, "未確認の入出金1件") || strings.Contains(after.Text, "777円") ||
+		!strings.Contains(after.Text, "2032-04-18") || !strings.Contains(after.Text, "2032-04-19") || after.PreviousCount != 0 {
+		t.Fatal("更新後の照会期限", after.Text)
+	}
+	reconnect(thread.ThreadID, "未確認の入出金1件")
+	plan.answer = func(turn consult.Turn) string {
+		previous := encode(turn.Previous)
+		if len(turn.Previous) != 1 || !strings.Contains(previous, "未確認の入出金1件") || strings.Contains(previous, "777円") {
+			t.Fatal("期限別の履歴")
+		}
+		return `{"Answer":"引き続き確認が必要です。"}`
+	}
+	ask(question, 0, 409)
+	ask("同じ相談の続きです", 1, 200)
+	plan.answer = func(turn consult.Turn) string {
+		if len(turn.Previous) != 0 {
+			t.Fatal("別の相談に残高を引き継いだ")
+		}
+		return `{"Answer":"新しい相談です"}`
+	}
+	ask("別の相談です。新しい質問", 2, 200)
+	if send("cashflow", "", 200) != original {
+		t.Fatal("残高照会で台帳が変化")
+	}
+	decode(send("threads", "{}", 200), &thread)
 	calls := 0
 	plan.answer = func(turn consult.Turn) string {
 		calls++
@@ -84,7 +136,7 @@ func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan
 	if strings.Contains(reply.Text, "777円") || !strings.Contains(reply.Text, "未確認1件") || !strings.Contains(reply.Text, "請求") {
 		t.Fatal(reply.Text)
 	}
-	reconnect(thread.ThreadID)
+	reconnect(thread.ThreadID, "未確認1件")
 	if send("cashflow", "", 200) != original {
 		t.Fatal("再接続時の台帳")
 	}

@@ -449,16 +449,22 @@ func TestOwnerDatabase(t *testing.T) {
 		client = "web"
 		login(fixture.Subject, fixture.WebClient, 204)
 	})
-	checkOwnerQueries(t, send, plan, func(id string) {
+	checkOwnerQueries(t, send, plan, func(id, want string) {
 		restart()
-		client = "ios"
-		login(fixture.Subject, fixture.IOSClient, 204)
+		if client == "web" {
+			client = "ios"
+			login(fixture.Subject, fixture.IOSClient, 204)
+		} else {
+			client = "web"
+			login(fixture.Subject, fixture.WebClient, 204)
+		}
 		var data string
-		if e := pool.QueryRow(ctx, "SELECT context_data::text FROM consultations WHERE thread_id=$1 AND turn=1", id).Scan(&data); e != nil || strings.Contains(data, "777円") || !strings.Contains(data, "未確認1件") {
+		if e := pool.QueryRow(ctx, "SELECT context_data::text FROM consultations WHERE thread_id=$1 AND turn=1", id).Scan(&data); e != nil || strings.Contains(data, "777円") || !strings.Contains(data, want) {
 			t.Fatal("保存した回答と確認状況", e)
 		}
 	})
 	route = ""
+	restart()
 	client = "web"
 	login(fixture.Subject, fixture.WebClient, 204)
 	checkOwnerIntake(t, send, func() {
