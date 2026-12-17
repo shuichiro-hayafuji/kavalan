@@ -231,7 +231,11 @@ docker run "${offline[@]}" \
   su-exec postgres initdb -D "$PGDATA" -U postgres --auth-local=peer --auth-host=reject >/dev/null
   su-exec postgres pg_ctl -D "$PGDATA" -l "$PGDATA/log" -o "-c listen_addresses= -c unix_socket_directories=/var/run/postgresql" -w start
   su-exec postgres psql -X -v ON_ERROR_STOP=1 -d postgres -f /roles.sql
-  su-exec postgres /pgbackup restore "$1"
+  if su-exec postgres /pgbackup restore-at "$1" 2000-01-01T00:00:00Z; then exit 1; fi
+  # 次の復元で新規DBを作成できれば、障害後に完成した世代はDB作成前に拒否された。
+  sleep 1
+  incident=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  su-exec postgres /pgbackup restore-at "$1" "$incident"
   test "$(su-exec postgres psql -X -d restored -Atc "SELECT count(*) FROM record_photos")" = 2
   su-exec postgres pg_ctl -D "$PGDATA" -m fast -w stop
 ' unpack "$encrypted_id"

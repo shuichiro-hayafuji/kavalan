@@ -140,13 +140,13 @@ func (db database) capture(ctx context.Context) (recovery.Point, error) {
 }
 
 // 新規DBの作成に失敗したら、既存の復元先には一切書き込まない。
-func restore(ctx context.Context, p recovery.Point) error {
+func restore(ctx context.Context, p recovery.Point, incident time.Time) error {
 	f, err := os.Open(dumpPath(p.Dump))
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err := p.CheckArchive(time.Now(), f); err != nil {
+	if err := p.CheckArchive(incident, f); err != nil {
 		return err
 	}
 	if _, err := f.Seek(0, 0); err != nil {
