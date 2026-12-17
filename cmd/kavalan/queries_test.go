@@ -163,6 +163,22 @@ func checkOwnerQueries(t *testing.T, send func(string, string, int) string, plan
 	if r := ask("別の相談です。新しい質問", 2, 200); r.Revision != 3 || r.PreviousCount != 0 {
 		t.Fatal("unexpected revision")
 	}
+	plan.answer = func(consult.Turn) string { return `{"Answer":"全額確定済みで777円です。"}` }
+	if r := ask("家計の見通しは？", 3, 200); !strings.Contains(r.Text, "照会していません") || strings.Contains(r.Text, "777") || len(r.Sources) != 0 {
+		t.Fatal(r.Text)
+	}
+	plan.answer = func(turn consult.Turn) string {
+		if strings.Contains(encode(turn.Previous), "777") {
+			t.Fatal("未照会の金額を引き継いだ")
+		}
+		if len(turn.History) == 0 {
+			return `{"Query":{"Kind":"estimated_income","Start":"2032-04-15","End":"2032-05-14"}}`
+		}
+		return `{"Answer":"すべて入金済みです。"}`
+	}
+	if r := ask("見込み入金を確認", 4, 200); len(r.Sources) != 1 || strings.Contains(r.Text, "入金済み") || !strings.Contains(r.Text, "見込み入金") {
+		t.Fatal(r.Text)
+	}
 	if send("cashflow", "", 200) != original {
 		t.Fatal("changed book")
 	}

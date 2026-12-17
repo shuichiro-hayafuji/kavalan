@@ -2,6 +2,7 @@ package consult
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
@@ -159,4 +160,16 @@ func (r Selection) FactSummary() string {
 		}
 	}
 	return msg
+}
+
+// 回答の根拠はこの質問で取得した結果に限定する。
+func financeSummary(sources []Source) string {
+	if len(sources) == 0 {
+		return "今回は家計の記録を照会していません。確認したい期間や費目を教えてください。"
+	}
+	lines := []string{"今回の照会と試算の結果です。未登録の支出や収入は含みません。"}
+	for _, src := range sources {
+		lines = append(lines, src.Title+"（"+src.Scope+"）"+src.Detail)
+	}
+	return strings.Join(lines, "\n")
 }

@@ -214,6 +214,9 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 		reply.DraftChoices = append([]string{label}, reply.DraftChoices...)
 	}
 	item := historyItem{Question: question, Answer: reply.Text, Card: reply.cardHistory()}
+	if reply.grounded {
+		item.Answer = "照会の有無と結果をアプリ内で表示"
+	}
 	if reply.policyRead {
 		// 日付だけの追加質問に必要な質問文を保ち、前回の方針を次の推論に渡さない。
 		item.Answer = "支出方針をアプリ内で確認"

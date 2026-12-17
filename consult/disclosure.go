@@ -39,3 +39,14 @@ func (d *ChatDisclosure) observe(next Next) Next {
 		return raw, nil
 	}
 }
+
+type calculationKey struct{}
+
+// LocalCalculation はデモの固定計算が生成した応答だけを、今回の呼び出し内で区別する。
+// モデルの出力、リクエストのフィールド、接続先の表示名からは設定できない。
+func LocalCalculation(ctx context.Context, raw string, err error) (string, error) {
+	if target, ok := ctx.Value(calculationKey{}).(*string); ok && err == nil {
+		*target = raw
+	}
+	return raw, err
+}
