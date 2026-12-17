@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // リクエストはサーバー側の固定された2経路のみ。モデルがURLや認証を指定することはない。
@@ -42,6 +43,11 @@ func (c *Connection) call(ctx context.Context, s session, body []byte) (io.ReadC
 		c.mu.Unlock()
 		return nil, errSession
 	case 429:
+		c.mu.Lock()
+		if c.active != nil && c.active.browser == s.browser && c.active.token == s.token {
+			c.active.pause(res.Header.Get("Retry-After"), time.Now())
+		}
+		c.mu.Unlock()
 		return nil, errQuota
 	default:
 		return nil, errUpstream
@@ -73,8 +79,11 @@ func (c *Connection) model(ctx context.Context, browser string) (session, error)
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if c.active == nil || s.browser != c.active.browser {
+		if c.active == nil || s.browser != c.active.browser || s.token != c.active.token {
 			return session{}, errSession
+		}
+		if time.Now().Before(c.active.retryAt) {
+			return session{}, errQuota
 		}
 		c.active.model, c.active.name = m.Slug, m.Name
 		return *c.active, nil
