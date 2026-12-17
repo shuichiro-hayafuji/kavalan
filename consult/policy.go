@@ -12,6 +12,11 @@ func (s Snapshot) savedPolicies() domain.Policies {
 	return domain.Policies{Windows: s.PolicyWindows, Period: s.Policies, Default: s.DefaultPolicies}
 }
 
+func (s Snapshot) policySpan(b Budget, day string) PolicySpan {
+	span, _ := s.savedPolicies().Effective(domain.Budget(b), day)
+	return span
+}
+
 func (s Snapshot) policyAt(b Budget, day string) (string, string) {
 	span, scope := s.savedPolicies().Effective(domain.Budget(b), day)
 	return span.Text, scope
