@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
@@ -37,7 +38,9 @@ func (l *Ledger) Load(ctx context.Context, visit func(int, string, []byte, []byt
 	for rows.Next() {
 		var n int
 		var op string
-		var payload, photo []byte
+		var payload []byte
+		// 写真はvisitの間だけ有効。次の行で再利用されるため、ReadPhotoには使わない。
+		var photo pgtype.DriverBytes
 		if err := rows.Scan(&n, &op, &payload, &photo); err != nil {
 			return err
 		}
