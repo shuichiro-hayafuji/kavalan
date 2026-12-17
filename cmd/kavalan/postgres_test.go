@@ -449,7 +449,7 @@ func TestOwnerDatabase(t *testing.T) {
 		client = "web"
 		login(fixture.Subject, fixture.WebClient, 204)
 	})
-	checkOwnerQueries(t, send, plan, func(id, want string) {
+	reconnectChat := func(id, want string, turn int) {
 		restart()
 		if client == "web" {
 			client = "ios"
@@ -459,10 +459,11 @@ func TestOwnerDatabase(t *testing.T) {
 			login(fixture.Subject, fixture.WebClient, 204)
 		}
 		var data string
-		if e := pool.QueryRow(ctx, "SELECT context_data::text FROM consultations WHERE thread_id=$1 AND turn=1", id).Scan(&data); e != nil || strings.Contains(data, "777円") || !strings.Contains(data, want) {
+		if e := pool.QueryRow(ctx, "SELECT context_data::text FROM consultations WHERE thread_id=$1 AND turn=$2", id, turn).Scan(&data); e != nil || strings.Contains(data, "777円") || !strings.Contains(data, want) {
 			t.Fatal("保存した回答と確認状況", e)
 		}
-	})
+	}
+	checkOwnerQueries(t, send, plan, func(id, want string) { reconnectChat(id, want, 1) })
 	route = ""
 	restart()
 	client = "web"
@@ -507,6 +508,7 @@ func TestOwnerDatabase(t *testing.T) {
 		client = "web"
 		login(fixture.Subject, fixture.WebClient, 204)
 	})
+	checkInvoiceHandoff(t, send, plan, reconnectChat)
 	route = ""
 	checkDraftHandoff(t, send, restart, login, &client)
 	other := fixture

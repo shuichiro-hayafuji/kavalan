@@ -9,6 +9,7 @@ import (
 
 // 比較元の暦月を含めずに、実際に比較した引落月を保持する。
 type invoiceSpan struct {
+	original    Query
 	card, kind  string
 	first, last time.Time
 	partial     bool
@@ -21,7 +22,7 @@ type invoiceContext struct {
 func (c *invoiceContext) record(s Snapshot, q Query, rows []InvoiceComparison) {
 	first, _ := time.Parse("2006-01", rows[0].Month)
 	last, _ := time.Parse("2006-01", rows[len(rows)-1].Month)
-	span := invoiceSpan{card: q.Category, kind: q.Kind, first: first, last: last}
+	span := invoiceSpan{original: q, card: q.Category, kind: q.Kind, first: first, last: last}
 	full, _ := span.query(s)
 	span.partial = q.Start != full.Start || q.End != full.End
 	if !slices.Contains(c.spans, span) {

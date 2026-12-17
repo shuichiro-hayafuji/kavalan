@@ -89,6 +89,7 @@ func (q *budgetQuestion) restore(s Snapshot) (*newClarification, error) {
 }
 
 type sessionState struct {
+	Invoice        *invoiceQuestion   `json:",omitempty"`
 	Allocation     *AllocationRequest `json:",omitempty"`
 	Stop           *stopQuestionState `json:",omitempty"`
 	BudgetQuestion *budgetQuestion    `json:",omitempty"`
@@ -190,8 +191,12 @@ func (b *Book) restoreThread(id string) (*Thread, error) {
 	if err != nil {
 		return nil, err
 	}
+	invoice, err := state.Invoice.restore(b.state)
+	if err != nil {
+		return nil, err
+	}
 	x := state.Expense
-	t := &Thread{allocation: state.Allocation, stopView: stop, newWait: wait, pendingFunding: state.BudgetQuestion.funding(), id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
+	t := &Thread{invoice: invoice, allocation: state.Allocation, stopView: stop, newWait: wait, pendingFunding: state.BudgetQuestion.funding(), id: id, sessions: b.sessions, expires: expiry, version: b.state.Version, revision: turn, previous: state.History,
 		expense: expenseTrial{held: x.Held, label: x.Label, day: x.Day, end: x.End, amount: x.Amount}}
 	b.threads[id] = t
 	return t, nil
@@ -202,7 +207,7 @@ func (b *Book) installFollowUp(id string, t *Thread) error {
 	t.id, t.sessions = id, b.sessions
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := t.persist(ctx, t.version, t.revision, t.previous, t.expense, sessionState{BudgetQuestion: pendingBudget(t.newWait, t.pendingFunding), Stop: t.stopView.question(), Allocation: t.allocation}); err != nil {
+	if err := t.persist(ctx, t.version, t.revision, t.previous, t.expense, sessionState{Invoice: t.invoice.question(), BudgetQuestion: pendingBudget(t.newWait, t.pendingFunding), Stop: t.stopView.question(), Allocation: t.allocation}); err != nil {
 		return err
 	}
 	b.threads[id] = t
