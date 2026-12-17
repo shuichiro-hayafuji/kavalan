@@ -59,7 +59,7 @@ func TestDayReplay(t *testing.T) {
 		t.Fatal(counts, err)
 	}
 	ctx := context.Background()
-	if err = q.Recover(ctx, New("")); err != nil {
+	if err = q.Recover(ctx, New(""), Check{Calendar: d.Calendar, ToDo: d.List}); err != nil {
 		t.Fatal(err)
 	}
 	days, err = q.Days()
@@ -85,7 +85,7 @@ func TestDayReplay(t *testing.T) {
 	}
 	c, posts := mock(t, steps...)
 	for i := 0; i < 2; i++ {
-		if err = q.Recover(ctx, c); err != nil {
+		if err = q.Recover(ctx, c, Check{Calendar: d.Calendar, ToDo: d.List}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -174,7 +174,7 @@ func TestTechnicalSkipDoesNotCount(t *testing.T) {
 	}
 	q.now = func() time.Time { return sample(Event).End }
 	c, _ := mock(t, listOK, original, step{"DELETE", sourcePath, 204, ""})
-	if err := q.Recover(context.Background(), c); err != nil {
+	if err := q.Recover(context.Background(), c, Check{Calendar: d.Calendar, ToDo: d.List}); err != nil {
 		t.Fatal(err)
 	}
 	h, e := q.History()

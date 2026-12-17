@@ -117,16 +117,8 @@ func (q *Queue) ResumeDay(ctx context.Context, c *Client, targets Check, key, ex
 		if !ok || day.Preview.Digest != expected {
 			return ErrConflict
 		}
-		var batches []Batch
-		for _, k := range day.Keys {
-			r := j.Batches[k]
-			if r == nil || r.Plan.Key != k {
-				return ErrJournal
-			}
-			batches = append(batches, r.Plan)
-		}
-		if !targets.matchesDay(batches) || confirmationDigest(day.Preview, batches) != expected {
-			return ErrConflict
+		if err := j.checkDay(day, targets); err != nil {
+			return err
 		}
 		for _, k := range day.Keys {
 			if err := q.resumeRecord(ctx, c, j.Batches[k], save); err != nil {
@@ -248,26 +240,71 @@ func (q *Queue) Days() (map[string]DayStatus, error) {
 	return out, err
 }
 
-// Recover は起動時や通信復旧時に未完了の処理を1回ずつ進める。
-func (q *Queue) Recover(ctx context.Context, c *Client) error {
-	reports, err := q.Reports()
-	if err != nil {
-		return err
+func (j *journal) checkDay(day confirmedDay, targets Check) error {
+	if day.Preview.Digest == "" {
+		return ErrConflict
 	}
-	var keys []string
-	for key, r := range reports {
-		if slices.ContainsFunc(r.Writes, func(s Status) bool { return s.Outcome != Confirmed && s.Outcome != Skipped }) ||
-			slices.ContainsFunc(r.Deletes, func(s State) bool { return s != Confirmed }) {
+	var batches []Batch
+	for _, k := range day.Keys {
+		r := j.Batches[k]
+		if r == nil || r.Plan.Key != k {
+			return ErrJournal
+		}
+		batches = append(batches, r.Plan)
+	}
+	if !targets.matchesDay(batches) || confirmationDigest(day.Preview, batches) != day.Preview.Digest {
+		return ErrConflict
+	}
+
+	return nil
+}
+
+func (r *record) pending() bool {
+	return slices.ContainsFunc(r.Writes, func(p progress) bool { return !p.Finished() }) ||
+		slices.ContainsFunc(r.Deletes, func(s State) bool { return s != Confirmed })
+}
+
+// Recover は現在の接続先と確定内容を照合してから、未完了の処理を一度ずつ進める。
+func (q *Queue) Recover(ctx context.Context, c *Client, targets Check) error {
+	if c == nil {
+		return ErrConflict
+	}
+	return q.locked(false, func(j *journal, save func() error) error {
+		attached := map[string]bool{}
+		for _, day := range j.Days {
+			pending := false
+			for _, key := range day.Keys {
+				r := j.Batches[key]
+				if r == nil || attached[key] {
+					return ErrJournal
+				}
+				attached[key] = true
+				pending = pending || r.pending()
+			}
+			if pending {
+				if err := j.checkDay(day, targets); err != nil {
+					return err
+				}
+			}
+		}
+		var keys []string
+		for key, r := range j.Batches {
+			if !r.pending() {
+				continue
+			}
+			if !attached[key] && !targets.available().Matches(r.Plan.deliveryTarget()) {
+				return ErrConflict
+			}
 			keys = append(keys, key)
 		}
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		if _, err := q.Resume(ctx, c, k); err != nil {
-			return err
+		slices.Sort(keys)
+		for _, key := range keys {
+			if err := q.resumeRecord(ctx, c, j.Batches[key], save); err != nil {
+				return err
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // RecordedDays は保存済みの計画だけを返す。外部への再送や取得は行わない。
