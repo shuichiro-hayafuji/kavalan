@@ -43,6 +43,7 @@ type attempt struct {
 	expires                         time.Time
 }
 type session struct {
+	retryAt                              time.Time
 	sim                                  simulator
 	token, refresh, browser, model, name string
 	expires                              time.Time
@@ -171,6 +172,10 @@ func (c *Connection) exchange(ctx context.Context, v url.Values) (grant, error) 
 	defer res.Body.Close()
 	var g grant
 	if res.StatusCode == http.StatusTooManyRequests {
+		// exchange は連携と更新のいずれでもロック中に呼ぶ。
+		if v.Get("grant_type") == "refresh_token" && c.active != nil {
+			c.active.pause(res.Header.Get("Retry-After"), time.Now())
+		}
 		return g, errQuota
 	}
 	if res.StatusCode >= 500 {
@@ -238,6 +243,9 @@ func (c *Connection) authorize(ctx context.Context, browser string) (session, er
 	key, delegated := ctx.Value(simulatorKey{}).(string)
 	if s == nil || s.browser != browser || (delegated && !s.sim.valid(key)) {
 		return session{}, errSession
+	}
+	if time.Now().Before(s.retryAt) {
+		return session{}, errQuota
 	}
 	if time.Until(s.expires) < time.Minute {
 		g, e := c.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "client_id": {c.Client}, "refresh_token": {s.refresh}})

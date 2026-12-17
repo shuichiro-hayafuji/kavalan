@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -18,7 +19,7 @@ import (
 func TestSkillRequestParity(t *testing.T) {
 	c := fresh(t)
 	c.Welcomed = true
-	c.active = &session{browser: "local", token: "mock", model: "test", expires: time.Now().Add(time.Hour)}
+	c.active = &session{browser: "local", token: "mock-secret", model: "test", expires: time.Now().Add(time.Hour)}
 	ctx := context.WithValue(t.Context(), browserKey{}, "local")
 	h := sha256.New()
 	calls := 0
@@ -26,9 +27,16 @@ func TestSkillRequestParity(t *testing.T) {
 		if r.URL.String() != resource+"/responses" {
 			t.Fatal("unexpected endpoint")
 		}
-		if _, err := io.Copy(h, r.Body); err != nil {
-			t.Fatal(err)
+		body, e := io.ReadAll(r.Body)
+		if e != nil {
+			t.Fatal(e)
 		}
+		if bytes.Contains(body, []byte("mock-secret")) || bytes.Contains(body, []byte("fixture")) != (calls == 0) ||
+			bytes.Contains(body, []byte("2032-02-13")) != (calls == 1 || calls == 2) ||
+			bytes.Contains(body, []byte("入力例")) != (calls >= 3) {
+			t.Fatal("領域外の送信", calls)
+		}
+		h.Write(body)
 		calls++
 		return response(200, delta(`{"Answer":"ok"}`)+done)
 	})

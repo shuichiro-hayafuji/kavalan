@@ -42,6 +42,9 @@ func TestPlanStopsAtProviderBoundary(t *testing.T) {
 				if raw != "" || err != want || requests != 1 || ((c.active != nil) != (status == 429)) {
 					t.Fatalf("requests=%d, error=%v, retained=%t", requests, err, c.active != nil)
 				}
+				if raw, e := c.ExtractDay(ctx, []string{"架空の入力"}); raw != "" || e != want || requests != 1 {
+					t.Fatal("領域切替後の送信", requests, e)
+				}
 				if status != 429 {
 					if _, err := c.Next(ctx, consult.Turn{Question: "再確認"}); err != consult.ErrUnauthorized || requests != 1 {
 						t.Fatal("sent after expiry")
@@ -49,5 +52,43 @@ func TestPlanStopsAtProviderBoundary(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestQuotaWindow(t *testing.T) {
+	now := time.Date(2032, 2, 13, 0, 0, 0, 0, time.UTC)
+	for header, want := range map[string]time.Duration{"": time.Minute, "-1": time.Minute, "bad": time.Minute, "125": 125 * time.Second, now.Add(2 * time.Hour).Format(http.TimeFormat): 2 * time.Hour} {
+		var s session
+		s.pause(header, now)
+		s.pause("1", now)
+		if s.retryAt.Sub(now) != want {
+			t.Fatal(header, s.retryAt)
+		}
+	}
+}
+
+func TestQuotaResumeAfterUserRequest(t *testing.T) {
+	c := fresh(t)
+	c.active = &session{browser: "app", token: "test", model: "test", expires: time.Now().Add(time.Hour)}
+	ctx := context.WithValue(t.Context(), browserKey{}, "app")
+	calls := 0
+	c.http.Transport = transport(func(r *http.Request) *http.Response {
+		calls++
+		if calls == 1 {
+			res := response(429, "")
+			res.Header = http.Header{"Retry-After": {"600"}}
+			return res
+		}
+		return response(200, delta(`{"Answer":"ok"}`)+done)
+	})
+	if _, e := c.ExtractBalance(ctx, []string{"入力例"}); e != consult.ErrQuota || time.Until(c.active.retryAt) < 9*time.Minute {
+		t.Fatal(e)
+	}
+	if _, e := c.Next(ctx, consult.Turn{Question: "予算"}); e != consult.ErrQuota || calls != 1 {
+		t.Fatal(e, calls)
+	}
+	c.active.retryAt = time.Now().Add(-time.Second)
+	if raw, e := c.Next(ctx, consult.Turn{Question: "予算"}); e != nil || raw != `{"Answer":"ok"}` || calls != 2 {
+		t.Fatal(e, calls)
 	}
 }
