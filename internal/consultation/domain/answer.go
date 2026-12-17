@@ -44,7 +44,7 @@ func NeedsEvidence(answer string) bool {
 			}
 		}
 	}
-	for _, suffix := range []string{"？", "?", "を教えてください", "を選んでください", "を確認してください", "してみましょう", "してみてください", "するのがおすすめです"} {
+	for _, suffix := range []string{"？", "?", "の確認を受け付けました", "を教えてください", "を選んでください", "を確認してください", "してみましょう", "してみてください", "するのがおすすめです"} {
 		if strings.HasSuffix(body, suffix) {
 			return false
 		}
