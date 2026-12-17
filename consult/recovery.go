@@ -3,9 +3,9 @@ package consult
 import (
 	"context"
 	"encoding/json"
-	"os"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/localjournal"
 )
 
 // RecoveryPoint は書き込み停止中の照合用。金額・写真・個別の識別子は出力しない。
@@ -63,11 +63,10 @@ func (b *Book) recoveryPoint(ctx context.Context) (RecoveryPoint, error) {
 }
 
 func inspectJournal(path string) (RecoveryPoint, error) {
-	info, e := os.Lstat(path)
-	if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+	if localjournal.Independent(path) != nil {
 		return RecoveryPoint{}, ErrRecovery
 	}
-	n, e := records(path)
+	n, e := localjournal.Count(path)
 	if e != nil || n == 0 {
 		return RecoveryPoint{}, ErrRecovery
 	}
@@ -80,12 +79,7 @@ func inspectJournal(path string) (RecoveryPoint, error) {
 
 // LocalCheckpoint は両方を独立に再生する。片側の不足を自動補完しない。
 func LocalCheckpoint(primary, backup string) (RecoveryPoint, error) {
-	a, e := os.Lstat(primary)
-	if e != nil {
-		return RecoveryPoint{}, ErrRecovery
-	}
-	z, e := os.Lstat(backup)
-	if e != nil || os.SameFile(a, z) {
+	if localjournal.Independent(primary, backup) != nil {
 		return RecoveryPoint{}, ErrRecovery
 	}
 	left, e := inspectJournal(primary)
@@ -102,8 +96,7 @@ func LocalCheckpoint(primary, backup string) (RecoveryPoint, error) {
 // RestoreCheckpoint は保管済みの照合情報と一致した記録だけを空の主系に復元する。
 // 途中で書き込みに失敗した場合は部分復元先を残し、新しい空ディレクトリで再試行する。
 func RestoreCheckpoint(target, backup string, want RecoveryPoint) error {
-	files, err := os.ReadDir(target)
-	if err != nil || len(files) != 0 {
+	if !localjournal.Empty(target) {
 		return ErrRecovery
 	}
 	point, err := inspectJournal(backup)
@@ -123,17 +116,15 @@ func RestoreCheckpoint(target, backup string, want RecoveryPoint) error {
 // RestoreWitnessed は全件の照合情報がそろったバックアップだけを空の主系へ復元する。
 // 書き込み途中の1件を補完するのは元の環境での再起動時に限る。
 func RestoreWitnessed(target, backup, witness string) (RecoveryPoint, error) {
-	files, err := os.ReadDir(target)
-	if err != nil || len(files) != 0 || witness == "" {
+	if !localjournal.Empty(target) || witness == "" {
 		return RecoveryPoint{}, ErrRecovery
 	}
-	total, err := records(backup)
+	total, err := localjournal.Count(backup)
 	if err != nil || total == 0 {
 		return RecoveryPoint{}, ErrRecovery
 	}
 	for _, dir := range []string{backup, witness} {
-		info, e := os.Lstat(dir)
-		if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		if localjournal.Independent(dir) != nil {
 			return RecoveryPoint{}, ErrRecovery
 		}
 	}

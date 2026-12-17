@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/localjournal"
 )
 
 // TransferLocal は停止中の原本と控えを読み取り専用で照合し、移行先の同一トランザクションで再生する。
@@ -18,11 +18,10 @@ func TransferLocal(ctx context.Context, primary, backup, witness string, dst Rec
 	format := 1
 	if witness != "" {
 		format = 2
-		info, err := os.Lstat(witness)
-		if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		if localjournal.Independent(primary, backup, witness) != nil {
 			return fail, ErrRecovery
 		}
-		if n, err := records(witness); err != nil || n != want.Records {
+		if n, err := localjournal.Count(witness); err != nil || n != want.Records {
 			return fail, ErrRecovery
 		}
 	}
@@ -32,7 +31,7 @@ func TransferLocal(ctx context.Context, primary, backup, witness string, dst Rec
 		if err := ctx.Err(); err != nil {
 			return fail, err
 		}
-		raw, err := os.ReadFile(filepath.Join(primary, fileName(i)))
+		raw, err := localjournal.Read(primary, i)
 		if err != nil {
 			return fail, ErrRecovery
 		}
@@ -67,7 +66,7 @@ func TransferLocal(ctx context.Context, primary, backup, witness string, dst Rec
 		return fail, ErrRecovery
 	}
 	if witness != "" {
-		if n, err := records(witness); err != nil || n != want.Records {
+		if n, err := localjournal.Count(witness); err != nil || n != want.Records {
 			return fail, ErrRecovery
 		}
 	}

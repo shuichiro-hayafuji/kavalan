@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/localjournal"
 )
 
 // Journal はローカルで復元手順を検証するための追記専用記録。
@@ -36,42 +34,9 @@ type entry struct {
 	Response    json.RawMessage
 }
 
-var ErrRecovery = errors.New("保存記録を照合できません。復元状態を確認してください")
+var ErrRecovery = localjournal.ErrInvalid
 
-func fileName(i int) string  { return fmt.Sprintf("%012d.kavalan", i) }
 func sum(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
-
-// ファイル全体を同期してから、未使用の連番にだけ公開する。
-func put(dir string, seq int, data []byte) error {
-	f, err := os.CreateTemp(dir, ".staging-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(data); err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if err = os.Link(f.Name(), filepath.Join(dir, fileName(seq))); err != nil {
-		return err
-	}
-	return syncJournalDir(dir)
-}
-
-func syncJournalDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
-}
 
 // 保存先が途中で空のディレクトリに置き換わっても、連番を飛ばして成功にしない。
 func (j *journal) tailMatches() bool {
@@ -79,7 +44,7 @@ func (j *journal) tailMatches() bool {
 		return false
 	}
 	for _, dir := range []string{j.primary, j.backup} {
-		sealed, err := os.ReadFile(filepath.Join(dir, fileName(j.sequence)))
+		sealed, err := localjournal.Read(dir, j.sequence)
 		if err != nil {
 			return false
 		}
@@ -117,37 +82,19 @@ func (j *journal) save(e entry) error {
 	digest := sum(data)
 	sealed := append([]byte(digest+"\n"), data...)
 	for _, dir := range []string{j.backup, j.primary} {
-		if put(dir, e.Sequence, sealed) != nil {
+		if localjournal.Append(dir, e.Sequence, sealed) != nil {
 			// 復元側だけに記録がある可能性がある。同じ連番を再利用しない。
 			j.interrupted = true
 			return ErrRecovery
 		}
 	}
-	if j.witness != "" && put(j.witness, e.Sequence, []byte(digest)) != nil {
+	if j.witness != "" && localjournal.Append(j.witness, e.Sequence, []byte(digest)) != nil {
 		j.interrupted = true
 		return ErrRecovery
 	}
 	j.sequence = e.Sequence
 	j.previous = digest
 	return nil
-}
-
-func records(dir string) (int, error) {
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, f := range files {
-		if strings.HasPrefix(f.Name(), ".staging-") {
-			continue
-		}
-		n++
-		if f.Name() != fileName(n) || !f.Type().IsRegular() {
-			return 0, ErrRecovery
-		}
-	}
-	return n, nil
 }
 
 func (b *Book) replay(e entry) error {
@@ -229,7 +176,7 @@ func OpenWitnessedBook(primary, backup, witness string, initial Snapshot) (*Book
 }
 
 func matchesWitness(dir string, seq int, digest string) bool {
-	data, err := os.ReadFile(filepath.Join(dir, fileName(seq)))
+	data, err := localjournal.Read(dir, seq)
 	return err == nil && string(data) == digest
 }
 
@@ -239,35 +186,26 @@ func ResumeLocalBook(primary, backup, witness string) (*Book, error) {
 }
 
 func openLocalBook(primary, backup, witness string, initial *Snapshot) (*Book, error) {
-	a, err := os.Lstat(primary)
+	if err := localjournal.Independent(primary, backup); err != nil {
+		return nil, err
+	}
+	n, err := localjournal.Count(primary)
 	if err != nil {
 		return nil, err
 	}
-	z, err := os.Lstat(backup)
-	if err != nil {
-		return nil, err
-	}
-	if !a.IsDir() || !z.IsDir() || os.SameFile(a, z) || a.Mode().Perm()&0077 != 0 || z.Mode().Perm()&0077 != 0 {
-		return nil, ErrRecovery
-	}
-	n, err := records(primary)
-	if err != nil {
-		return nil, err
-	}
-	total, err := records(backup)
+	total, err := localjournal.Count(backup)
 	if err != nil || n > total {
 		return nil, ErrRecovery
 	}
 	j := &journal{primary: primary, backup: backup, witness: witness}
 	if witness != "" {
-		w, err := os.Lstat(witness)
-		if err != nil || !w.IsDir() || w.Mode().Perm()&0077 != 0 || os.SameFile(a, w) || os.SameFile(z, w) {
+		if localjournal.Independent(primary, backup, witness) != nil {
 			return nil, ErrRecovery
 		}
 	}
 	if total == 0 {
 		if witness != "" {
-			if count, err := records(witness); err != nil || count != 0 {
+			if count, err := localjournal.Count(witness); err != nil || count != 0 {
 				return nil, ErrRecovery
 			}
 		}
@@ -290,7 +228,7 @@ func openLocalBook(primary, backup, witness string, initial *Snapshot) (*Book, e
 	}
 	// 前回の同期失敗後に名前だけ見えている場合も、再送への成功応答前に同期する。
 	for _, dir := range []string{backup, primary, witness} {
-		if dir != "" && syncJournalDir(dir) != nil {
+		if dir != "" && localjournal.Sync(dir) != nil {
 			return nil, ErrRecovery
 		}
 	}
@@ -302,7 +240,7 @@ func replayJournal(j *journal, n, total int) (*Book, error) {
 	b := &Book{journal: j, threads: map[string]*Thread{}, completed: map[string]receipt{}, imports: map[string]importReceipt{}}
 	var witnessed, format int
 	if j.witness != "" {
-		count, err := records(j.witness)
+		count, err := localjournal.Count(j.witness)
 		// 失敗後は書き込みを止めるため、途中で止まった操作は末尾の1件だけ。
 		if err != nil || count > total || total-count > 1 {
 			return nil, ErrRecovery
@@ -315,7 +253,7 @@ func replayJournal(j *journal, n, total int) (*Book, error) {
 	}
 	var missing []string
 	for i := 1; i <= total; i++ {
-		sealed, err := os.ReadFile(filepath.Join(j.backup, fileName(i)))
+		sealed, err := localjournal.Read(j.backup, i)
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +275,7 @@ func replayJournal(j *journal, n, total int) (*Book, error) {
 			return nil, ErrRecovery
 		}
 		if i <= n {
-			existing, err := os.ReadFile(filepath.Join(j.primary, fileName(i)))
+			existing, err := localjournal.Read(j.primary, i)
 			if err != nil || !bytes.Equal(existing, sealed) {
 				return nil, ErrRecovery
 			}
@@ -350,13 +288,13 @@ func replayJournal(j *journal, n, total int) (*Book, error) {
 	// 末尾を含む全件の検証が済むまで主系を変更しない。
 	for k, want := range missing {
 		seq := n + k + 1
-		sealed, err := os.ReadFile(filepath.Join(j.backup, fileName(seq)))
-		if err != nil || sum(sealed) != want || put(j.primary, seq, sealed) != nil {
+		sealed, err := localjournal.Read(j.backup, seq)
+		if err != nil || sum(sealed) != want || localjournal.Append(j.primary, seq, sealed) != nil {
 			return nil, ErrRecovery
 		}
 	}
 	if j.primary != "" && j.witness != "" && witnessed < total {
-		if err := put(j.witness, total, []byte(j.previous)); err != nil {
+		if err := localjournal.Append(j.witness, total, []byte(j.previous)); err != nil {
 			return nil, ErrRecovery
 		}
 	}
