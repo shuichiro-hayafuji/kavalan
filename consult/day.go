@@ -5,9 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
 	"mime"
 	"net/http"
@@ -60,6 +57,9 @@ func (b *Book) Day(date string) (DayView, error) {
 	return DayView{b.state.Version, date, b.daily.revision, b.daily.weights[date], append([]PhotoRef{}, b.daily.photos[date]...)}, nil
 }
 func (b *Book) SaveDay(d DayChange) (int, error) {
+	if d.Photo != nil {
+		return b.savePhoto(d, decodePhoto)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.saveDay(d, false)
@@ -77,11 +77,25 @@ func (d DayChange) replayDigest() (string, string) {
 	return sum(raw) + photoID, photoID
 }
 func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
-	if !validDay(d.Date) || strings.TrimSpace(d.OperationID) == "" || len(d.OperationID) > 128 || len(d.Photo) > 6<<20 {
+	if !d.validRequest() {
 		return 0, ErrCandidate
 	}
-	log := &b.daily
 	digest, photoID := d.replayDigest()
+	var photo PhotoRef
+	if photoID != "" {
+		if !replay {
+			return 0, ErrCandidate
+		}
+		photo = PhotoRef{photoID, decodePhoto(d.Photo)}
+	}
+	return b.commitDay(d, replay, digest, photo)
+}
+
+func (d DayChange) validRequest() bool {
+	return validDay(d.Date) && strings.TrimSpace(d.OperationID) != "" && len(d.OperationID) <= 128 && len(d.Photo) <= 6<<20
+}
+
+func (log *dayLog) check(d DayChange, replay bool, digest string) (int, error) {
 	if prior, ok := log.operations[d.OperationID]; ok {
 		if replay || prior.digest != digest {
 			return 0, ErrConflict
@@ -91,7 +105,14 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 	if d.Revision != log.revision {
 		return 0, ErrStale
 	}
-	var photo PhotoRef
+	return 0, nil
+}
+
+func (b *Book) commitDay(d DayChange, replay bool, digest string, photo PhotoRef) (int, error) {
+	log := &b.daily
+	if rev, err := log.check(d, replay, digest); err != nil || rev != 0 {
+		return rev, err
+	}
 	measurement := domain.Measurement{Date: d.Date, OriginalDate: d.OriginalDate, Grams: d.Grams}
 	if d.Reflection != nil {
 		date, _ := time.Parse(time.DateOnly, d.Date)
@@ -106,14 +127,9 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 		if d.Grams != 0 || d.OriginalDate != "" {
 			return 0, ErrCandidate
 		}
-		cfg, kind, err := image.DecodeConfig(bytes.NewReader(d.Photo))
-		if err != nil || !domain.ValidPhoto(kind, cfg.Width, cfg.Height) {
+		if photo.ID == "" || photo.Type == "" {
 			return 0, ErrCandidate
 		}
-		if _, _, err = image.Decode(bytes.NewReader(d.Photo)); err != nil {
-			return 0, ErrCandidate
-		}
-		photo = PhotoRef{photoID, "image/" + kind}
 		if log.hasPhoto(photo.ID) {
 			return 0, ErrConflict
 		}
