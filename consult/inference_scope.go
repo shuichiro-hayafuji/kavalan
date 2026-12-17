@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
+	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/domain"
 )
 
 // InferenceScope は送信直前に指示と履歴の組み合わせを照合する。
@@ -13,7 +14,7 @@ func (t Turn) InferenceScope() application.Scope {
 	if scope == application.Finance {
 		for _, x := range t.History {
 			action, err := parseStep(x.Request)
-			if err != nil || action.DayRead != nil {
+			if err != nil || action.DayRead != nil || action.Query != nil && !domain.FinanceQuery(action.Query.Kind) {
 				return application.Denied
 			}
 		}

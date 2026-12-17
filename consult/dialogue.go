@@ -74,6 +74,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	grounded      bool
 	invoiceRead   bool
 	policyRead    bool
 	dayRead       bool
@@ -280,24 +281,34 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 				}
 			} else {
 				reply.policyRead = policy.checked
+				if len(turn.DaySkills) == 0 && !policy.paused && consultation.NeedsEvidence(action.Answer) {
+					reply.grounded = true
+					action.Answer = financeSummary(reply.Sources)
+					if revised != nil && len(revised.Rooms) == 1 && !revised.Rooms[0].Feasible {
+						action.Answer = "支出を抑えても不足が残ります。"
+					}
+				}
 				action.Answer = policy.answer(action.Answer)
 				if policy.paused && len(balances) > 0 {
 					action.Answer += "\n" + strings.Join(balances, "\n")
 				}
 			}
 			if due != nil {
+				due.grounded = reply.grounded
 				due.Text += "\n" + action.Answer
 				return *due, nil
 			}
 			if revised != nil {
 				revised.Sources = append(reply.Sources, revised.Sources...)
 				revised.Spending = reply.Spending
+				revised.grounded = reply.grounded
 				revised.Text += "\n" + action.Answer
 				return *revised, nil
 			}
 			if card != nil {
 				card.Sources = append(reply.Sources, card.Sources...)
 				card.Spending = reply.Spending
+				card.grounded = reply.grounded
 				card.Text += "\n" + action.Answer
 				return *card, nil
 			}

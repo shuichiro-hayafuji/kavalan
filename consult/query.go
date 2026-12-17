@@ -3,6 +3,7 @@ package consult
 import (
 	"errors"
 
+	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/domain"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
@@ -44,6 +45,9 @@ type Preview struct {
 func (s Snapshot) Select(q Query) (Selection, error) {
 	if err := s.validateRange(q); err != nil {
 		return Selection{}, err
+	}
+	if !domain.FinanceQuery(q.Kind) {
+		return Selection{}, errors.New("照会種別が不正です")
 	}
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End}
 	switch q.Kind {
