@@ -2,13 +2,6 @@ package consult
 
 import "fmt"
 
-// StopIncome は継続・終了のどちらからも同じ見込み入金を除いた結果。
-type StopIncome struct {
-	Count         int
-	Before, After *StopBalance
-	FirstIncrease *FundingIncrease `json:",omitempty"`
-}
-
 // 家計の版と会話の版を確認した上で、直前の試算結果だけを切り替える。
 type stopView struct {
 	room    DraftRoomRequest

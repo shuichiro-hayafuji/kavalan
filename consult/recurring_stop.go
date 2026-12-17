@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
@@ -99,11 +99,8 @@ type StopResult struct {
 	FirstSaving, Missing string       `json:",omitempty"`
 	Before, After        *StopBalance `json:",omitempty"`
 }
-type StopBalance struct {
-	Closing, Funding int64
-	FirstGap         *Deadline `json:",omitempty"`
-	DebitRisk        bool
-}
+type StopBalance = application.StopBalance
+type StopIncome = application.StopIncome
 
 func (s Snapshot) stopQuery(q Query) (Selection, error) {
 	return s.stopCategories([]string{q.Category}, q.Start, q.End)
@@ -150,44 +147,14 @@ func (s Snapshot) stopCategories(names []string, cutoff, end string) (Selection,
 		out.Missing = fmt.Sprintf("%sまで利用すると、%sまでに減らせる支払見込みは見つかりません。未確認分と期間外の決済は試算対象外です。", cutoff, s.End)
 		return result, nil
 	}
-	before, err := s.scenario(events, nil, nil)
+	w := s.projectionWindow()
+	comparison, err := application.CompareStop(w, events, s.projectionBudgets(), omit, w.EstimatedIncome(s.projectionEntries(), w.Start, w.End, ""))
 	if err != nil {
 		return Selection{}, err
-	}
-	kept := make([]forecast.Event, 0, len(events)-len(omit))
-	for _, e := range events {
-		if !omit[e.ID] {
-			kept = append(kept, e)
-		}
-	}
-	after, err := s.scenario(kept, nil, nil)
-	if err != nil {
-		return Selection{}, err
-	}
-	summarize := func(sc Scenario) *StopBalance {
-		p := summarizeFunding(sc.Forecast, "")
-		b := &StopBalance{Closing: sc.Forecast.Days[len(sc.Forecast.Days)-1].Closing, Funding: p.Total, DebitRisk: len(p.DebitRisks) > 0}
-		if len(p.Deadlines) > 0 {
-			b.FirstGap = &p.Deadlines[0]
-		}
-		return b
 	}
 	out.omit = omit
 	out.FirstSaving = first
-	out.Before, out.After = summarize(before), summarize(after)
-	estimates := s.estimatedIncome(s.since(), s.End, "")
-	if count := omitEstimatedIncome(events, estimates); count > 0 {
-		omitEstimatedIncome(kept, estimates)
-		noIncome, err := s.scenario(events, nil, nil)
-		if err != nil {
-			return Selection{}, err
-		}
-		stopped, err := s.scenario(kept, nil, nil)
-		if err != nil {
-			return Selection{}, err
-		}
-		out.WithoutIncome = &StopIncome{Count: count, Before: summarize(noIncome), After: summarize(stopped), FirstIncrease: firstFundingIncrease(summarizeFunding(after.Forecast, ""), summarizeFunding(stopped.Forecast, ""))}
-	}
+	out.Before, out.After, out.WithoutIncome = comparison.Before, comparison.After, comparison.WithoutIncome
 	return result, nil
 }
 
