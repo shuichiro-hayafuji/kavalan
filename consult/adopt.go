@@ -23,6 +23,7 @@ type Book struct {
 	records         *recordLog
 	imports         map[string]importReceipt
 	pending         application.Pending[pendingImport]
+	photoMu         sync.Mutex
 	mu              sync.Mutex
 	state           Snapshot
 	threads         map[string]*Thread
