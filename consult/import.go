@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+	health "github.com/shuichiro-hayafuji/kavalan/internal/health/application"
 )
 
 type Evidence = application.Evidence
@@ -241,10 +242,11 @@ func (b *Book) ReviewFacts(in Intake) (Review, error) {
 	defer b.mu.Unlock()
 	if in.Food != nil && in.Food.Lot != nil {
 		l := in.Food.Lot
-		if l.PhotoID != "" && !b.daily.hasPhoto(l.PhotoID) {
-			return Review{}, ErrCandidate
+		var purchaseID *string
+		if in.Purchase != nil {
+			purchaseID = &in.Purchase.Purchase.ID
 		}
-		if in.Purchase != nil && (l.PurchaseID != in.Purchase.Purchase.ID || in.Purchase.Remove) {
+		if health.CheckReferences(l.input(), b.daily.hasPhoto(l.PhotoID), purchaseID, in.Purchase != nil && in.Purchase.Remove) != nil {
 			return Review{}, ErrCandidate
 		}
 	}

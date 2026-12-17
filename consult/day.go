@@ -10,9 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
-	"unicode/utf8"
 
+	"github.com/shuichiro-hayafuji/kavalan/internal/health/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/health/domain"
 )
 
@@ -91,55 +90,37 @@ func (b *Book) saveDay(d DayChange, replay bool) (int, error) {
 	return b.commitDay(d, replay, digest, photo)
 }
 
-func (d DayChange) validRequest() bool {
-	return validDay(d.Date) && strings.TrimSpace(d.OperationID) != "" && len(d.OperationID) <= 128 && len(d.Photo) <= 6<<20
+func (d DayChange) edit() application.DayEdit {
+	return application.DayEdit{Measurement: domain.Measurement{Date: d.Date, OriginalDate: d.OriginalDate, Grams: d.Grams}, Reflection: d.Reflection, Goal: d.Goal, Photo: d.Photo != nil}
 }
-
+func (d DayChange) validRequest() bool { return d.edit().ValidRequest(d.OperationID, len(d.Photo)) }
+func dayError(e error) error {
+	if e == domain.ErrOccupied {
+		return ErrConflict
+	}
+	return ErrCandidate
+}
 func (log *dayLog) check(d DayChange, replay bool, digest string) (int, error) {
-	if prior, ok := log.operations[d.OperationID]; ok {
-		if replay || prior.digest != digest {
-			return 0, ErrConflict
-		}
+	prior, ok := log.operations[d.OperationID]
+	switch application.CheckRevision(log.revision, d.Revision, ok, replay, prior.digest == digest) {
+	case application.Repeated:
 		return prior.revision, nil
-	}
-	if d.Revision != log.revision {
+	case application.Conflict:
+		return 0, ErrConflict
+	case application.Stale:
 		return 0, ErrStale
+	default:
+		return 0, nil
 	}
-	return 0, nil
 }
-
 func (b *Book) commitDay(d DayChange, replay bool, digest string, photo PhotoRef) (int, error) {
 	log := &b.daily
 	if rev, err := log.check(d, replay, digest); err != nil || rev != 0 {
 		return rev, err
 	}
-	measurement := domain.Measurement{Date: d.Date, OriginalDate: d.OriginalDate, Grams: d.Grams}
-	if d.Reflection != nil {
-		date, _ := time.Parse(time.DateOnly, d.Date)
-		if date.Weekday() != time.Monday || d.Photo != nil || d.Goal != nil || d.Grams != 0 || d.OriginalDate != "" || utf8.RuneCountInString(*d.Reflection) > 1000 || strings.ContainsRune(*d.Reflection, 0) {
-			return 0, ErrCandidate
-		}
-	} else if d.Goal != nil {
-		if d.Photo != nil || d.Grams != 0 || d.OriginalDate != "" || !d.Goal.Valid() {
-			return 0, ErrCandidate
-		}
-	} else if d.Photo != nil {
-		if d.Grams != 0 || d.OriginalDate != "" {
-			return 0, ErrCandidate
-		}
-		if photo.ID == "" || photo.Type == "" {
-			return 0, ErrCandidate
-		}
-		if log.hasPhoto(photo.ID) {
-			return 0, ErrConflict
-		}
-	} else {
-		if err := measurement.Check(log.weights); err != nil {
-			if err == domain.ErrOccupied {
-				return 0, ErrConflict
-			}
-			return 0, ErrCandidate
-		}
+	edit := d.edit()
+	if e := edit.Check(log.weights, photo.ID != "" && photo.Type != "", log.hasPhoto(photo.ID)); e != nil {
+		return 0, dayError(e)
 	}
 	if !replay {
 		if err := b.saveRecord(entry{Day: &d}); err != nil {
@@ -173,7 +154,7 @@ func (b *Book) commitDay(d DayChange, replay bool, digest string, photo PhotoRef
 			log.originals[photo.ID] = bytes.Clone(d.Photo)
 		}
 	} else {
-		measurement.Apply(log.weights)
+		edit.Measurement.Apply(log.weights)
 	}
 	log.revision++
 	log.operations[d.OperationID] = dayReceipt{digest, log.revision}

@@ -85,11 +85,7 @@ func (s Snapshot) mealInputs() ([]domain.Lot, []domain.Meal, map[string]string) 
 	}
 	lots := make([]domain.Lot, len(s.Food.Lots))
 	for i, l := range s.Food.Lots {
-		items := make([]domain.Food, len(l.Items))
-		for j, item := range l.Items {
-			items[j] = domain.Food(item)
-		}
-		lots[i] = domain.Lot{Prices: l.Prices, ID: l.ID, PhotoID: l.PhotoID, PurchaseID: l.PurchaseID, Bought: l.Bought, Clock: l.Clock, Items: items}
+		lots[i] = l.input()
 	}
 	meals := make([]domain.Meal, len(s.Food.Meals))
 	for i, m := range s.Food.Meals {
@@ -124,49 +120,42 @@ func (s *Snapshot) linkFood(in Intake) error {
 }
 
 func (s *Snapshot) applyFood(in FoodChange) (int, error) {
-	before := s.Food.clone()
-	if len(in.Meals)+len(in.Remove) > 200 {
-		return 0, ErrCandidate
-	}
-	if l := in.Lot; l != nil {
-		ix := slices.IndexFunc(s.Food.Lots, func(v Lot) bool { return v.ID == l.ID })
-		if ix < 0 {
-			s.Food.Lots = append(s.Food.Lots, *l)
-		} else {
-			old := s.Food.Lots[ix]
-			if old.PhotoID != "" && old.PhotoID != l.PhotoID || old.PurchaseID != l.PurchaseID {
-				return 0, ErrCandidate
-			}
-			s.Food.Lots[ix] = *l
-		}
-	}
-	seen := map[string]bool{}
-	for _, id := range in.Remove {
-		ix := slices.IndexFunc(s.Food.Meals, func(m Meal) bool { return m.ID == id })
-		if ix < 0 {
-			return 0, ErrCandidate
-		}
-		s.Food.Meals = slices.Delete(s.Food.Meals, ix, ix+1)
-		seen[id] = true
+
+	edit := application.MealEdit{Remove: in.Remove}
+	if in.Lot != nil {
+		l := in.Lot.input()
+		edit.Lot = &l
 	}
 	for _, m := range in.Meals {
-		if seen[m.ID] {
-			return 0, ErrCandidate
-		}
-		seen[m.ID] = true
-		ix := slices.IndexFunc(s.Food.Meals, func(v Meal) bool { return v.ID == m.ID })
-		if ix < 0 {
-			s.Food.Meals = append(s.Food.Meals, m)
+		edit.Meals = append(edit.Meals, domain.Meal(m))
+	}
+	lots, meals, err := edit.Apply(s.mealInputs())
+	if err != nil {
+		return 0, ErrCandidate
+	}
+	next := s.Food.clone()
+	if in.Lot != nil {
+		if len(lots) > len(next.Lots) {
+			next.Lots = append(next.Lots, *in.Lot)
 		} else {
-			s.Food.Meals[ix] = m
+			for i, l := range lots {
+				if l.ID == in.Lot.ID {
+					next.Lots[i] = *in.Lot
+					break
+				}
+			}
 		}
 	}
-	if reflect.DeepEqual(before, s.Food) {
+	if len(in.Meals)+len(in.Remove) > 0 {
+		next.Meals = make([]Meal, len(meals))
+		for i, m := range meals {
+			next.Meals[i] = Meal(m)
+		}
+	}
+	if reflect.DeepEqual(next, s.Food) {
 		return 0, nil
 	}
-	if _, _, e := s.stock(); e != nil {
-		return 0, e
-	}
+	s.Food = next
 	return 1, nil
 }
 
@@ -224,4 +213,12 @@ func (b *Book) mealsHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (l Lot) input() domain.Lot {
+	items := make([]domain.Food, len(l.Items))
+	for j, item := range l.Items {
+		items[j] = domain.Food(item)
+	}
+	return domain.Lot{Prices: l.Prices, ID: l.ID, PhotoID: l.PhotoID, PurchaseID: l.PurchaseID, Bought: l.Bought, Clock: l.Clock, Items: items}
 }
