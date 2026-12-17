@@ -39,11 +39,11 @@ const (
 	Unknown     = dayplan.Unknown
 )
 
-type Kind string
+type Kind = dayplan.Kind
 
 const (
-	Event Kind = "event"
-	Task  Kind = "task"
+	Event = dayplan.Event
+	Task  = dayplan.Task
 )
 
 type Client struct {

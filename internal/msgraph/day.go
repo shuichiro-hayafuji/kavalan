@@ -114,30 +114,18 @@ func (q *Queue) ResumeDay(ctx context.Context, c *Client, targets Check, key, ex
 	}
 	return q.locked(false, func(j *journal, save func() error) error {
 		day, ok := j.Days[key]
-		if !ok || day.Preview.Digest != expected || len(day.Keys) < 1 || len(day.Keys) > 2 {
+		if !ok || day.Preview.Digest != expected {
 			return ErrConflict
 		}
 		var batches []Batch
-		for i, k := range day.Keys {
+		for _, k := range day.Keys {
 			r := j.Batches[k]
 			if r == nil || r.Plan.Key != k {
 				return ErrJournal
 			}
-			dest, kind := targets.Calendar, Event
-			if i == 1 {
-				dest, kind = targets.ToDo, Task
-			}
-			if !dest.valid() || dest.Kind != kind || r.Plan.Kind != kind || dest.ID != r.Plan.TargetID {
-				return ErrConflict
-			}
-			for _, removal := range r.Plan.Remove {
-				if !targets.ToDo.valid() || targets.ToDo.Kind != Task || targets.ToDo.ID != removal.ListID {
-					return ErrConflict
-				}
-			}
 			batches = append(batches, r.Plan)
 		}
-		if confirmationDigest(day.Preview, batches) != expected {
+		if !targets.matchesDay(batches) || confirmationDigest(day.Preview, batches) != expected {
 			return ErrConflict
 		}
 		for _, k := range day.Keys {
