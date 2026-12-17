@@ -36,6 +36,21 @@ for name,s in services.items():
     assert not any(v["target"].endswith(".test") for v in s["volumes"])
 assert {v["target"] for v in services["keys"]["volumes"]}=={"/verification","/run/verification"}
 assert services["keys"]["entrypoint"]==["/verification"]
+for name,service in services.items():
+    assert not service.get("privileged") and not service.get("secrets")
+    if name != "proxy":
+        assert not service.get("ports")
+    for v in service["volumes"]:
+        assert "docker.sock" not in v["source"]
+        if v["target"] == "/run/secrets":
+            assert name in {"api","prepare"}
+        if v["target"] in {"/witness","/archive"}:
+            assert name in {"backup","prepare"}
+        if v["target"] == "/data":
+            assert name == "proxy"
+assert {v["target"] for v in services["proxy"]["volumes"]}=={"/srv","/data","/run/kavalan","/etc/caddy/Caddyfile"}
+assert {v["target"] for v in services["backup"]["volumes"]}=={"/archive","/witness","/pgbackup","/var/run/postgresql"}
+assert [(p["host_ip"],p["target"],str(p["published"])) for p in services["proxy"]["ports"]]==[("127.0.0.1",443,"19444")]
 assert all(v["read_only"] for v in services["api"]["volumes"] if v["target"]!="/run/kavalan")
 '
 base=https://owner.example.invalid
@@ -85,6 +100,19 @@ reject_release drill
 unlink "$tmp/pgbackup"
 mv "$work/saved-pgbackup" "$tmp/pgbackup"
 test "$(python3 -c 'import json,sys;print(len(json.load(sys.stdin)["files"]))' <"$tmp/release.json")" = 11
+cp "$tmp/release.json" "$work/intact"
+for name in Caddyfile runtime.yaml pg_hba.conf pg_ident.conf roles.sql permissions.sql; do
+  python3 - "$work/intact" "$tmp/release.json" "$name" <<'CHECK'
+import json,sys
+from pathlib import Path
+data=json.loads(Path(sys.argv[1]).read_text())
+assert sys.argv[3] in data["runtime"]
+data["runtime"][sys.argv[3]]="0"*64
+Path(sys.argv[2]).write_text(json.dumps(data))
+CHECK
+  reject_release up
+done
+cp "$work/intact" "$tmp/release.json"
 echo "Owner build manifest checks OK"
 cp "$tmp/owner.json" "$work/original"
 echo '{}' >"$tmp/owner.json"

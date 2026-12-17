@@ -49,7 +49,8 @@ case "$action" in
   *) OWNER_BUILD=$(release_dir "$active") ;;
 esac
 case "$action" in
-  init|up|drill) python3 -B scripts/owner/release.py verify "$OWNER_BUILD" ;;
+  drill) python3 -B scripts/owner/release.py restore-only "$OWNER_BUILD" ;;
+  init|up) python3 -B scripts/owner/release.py verify "$OWNER_BUILD" ;;
 esac
 compose() { docker compose -p "$project" -f scripts/owner/runtime.yaml "$@"; }
 case "$action" in

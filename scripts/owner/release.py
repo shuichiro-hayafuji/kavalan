@@ -31,6 +31,19 @@ def inventory(root):
     return hashes
 
 
+def runtime_files():
+    root = Path(__file__).parent
+    names = ("runtime.yaml", "Caddyfile", "pg_hba.conf", "pg_ident.conf",
+             "roles.sql", "permissions.sql")
+    result = {}
+    for name in names:
+        path = root / name
+        if not stat.S_ISREG(path.lstat().st_mode) or not path.stat().st_size:
+            raise ValueError
+        result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
 def schema():
     digest = hashlib.sha256()
     files = sorted(Path("internal/postgres/migrations").glob("*.sql"))
@@ -50,14 +63,17 @@ def main(action, root):
         changed = subprocess.check_output(["git", "status", "--porcelain", "--", "cmd", "internal",
                                            "forecast", "consult", "web", "go.mod", "go.sum", "scripts/owner"])
         with path.open("x", encoding="utf-8") as f:
-            json.dump({"revision": revision, "dirty": bool(changed), "schema": schema(), "files": files}, f, sort_keys=True)
+            json.dump({"revision": revision, "dirty": bool(changed), "schema": schema(), "runtime": runtime_files(), "files": files}, f, sort_keys=True)
             f.write("\n")
-    elif action == "verify":
+    elif action in ("verify", "restore-only"):
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
             raise ValueError
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) - {"schema"} != {"revision", "dirty", "files"}:
+        if not isinstance(data, dict) or set(data) - {"schema", "runtime"} != {"revision", "dirty", "files"}:
+            raise ValueError
+        # 旧版からも隔離した復旧試験は行える。通常の起動では構成を照合する。
+        if (action == "verify" or "runtime" in data) and data.get("runtime") != runtime_files():
             raise ValueError
         if data["files"] != files or not isinstance(data["dirty"], bool):
             raise ValueError
@@ -74,7 +90,7 @@ def main(action, root):
 if __name__ == "__main__":
     try:
         if sys.argv[1] == "compatible":
-            current = main("verify", Path(sys.argv[2]))
+            current = main("restore-only", Path(sys.argv[2]))
             if not current or current != main("verify", Path(sys.argv[3])):
                 sys.exit("スキーマの変更を含む版には切り替えられません。")
         else:
