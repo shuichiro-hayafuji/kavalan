@@ -50,9 +50,14 @@ struct Basket: Decodable {
   let Periods: [Period]
   let ForecastStart: String
   let Budgets: [Budget]
-  func foodBudgets(_ day: String) -> [Budget] {
+  struct MealBudget: Decodable {
+    let ID, Start, End: String
+    let Remaining: Int
+  }
+  let MealBudgets: [MealBudget]
+  func foodBudgets(_ day: String) -> [MealBudget] {
     guard Periods.contains(where: { $0.Start <= day && day <= $0.End }) else { return [] }
-    return Budgets.filter { $0.Category == "食費" && $0.Start <= day && day <= $0.End }
+    return MealBudgets.filter { $0.Start <= day && day <= $0.End }
   }
   func hint(_ day: String) -> String {
     if let first = Periods.first, let last = Periods.last, day < first.Start || day > last.End {
@@ -61,9 +66,9 @@ struct Basket: Decodable {
     let options = foodBudgets(day)
     if options.count > 1 { return "購入日に食費予算が複数あります。対象を確認できるまで支出は追加できません。" }
     if let b = options.first {
-      return "食費予算　" + b.Start + " 〜 " + b.End + " ・ 残り" + String(b.Limit - b.Spent) + "円"
+      return "食費予算　" + b.Start + " 〜 " + b.End + " ・ 残り" + String(b.Remaining) + "円"
     }
-    if !Budgets.contains(where: { $0.Category == "食費" }) { return "食費予算が未登録です。" }
+    if MealBudgets.isEmpty { return "食費予算が未登録です。" }
     return "購入日に対応する食費予算がありません。"
   }
   func outsideForecast(_ day: String) -> Bool {

@@ -99,6 +99,12 @@ type PeriodBalance = {
   PlannedClosing: string;
 };
 type Overview = {
+  Warnings: Record<string, {
+    Required: boolean;
+    Planned: boolean;
+    Missing?: string[];
+    Awaiting?: string[];
+  }>;
   PeriodBalances?: Record<string, PeriodBalance>;
   AwaitingExpenses?: ExpenseComparison;
   AwaitingUnavailable?: boolean;
@@ -386,13 +392,15 @@ function PeriodSources({
   );
 }
 
-function PeriodWarnings({
+export function PeriodWarnings({
+  warnings,
   balances,
   planned,
   report,
   excluded,
   breakdown,
 }: {
+  warnings: Overview["Warnings"];
   balances: Overview["PeriodBalances"];
   planned: boolean;
   report: Report;
@@ -400,18 +408,6 @@ function PeriodWarnings({
   breakdown: (day: Day) => React.ReactNode;
 }) {
   const undated = excluded.filter((e) => !e.Date);
-  const missing = new Map<string, string[]>();
-  const awaiting = new Map<string, string[]>();
-  for (const e of excluded) {
-    if (!e.Date) continue;
-    const kind = e.PendingKind ??
-      (e.Reason === "確認待ち" ? "awaiting" : e.Reason === "金額未確認" ? "amount" : "");
-    if (kind !== "awaiting" && kind !== "amount") continue;
-    const group = kind === "awaiting" ? awaiting : missing;
-    const names = group.get(e.Date) ?? [];
-    names.push(e.Category);
-    group.set(e.Date, names);
-  }
   return (
     <details className="period-warnings">
       <summary>期間別の不足と未確認</summary>
@@ -432,15 +428,13 @@ function PeriodWarnings({
         const last = days.at(-1);
         if (!last) return null;
         const alerts = days.filter(
-          (d) => d.Closing < 0 || d.DebitFirstGap > 0 || missing.has(d.Date) || awaiting.has(d.Date),
+          (d) => warnings[d.Date]?.[planned ? "Planned" : "Required"],
         );
-        const count = days.reduce(
-          (sum, d) => sum + (missing.get(d.Date)?.length ?? 0),
-          0,
+        const count = alerts.reduce(
+          (sum, d) => sum + (warnings[d.Date].Missing?.length ?? 0), 0,
         );
-        const waitingCount = days.reduce(
-          (sum, d) => sum + (awaiting.get(d.Date)?.length ?? 0),
-          0,
+        const waitingCount = alerts.reduce(
+          (sum, d) => sum + (warnings[d.Date].Awaiting?.length ?? 0), 0,
         );
         const debit = days.filter((d) => d.DebitFirstGap > 0).length;
         const flags = [
@@ -480,8 +474,8 @@ function PeriodWarnings({
               <WarningDay
                 key={day.Date}
                 day={day}
-                names={missing.get(day.Date)}
-                waiting={awaiting.get(day.Date)}
+                names={warnings[day.Date].Missing}
+                waiting={warnings[day.Date].Awaiting}
                 breakdown={breakdown}
               />
             ))}
@@ -527,6 +521,7 @@ export function Cashflow({
           return r.json();
         })
         .then((data) => {
+          if (!data.Warnings) throw new Error();
           if (!current.signal.aborted) {
             set(data);
             fail(false);
@@ -755,6 +750,7 @@ export function Cashflow({
             )}
             <PeriodWarnings
               key={data.Version}
+              warnings={data.Warnings}
               balances={data.PeriodBalances}
               planned={planned}
               report={report}

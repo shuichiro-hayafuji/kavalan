@@ -135,7 +135,7 @@ func AppWithRecords(resolve ResolveBook, next Next, plans ScheduleReader, weekPl
 				return
 			}
 			if r.URL.Path == "/v1/purchases" {
-				ledger, e := s.Ledger()
+				ledger, e := s.purchaseView()
 				if e != nil {
 					w.WriteHeader(503)
 					return
