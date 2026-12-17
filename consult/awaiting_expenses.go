@@ -50,23 +50,15 @@ func (s Snapshot) pendingThrough(events []forecast.Event, all bool, scope *CardM
 		return 0, 0, err
 	}
 	// 請求全体を照合した後、試算に加える支払日だけを絞る。
-	s.End = end
-	w, entries := s.projectionWindow(), s.projectionEntries()
-	cards, err := w.PendingCards(entries, events, plan.Lines, (*domain.CardMonth)(scope))
+	w := s.projectionWindow()
+	w.End = end
+	trial, err := w.PendingExpenses(s.projectionEntries(), events, plan.Lines, all, (*domain.CardMonth)(scope))
+	if err == domain.ErrExpenseTotal {
+		return 0, 0, ErrLimit
+	}
 	if err != nil {
 		return 0, 0, err
 	}
-	if all {
-		combined, err := w.WithSingleExpenses(entries, events, cards.Charges)
-		if err != nil {
-			return 0, 0, ErrLimit
-		}
-		if len(combined.Items) > 0 {
-			cards.Apply(events, applied)
-			combined.Apply(events, applied)
-			return len(combined.Items), combined.Amount, nil
-		}
-	}
-	cards.Apply(events, applied)
-	return len(cards.Charges), cards.Amount, nil
+	trial.Apply(events, applied)
+	return trial.Count(), trial.Amount, nil
 }
