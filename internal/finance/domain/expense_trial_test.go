@@ -48,3 +48,42 @@ func TestExpenseTrial(t *testing.T) {
 		t.Fatal(c, err)
 	}
 }
+
+func TestPendingExpenseScope(t *testing.T) {
+	w := Window{Start: "2032-02-01", End: "2032-02-29"}
+	n := int64(-5)
+	l := BillAllocation{Occurrence: Occurrence{Key: "a", Payment: w.End, Card: "A", Category: "会費"}, Remaining: n, Review: true}
+	var entries []Entry
+	for _, id := range []string{"series/a", "manual"} {
+		entries = append(entries, Entry{Fact: Fact{ID: id, Category: l.Category, Date: l.Payment, Yen: &n, Confidence: "unknown"}})
+	}
+	scope := &CardMonth{Card: "A", Month: "2032-02"}
+	for _, tc := range []struct {
+		scope *CardMonth
+		all   bool
+		count int
+		err   error
+	}{
+		{nil, true, 2, nil}, {scope, true, 0, ErrChange}, {scope, false, 1, nil}, {&CardMonth{Card: "B", Month: "2032-02"}, false, 0, nil},
+	} {
+		events, err := Events(entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trial, err := w.PendingExpenses(entries, events, []BillAllocation{l, l}, tc.all, tc.scope)
+		if err != tc.err || trial.Amount != int64(tc.count)*5 {
+			t.Fatal(tc, trial, err)
+		}
+		flags := map[string]bool{}
+		trial.Apply(events, flags)
+		var total int64
+		for _, event := range events {
+			if event.Yen != nil {
+				total -= *event.Yen
+			}
+		}
+		if total != trial.Amount || len(flags) != tc.count || trial.Count() != tc.count {
+			t.Fatal(total, flags)
+		}
+	}
+}

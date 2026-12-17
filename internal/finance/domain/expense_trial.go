@@ -121,3 +121,30 @@ func (w Window) WithSingleExpenses(entries []Entry, events []forecast.Event, cha
 	sort.SliceStable(t.Items, func(i, j int) bool { return t.Items[i].Date < t.Items[j].Date })
 	return t, nil
 }
+
+// PendingExpenses は合計の検証が済むまで元の入出金に触れない。
+// 単発分を含める場合はカードの対象を特定の月に限定しない。
+func (w Window) PendingExpenses(entries []Entry, events []forecast.Event, lines []BillAllocation, all bool, scope *CardMonth) (ExpenseTrial, error) {
+	if all && scope != nil {
+		return ExpenseTrial{}, ErrChange
+	}
+	cards, err := w.PendingCards(entries, events, lines, scope)
+	if err != nil || !all {
+		return cards, err
+	}
+	combined, err := w.WithSingleExpenses(entries, events, cards.Charges)
+	if err != nil {
+		return ExpenseTrial{}, err
+	}
+	if len(combined.Items) == 0 {
+		return cards, nil
+	}
+	for id, n := range cards.debits {
+		combined.debits[id] = n
+	}
+	combined.Charges = cards.Charges
+	return combined, nil
+}
+
+// Count は実際に試算へ反映する出金の件数。
+func (t ExpenseTrial) Count() int { return len(t.debits) }
