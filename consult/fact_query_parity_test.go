@@ -11,7 +11,7 @@ import (
 func TestFactQueryParity(t *testing.T) {
 	h := sha256.New()
 	s := evidenceFixture(t)
-	s.Facts = append(s.Facts, Fact{"out", "固定費", "2032-02-14", yen(-2), "estimated"}, Fact{"unk", "給与", "2032-02-15", nil, "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "out", Category: "固定費", Date: "2032-02-14", Yen: yen(-2), Confidence: "estimated"}, Fact{ID: "unk", Category: "給与", Date: "2032-02-15", Yen: nil, Confidence: "unknown"})
 	for _, since := range []string{"", "2032-02-14", "2032-02-15"} {
 		s.ForecastStart = since
 		for _, category := range []string{"", "給与", "振込先限定", "固定費", "振替", "未定", "対象外"} {

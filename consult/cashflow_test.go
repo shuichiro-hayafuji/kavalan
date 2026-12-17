@@ -12,7 +12,7 @@ func TestCashflowReconcile(t *testing.T) {
 	s.AsOf = "2032-02-13T13:30:00+09:00"
 	s.BalanceSource = "fixture"
 	s.Evidence = map[string]Evidence{"a": {Source: "bank", Included: true}}
-	s.Facts = append(s.Facts, Fact{"x", "cash", "2032-02-16", yen(-90), "estimated"}, Fact{"y", "bonus", "2032-02-16", yen(100), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "x", Category: "cash", Date: "2032-02-16", Yen: yen(-90), Confidence: "estimated"}, Fact{ID: "y", Category: "bonus", Date: "2032-02-16", Yen: yen(100), Confidence: "confirmed"})
 	data, err := s.Cashflow()
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestCashflowAccess(t *testing.T) {
 
 func TestCashflowDeadlinesAndMonthEnds(t *testing.T) {
 	s := fundingFixture()
-	s.Facts = append(s.Facts, Fact{"unknown", "未定", "", yen(120), "unknown"}, Fact{"extra", "未確認", "2032-02-15", nil, "unknown"}, Fact{"withdraw", "引落", "2032-02-15", yen(-12), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "unknown", Category: "未定", Date: "", Yen: yen(120), Confidence: "unknown"}, Fact{ID: "extra", Category: "未確認", Date: "2032-02-15", Yen: nil, Confidence: "unknown"}, Fact{ID: "withdraw", Category: "引落", Date: "2032-02-15", Yen: yen(-12), Confidence: "confirmed"})
 	o, e := s.Cashflow()
 	if e != nil {
 		t.Fatal(e)
@@ -98,16 +98,16 @@ func TestCashflowDeadlinesAndMonthEnds(t *testing.T) {
 func TestPaydayAndAnchorAreIndependent(t *testing.T) {
 	s := Snapshot{Version: "v", Anchor: 15, Opening: 12, Start: "2032-02-10", End: "2032-03-10",
 		Facts: []Fact{
-			{"first", "給与", "2032-02-10", yen(1), "confirmed"},
-			{"pay1", "給与", "2032-02-13", yen(10), "estimated"},
-			{"pay2", "給与", "2032-02-13", yen(10), "confirmed"},
-			{"due", "引落", "2032-02-13", yen(-15), "confirmed"},
-			{"unknown", "給与", "2032-02-15", yen(500), "unknown"},
-			{"negative", "給与", "2032-02-16", yen(-1), "confirmed"},
-			{"later", "給与", "2032-03-03", yen(10), "confirmed"},
-			{"bonus", "賞与", "2032-03-04", yen(3), "estimated"},
-			{"missing", "給与", "", yen(10), "unknown"},
-			{"outside", "給与", "2032-03-11", yen(10), "confirmed"}},
+			{ID: "first", Category: "給与", Date: "2032-02-10", Yen: yen(1), Confidence: "confirmed"},
+			{ID: "pay1", Category: "給与", Date: "2032-02-13", Yen: yen(10), Confidence: "estimated"},
+			{ID: "pay2", Category: "給与", Date: "2032-02-13", Yen: yen(10), Confidence: "confirmed"},
+			{ID: "due", Category: "引落", Date: "2032-02-13", Yen: yen(-15), Confidence: "confirmed"},
+			{ID: "unknown", Category: "給与", Date: "2032-02-15", Yen: yen(500), Confidence: "unknown"},
+			{ID: "negative", Category: "給与", Date: "2032-02-16", Yen: yen(-1), Confidence: "confirmed"},
+			{ID: "later", Category: "給与", Date: "2032-03-03", Yen: yen(10), Confidence: "confirmed"},
+			{ID: "bonus", Category: "賞与", Date: "2032-03-04", Yen: yen(3), Confidence: "estimated"},
+			{ID: "missing", Category: "給与", Date: "", Yen: yen(10), Confidence: "unknown"},
+			{ID: "outside", Category: "給与", Date: "2032-03-11", Yen: yen(10), Confidence: "confirmed"}},
 		Budgets: []Budget{{ID: "b", Category: "生活費", Start: "2032-02-10", End: "2032-02-14", Mode: "dated", Payment: "2032-02-13", Limit: 5}}}
 	o, e := s.Cashflow()
 	if e != nil {
@@ -129,7 +129,7 @@ func TestPaydayAndAnchorAreIndependent(t *testing.T) {
 func TestDailyImpactAcrossPeriods(t *testing.T) {
 	s := fundingFixture()
 	s.Budgets = append(s.Budgets, Budget{"food", "食費", s.Start, "2032-02-15", 11, 1, "daily", ""})
-	s.Facts = append(s.Facts, Fact{"due", "必須支出", "2032-02-15", yen(-14), "confirmed"}, Fact{"unchecked", "見込外", "2032-02-15", yen(-100), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "due", Category: "必須支出", Date: "2032-02-15", Yen: yen(-14), Confidence: "confirmed"}, Fact{ID: "unchecked", Category: "見込外", Date: "2032-02-15", Yen: yen(-100), Confidence: "unknown"})
 	data, e := s.Cashflow()
 	if e != nil {
 		t.Fatal(e)
@@ -211,10 +211,10 @@ func TestIndependentCashAlerts(t *testing.T) {
 	s := fixture()
 	s.Budgets = nil
 	s.Facts = []Fact{
-		{"early", "固定費", "2032-02-14", yen(-125), "confirmed"},
-		{"early-in", "入金", "2032-02-14", yen(35), "confirmed"},
-		{"later", "引落", "2032-02-16", yen(-30), "confirmed"},
-		{"undated", "未定", "", yen(100), "unknown"},
+		{ID: "early", Category: "固定費", Date: "2032-02-14", Yen: yen(-125), Confidence: "confirmed"},
+		{ID: "early-in", Category: "入金", Date: "2032-02-14", Yen: yen(35), Confidence: "confirmed"},
+		{ID: "later", Category: "引落", Date: "2032-02-16", Yen: yen(-30), Confidence: "confirmed"},
+		{ID: "undated", Category: "未定", Date: "", Yen: yen(100), Confidence: "unknown"},
 	}
 	check := func() Overview {
 		t.Helper()
@@ -264,7 +264,7 @@ func TestCashflowCorrectionTargets(t *testing.T) {
 		s.Facts = append(s.Facts, row.Fact)
 		s.Evidence[row.Fact.ID] = row.Evidence
 	}
-	s.Facts = append(s.Facts, Fact{"manual", "交通費", "2031-12-10", yen(-250), "estimated"})
+	s.Facts = append(s.Facts, Fact{ID: "manual", Category: "交通費", Date: "2031-12-10", Yen: yen(-250), Confidence: "estimated"})
 	o, e := s.Cashflow()
 	if e != nil {
 		t.Fatal(e)
@@ -384,7 +384,7 @@ func splitInvoiceFixture(t *testing.T) Snapshot {
 	}
 	s.Purchases = []Purchase{{ID: "p", BudgetID: "f", Use: "2032-02-12", Method: "card", PaymentID: s.Facts[0].ID, Label: "lunch", Amount: 4}}
 	s.linked = map[string]string{s.Facts[0].ID: "bank"}
-	s.Facts = append(s.Facts, Fact{"bank", "debit", "2032-02-15", yen(-40), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "bank", Category: "debit", Date: "2032-02-15", Yen: yen(-40), Confidence: "confirmed"})
 	return s
 }
 

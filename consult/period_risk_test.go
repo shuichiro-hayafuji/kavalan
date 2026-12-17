@@ -8,12 +8,12 @@ import (
 func TestPeriodRiskRecovery(t *testing.T) {
 	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-04-15", End: "2032-04-20", Opening: 100,
 		Facts: []Fact{
-			{"a", "出金", "2032-04-16", yen(-110), "confirmed"},
-			{"b", "出金", "2032-04-17", yen(-20), "confirmed"},
-			{"c", "入金", "2032-04-19", yen(75), "estimated"},
-			{"d", "出金", "2032-04-19", yen(-10), "confirmed"},
-			{"e", "入金", "2032-04-20", yen(55), "confirmed"},
-			{"f", "出金", "2032-04-20", yen(-80), "confirmed"},
+			{ID: "a", Category: "出金", Date: "2032-04-16", Yen: yen(-110), Confidence: "confirmed"},
+			{ID: "b", Category: "出金", Date: "2032-04-17", Yen: yen(-20), Confidence: "confirmed"},
+			{ID: "c", Category: "入金", Date: "2032-04-19", Yen: yen(75), Confidence: "estimated"},
+			{ID: "d", Category: "出金", Date: "2032-04-19", Yen: yen(-10), Confidence: "confirmed"},
+			{ID: "e", Category: "入金", Date: "2032-04-20", Yen: yen(55), Confidence: "confirmed"},
+			{ID: "f", Category: "出金", Date: "2032-04-20", Yen: yen(-80), Confidence: "confirmed"},
 		}, Budgets: []Budget{{"g", "予算", "2032-04-15", "2032-04-20", 5, 0, "dated", "2032-04-15"}}}
 	query := func(start, end string) CashPeriod {
 		t.Helper()

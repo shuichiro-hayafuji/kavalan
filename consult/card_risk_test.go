@@ -19,7 +19,7 @@ func TestCardRisk(t *testing.T) {
 	for _, r := range plan.Rows {
 		s.Facts = append(s.Facts, r.Fact)
 	}
-	s.Facts = append(s.Facts, Fact{"extra", "extra", "2032-02-15", yen(25), "estimated"}, Fact{"x", "x", "2032-02-15", yen(-100), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "extra", Category: "extra", Date: "2032-02-15", Yen: yen(25), Confidence: "estimated"}, Fact{ID: "x", Category: "x", Date: "2032-02-15", Yen: yen(-100), Confidence: "unknown"})
 	s.Budgets = []Budget{{ID: "food", Category: "food", Mode: "dated", Start: s.Start, End: s.End, Payment: "2032-02-17", Limit: 10}}
 	before := clone(s)
 	v, err := s.Cashflow()

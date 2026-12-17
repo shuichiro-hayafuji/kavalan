@@ -26,7 +26,7 @@ func openTest(t *testing.T, p, z string) *Book {
 }
 func stageTest(t *testing.T, b *Book, n int64, op string) ConfirmImport {
 	t.Helper()
-	r, err := b.ReviewFacts(Intake{Version: b.Snapshot().Version, Rows: []Candidate{{Fact: Fact{"csv/test", "引落", "2032-02-15", yen(n), "confirmed"}, Evidence: Evidence{Source: "テスト"}, Select: true}}})
+	r, err := b.ReviewFacts(Intake{Version: b.Snapshot().Version, Rows: []Candidate{{Fact: Fact{ID: "csv/test", Category: "引落", Date: "2032-02-15", Yen: yen(n), Confidence: "confirmed"}, Evidence: Evidence{Source: "テスト"}, Select: true}}})
 	if err != nil || r.ID == "" {
 		t.Fatal("review", err)
 	}
@@ -51,7 +51,7 @@ func TestRestoreConfirmed(t *testing.T) {
 	if err != nil || len(match.Pairs) != 1 {
 		t.Fatal("pair", err)
 	}
-	in.Decisions = []Decision{{match.Pairs[0].CSV.ID, match.Pairs[0].Scheduled.ID, "same"}}
+	in.Decisions = []Decision{{CSV: match.Pairs[0].CSV.ID, Scheduled: match.Pairs[0].Scheduled.ID, Choice: "same"}}
 	r, err := b.ReviewSchedule(in)
 	if err != nil {
 		t.Fatal(err)

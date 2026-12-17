@@ -12,13 +12,13 @@ func TestBalanceExpensesCutoff(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-03-14", End: "2032-03-17", Anchor: 15,
 		Budgets: []Budget{{ID: "food", Category: "食費", Start: "2032-03-14", End: "2032-03-17", Limit: 40, Mode: "daily"}},
 		Facts: []Fact{
-			{"first", "1", "2032-03-14", yen(-2), "unknown"},
-			{"due", "2", "2032-03-15", yen(-6), "unknown"},
-			{"late", "3", "2032-03-16", yen(math.MinInt64), "unknown"},
-			{"unknown", "4", "", yen(-50), "unknown"},
-			{"missing", "5", "2032-03-15", nil, "unknown"},
-			{"extra", "6", "2032-03-15", yen(70), "unknown"},
-			{"income", "7", "2032-03-15", yen(5), "estimated"},
+			{ID: "first", Category: "1", Date: "2032-03-14", Yen: yen(-2), Confidence: "unknown"},
+			{ID: "due", Category: "2", Date: "2032-03-15", Yen: yen(-6), Confidence: "unknown"},
+			{ID: "late", Category: "3", Date: "2032-03-16", Yen: yen(math.MinInt64), Confidence: "unknown"},
+			{ID: "unknown", Category: "4", Date: "", Yen: yen(-50), Confidence: "unknown"},
+			{ID: "missing", Category: "5", Date: "2032-03-15", Yen: nil, Confidence: "unknown"},
+			{ID: "extra", Category: "6", Date: "2032-03-15", Yen: yen(70), Confidence: "unknown"},
+			{ID: "income", Category: "7", Date: "2032-03-15", Yen: yen(5), Confidence: "estimated"},
 		}}
 	before := clone(s)
 	const end = "2032-03-15"
@@ -60,7 +60,7 @@ func TestBalanceExpensesCutoff(t *testing.T) {
 
 func TestBalanceExpensesConversation(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"expense", "private", "2032-02-15", yen(-9), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "expense", Category: "private", Date: "2032-02-15", Yen: yen(-9), Confidence: "unknown"})
 	c := balanceContext{Ends: []string{"2032-02-14", "2032-02-15"}}
 	prompt, ok := c.follow(s, expenseNeed)
 	if !ok || len(prompt.DraftChoices) != 2 || len(prompt.Funding) != 0 {

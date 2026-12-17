@@ -11,7 +11,7 @@ import (
 
 func TestRollingBasis(t *testing.T) {
 	seed := Snapshot{Version: "seed", Start: "2031-09-15", End: "2032-03-14", Anchor: 15, Opening: 80,
-		Facts:   []Fact{{"single", "一時金", "2032-03-18", yen(9), "confirmed"}},
+		Facts:   []Fact{{ID: "single", Category: "一時金", Date: "2032-03-18", Yen: yen(9), Confidence: "confirmed"}},
 		Budgets: []Budget{{"food", "食費", "2032-02-15", "2032-03-14", 29, 0, "daily", ""}},
 	}
 	backup := privateDir(t)
@@ -135,7 +135,7 @@ func TestGapsBetweenBudgets(t *testing.T) {
 
 func TestRollingHoldsUnresolvedPayment(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-02-15", End: "2032-03-14", Anchor: 15, Opening: 100,
-		Facts:    []Fact{{"csv/account", "引落", "2032-03-19", yen(-11), "confirmed"}},
+		Facts:    []Fact{{ID: "csv/account", Category: "引落", Date: "2032-03-19", Yen: yen(-11), Confidence: "confirmed"}},
 		Schedule: ScheduleData{Rules: []Series{{ID: "rent", Category: "固定費", First: "2032-03-19", Every: 1, Yen: -11}}}}
 	book, err := NewBook(s)
 	if err != nil {
@@ -155,7 +155,7 @@ func TestRollingHoldsUnresolvedPayment(t *testing.T) {
 	}
 	pair := held.Pairs[0]
 	for _, choice := range []string{"same", "distinct"} {
-		req.Decisions = []Decision{{pair.CSV.ID, pair.Scheduled.ID, choice}}
+		req.Decisions = []Decision{{CSV: pair.CSV.ID, Scheduled: pair.Scheduled.ID, Choice: choice}}
 		raw, _ = json.Marshal(req)
 		w = request(h, "facts/basis", string(raw))
 		var checked RebaseReview
@@ -211,7 +211,7 @@ func TestRollingKeepsCardReview(t *testing.T) {
 
 func TestExtensionIncomeDecisions(t *testing.T) {
 	seed := Snapshot{Version: "v", Start: "2032-02-15", End: "2032-03-14", Anchor: 15, Opening: 20,
-		Facts: []Fact{{"csv/pay", "給与", "2032-03-14", yen(110), "confirmed"}},
+		Facts: []Fact{{ID: "csv/pay", Category: "給与", Date: "2032-03-14", Yen: yen(110), Confidence: "confirmed"}},
 		Schedule: ScheduleData{Rules: []Series{
 			{ID: "pay", Category: "給与", First: "2032-03-15", Last: "2032-03-15", Every: 1, Yen: 100},
 			{ID: "other", Category: "給与", First: "2032-03-18", Last: "2032-03-18", Every: 1, Yen: 30},
@@ -230,12 +230,12 @@ func TestExtensionIncomeDecisions(t *testing.T) {
 	var pay, other Decision
 	for _, p := range r.Pairs {
 		if *p.Scheduled.Yen == 100 {
-			pay = Decision{p.CSV.ID, p.Scheduled.ID, "same"}
+			pay = Decision{CSV: p.CSV.ID, Scheduled: p.Scheduled.ID, Choice: "same"}
 		} else {
-			other = Decision{p.CSV.ID, p.Scheduled.ID, "distinct"}
+			other = Decision{CSV: p.CSV.ID, Scheduled: p.Scheduled.ID, Choice: "distinct"}
 		}
 	}
-	for _, bad := range [][]Decision{{pay}, {pay, pay}, {pay, {other.CSV, other.Scheduled, "same"}}, {pay, {"csv/unrelated", other.Scheduled, "distinct"}}, {pay, {other.CSV, other.Scheduled, "unsure"}}} {
+	for _, bad := range [][]Decision{{pay}, {pay, pay}, {pay, {CSV: other.CSV, Scheduled: other.Scheduled, Choice: "same"}}, {pay, {CSV: "csv/unrelated", Scheduled: other.Scheduled, Choice: "distinct"}}, {pay, {CSV: other.CSV, Scheduled: other.Scheduled, Choice: "unsure"}}} {
 		req.Decisions = bad
 		if r, e := b.reviewBasis(req); !errors.Is(e, ErrCandidate) || r.ID != "" {
 			t.Fatal(bad, e)

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
 // 同日の単発入金はそのまま残す。重複なら継続予定の該当月だけを休止する。
@@ -108,30 +110,13 @@ func (s Snapshot) checkIncome(in ScheduleInput, merged *ScheduleData, old Schedu
 	return false, nil
 }
 
-// 単発を後から入力する場合も、同日・同費目の継続入金は金額差を示して確認する。
-type RecurringIncomeMatch struct {
-	Yen, Delta       int64
-	Included, Linked bool
-}
+type RecurringIncomeMatch = application.RecurringIncomeMatch
 
-func (r *RowReview) checkIncomeChoice(version string) error {
-	if len(r.RecurringIncome) == 0 {
-		if r.Candidate.IncomeToken != "" {
-			r.Candidate.Distinct = false
-		}
-		r.Candidate.IncomeToken = ""
-		return nil
-	}
-	// 版・入力・照合先を変えた場合に以前の別取引確認を引き継がない。
-	c := &r.Candidate
-	data, err := json.Marshal([]any{version, c.Fact, c.Evidence.Included, r.Matches, r.RecurringIncome})
+func (s Snapshot) incomeToken(r RowReview) (string, error) {
+	c := r.Candidate
+	data, err := json.Marshal([]any{s.Version, c.Fact, c.Evidence.Included, r.Matches, r.RecurringIncome})
 	if err != nil {
-		return err
+		return "", err
 	}
-	token := fmt.Sprintf("%x", sha256.Sum256(data))
-	if token != c.IncomeToken {
-		c.Distinct = false
-	}
-	c.IncomeToken = token
-	return nil
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }

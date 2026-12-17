@@ -10,8 +10,8 @@ import (
 
 func timingRoomFixture() Snapshot {
 	return Snapshot{Version: "v", Start: "2032-04-15", End: "2032-05-14", Anchor: 15, Opening: 390, Facts: []Fact{
-		{"pay", "給与", "2032-04-17", yen(80), "estimated"},
-		{"bonus", "賞与", "2032-05-12", yen(25), "estimated"},
+		{ID: "pay", Category: "給与", Date: "2032-04-17", Yen: yen(80), Confidence: "estimated"},
+		{ID: "bonus", Category: "賞与", Date: "2032-05-12", Yen: yen(25), Confidence: "estimated"},
 	}}
 }
 

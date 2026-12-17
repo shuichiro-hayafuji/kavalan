@@ -9,7 +9,7 @@ import (
 
 func TestDeadlineResume(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"trial", "記録の原文", "2032-02-15", yen(-14), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "trial", Category: "記録の原文", Date: "2032-02-15", Yen: yen(-14), Confidence: "unknown"})
 	before := clone(s)
 	for _, questions := range [][]string{
 		{"未確認の内訳は？", "2月16日まで", "2月15日まで", expenseNeed, "2032-02-14までの未確認の内訳", expenseNeed},

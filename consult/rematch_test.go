@@ -10,8 +10,8 @@ import (
 
 func TestMatchCorrectionHTTP(t *testing.T) {
 	for _, income := range []bool{true, false} {
-		actual := Fact{"csv/test", "振替", "2032-05-16", yen(-22), "confirmed"}
-		plan := Fact{"manual/pay", "固定費", actual.Date, actual.Yen, "estimated"}
+		actual := Fact{ID: "csv/test", Category: "振替", Date: "2032-05-16", Yen: yen(-22), Confidence: "confirmed"}
+		plan := Fact{ID: "manual/pay", Category: "固定費", Date: actual.Date, Yen: actual.Yen, Confidence: "estimated"}
 		if income {
 			actual.Yen = yen(25)
 			plan.Category = "振替"
@@ -24,7 +24,7 @@ func TestMatchCorrectionHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := Decision{actual.ID, plan.ID, "same"}
+		d := Decision{CSV: actual.ID, Scheduled: plan.ID, Choice: "same"}
 		r, err := b.ReviewFacts(Intake{Version: "seed", Rows: []Candidate{{Fact: actual, Select: true, Evidence: Evidence{Source: "bank/test"}}}, Decisions: []Decision{d}})
 		if err != nil {
 			t.Fatal(err)
@@ -106,12 +106,12 @@ func TestMatchCorrectionHTTP(t *testing.T) {
 }
 
 func TestMatchCorrectionRejectsConflictingLinks(t *testing.T) {
-	a := Fact{"csv/a", "振替", "2032-05-16", yen(-20), "confirmed"}
+	a := Fact{ID: "csv/a", Category: "振替", Date: "2032-05-16", Yen: yen(-20), Confidence: "confirmed"}
 	x, y := a, a
 	x.ID = "manual/x"
 	y.ID = "manual/y"
 	s := Snapshot{Version: "v", Opening: 100, Start: "2032-05-01", End: "2032-05-31", Anchor: 15, Facts: []Fact{a, x, y}}
-	if p, e := s.reconcileRows([]Decision{{a.ID, x.ID, "same"}, {a.ID, y.ID, "distinct"}}, map[string]bool{a.ID: true}); e != nil || len(p) > 0 {
+	if p, e := s.reconcileRows([]Decision{{CSV: a.ID, Scheduled: x.ID, Choice: "same"}, {CSV: a.ID, Scheduled: y.ID, Choice: "distinct"}}, map[string]bool{a.ID: true}); e != nil || len(p) > 0 {
 		t.Fatal(p, e)
 	}
 	b, e := NewBook(s)
@@ -122,7 +122,7 @@ func TestMatchCorrectionRejectsConflictingLinks(t *testing.T) {
 	if e != nil || len(l.Items) != 2 || l.Items[1].CanLink {
 		t.Fatal(l, e)
 	}
-	if _, e = b.ReviewMatch(MatchChange{"v", Decision{a.ID, y.ID, "same"}}); !errors.Is(e, ErrCandidate) {
+	if _, e = b.ReviewMatch(MatchChange{"v", Decision{CSV: a.ID, Scheduled: y.ID, Choice: "same"}}); !errors.Is(e, ErrCandidate) {
 		t.Fatal(e)
 	}
 	if b.Snapshot().linked[x.ID] != a.ID {
@@ -138,7 +138,7 @@ func TestMatchCorrectionProtectsPurchasesAndOpening(t *testing.T) {
 	s.Facts = []Fact{plan, actual}
 	s.Budgets = []Budget{{ID: "food", Category: "食品", Start: s.Start, End: s.End, Mode: "daily", Limit: 70, Spent: 70}}
 	s.Purchases = []Purchase{{"one", "food", s.Start, "debit", plan.ID, "食品A", 35}, {"two", "food", s.Start, "debit", actual.ID, "食品B", 35}}
-	d := Decision{actual.ID, plan.ID, "distinct"}
+	d := Decision{CSV: actual.ID, Scheduled: plan.ID, Choice: "distinct"}
 	if p, e := s.reconcileRows([]Decision{d}, map[string]bool{actual.ID: true}); e != nil || len(p) != 0 {
 		t.Fatal(e, p)
 	}

@@ -16,7 +16,7 @@ func homeProposal(_ context.Context, t Turn) (string, error) {
 
 func TestPreviewFundingDeadlines(t *testing.T) {
 	seed := fundingFixture()
-	seed.Facts = append(seed.Facts, Fact{"pending", "見本", "", nil, "unknown"})
+	seed.Facts = append(seed.Facts, Fact{ID: "pending", Category: "見本", Date: "", Yen: nil, Confidence: "unknown"})
 	seed.Budgets = append(seed.Budgets, Budget{ID: "open", Category: "未定", Start: seed.Start, End: "2032-02-14", Mode: "unknown", Limit: 3})
 	b, e := NewBook(seed)
 	if e != nil {
@@ -106,7 +106,7 @@ func TestPreviewFundingContext(t *testing.T) {
 func TestPreviewFundingKeepConditions(t *testing.T) {
 	for _, food := range []bool{false, true} {
 		s := fixture()
-		s.Facts = append(s.Facts, Fact{"extra", "見込み", "2032-02-14", yen(10), "estimated"})
+		s.Facts = append(s.Facts, Fact{ID: "extra", Category: "見込み", Date: "2032-02-14", Yen: yen(10), Confidence: "estimated"})
 		if food {
 			s.Budgets[1].Category = "食費"
 		}

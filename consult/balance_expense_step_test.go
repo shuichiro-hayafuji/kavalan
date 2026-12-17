@@ -11,7 +11,7 @@ import (
 
 func TestBalanceExpenseSteps(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"id", "private", "2032-02-15", yen(-123456), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "id", Category: "private", Date: "2032-02-15", Yen: yen(-123456), Confidence: "unknown"})
 	orig := clone(s)
 	const first = `{"Query":{"Kind":"period_ends","Start":"2032-02-13","End":"2032-02-16"}}`
 	const early = `{"BalanceExpenses":{"Version":"v1","Through":"2032-02-14"}}`

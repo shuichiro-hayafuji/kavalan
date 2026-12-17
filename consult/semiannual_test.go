@@ -44,7 +44,9 @@ bank,A,3,2032-02-22,口座振替,10
 	for _, change := range []func(*MonthlyChoice){
 		func(x *MonthlyChoice) { x.HighMonth = 7 }, func(x *MonthlyChoice) { x.HighMonth = 0 },
 		func(x *MonthlyChoice) { x.HighTotal = 10 }, func(x *MonthlyChoice) { x.HighTotal = 1000000000 },
-		func(x *MonthlyChoice) { x.Parts = []MonthlyPart{{"甲", 4}, {"乙", 6}} },
+		func(x *MonthlyChoice) {
+			x.Parts = []MonthlyPart{{Category: "甲", Amount: 4}, {Category: "乙", Amount: 6}}
+		},
 		func(x *MonthlyChoice) { x.Pattern = "fixed" },
 	} {
 		bad := d

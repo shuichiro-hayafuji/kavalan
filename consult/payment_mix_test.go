@@ -10,7 +10,7 @@ import (
 
 func TestPaymentMix(t *testing.T) {
 	s := spendingBook(t).Snapshot()
-	s.Facts = append(s.Facts, Fact{"debit", "支払", "2032-02-14", yen(-2), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "debit", Category: "支払", Date: "2032-02-14", Yen: yen(-2), Confidence: "confirmed"})
 	s.Facts[1].Confidence = "estimated"
 	s.AsOf = "2032-02-13T13:30:00+09:00"
 	s.BalanceSource = "fixture"
@@ -148,12 +148,12 @@ func TestPaymentMixReconcile(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	in := Intake{Version: s.Version, Rows: []Candidate{{Fact: Fact{"csv/b", "チャージ", s.Start, yen(-15), "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}}}
+	in := Intake{Version: s.Version, Rows: []Candidate{{Fact: Fact{ID: "csv/b", Category: "チャージ", Date: s.Start, Yen: yen(-15), Confidence: "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}}}
 	r, e := book.ReviewFacts(in)
 	if e != nil || len(r.Pairs) != 1 || r.ID != "" {
 		t.Fatal(e, r.Pairs)
 	}
-	in.Decisions = []Decision{{"csv/b", "charge", "same"}}
+	in.Decisions = []Decision{{CSV: "csv/b", Scheduled: "charge", Choice: "same"}}
 	r, e = book.ReviewFacts(in)
 	if e != nil || r.ID == "" {
 		t.Fatal(e)

@@ -7,29 +7,16 @@ import (
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
-	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
-// Evidence は取り込み根拠。相談AIの照会結果には含めない。
-type Evidence struct {
-	Source   string
-	Included bool
-}
+type Evidence = application.Evidence
 type Balance struct {
 	AsOf   string
 	Yen    *int64
 	Source string
 }
-type Candidate struct {
-	// 基準日当日の銀行明細について本人が選んだ反映状況。
-	BasisChoice string `json:",omitempty"`
-	Fact        Fact
-	Evidence    Evidence
-	Select      bool
-	// 重複候補とは別取引であることを本人が確認した場合に限る。
-	IncomeToken string `json:",omitempty"`
-	Distinct    bool
-}
+type Candidate = application.Candidate
+type RowReview = application.RowReview
 type Intake struct {
 	StatementKey string
 	Food         *FoodChange
@@ -39,19 +26,6 @@ type Intake struct {
 	Version      string
 	Balance      *Balance
 	Rows         []Candidate
-}
-type RowReview struct {
-	PendingKey      string                 `json:",omitempty"`
-	RemovalImpact   *int64                 `json:",omitempty"`
-	RemovalReason   string                 `json:",omitempty"`
-	NewlyCounted    *int64                 `json:",omitempty"`
-	RecurringIncome []RecurringIncomeMatch `json:",omitempty"`
-	AmountDelta     *int64                 `json:",omitempty"`
-	Status          string
-	Before          *Fact
-	BeforeEvidence  Evidence
-	Candidate       Candidate
-	Matches         []string
 }
 type Review struct {
 	ReceiptReference             string `json:",omitempty"`
@@ -134,14 +108,6 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		out.AsOf, out.Opening, out.BalanceSource = balance.AsOf, *balance.Yen, balance.Source
 	}
 	rev.AfterBalance = basis(out)
-	index := map[string]int{}
-	for i, f := range s.Facts {
-		index[f.ID] = i
-	}
-	seen := map[string]bool{}
-	touched := map[string]bool{}
-	blocked := false
-	incomeCount := 0
 	count := 0
 	if in.Policy != nil {
 		prior, next, n, e := out.policy(*in.Policy)
@@ -152,76 +118,18 @@ func (s Snapshot) inspect(in Intake) (Review, Snapshot, int, error) {
 		rev.BeforePolicy = prior
 		rev.AfterPolicy = next
 	}
-	for _, row := range in.Rows {
-		f := row.Fact
-		if managedID(f.ID) || strings.TrimSpace(f.ID) == "" || seen[f.ID] || strings.TrimSpace(f.Category) == "" {
-			return Review{}, Snapshot{}, 0, ErrCandidate
-		}
-		seen[f.ID] = true
-		bankAtBasis := out.AsOf != "" && strings.HasPrefix(f.ID, "csv/") && strings.HasPrefix(row.Evidence.Source, "bank/") && f.Confidence == "confirmed" && f.Date == out.since()
-		if row.BasisChoice != "" {
-			if !bankAtBasis || (row.BasisChoice != "included" && row.BasisChoice != "pending") {
-				return Review{}, Snapshot{}, 0, ErrCandidate
-			}
-			row.Evidence.Included = row.BasisChoice == "included"
-		}
-		r := RowReview{Candidate: row, Status: "new"}
-		i, exists := index[f.ID]
-		if exists {
-			prior := s.Facts[i]
-			r.Before = &prior
-			r.BeforeEvidence = s.Evidence[f.ID]
-			r.Status, row.Evidence.Included, r.AmountDelta = s.projectionWindow().Revision(
-				domain.SourcedFact{Fact: domain.Fact(prior), Source: r.BeforeEvidence.Source, Included: r.BeforeEvidence.Included},
-				domain.SourcedFact{Fact: domain.Fact(f), Source: row.Evidence.Source, Included: row.Evidence.Included},
-				s.AsOf != "", bankAtBasis)
-			r.Candidate = row
-		}
-		if r.Status != "registered" {
-			if row.Select && bankAtBasis && row.BasisChoice == "" {
-				return Review{}, Snapshot{}, 0, ErrCandidate
-			}
-			for _, other := range out.Facts {
-				match, recurring := domain.Duplicate(domain.Fact(f), domain.Fact(other), s.linked)
-				if !match {
-					continue
-				}
-				if recurring {
-					incomeCount++
-					if incomeCount > 1000 {
-						return Review{}, Snapshot{}, 0, ErrLimit
-					}
-					r.RecurringIncome = append(r.RecurringIncome, RecurringIncomeMatch{Yen: *other.Yen, Delta: *f.Yen - *other.Yen, Included: s.Evidence[other.ID].Included, Linked: s.linked[other.ID] != ""})
-				}
-				r.Matches = append(r.Matches, other.ID)
-			}
-			if err := r.checkIncomeChoice(s.Version); err != nil {
-				return Review{}, Snapshot{}, 0, err
-			}
-			if len(r.Matches) > 0 && !r.Candidate.Distinct || strings.TrimSpace(row.Evidence.Source) == "" || f.Confidence != "unknown" && (f.Yen == nil || f.Date == "") {
-				r.Status = "review"
-			}
-		}
-		rev.Rows = append(rev.Rows, r)
-		if !row.Select || r.Status == "registered" {
-			continue
-		}
-		if r.Status == "review" {
-			blocked = true
-			continue
-		}
-		if exists {
-			out.Facts[i] = f
-		} else {
-			out.Facts = append(out.Facts, f)
-		}
-		if out.Evidence == nil {
-			out.Evidence = map[string]Evidence{}
-		}
-		out.Evidence[f.ID] = row.Evidence
-		touched[f.ID] = true
-		count++
+	state := out.reconciliation()
+	basisDay := ""
+	if out.AsOf != "" {
+		basisDay = out.since()
 	}
+	rows, touched, blocked, err := state.ReviewRows(in.Rows, s.incomeToken, s.projectionWindow(), s.AsOf != "", basisDay)
+	if err != nil {
+		return Review{}, Snapshot{}, 0, err
+	}
+	rev.Rows = rows
+	out.Facts, out.Evidence = state.Facts, state.Evidence
+	count += len(touched)
 	if blocked {
 		return rev, Snapshot{}, 0, nil
 	}

@@ -54,7 +54,7 @@ func TestBudgetUnit(t *testing.T) {
 
 func TestBudgetUnitOffset(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 72900,
-		Facts:   []Fact{{"fixed", "固定費", "2032-03-27", yen(-13800), "confirmed"}},
+		Facts:   []Fact{{ID: "fixed", Category: "固定費", Date: "2032-03-27", Yen: yen(-13800), Confidence: "confirmed"}},
 		Budgets: []Budget{{"food", "食費", "2032-03-15", "2032-04-14", 34100, 0, "daily", ""}, {"home", "日用品", "2032-03-15", "2032-04-14", 8500, 0, "dated", "2032-03-15"}, {"social", "交際費", "2032-03-15", "2032-04-14", 21700, 0, "dated", "2032-03-15"}}}
 	book, e := NewBook(s)
 	if e != nil {

@@ -113,7 +113,7 @@ func TestMonthlyFromBank(t *testing.T) {
 		for _, day := range []string{"2031-12-13", "2032-01-13"} {
 			key := sourceID(kind, "source", day)
 			s.Evidence[key] = Evidence{Source: kind + "/source", Included: true}
-			s.Facts = append(s.Facts, Fact{key, "merchant", day, yen(-7), "confirmed"})
+			s.Facts = append(s.Facts, Fact{ID: key, Category: "merchant", Date: day, Yen: yen(-7), Confidence: "confirmed"})
 		}
 	}
 	r, e := s.Monthly(MonthlyInput{Version: s.Version, CSV: historyHeader + "bank,source,2032-01-13,2032-01-13,merchant,7"})
@@ -210,14 +210,14 @@ func TestMonthlyBundle(t *testing.T) {
 		return b.ReviewMonthly(MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{d}})
 	}
 	for _, parts := range [][]MonthlyPart{
-		{{"A", 7}}, {{"A", 5}, {"B", 1}}, {{"A", 5}, {"B", 3}}, {{"A", 5}, {" a ", 2}}, {{"A", 7}, {"B", 0}}, {{"", 5}, {"B", 2}},
+		{{Category: "A", Amount: 7}}, {{Category: "A", Amount: 5}, {Category: "B", Amount: 1}}, {{Category: "A", Amount: 5}, {Category: "B", Amount: 3}}, {{Category: "A", Amount: 5}, {Category: " a ", Amount: 2}}, {{Category: "A", Amount: 7}, {Category: "B", Amount: 0}}, {{Category: "", Amount: 5}, {Category: "B", Amount: 2}},
 	} {
 		d.Parts = parts
 		if _, err := review(); !errors.Is(err, ErrSchedule) {
 			t.Fatal(parts, err)
 		}
 	}
-	d.Parts = []MonthlyPart{{"A", 5}, {"B", 2}}
+	d.Parts = []MonthlyPart{{Category: "A", Amount: 5}, {Category: "B", Amount: 2}}
 	d.Distinct = false
 	rev, err := review()
 	if err != nil || len(rev.Schedule.Lines) != 2 || rev.After.Forecast.Days[2].Closing != rev.Before.Forecast.Days[2].Closing-7 {

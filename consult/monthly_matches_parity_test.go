@@ -26,7 +26,7 @@ func TestMonthlyMatchesParity(t *testing.T) {
 								s.Schedule.Monthly = map[string]string{other: choice}
 								s.Schedule.BundleLinks = []BundleLink{{Part: "monthly-" + other + "-part-1", Rule: "reused"}}
 								s.Schedule.Rules = []Series{{ID: ruleID, Category: cat, Last: last, Card: card, Yen: -9}, {ID: "income", Category: m.Name, Yen: 10}, {ID: "another", Category: m.Name, Yen: -8}}
-								s.Facts = []Fact{{"id", cat, s.End, yen(-3), "confirmed"}, {"bill/a", m.Name, s.End, yen(-7), "confirmed"}, {"old", m.Name, s.Start, yen(-8), "confirmed"}, {"new", m.Name, s.ForecastStart, yen(-2), "estimated"}}
+								s.Facts = []Fact{{ID: "id", Category: cat, Date: s.End, Yen: yen(-3), Confidence: "confirmed"}, {ID: "bill/a", Category: m.Name, Date: s.End, Yen: yen(-7), Confidence: "confirmed"}, {ID: "old", Category: m.Name, Date: s.Start, Yen: yen(-8), Confidence: "confirmed"}, {ID: "new", Category: m.Name, Date: s.ForecastStart, Yen: yen(-2), Confidence: "estimated"}}
 								s.Evidence = map[string]Evidence{"id": {Included: included}}
 								c := s.monthlyEvidence(m, value, hist, "2032-03-01")
 								raw, e := json.Marshal(c)

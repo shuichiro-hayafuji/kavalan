@@ -20,7 +20,7 @@ func TestMonthlyPartsParity(t *testing.T) {
 				}
 				parts := make([]MonthlyPart, n)
 				for i := range parts {
-					parts[i] = MonthlyPart{fmt.Sprintf("Item %d", i), 1}
+					parts[i] = MonthlyPart{Category: fmt.Sprintf("Item %d", i), Amount: 1}
 				}
 				if n > 0 {
 					parts[0].Amount = 2

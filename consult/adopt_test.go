@@ -239,7 +239,7 @@ func TestConcurrentReceiptRetry(t *testing.T) {
 
 func TestAdoptedExclusionsKeepOriginalVersion(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"pay", "手当", s.Start, yen(8), "estimated"}, Fact{"due", "見本出金", s.End, yen(-4), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "pay", Category: "手当", Date: s.Start, Yen: yen(8), Confidence: "estimated"}, Fact{ID: "due", Category: "見本出金", Date: s.End, Yen: yen(-4), Confidence: "unknown"})
 	backup := privateDir(t)
 	book, err := OpenLocalBook(privateDir(t), backup, s)
 	if err != nil {
@@ -274,7 +274,7 @@ func TestAdoptedExclusionsKeepOriginalVersion(t *testing.T) {
 	if err != nil || len(rows) != 3 {
 		t.Fatal(err, rows)
 	}
-	in := Intake{Version: saved.Version, Rows: []Candidate{{Fact: Fact{"extra", "未確認", "", nil, "unknown"}, Evidence: Evidence{Source: "見本"}, Select: true}}}
+	in := Intake{Version: saved.Version, Rows: []Candidate{{Fact: Fact{ID: "extra", Category: "未確認", Date: "", Yen: nil, Confidence: "unknown"}, Evidence: Evidence{Source: "見本"}, Select: true}}}
 	review, err := book.ReviewFacts(in)
 	if err != nil || review.ID == "" {
 		t.Fatal(err)

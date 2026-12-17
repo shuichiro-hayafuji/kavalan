@@ -11,7 +11,7 @@ func TestImportWithoutIncome(t *testing.T) {
 	s.Budgets[0].Payment = "2032-02-16"
 	s.Facts[0].Yen = yen(20)
 	s.Facts[1].Confidence = "estimated"
-	s.Facts = append(s.Facts, Fact{"fee", "手数料", "2032-02-16", yen(-2), "estimated"}, Fact{"bonus", "賞与", "2032-02-14", yen(2), "confirmed"}, Fact{"pending", "未定", "", yen(999), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "fee", Category: "手数料", Date: "2032-02-16", Yen: yen(-2), Confidence: "estimated"}, Fact{ID: "bonus", Category: "賞与", Date: "2032-02-14", Yen: yen(2), Confidence: "confirmed"}, Fact{ID: "pending", Category: "未定", Date: "", Yen: yen(999), Confidence: "unknown"})
 	backup := privateDir(t)
 	b, e := OpenLocalBook(privateDir(t), backup, s)
 	if e != nil {
@@ -25,7 +25,7 @@ func TestImportWithoutIncome(t *testing.T) {
 		}
 		return r
 	}
-	confirmed := Fact{"pay", "給与", "2032-02-15", yen(10), "confirmed"}
+	confirmed := Fact{ID: "pay", Category: "給与", Date: "2032-02-15", Yen: yen(10), Confidence: "confirmed"}
 	r := preview(s.Version, confirmed)
 	check := func(v Scenario, normal, excluded Coverage, count int) {
 		t.Helper()
@@ -45,7 +45,7 @@ func TestImportWithoutIncome(t *testing.T) {
 	if e != nil || !reflect.DeepEqual(first.Current, r.After) {
 		t.Fatal(e)
 	}
-	r = preview(first.Version, Fact{"extra", "報酬", "2032-03-01", yen(8), "estimated"})
+	r = preview(first.Version, Fact{ID: "extra", Category: "報酬", Date: "2032-03-01", Yen: yen(8), Confidence: "estimated"})
 	check(r.Before, after, after, 0)
 	check(r.After, Coverage{}, after, 1)
 	c2 := ConfirmImport{r.ID, r.Version, "new-income"}

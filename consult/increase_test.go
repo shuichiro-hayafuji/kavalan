@@ -86,7 +86,7 @@ func TestIncreaseChat(t *testing.T) {
 func TestIncreaseMatched(t *testing.T) {
 	s := increaseSample()
 	s.linked = map[string]string{"series/b/2032-07": "actual", "bill/private-card/2032-04": "paid"}
-	s.Facts = []Fact{{"actual", "別名", "2032-08-01", yen(-250), "confirmed"}, {"paid", "請求", "2032-04-10", yen(-999), "confirmed"}}
+	s.Facts = []Fact{{ID: "actual", Category: "別名", Date: "2032-08-01", Yen: yen(-250), Confidence: "confirmed"}, {ID: "paid", Category: "請求", Date: "2032-04-10", Yen: yen(-999), Confidence: "confirmed"}}
 	s.Evidence = map[string]Evidence{"paid": {Included: true}}
 	r, e := s.Select(Query{"recurring_increase", s.Start, s.End, ""})
 	if e != nil || len(r.Increases.Items) != 3 {

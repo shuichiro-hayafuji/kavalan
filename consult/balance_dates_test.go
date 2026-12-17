@@ -9,11 +9,11 @@ import (
 
 func TestBalanceDates(t *testing.T) {
 	s := Snapshot{Version: "v", Anchor: 15, Opening: 12, Start: "2032-02-10", End: "2032-03-10", Facts: []Fact{
-		{"private-income", "給与", "2032-02-13", yen(20), "estimated"},
-		{"private-debit", "secret", "2032-02-13", yen(-15), "confirmed"},
-		{"private-missing", "secret", "", yen(9999), "unknown"},
-		{"later", "給与", "2032-03-03", yen(10), "confirmed"},
-		{"private-outside", "secret", "2032-03-05", yen(10), "unknown"},
+		{ID: "private-income", Category: "給与", Date: "2032-02-13", Yen: yen(20), Confidence: "estimated"},
+		{ID: "private-debit", Category: "secret", Date: "2032-02-13", Yen: yen(-15), Confidence: "confirmed"},
+		{ID: "private-missing", Category: "secret", Date: "", Yen: yen(9999), Confidence: "unknown"},
+		{ID: "later", Category: "給与", Date: "2032-03-03", Yen: yen(10), Confidence: "confirmed"},
+		{ID: "private-outside", Category: "secret", Date: "2032-03-05", Yen: yen(10), Confidence: "unknown"},
 	}, Budgets: []Budget{
 		{ID: "private-budget", Category: "secret", Start: "2032-02-10", End: "2032-02-14", Mode: "dated", Payment: "2032-02-13", Limit: 5},
 		{ID: "private-gap", Category: "secret", Start: "2032-02-15", End: "2032-03-10", Mode: "unknown", Limit: 1},
@@ -74,7 +74,7 @@ func TestBalanceDates(t *testing.T) {
 func TestPeriodCash(t *testing.T) {
 	s := fundingFixture()
 	s.Budgets = append(s.Budgets, Budget{"private-budget", "secret", s.Start, "2032-02-15", 11, 1, "daily", ""}, Budget{"unknown", "secret", s.Start, s.End, 25, 0, "unknown", ""})
-	s.Facts = append(s.Facts, Fact{"private", "secret", "2032-02-15", yen(-3), "estimated"}, Fact{"pending", "secret", "2032-02-14", yen(9999), "unknown"}, Fact{"future", "secret", "2032-03-10", yen(8888), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "private", Category: "secret", Date: "2032-02-15", Yen: yen(-3), Confidence: "estimated"}, Fact{ID: "pending", Category: "secret", Date: "2032-02-14", Yen: yen(9999), Confidence: "unknown"}, Fact{ID: "future", Category: "secret", Date: "2032-03-10", Yen: yen(8888), Confidence: "confirmed"})
 	before := clone(s)
 	q := Query{Kind: "period_cash", Start: "2032-02-14", End: "2032-02-15"}
 	r, e := s.Select(q)
@@ -137,15 +137,15 @@ func TestPeriodCashMatchesOverview(t *testing.T) {
 func TestBalanceUncertaintyThroughCutoff(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-03-01", End: "2032-04-30", Anchor: 15, Opening: 20,
 		Facts: []Fact{
-			{"prior", "非公開", "2032-03-02", yen(-9), "estimated"},
-			{"matched", "非公開", "2032-03-02", yen(-9), "estimated"},
-			{"debit", "非公開", "2032-03-03", yen(-76543), "unknown"},
-			{"income", "非公開", "", yen(65432), "unknown"},
-			{"missing", "非公開", "", nil, "unknown"},
-			{"zero", "非公開", "2032-03-31", yen(0), "unknown"},
-			{"later", "非公開", "2032-04-01", yen(-123), "estimated"},
-			{"after", "非公開", "2032-04-01", nil, "unknown"},
-			{"old", "非公開", "2032-02-29", nil, "unknown"},
+			{ID: "prior", Category: "非公開", Date: "2032-03-02", Yen: yen(-9), Confidence: "estimated"},
+			{ID: "matched", Category: "非公開", Date: "2032-03-02", Yen: yen(-9), Confidence: "estimated"},
+			{ID: "debit", Category: "非公開", Date: "2032-03-03", Yen: yen(-76543), Confidence: "unknown"},
+			{ID: "income", Category: "非公開", Date: "", Yen: yen(65432), Confidence: "unknown"},
+			{ID: "missing", Category: "非公開", Date: "", Yen: nil, Confidence: "unknown"},
+			{ID: "zero", Category: "非公開", Date: "2032-03-31", Yen: yen(0), Confidence: "unknown"},
+			{ID: "later", Category: "非公開", Date: "2032-04-01", Yen: yen(-123), Confidence: "estimated"},
+			{ID: "after", Category: "非公開", Date: "2032-04-01", Yen: nil, Confidence: "unknown"},
+			{ID: "old", Category: "非公開", Date: "2032-02-29", Yen: nil, Confidence: "unknown"},
 		}, linked: map[string]string{"matched": "prior"}}
 	for _, kind := range []string{"period_cash", "month_ends"} {
 		r, err := s.Select(Query{Kind: kind, Start: "2032-03-31", End: "2032-03-31"})

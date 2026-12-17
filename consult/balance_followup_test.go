@@ -12,10 +12,10 @@ import (
 
 func TestBalanceEvidenceConversation(t *testing.T) {
 	s := Snapshot{Version: "v", Anchor: 15, Start: "2032-03-15", End: "2032-04-30", Facts: []Fact{
-		{"u", "日付なし", "", yen(123456), "unknown"},
-		{"d", "未確定の出金", "2032-04-15", yen(-654321), "unknown"},
-		{"later", "対象外の記録", "2032-04-16", nil, "unknown"},
-		{"income", "給与", "2032-04-15", yen(10), "confirmed"},
+		{ID: "u", Category: "日付なし", Date: "", Yen: yen(123456), Confidence: "unknown"},
+		{ID: "d", Category: "未確定の出金", Date: "2032-04-15", Yen: yen(-654321), Confidence: "unknown"},
+		{ID: "later", Category: "対象外の記録", Date: "2032-04-16", Yen: nil, Confidence: "unknown"},
+		{ID: "income", Category: "給与", Date: "2032-04-15", Yen: yen(10), Confidence: "confirmed"},
 	}}
 	book, err := NewBook(s)
 	if err != nil {
@@ -137,9 +137,9 @@ func TestBalanceEvidenceScope(t *testing.T) {
 func TestReaskWithLatestFacts(t *testing.T) {
 	const end = "2032-04-14"
 	s := Snapshot{Version: "before", Start: "2032-03-15", End: "2032-04-30", Anchor: 15, Facts: []Fact{
-		{"selected", "private", end, yen(-15), "unknown"},
-		{"undated", "private", "", yen(23), "unknown"},
-		{"later", "private", "2032-04-15", yen(-300), "unknown"},
+		{ID: "selected", Category: "private", Date: end, Yen: yen(-15), Confidence: "unknown"},
+		{ID: "undated", Category: "private", Date: "", Yen: yen(23), Confidence: "unknown"},
+		{ID: "later", Category: "private", Date: "2032-04-15", Yen: yen(-300), Confidence: "unknown"},
 	}}
 	c := balanceContext{Ends: []string{end, s.End}}
 	prompt, _ := c.follow(s, "未確認の内訳は")

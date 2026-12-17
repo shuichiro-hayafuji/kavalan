@@ -30,7 +30,7 @@ type Snapshot struct {
 	Budgets             []Budget
 }
 
-type Fact domain.Fact
+type Fact = domain.Fact
 type Budget domain.Budget
 type Change domain.Change
 

@@ -23,7 +23,7 @@ func TestPendingDetailParity(t *testing.T) {
 				for _, date := range []string{"", s.Start, "2032-02-14", s.End} {
 					for _, n := range []*int64{nil, yen(-9), yen(0), yen(2)} {
 						s.ForecastStart = "2032-02-14"
-						s.Facts = []Fact{{id, "入力", date, n, "unknown"}}
+						s.Facts = []Fact{{ID: id, Category: "入力", Date: date, Yen: n, Confidence: "unknown"}}
 						for _, through := range []string{"2032-02-14", s.End} {
 							rows, e := s.evidenceRows(EvidenceRequest{Version: s.Version, Query: Query{Kind: "room_unknown"}, Through: through})
 							count, summary := s.unknownCountsThrough(through)

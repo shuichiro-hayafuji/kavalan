@@ -1,5 +1,7 @@
 package consult
 
+import "github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
+
 // SavedMatch は現在も有効な照合結果。残高に含めた行は訂正前後で区別する。
 type SavedMatch struct {
 	Pair
@@ -26,7 +28,7 @@ func (s Snapshot) savedMatches() (MatchList, error) {
 	result := MatchList{Version: s.Version}
 	snapshot := clone(s)
 	_, err := snapshot.resolvePairs(nil, nil, func(pair Pair, same bool) {
-		if _, ok := s.decisions[pairKey(pair.CSV, pair.Scheduled)]; ok {
+		if _, ok := s.decisions[application.PairKey(pair.CSV, pair.Scheduled)]; ok {
 			result.Items = append(result.Items, s.savedMatch(pair, same))
 		}
 	})
@@ -41,32 +43,16 @@ func (b *Book) ReviewMatch(in MatchChange) (MatchReview, error) {
 	if in.Version != s.Version {
 		return MatchReview{}, ErrStale
 	}
-	var csv, plan Fact
-	for _, f := range s.Facts {
-		if f.ID == in.CSV {
-			csv = f
-		}
-		if f.ID == in.Scheduled {
-			plan = f
-		}
+	pair, key, prev, same, err := s.reconciliation().Change(in.Decision)
+	if err != nil {
+		return MatchReview{}, err
 	}
-	if !debitMatch(csv, plan) && !incomeMatch(csv, plan) {
-		return MatchReview{}, ErrCandidate
-	}
-	key := pairKey(csv, plan)
-	prev, known := s.decisions[key]
-	same := in.Choice == "same"
-	if !known || (!same && in.Choice != "distinct") || prev == same {
-		return MatchReview{}, ErrCandidate
-	}
-	if same && (s.linked[plan.ID] != "" || s.paymentInUse(csv.ID)) {
-		return MatchReview{}, ErrCandidate
-	}
+	csv, plan := pair.CSV, pair.Scheduled
 	before, e := s.Compare(nil)
 	if e != nil {
 		return MatchReview{}, e
 	}
-	pair := Pair{csv, plan, s.Evidence[csv.ID].Source, true}
+
 	r := MatchReview{Version: s.Version, Original: s.savedMatch(pair, prev), Before: before.Current}
 	// 通常の取り込みからは保存済みの判断を上書きできない。この組だけ再判定する。
 	s.decisions[key] = same
@@ -82,12 +68,4 @@ func (b *Book) ReviewMatch(in MatchChange) (MatchReview, error) {
 	r.After = after.Current
 	r.ID, e = b.stage(s, 1)
 	return r, e
-}
-func (s Snapshot) paymentInUse(id string) bool {
-	for _, v := range s.linked {
-		if v == id {
-			return true
-		}
-	}
-	return false
 }

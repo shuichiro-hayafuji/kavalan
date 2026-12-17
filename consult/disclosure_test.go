@@ -9,7 +9,7 @@ import (
 
 func TestChatDisclosure(t *testing.T) {
 	s := increaseSample()
-	s.Facts = []Fact{{"private", "入金", "2032-04-10", yen(40), "estimated"}}
+	s.Facts = []Fact{{ID: "private", Category: "入金", Date: "2032-04-10", Yen: yen(40), Confidence: "estimated"}}
 	var th Thread
 	calls := 0
 	next := func(ctx context.Context, turn Turn) (string, error) {

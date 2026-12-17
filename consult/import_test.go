@@ -16,9 +16,9 @@ func testBook(t *testing.T) *Book {
 }
 func batch() Intake {
 	return Intake{Version: "v1", Balance: &Balance{"2032-02-13T12:00:00+09:00", yen(40), "残高確認"}, Rows: []Candidate{
-		{Fact: fixture().Facts[0], Evidence: Evidence{"口座履歴", true}, Select: true},
-		{Fact: Fact{"d", "transport", "2032-02-15", yen(-10), "estimated"}, Evidence: Evidence{Source: "本人の説明"}, Select: true},
-		{Fact: Fact{"e", "extra", "2032-02-16", yen(100), "confirmed"}, Evidence: Evidence{Source: "明細"}},
+		{Fact: fixture().Facts[0], Evidence: Evidence{Source: "口座履歴", Included: true}, Select: true},
+		{Fact: Fact{ID: "d", Category: "transport", Date: "2032-02-15", Yen: yen(-10), Confidence: "estimated"}, Evidence: Evidence{Source: "本人の説明"}, Select: true},
+		{Fact: Fact{ID: "e", Category: "extra", Date: "2032-02-16", Yen: yen(100), Confidence: "confirmed"}, Evidence: Evidence{Source: "明細"}},
 	}}
 }
 func TestReviewImportAndRepeat(t *testing.T) {
@@ -137,14 +137,14 @@ func TestImportUnknownToConfirmed(t *testing.T) {
 		t.Helper()
 		r, e := b.ReviewFacts(Intake{Version: version, Rows: []Candidate{
 			{Fact: fact, Evidence: Evidence{Source: "見本"}, Select: true},
-			{Fact: Fact{"unused", "保留", "", nil, "unknown"}, Evidence: Evidence{Source: "見本"}},
+			{Fact: Fact{ID: "unused", Category: "保留", Date: "", Yen: nil, Confidence: "unknown"}, Evidence: Evidence{Source: "見本"}},
 		}})
 		if e != nil || r.ID == "" {
 			t.Fatal(e)
 		}
 		return r
 	}
-	r := review("v1", Fact{"c", "bill", "2032-02-16", yen(-17), "unknown"})
+	r := review("v1", Fact{ID: "c", Category: "bill", Date: "2032-02-16", Yen: yen(-17), Confidence: "unknown"})
 	if r.Before.Unknown == nil || *r.Before.Unknown != (RoomUnknown{Income: 1, MissingAmount: 1, Undated: 1}) || r.After.Unknown == nil || *r.After.Unknown != (RoomUnknown{Income: 1, Debit: 1, Undated: 1}) || *r.Before.Funding != *r.After.Funding || !reflect.DeepEqual(b.Snapshot(), fixture()) {
 		t.Fatal(r.Before.Unknown, r.After.Unknown)
 	}
@@ -153,7 +153,7 @@ func TestImportUnknownToConfirmed(t *testing.T) {
 	if err != nil || saved.Count != 1 || !reflect.DeepEqual(saved.Current, r.After) {
 		t.Fatal(err)
 	}
-	next := review(saved.Version, Fact{"c", "bill", "2032-02-16", yen(-17), "confirmed"})
+	next := review(saved.Version, Fact{ID: "c", Category: "bill", Date: "2032-02-16", Yen: yen(-17), Confidence: "confirmed"})
 	if !reflect.DeepEqual(next.Before, saved.Current) || next.After.Unknown == nil || *next.After.Unknown != (RoomUnknown{Income: 1, Undated: 1}) || next.After.Funding.Total != saved.Current.Funding.Total+17 {
 		t.Fatal(next.After.Unknown, next.After.Funding)
 	}
@@ -189,7 +189,7 @@ func TestCountingTransitions(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			c := Candidate{Fact: Fact{"a", "rent", tc.date, tc.amount, tc.confidence}, Evidence: Evidence{Source: "試験"}, Select: true}
+			c := Candidate{Fact: Fact{ID: "a", Category: "rent", Date: tc.date, Yen: tc.amount, Confidence: tc.confidence}, Evidence: Evidence{Source: "試験"}, Select: true}
 			in := Intake{Version: s.Version, Rows: []Candidate{c}}
 			r, e := b.ReviewFacts(in)
 			if e != nil || r.ID == "" || len(r.Rows) != 1 {

@@ -12,7 +12,7 @@ func TestSixPeriodsAfterInvoice(t *testing.T) {
 	const start = "2032-01-15"
 	const end = "2032-07-14"
 	s := Snapshot{Version: "fixture", Opening: 5000, Anchor: 15, Start: start, End: end,
-		Facts: []Fact{{"cash", "ATM", "2032-01-16", yen(-5), "confirmed"}}}
+		Facts: []Fact{{ID: "cash", Category: "ATM", Date: "2032-01-16", Yen: yen(-5), Confidence: "confirmed"}}}
 	day, _ := time.Parse(time.DateOnly, start)
 	for i := range 6 {
 		from := day.AddDate(0, i, 0)

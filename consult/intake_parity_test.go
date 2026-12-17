@@ -16,7 +16,7 @@ func TestIntakeParity(t *testing.T) {
 		start := b.Snapshot()
 		for i, n := range []int64{-30, -40, -40} {
 			s := b.Snapshot()
-			c := Candidate{Fact: Fact{"sample", "引落", "2032-02-16", yen(n), "estimated"}, Evidence: Evidence{Source: "本人"}}
+			c := Candidate{Fact: Fact{ID: "sample", Category: "引落", Date: "2032-02-16", Yen: yen(n), Confidence: "estimated"}, Evidence: Evidence{Source: "本人"}}
 			if csv {
 				data := card
 				if i > 0 {

@@ -16,7 +16,7 @@ func TestLedgerQuery(t *testing.T) {
 		{"private-atm", "s", "2032-02-14", "atm", "atm", "秘密", 3},
 		{"private-charge", "s", "2032-02-13", "charge", "charge", "秘密", 4},
 	}
-	s.Facts = append(s.Facts, Fact{"private-scheduled", "秘密", "2032-02-14", yen(30), "confirmed"}, Fact{"private-unknown", "秘密", "", yen(9876), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "private-scheduled", Category: "秘密", Date: "2032-02-14", Yen: yen(30), Confidence: "confirmed"}, Fact{ID: "private-unknown", Category: "秘密", Date: "", Yen: yen(9876), Confidence: "unknown"})
 	s.linked = map[string]string{"private-scheduled": "salary"}
 	s.Budgets[1].Spent = 18
 	before := clone(s)
@@ -70,7 +70,7 @@ func TestLedgerQuery(t *testing.T) {
 
 func TestLedgerAfterRebase(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-01-15", ForecastStart: "2032-02-10", AsOf: "2032-02-10T09:00:00+09:00", BalanceSource: "demo", End: "2032-03-14", Anchor: 15, Opening: 70,
-		Facts:    []Fact{{"pay", "給与", "2032-01-20", yen(90), "confirmed"}},
+		Facts:    []Fact{{ID: "pay", Category: "給与", Date: "2032-01-20", Yen: yen(90), Confidence: "confirmed"}},
 		Evidence: map[string]Evidence{"pay": {Included: true}},
 	}
 	q := Query{"ledger_period", s.since(), s.since(), ""}

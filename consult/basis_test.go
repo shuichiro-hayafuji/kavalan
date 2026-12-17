@@ -11,7 +11,7 @@ import (
 
 func TestBasisRollAndHistory(t *testing.T) {
 	s := Snapshot{Start: "2032-03-15", End: "2032-05-14", Version: "v", Anchor: 15, Opening: 100, AsOf: "2032-03-15T00:00:00+09:00", BalanceSource: "初期",
-		Facts:     []Fact{{"old", "現金", "2032-03-16", yen(-6), "confirmed"}, {"expected", "給与", "2032-04-15", yen(30), "estimated"}, {"paid", "通信", "2032-04-16", yen(-5), "confirmed"}, {"due", "会費", "2032-04-16", yen(-4), "confirmed"}, {"new", "追加", "2032-04-16", yen(2), "estimated"}},
+		Facts:     []Fact{{ID: "old", Category: "現金", Date: "2032-03-16", Yen: yen(-6), Confidence: "confirmed"}, {ID: "expected", Category: "給与", Date: "2032-04-15", Yen: yen(30), Confidence: "estimated"}, {ID: "paid", Category: "通信", Date: "2032-04-16", Yen: yen(-5), Confidence: "confirmed"}, {ID: "due", Category: "会費", Date: "2032-04-16", Yen: yen(-4), Confidence: "confirmed"}, {ID: "new", Category: "追加", Date: "2032-04-16", Yen: yen(2), Confidence: "estimated"}},
 		Budgets:   []Budget{{"old", "食費", "2032-03-15", "2032-04-14", 15, 6, "daily", ""}, {"current", "食費", "2032-04-15", "2032-05-14", 29, 0, "daily", ""}, {"home", "日用品", "2032-04-15", "2032-05-14", 9, 0, "dated", "2032-04-15"}},
 		Purchases: []Purchase{{"a", "old", "2032-03-16", "debit", "old", "昼食", 6}}}
 	backup := privateDir(t)
@@ -154,8 +154,8 @@ func TestBasisLinkedCSV(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	c := Candidate{Fact: Fact{"csv/test", "銀行", "2032-02-15", yen(-7), "confirmed"}, Evidence: Evidence{Source: "明細"}, Select: true}
-	rr, e := b.ReviewFacts(Intake{Version: v.Version, Rows: []Candidate{c}, Decisions: []Decision{{"csv/test", "bill/A/2032-02", "same"}}})
+	c := Candidate{Fact: Fact{ID: "csv/test", Category: "銀行", Date: "2032-02-15", Yen: yen(-7), Confidence: "confirmed"}, Evidence: Evidence{Source: "明細"}, Select: true}
+	rr, e := b.ReviewFacts(Intake{Version: v.Version, Rows: []Candidate{c}, Decisions: []Decision{{CSV: "csv/test", Scheduled: "bill/A/2032-02", Choice: "same"}}})
 	if e != nil || !reflect.DeepEqual(rr.Before.Forecast.Days, rr.After.Forecast.Days) {
 		t.Fatal("二重計上", e)
 	}
@@ -292,13 +292,13 @@ func TestFirstStatementBasisChoice(t *testing.T) {
 func TestBasisPastConfirmedWindow(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 90, AsOf: "2032-03-15T10:00:00+09:00", BalanceSource: "初期",
 		Facts: []Fact{
-			{"late", "追加収入", "2032-03-19", yen(7), "confirmed"},
-			{"included", "交通費", "2032-03-15", yen(-1), "confirmed"},
-			{"pending", "会費", "2032-03-15", yen(-2), "confirmed"},
-			{"manual/pay", "固定費", "2032-03-16", yen(-22), "confirmed"},
-			{"due", "手当", "2032-03-20", yen(3), "confirmed"},
-			{"later", "書籍", "2032-03-22", yen(-4), "confirmed"},
-			{"unsure", "返金", "2032-03-18", nil, "unknown"},
+			{ID: "late", Category: "追加収入", Date: "2032-03-19", Yen: yen(7), Confidence: "confirmed"},
+			{ID: "included", Category: "交通費", Date: "2032-03-15", Yen: yen(-1), Confidence: "confirmed"},
+			{ID: "pending", Category: "会費", Date: "2032-03-15", Yen: yen(-2), Confidence: "confirmed"},
+			{ID: "manual/pay", Category: "固定費", Date: "2032-03-16", Yen: yen(-22), Confidence: "confirmed"},
+			{ID: "due", Category: "手当", Date: "2032-03-20", Yen: yen(3), Confidence: "confirmed"},
+			{ID: "later", Category: "書籍", Date: "2032-03-22", Yen: yen(-4), Confidence: "confirmed"},
+			{ID: "unsure", Category: "返金", Date: "2032-03-18", Yen: nil, Confidence: "unknown"},
 		},
 		Evidence: map[string]Evidence{"included": {Source: "前回", Included: true}},
 	}
@@ -306,11 +306,11 @@ func TestBasisPastConfirmedWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	actual := Fact{"csv/test", "振替", "2032-03-16", yen(-22), "confirmed"}
+	actual := Fact{ID: "csv/test", Category: "振替", Date: "2032-03-16", Yen: yen(-22), Confidence: "confirmed"}
 	match, err := b.ReviewFacts(Intake{
 		Version:   s.Version,
 		Rows:      []Candidate{{Fact: actual, Select: true, Evidence: Evidence{Source: "bank/test"}}},
-		Decisions: []Decision{{actual.ID, "manual/pay", "same"}},
+		Decisions: []Decision{{CSV: actual.ID, Scheduled: "manual/pay", Choice: "same"}},
 	})
 	if err != nil {
 		t.Fatal(err)

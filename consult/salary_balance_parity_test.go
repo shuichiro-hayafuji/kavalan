@@ -20,11 +20,11 @@ func TestSalaryBalanceParity(t *testing.T) {
 				for _, status := range []string{"estimated", "confirmed", "unknown"} {
 					for _, n := range []int64{-2, 0, 9} {
 						for _, mode := range []string{"direct", "linked", "included", "both"} {
-							s := Snapshot{Start: start, End: end, Anchor: anchor, Version: "book", Opening: 2, Budgets: []Budget{{"living", "食費", start, end, 4, 0, "daily", ""}}, Facts: []Fact{{"pay", "給与", day, yen(n), status}, {"out", "支出", day, yen(-5), "confirmed"}}}
+							s := Snapshot{Start: start, End: end, Anchor: anchor, Version: "book", Opening: 2, Budgets: []Budget{{"living", "食費", start, end, 4, 0, "daily", ""}}, Facts: []Fact{{ID: "pay", Category: "給与", Date: day, Yen: yen(n), Confidence: status}, {ID: "out", Category: "支出", Date: day, Yen: yen(-5), Confidence: "confirmed"}}}
 							switch mode {
 							case "linked":
 								s.linked = map[string]string{"pay": "csv/x"}
-								s.Facts = append(s.Facts, Fact{"csv/x", "振込", day, yen(n), "confirmed"})
+								s.Facts = append(s.Facts, Fact{ID: "csv/x", Category: "振込", Date: day, Yen: yen(n), Confidence: "confirmed"})
 							case "included":
 								if day != start || status != "confirmed" {
 									continue
@@ -33,7 +33,7 @@ func TestSalaryBalanceParity(t *testing.T) {
 								s.BalanceSource = "fixture"
 								s.Evidence = map[string]Evidence{"pay": {Included: true}}
 							case "both":
-								s.Facts = append(s.Facts, Fact{"other", "給与", day, yen(3), "confirmed"})
+								s.Facts = append(s.Facts, Fact{ID: "other", Category: "給与", Date: day, Yen: yen(3), Confidence: "confirmed"})
 							}
 							o, e := s.Cashflow()
 							if e != nil {

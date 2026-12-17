@@ -41,7 +41,7 @@ func TestIncreaseStepScope(t *testing.T) {
 
 func TestIncreaseStepHeld(t *testing.T) {
 	s := increaseSample()
-	s.Facts = []Fact{{"private", "入金", "2032-04-10", yen(40), "estimated"}}
+	s.Facts = []Fact{{ID: "private", Category: "入金", Date: "2032-04-10", Yen: yen(40), Confidence: "estimated"}}
 	var th Thread
 	r, e := th.Discuss(t.Context(), s, 0, "引落までに必要な分を確認", cardSteps(t, increasesQuery, `{"IncreaseFunding":{"Version":"v","Through":"2032-04-12","AvailableFrom":"2032-04-10","TrialNet":40}}`))
 	if e != nil || len(r.Funding) != 1 || r.Funding[0].HeldTrial == nil || r.TrialIncome != nil || r.LocalPreview {
@@ -56,10 +56,10 @@ func TestIncreaseStepHeld(t *testing.T) {
 func TestIncreaseStepSummary(t *testing.T) {
 	s := increaseSample()
 	s.Facts = []Fact{
-		{"a", "出金", "2032-03-16", yen(-7), "confirmed"},
-		{"b", "入金", "2032-04-12", yen(20), "estimated"},
-		{"c", "出金", "2032-04-12", yen(-32), "confirmed"},
-		{"d", "未定", "2032-04-13", nil, "unknown"},
+		{ID: "a", Category: "出金", Date: "2032-03-16", Yen: yen(-7), Confidence: "confirmed"},
+		{ID: "b", Category: "入金", Date: "2032-04-12", Yen: yen(20), Confidence: "estimated"},
+		{ID: "c", Category: "出金", Date: "2032-04-12", Yen: yen(-32), Confidence: "confirmed"},
+		{ID: "d", Category: "未定", Date: "2032-04-13", Yen: nil, Confidence: "unknown"},
 	}
 	s.Budgets = []Budget{{"food", "食費", s.Start, "2032-04-12", 0, 0, "daily", ""}}
 	report, e := s.Select(Query{"recurring_increase", s.Start, s.End, ""})

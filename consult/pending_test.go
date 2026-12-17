@@ -10,7 +10,7 @@ import (
 
 func TestCompletePendingByID(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"other", "salary", "", yen(220), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "other", Category: "salary", Date: "", Yen: yen(220), Confidence: "unknown"})
 	s.Evidence = map[string]Evidence{"other": {Source: "見本"}}
 	b, err := NewBook(s)
 	if err != nil {
@@ -78,11 +78,11 @@ func TestCompletePendingByID(t *testing.T) {
 func TestPendingScope(t *testing.T) {
 	s := fixture()
 	for _, id := range []string{"csv/x", "purchase/x", "series/x", "bill/x", "linked", "included"} {
-		s.Facts = append(s.Facts, Fact{id, "見本", s.Start, nil, "unknown"})
+		s.Facts = append(s.Facts, Fact{ID: id, Category: "見本", Date: s.Start, Yen: nil, Confidence: "unknown"})
 	}
 	s.linked = map[string]string{"linked": "other"}
 	s.Evidence = map[string]Evidence{"included": {Included: true}}
-	s.Facts = append(s.Facts, Fact{"later", "見本", "2032-02-17", nil, "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "later", Category: "見本", Date: "2032-02-17", Yen: nil, Confidence: "unknown"})
 	if p := s.pendingFacts(); len(p.Rows) != 2 || *s.pendingSummary() != (PendingSummary{MissingDate: 1, MissingAmount: 1}) {
 		t.Fatal(p)
 	}
@@ -90,7 +90,7 @@ func TestPendingScope(t *testing.T) {
 
 func TestHomePending(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"both", "未定", "", nil, "unknown"}, Fact{"review", "確認", s.End, yen(50), "unknown"}, Fact{"out", "期間外", "2032-02-17", nil, "unknown"}, Fact{"csv/x", "取込", s.Start, nil, "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "both", Category: "未定", Date: "", Yen: nil, Confidence: "unknown"}, Fact{ID: "review", Category: "確認", Date: s.End, Yen: yen(50), Confidence: "unknown"}, Fact{ID: "out", Category: "期間外", Date: "2032-02-17", Yen: nil, Confidence: "unknown"}, Fact{ID: "csv/x", Category: "取込", Date: s.Start, Yen: nil, Confidence: "unknown"})
 	overview, e := s.Cashflow()
 	if e != nil || overview.Pending == nil || *overview.Pending != (PendingSummary{MissingDate: 1, MissingAmount: 1, MissingBoth: 1, Awaiting: 1}) || len(s.pendingFacts().Rows) != 4 || overview.Required.Days[3].Closing != 40 {
 		t.Fatal(e, overview.Pending)
@@ -104,7 +104,7 @@ func TestHomePending(t *testing.T) {
 
 func TestCashPendingIdentity(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"other", "salary", s.End, nil, "unknown"}, Fact{"csv/row", "salary", s.End, nil, "unknown"}, Fact{"outside", "salary", "2032-02-17", nil, "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "other", Category: "salary", Date: s.End, Yen: nil, Confidence: "unknown"}, Fact{ID: "csv/row", Category: "salary", Date: s.End, Yen: nil, Confidence: "unknown"}, Fact{ID: "outside", Category: "salary", Date: "2032-02-17", Yen: nil, Confidence: "unknown"})
 	b, e := NewBook(s)
 	if e != nil {
 		t.Fatal(e)
@@ -153,11 +153,11 @@ func TestAwaitingCash(t *testing.T) {
 	s.AsOf = s.Start + "T10:00:00+09:00"
 	s.BalanceSource = "試験"
 	s.Facts = append(s.Facts,
-		Fact{"known", "更新料", s.End, yen(-50), "unknown"},
-		Fact{"managed", "反映済", s.Start, yen(30), "confirmed"},
-		Fact{"csv/charge", "取込", s.End, yen(-30), "unknown"},
-		Fact{"later", "期間外", "2032-02-17", yen(15), "unknown"},
-		Fact{"both", "未定", "", nil, "unknown"})
+		Fact{ID: "known", Category: "更新料", Date: s.End, Yen: yen(-50), Confidence: "unknown"},
+		Fact{ID: "managed", Category: "反映済", Date: s.Start, Yen: yen(30), Confidence: "confirmed"},
+		Fact{ID: "csv/charge", Category: "取込", Date: s.End, Yen: yen(-30), Confidence: "unknown"},
+		Fact{ID: "later", Category: "期間外", Date: "2032-02-17", Yen: yen(15), Confidence: "unknown"},
+		Fact{ID: "both", Category: "未定", Date: "", Yen: nil, Confidence: "unknown"})
 	s.Evidence = map[string]Evidence{"managed": {Included: true, Source: "試験"}}
 	o, e := s.Cashflow()
 	if e != nil {

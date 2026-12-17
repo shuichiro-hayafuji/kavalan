@@ -12,8 +12,8 @@ import (
 
 func fundingFixture() Snapshot {
 	return Snapshot{Version: "v", Opening: 10, Anchor: 15, Start: "2032-02-13", End: "2032-03-17", Facts: []Fact{
-		{"pay", "給与", "2032-02-15", yen(6), "estimated"},
-		{"later", "固定費", "2032-03-15", yen(-5), "confirmed"},
+		{ID: "pay", Category: "給与", Date: "2032-02-15", Yen: yen(6), Confidence: "estimated"},
+		{ID: "later", Category: "固定費", Date: "2032-03-15", Yen: yen(-5), Confidence: "confirmed"},
 	}, Budgets: []Budget{{"home", "日用品", "2032-02-13", "2032-02-14", 23, 3, "dated", "2032-02-13"}}}
 }
 func TestFundingMovesOnlyUnspent(t *testing.T) {
@@ -100,7 +100,7 @@ func TestFundingTransport(t *testing.T) {
 func TestDelayedIncome(t *testing.T) {
 	s := fundingFixture()
 	s.Opening = 21
-	s.Facts = append(s.Facts, Fact{"due", "固定費", "2032-02-15", yen(-7), "confirmed"}, Fact{"unknown", "給与", "2032-02-15", yen(99), "unknown"}, Fact{"cost", "費用", "2032-02-15", yen(-1), "estimated"})
+	s.Facts = append(s.Facts, Fact{ID: "due", Category: "固定費", Date: "2032-02-15", Yen: yen(-7), Confidence: "confirmed"}, Fact{ID: "unknown", Category: "給与", Date: "2032-02-15", Yen: yen(99), Confidence: "unknown"}, Fact{ID: "cost", Category: "費用", Date: "2032-02-15", Yen: yen(-1), Confidence: "estimated"})
 	initial := clone(s)
 	q := FundingRequest{Version: "v", AvailableFrom: "2032-02-16", Delays: []IncomeDelay{{FactID: "pay", Date: "2032-02-16"}}}
 	r, e := s.Funding(q)
@@ -129,13 +129,13 @@ func TestDelayEligibleIncome(t *testing.T) {
 	s.AsOf = s.Start + "T00:00:00+09:00"
 	s.BalanceSource = "fixture"
 	s.Facts = append(s.Facts,
-		Fact{"bank", "給与", s.Start, yen(200), "confirmed"},
-		Fact{"matched", "給与", s.Start, yen(200), "estimated"},
-		Fact{"cleared", "給与", s.Start, yen(5), "confirmed"},
-		Fact{"bonus", "賞与", s.Start, yen(20), "estimated"},
-		Fact{"later-pay", "給与", "2032-03-15", yen(50), "confirmed"},
-		Fact{"past", "給与", "2032-02-12", yen(50), "estimated"},
-		Fact{"undated", "給与", "", yen(50), "unknown"})
+		Fact{ID: "bank", Category: "給与", Date: s.Start, Yen: yen(200), Confidence: "confirmed"},
+		Fact{ID: "matched", Category: "給与", Date: s.Start, Yen: yen(200), Confidence: "estimated"},
+		Fact{ID: "cleared", Category: "給与", Date: s.Start, Yen: yen(5), Confidence: "confirmed"},
+		Fact{ID: "bonus", Category: "賞与", Date: s.Start, Yen: yen(20), Confidence: "estimated"},
+		Fact{ID: "later-pay", Category: "給与", Date: "2032-03-15", Yen: yen(50), Confidence: "confirmed"},
+		Fact{ID: "past", Category: "給与", Date: "2032-02-12", Yen: yen(50), Confidence: "estimated"},
+		Fact{ID: "undated", Category: "給与", Date: "", Yen: yen(50), Confidence: "unknown"})
 	s.Evidence = map[string]Evidence{"cleared": {Included: true}}
 	s.linked = map[string]string{"matched": "bank"}
 	o, e := s.Cashflow()
@@ -160,12 +160,12 @@ func TestDelayEligibleIncome(t *testing.T) {
 func TestExcludeEstimatedIncome(t *testing.T) {
 	s := fundingFixture()
 	s.Facts = append(s.Facts,
-		Fact{"private-bonus", "private-category", s.Start, yen(13), "estimated"},
-		Fact{"fixed", "振替", s.Start, yen(-4), "estimated"},
-		Fact{"paid", "給与", "2032-02-14", yen(3), "confirmed"},
-		Fact{"linked", "給与", "2032-02-14", yen(3), "estimated"},
-		Fact{"unknown", "未定", "", yen(100), "unknown"},
-		Fact{"past", "過去", "2032-02-12", yen(100), "estimated"})
+		Fact{ID: "private-bonus", Category: "private-category", Date: s.Start, Yen: yen(13), Confidence: "estimated"},
+		Fact{ID: "fixed", Category: "振替", Date: s.Start, Yen: yen(-4), Confidence: "estimated"},
+		Fact{ID: "paid", Category: "給与", Date: "2032-02-14", Yen: yen(3), Confidence: "confirmed"},
+		Fact{ID: "linked", Category: "給与", Date: "2032-02-14", Yen: yen(3), Confidence: "estimated"},
+		Fact{ID: "unknown", Category: "未定", Date: "", Yen: yen(100), Confidence: "unknown"},
+		Fact{ID: "past", Category: "過去", Date: "2032-02-12", Yen: yen(100), Confidence: "estimated"})
 	s.linked = map[string]string{"linked": "paid"}
 	s.Budgets = append(s.Budgets, Budget{"food", "食費", s.Start, "2032-02-14", 7, 2, "daily", ""})
 	initial := clone(s)
@@ -387,7 +387,7 @@ func TestCardMonthFunding(t *testing.T) {
 	for _, r := range plan.Rows {
 		s.Facts = append(s.Facts, r.Fact)
 	}
-	s.Facts = append(s.Facts, Fact{"pending-net", "見本入金", "", yen(20), "unknown"}, Fact{"missing", "未確認", "", nil, "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "pending-net", Category: "見本入金", Date: "", Yen: yen(20), Confidence: "unknown"}, Fact{ID: "missing", Category: "未確認", Date: "", Yen: nil, Confidence: "unknown"})
 	before := clone(s)
 	for _, tc := range []struct {
 		scope         *CardMonth

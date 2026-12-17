@@ -46,7 +46,7 @@ func TestRoomBoundary(t *testing.T) {
 }
 func TestRoomInfeasibleAndInvalid(t *testing.T) {
 	s := fundingFixture()
-	s.Facts = append(s.Facts, Fact{"other", "支払", "2032-02-13", yen(-14), "confirmed"}, Fact{"missing", "未確認", "", nil, "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "other", Category: "支払", Date: "2032-02-13", Yen: yen(-14), Confidence: "confirmed"}, Fact{ID: "missing", Category: "未確認", Date: "", Yen: nil, Confidence: "unknown"})
 	q := RoomRequest{"v", "home"}
 	r, e := s.SpendingLimit(q)
 	if e != nil || r.Feasible || r.MinimumTotal != 4 || r.CurrentTotal != 24 || r.UnknownFacts != 1 || len(r.Deadlines) != 1 || r.Deadlines[0].Date != s.Start {

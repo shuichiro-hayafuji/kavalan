@@ -47,7 +47,7 @@ func TestRecheckOriginalExpiry(t *testing.T) {
 
 func TestRecheckExpenseExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		b, h, c := updatedExpenseWithTTL(t, Fact{"pay", "updated", "2032-04-14", yen(6000), "confirmed"}, time.Minute)
+		b, h, c := updatedExpenseWithTTL(t, Fact{ID: "pay", Category: "updated", Date: "2032-04-14", Yen: yen(6000), Confidence: "confirmed"}, time.Minute)
 		saved := b.Snapshot()
 		if w := request(h, "recheck/expense", encodeChoice(c)); w.Code != 200 {
 			t.Fatal(w.Code)

@@ -154,7 +154,7 @@ func TestPostponeGuards(t *testing.T) {
 
 func TestPostponeBankMatch(t *testing.T) {
 	b := mixedCardBook(t)
-	csv := Candidate{Fact: Fact{"csv/test", "口座引落", "2032-03-18", yen(-30), "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}
+	csv := Candidate{Fact: Fact{ID: "csv/test", Category: "口座引落", Date: "2032-03-18", Yen: yen(-30), Confidence: "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}
 	r, e := b.ReviewFacts(Intake{Version: b.Snapshot().Version, Rows: []Candidate{csv}})
 	if e != nil {
 		t.Fatal(e)
@@ -168,7 +168,7 @@ func TestPostponeBankMatch(t *testing.T) {
 	if e != nil || d.ID != "" || len(d.Pairs) != 1 || !d.Pairs[0].CanLink {
 		t.Fatal(e, d.Pairs)
 	}
-	q.Decisions = []Decision{{csv.Fact.ID, q.Postpone.To, "same"}}
+	q.Decisions = []Decision{{CSV: csv.Fact.ID, Scheduled: q.Postpone.To, Choice: "same"}}
 	d, e = b.ReviewSchedule(q)
 	if e != nil || d.ID == "" {
 		t.Fatal(e, d.Pairs)
@@ -291,7 +291,7 @@ func TestPostponeComparison(t *testing.T) {
 
 func TestPostponeNoFeeAgainstPriorGap(t *testing.T) {
 	s := mixedCardBook(t).Snapshot()
-	s.Facts = append(s.Facts, Fact{"pay", "給与", "2032-03-18", yen(60), "estimated"})
+	s.Facts = append(s.Facts, Fact{ID: "pay", Category: "給与", Date: "2032-03-18", Yen: yen(60), Confidence: "estimated"})
 	b, e := NewBook(s)
 	if e != nil {
 		t.Fatal(e)
@@ -310,7 +310,7 @@ func TestPostponeNoFeeAgainstPriorGap(t *testing.T) {
 func TestPostponePartialFeeImpact(t *testing.T) {
 	s := mixedCardBook(t).Snapshot()
 	s.Opening = 17
-	s.Facts = append(s.Facts, Fact{"pay", "給与", "2032-03-01", yen(29), "estimated"})
+	s.Facts = append(s.Facts, Fact{ID: "pay", Category: "給与", Date: "2032-03-01", Yen: yen(29), Confidence: "estimated"})
 	b, e := NewBook(s)
 	if e != nil {
 		t.Fatal(e)

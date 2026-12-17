@@ -30,7 +30,7 @@ func TestBundleOverlapRequiresCurrentDecision(t *testing.T) {
 	}
 	req := MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{{
 		Key: c.Key, Category: c.Merchant, Choice: "continue", First: c.First, PaymentDay: 15, Amount: 7, Distinct: true,
-		Parts: []MonthlyPart{{"video", 5}, {" Rent ", 2}},
+		Parts: []MonthlyPart{{Category: "video", Amount: 5}, {Category: " Rent ", Amount: 2}},
 	}}}
 	check := func() string {
 		t.Helper()
@@ -68,7 +68,7 @@ func TestBundleOverlapRequiresCurrentDecision(t *testing.T) {
 
 func TestBundleOverlapScopes(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"single", "alias", "2032-02-15", yen(-5), "estimated"})
+	s.Facts = append(s.Facts, Fact{ID: "single", Category: "alias", Date: "2032-02-15", Yen: yen(-5), Confidence: "estimated"})
 	input := ScheduleInput{bundles: map[string]string{"part": "group", "sibling": "group"}, Rules: []Series{{ID: "second"}}}
 	line := func(id string) Allocation {
 		return Allocation{Occurrence: Occurrence{Key: id + "/2032-02", Category: id, Use: "2032-02-15", Payment: "2032-02-15", Yen: -5}}
@@ -109,7 +109,7 @@ func TestBundleReuseExisting(t *testing.T) {
 	c := result.Candidates[0]
 	req := MonthlyReview{MonthlyInput: input, Choices: []MonthlyChoice{{
 		Key: c.Key, Category: c.Merchant, Choice: "continue", First: c.First, PaymentDay: 15, Amount: 7, Distinct: true,
-		Parts: []MonthlyPart{{"video", 5}, {"music", 2}},
+		Parts: []MonthlyPart{{Category: "video", Amount: 5}, {Category: "music", Amount: 2}},
 	}}}
 	review, err := b.ReviewMonthly(req)
 	if err != nil || review.Overlap == nil || len(review.Overlap.Options) != 1 {
@@ -195,7 +195,7 @@ func TestBundleSourceScope(t *testing.T) {
 	b = openTest(t, p, q)
 	for _, src := range []string{"bank,A", "bank,B", "wallet,A"} {
 		req := draft(history(src, "group"))
-		req.Choices[0].Parts = []MonthlyPart{{"alias", 7}, {"new", 2}}
+		req.Choices[0].Parts = []MonthlyPart{{Category: "alias", Amount: 7}, {Category: "new", Amount: 2}}
 		req.Choices[0].Amount = 9
 		r, err := b.ReviewMonthly(req)
 		if err != nil || r.Overlap == nil || (len(r.Overlap.Options) > 0) != (src == "bank,A") {
@@ -212,7 +212,7 @@ func TestBundleRequiresParentCheck(t *testing.T) {
 		t.Fatal("合算額の一致候補", err)
 	}
 	c := result.Candidates[0]
-	req := MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{{Key: c.Key, Category: c.Merchant, Choice: "continue", First: c.First, PaymentDay: 15, Amount: 7, Parts: []MonthlyPart{{"a", 5}, {"b", 2}}}}}
+	req := MonthlyReview{MonthlyInput: in, Choices: []MonthlyChoice{{Key: c.Key, Category: c.Merchant, Choice: "continue", First: c.First, PaymentDay: 15, Amount: 7, Parts: []MonthlyPart{{Category: "a", Amount: 5}, {Category: "b", Amount: 2}}}}}
 	if _, err = b.ReviewMonthly(req); err != ErrSchedule {
 		t.Fatal("未確認の合算額", err)
 	}

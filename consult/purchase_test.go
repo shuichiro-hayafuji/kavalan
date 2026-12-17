@@ -13,11 +13,11 @@ func spendingBook(t *testing.T) *Book {
 	t.Helper()
 	s := fixture()
 	s.Facts = []Fact{
-		{"card", "請求", "2032-02-16", yen(-20), "estimated"},
-		{"atm", "ATM", "2032-02-13", yen(-10), "confirmed"},
-		{"charge", "チャージ", "2032-02-13", yen(-15), "confirmed"},
-		{"salary", "給与", "2032-02-14", yen(30), "confirmed"},
-		{"extra", "臨時収入", "2032-02-15", yen(12), "estimated"},
+		{ID: "card", Category: "請求", Date: "2032-02-16", Yen: yen(-20), Confidence: "estimated"},
+		{ID: "atm", Category: "ATM", Date: "2032-02-13", Yen: yen(-10), Confidence: "confirmed"},
+		{ID: "charge", Category: "チャージ", Date: "2032-02-13", Yen: yen(-15), Confidence: "confirmed"},
+		{ID: "salary", Category: "給与", Date: "2032-02-14", Yen: yen(30), Confidence: "confirmed"},
+		{ID: "extra", Category: "臨時収入", Date: "2032-02-15", Yen: yen(12), Confidence: "estimated"},
 	}
 	b, e := NewBook(s)
 	if e != nil {
@@ -120,7 +120,7 @@ func TestPurchaseSingleCommit(t *testing.T) {
 	z := privateDir(t)
 	b := openTest(t, privateDir(t), z)
 	p := Purchase{"a", "f", "2032-02-14", "debit", "receipt", "昼食", 12}
-	r, e := b.ReviewFacts(Intake{Version: "v1", Purchase: &PurchaseChange{Purchase: p}, Rows: []Candidate{{Fact: Fact{"receipt", "昼食", p.Use, yen(-12), "confirmed"}, Evidence: Evidence{Source: "手入力"}, Select: true}}})
+	r, e := b.ReviewFacts(Intake{Version: "v1", Purchase: &PurchaseChange{Purchase: p}, Rows: []Candidate{{Fact: Fact{ID: "receipt", Category: "昼食", Date: p.Use, Yen: yen(-12), Confidence: "confirmed"}, Evidence: Evidence{Source: "手入力"}, Select: true}}})
 	if e != nil || r.ID == "" {
 		t.Fatal(e)
 	}
@@ -153,13 +153,13 @@ func TestPurchaseOwnedPayment(t *testing.T) {
 	if e != nil || len(l.Automatic) != 1 || *l.Automatic[p.PaymentID].Yen != -13 {
 		t.Fatal(e)
 	}
-	row := Candidate{Fact: Fact{"csv/b", "カード", "2032-02-16", yen(-13), "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}
+	row := Candidate{Fact: Fact{ID: "csv/b", Category: "カード", Date: "2032-02-16", Yen: yen(-13), Confidence: "confirmed"}, Select: true, Evidence: Evidence{Source: "銀行"}}
 	in := Intake{Version: l.Version, Rows: []Candidate{row}}
 	r, e := b.ReviewFacts(in)
 	if e != nil || len(r.Pairs) != 1 || r.ID != "" {
 		t.Fatal(e)
 	}
-	in.Decisions = []Decision{{"csv/b", p.PaymentID, "same"}}
+	in.Decisions = []Decision{{CSV: "csv/b", Scheduled: p.PaymentID, Choice: "same"}}
 	r, e = b.ReviewFacts(in)
 	if e != nil || r.ID == "" {
 		t.Fatal(e)
@@ -240,7 +240,7 @@ func TestTransferCapacity(t *testing.T) {
 		{"p1", "f", s.Start, "charge", "charge", "見本", 2},
 		{"p2", "f", s.End, "charge", "charge", "見本", 2},
 	}
-	s.Facts = append(s.Facts, Fact{"pending", "未確認", s.Start, yen(-10), "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "pending", Category: "未確認", Date: s.Start, Yen: yen(-10), Confidence: "unknown"})
 	b, e := s.Ledger()
 	if e != nil {
 		t.Fatal(e)
@@ -257,7 +257,7 @@ func TestTransferCapacity(t *testing.T) {
 	}
 	s.Purchases[0].Method = "debit"
 	s.Purchases[0].PaymentID = "purchase/p2"
-	s.Facts = append(s.Facts, Fact{"purchase/p2", "購入専用", s.End, yen(-2), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "purchase/p2", Category: "購入専用", Date: s.End, Yen: yen(-2), Confidence: "confirmed"})
 	b, e = s.Ledger()
 	if e != nil || b.Capacity["charge"].Remaining != 15 || b.Capacity["charge"].Method != "" || len(b.Capacity) != 3 {
 		t.Fatal(e, b.Capacity)
@@ -281,7 +281,7 @@ func TestPurchaseBillRematch(t *testing.T) {
 	mealCommit(t, b, Intake{Purchase: &PurchaseChange{Purchase: p}})
 	for _, choice := range []string{"distinct", "same"} {
 		v := b.Snapshot().Version
-		r, e := b.ReviewMatch(MatchChange{v, Decision{bank, key, choice}})
+		r, e := b.ReviewMatch(MatchChange{v, Decision{CSV: bank, Scheduled: key, Choice: choice}})
 		if e != nil {
 			t.Fatal(e)
 		}

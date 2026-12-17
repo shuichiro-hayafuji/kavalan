@@ -8,7 +8,7 @@ import (
 )
 
 func TestIncreaseFunding(t *testing.T) {
-	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 30, Facts: []Fact{{"pay", "入金", "2032-03-20", yen(50), "estimated"}, {"later", "後日", "2032-03-21", yen(-900), "confirmed"}, {"later-in", "入金", "2032-03-23", yen(200), "estimated"}}, Budgets: []Budget{{"food", "食費", "2032-03-15", "2032-04-14", 31, 0, "daily", ""}}}
+	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 30, Facts: []Fact{{ID: "pay", Category: "入金", Date: "2032-03-20", Yen: yen(50), Confidence: "estimated"}, {ID: "later", Category: "後日", Date: "2032-03-21", Yen: yen(-900), Confidence: "confirmed"}, {ID: "later-in", Category: "入金", Date: "2032-03-23", Yen: yen(200), Confidence: "estimated"}}, Budgets: []Budget{{"food", "食費", "2032-03-15", "2032-04-14", 31, 0, "daily", ""}}}
 	b, e := NewBook(s)
 	if e != nil {
 		t.Fatal(e)
@@ -81,11 +81,11 @@ func TestIncreaseFundingGaps(t *testing.T) {
 
 func TestIncreaseAvailability(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Opening: 0, Facts: []Fact{
-		{"fee1", "会費", "2032-03-16", yen(-5), "confirmed"},
-		{"income", "入金", "2032-03-17", yen(10), "estimated"},
-		{"fee2", "会費", "2032-03-20", yen(-30), "confirmed"},
-		{"later", "会費", "2032-03-28", yen(-8), "confirmed"},
-		{"future", "後日", "2032-04-01", yen(-900), "confirmed"},
+		{ID: "fee1", Category: "会費", Date: "2032-03-16", Yen: yen(-5), Confidence: "confirmed"},
+		{ID: "income", Category: "入金", Date: "2032-03-17", Yen: yen(10), Confidence: "estimated"},
+		{ID: "fee2", Category: "会費", Date: "2032-03-20", Yen: yen(-30), Confidence: "confirmed"},
+		{ID: "later", Category: "会費", Date: "2032-03-28", Yen: yen(-8), Confidence: "confirmed"},
+		{ID: "future", Category: "後日", Date: "2032-04-01", Yen: yen(-900), Confidence: "confirmed"},
 	}}
 	days := &increaseDates{dates: []string{"2032-03-20", "2032-03-28"}}
 	var th Thread
@@ -127,10 +127,10 @@ func TestIncreaseAvailability(t *testing.T) {
 
 func TestIncreaseTrial(t *testing.T) {
 	s := Snapshot{Version: "v", Start: "2032-03-15", End: "2032-04-14", Anchor: 15, Facts: []Fact{
-		{"fee1", "会費", "2032-03-16", yen(-5), "confirmed"},
-		{"income", "入金", "2032-03-17", yen(10), "estimated"},
-		{"fee2", "会費", "2032-03-20", yen(-30), "confirmed"},
-		{"future", "後日", "2032-04-01", yen(-900), "confirmed"},
+		{ID: "fee1", Category: "会費", Date: "2032-03-16", Yen: yen(-5), Confidence: "confirmed"},
+		{ID: "income", Category: "入金", Date: "2032-03-17", Yen: yen(10), Confidence: "estimated"},
+		{ID: "fee2", Category: "会費", Date: "2032-03-20", Yen: yen(-30), Confidence: "confirmed"},
+		{ID: "future", Category: "後日", Date: "2032-04-01", Yen: yen(-900), Confidence: "confirmed"},
 	}}
 	before := clone(s)
 	var th Thread

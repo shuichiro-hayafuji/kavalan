@@ -69,7 +69,7 @@ func TestSuggestionPreservesClearedTransactions(t *testing.T) {
 
 func TestConfirmEstimateCollision(t *testing.T) {
 	s := fundingFixture()
-	s.Facts = append(s.Facts, Fact{"pay2", "給与", "2032-02-15", yen(7), "estimated"}, Fact{"already", "給与", "2032-02-16", yen(8), "confirmed"})
+	s.Facts = append(s.Facts, Fact{ID: "pay2", Category: "給与", Date: "2032-02-15", Yen: yen(7), Confidence: "estimated"}, Fact{ID: "already", Category: "給与", Date: "2032-02-16", Yen: yen(8), Confidence: "confirmed"})
 	v := FactIntent{Update: true, Confirm: true, OriginalDate: "2032-02-15", Category: "給与", Date: "2032-02-16", Yen: yen(8)}
 	out, e := s.Suggest(v, "")
 	if e != nil || len(out.Options) != 2 || len(out.Rows) != 0 {
@@ -143,7 +143,7 @@ func TestFundingDeadlineMovesAcrossAnchor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := Candidate{Fact: Fact{"csv/test", "入金", "2032-02-13", yen(10), "confirmed"}, Evidence: Evidence{Source: "テスト明細"}, Select: true}
+	c := Candidate{Fact: Fact{ID: "csv/test", Category: "入金", Date: "2032-02-13", Yen: yen(10), Confidence: "confirmed"}, Evidence: Evidence{Source: "テスト明細"}, Select: true}
 	r, err := b.ReviewFacts(Intake{Version: s.Version, Rows: []Candidate{c}})
 	if err != nil || r.ID == "" || r.Before.Funding.FirstDeadline != s.Start || r.After.Funding.Coverage != (Coverage{1, "2032-03-15"}) {
 		t.Fatal(err)
@@ -158,11 +158,11 @@ func TestFundingDeadlineMovesAcrossAnchor(t *testing.T) {
 func TestPendingChoiceScope(t *testing.T) {
 	s := fixture()
 	s.Facts = append(s.Facts,
-		Fact{"unpriced", "salary", "", nil, "unknown"},
-		Fact{"reverse", "salary", "", yen(-1), "unknown"},
-		Fact{"dated", "salary", s.Start, yen(47), "unknown"},
-		Fact{"csv/pending", "salary", "", yen(50), "unknown"},
-		Fact{"linked", "salary", "", yen(50), "unknown"})
+		Fact{ID: "unpriced", Category: "salary", Date: "", Yen: nil, Confidence: "unknown"},
+		Fact{ID: "reverse", Category: "salary", Date: "", Yen: yen(-1), Confidence: "unknown"},
+		Fact{ID: "dated", Category: "salary", Date: s.Start, Yen: yen(47), Confidence: "unknown"},
+		Fact{ID: "csv/pending", Category: "salary", Date: "", Yen: yen(50), Confidence: "unknown"},
+		Fact{ID: "linked", Category: "salary", Date: "", Yen: yen(50), Confidence: "unknown"})
 	s.linked = map[string]string{"linked": "csv/pending"}
 	s.Evidence = map[string]Evidence{"b": {Source: "申告"}}
 	v := FactIntent{Category: "salary", Yen: yen(47), Date: s.Start}
@@ -186,7 +186,7 @@ func TestPendingChoiceScope(t *testing.T) {
 
 func TestSuggestMissingDebitOnlyOnSameDate(t *testing.T) {
 	s := fixture()
-	s.Facts = append(s.Facts, Fact{"earlier", "bill", s.Start, nil, "unknown"}, Fact{"zero", "bill", s.End, yen(0), "unknown"}, Fact{"priced", "bill", s.End, yen(-2), "unknown"}, Fact{"other", "fare", s.End, nil, "unknown"})
+	s.Facts = append(s.Facts, Fact{ID: "earlier", Category: "bill", Date: s.Start, Yen: nil, Confidence: "unknown"}, Fact{ID: "zero", Category: "bill", Date: s.End, Yen: yen(0), Confidence: "unknown"}, Fact{ID: "priced", Category: "bill", Date: s.End, Yen: yen(-2), Confidence: "unknown"}, Fact{ID: "other", Category: "fare", Date: s.End, Yen: nil, Confidence: "unknown"})
 	b, e := NewBook(s)
 	if e != nil {
 		t.Fatal(e)
