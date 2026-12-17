@@ -259,6 +259,9 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 			if provisional || len(notices) > 0 {
 				notices = append(notices, balances...)
 				action.Answer = strings.Join(notices, "\n")
+				if pendingExpenseTrials {
+					action.Answer = "現在の予算と、期限内に見込み入金があればその金額も含めて試算しています。\n" + action.Answer
+				}
 				if pendingExpenseTrials && len(reply.Funding) > 1 {
 					action.Answer = "期限別の試算を比較しました。以下は未確認の入出金を除いた残高です。\n" + action.Answer
 				}
@@ -618,7 +621,11 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 			if v := selected.BalanceDates; v != nil {
 				// 追加照会でも比較対象と期限を残し、見込みを確定額として返さない。
 				provisional = provisional || v.Provisional()
-				note := src.Title + "（" + src.Scope + "）\n" + src.Detail
+				detail := src.Detail
+				if action.Query.Kind == "period_cash" && (strings.Contains(question, "期間別の不足") || strings.Contains(question, "期間別の資金不足")) {
+					detail = v.RiskSummary()
+				}
+				note := src.Title + "（" + src.Scope + "）\n" + detail
 				if !slices.Contains(balances, note) {
 					balances = append(balances, note)
 				}
