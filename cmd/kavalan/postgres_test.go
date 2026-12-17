@@ -511,7 +511,7 @@ func TestOwnerDatabase(t *testing.T) {
 	checkInvoiceHandoff(t, send, plan, reconnectChat)
 	checkDeadlineHandoff(t, send, plan, reconnectChat)
 	route = ""
-	checkPendingHandoff(t, send, func(device string) {
+	connectDevice := func(device string) {
 		restart()
 		client = device
 		if client == "ios" {
@@ -519,8 +519,10 @@ func TestOwnerDatabase(t *testing.T) {
 		} else {
 			login(fixture.Subject, fixture.WebClient, 204)
 		}
-	})
+	}
+	checkPendingHandoff(t, send, connectDevice)
 	checkDraftHandoff(t, send, restart, login, &client)
+	checkPaydayHandoff(t, send, connectDevice)
 	other := fixture
 	other.Subject = "other"
 	if _, err = protected(ctx, pool, other); err == nil {
