@@ -105,7 +105,7 @@ func checkOwnerPolicies(t *testing.T, send func(string, string, int) string, pla
 			if want.text == "" && len(out.Policies) != 0 {
 				t.Fatal("paused")
 			}
-			return `{"Answer":"指定日の方針を確認しました。"}`
+			return `{"Answer":"推定した支出の提案です。"}`
 		}
 		q := "別の相談です。" + date + "の交際費の方針を確認して"
 		if i == 0 {
@@ -113,6 +113,17 @@ func checkOwnerPolicies(t *testing.T, send func(string, string, int) string, pla
 		}
 		var reply consult.Reply
 		decode(send("consult/chat", encode(map[string]any{"ThreadID": thread.ThreadID, "Question": q, "Revision": i}), 200), &reply)
+		if len(reply.Sources) != 1 || reply.Sources[0].Scope != "交際費 ・ "+date || len(reply.Proposals) != 0 {
+			t.Fatal("出典の範囲", i)
+		}
+		detail := reply.Sources[0].Detail
+		if want.text == "" {
+			if !strings.Contains(detail, date+"　方針を休止中") || !strings.Contains(reply.Text, "対象日の方針は休止") || strings.Contains(reply.Text, "推定した支出") {
+				t.Fatal("休止中の提案", i)
+			}
+		} else if !strings.Contains(detail, date+"　本人が設定した方針を参照") || strings.Contains(detail, want.text) || !strings.HasPrefix(reply.Text, "AIの解釈") || !strings.Contains(reply.Text, "推定した支出") {
+			t.Fatal("出所", i)
+		}
 		if calls != 2 || reply.PreviousCount != 0 || reply.Revision != uint64(i+1) {
 			t.Fatal("consultation", i)
 		}

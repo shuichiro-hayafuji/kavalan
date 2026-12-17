@@ -57,8 +57,17 @@
           return data({
             Version: "fixture",
             Revision: input.Revision + 1,
-            Text: "架空の回答" + posts.length,
-            Sources: [],
+            Text: posts.length === 1 ? "AIの解釈\n架空の回答1" : "架空の回答2",
+            Sources:
+              posts.length === 1
+                ? [
+                    {
+                      Title: "予算残と支出方針",
+                      Scope: "交際費 ・ 2032-02-15",
+                      Detail: "2032-02-15　本人が設定した方針を参照",
+                    },
+                  ]
+                : [],
           });
         }
         case "/v1/logout":
@@ -129,12 +138,28 @@
             posts[0].ExpectedVersion !== "fixture"
           )
             throw Error();
+          await wait("policy", () =>
+            document.body.innerText.includes("AIの解釈"),
+          );
+          const source = Array.from(document.querySelectorAll("summary")).find(
+            (s) => s.textContent.includes("照会と試算（1件）"),
+          );
+          if (!source) throw Error();
+          source.click();
+          await wait("policy-source", () =>
+            document.body.innerText.includes(
+              "2032-02-15　本人が設定した方針を参照",
+            ),
+          );
           button("新しい相談").click();
           await wait(
             "reset",
             () =>
               button("前の相談") &&
-              !document.body.innerText.includes("試算の続き"),
+              !document.body.innerText.includes("試算の続き") &&
+              !document
+                .getElementById("root")
+                .textContent.includes("本人が設定した方針を参照"),
           );
           await submit();
           await wait("fresh", () =>
