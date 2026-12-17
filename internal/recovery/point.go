@@ -65,7 +65,7 @@ func Seal(captured time.Time, inv Inventory, dumpHash Digest, stored io.Reader, 
 	if !matches(stored, dumpHash) {
 		return Point{}, ErrDump
 	}
-	if err := inv.checkPhotos(open); err != nil {
+	if err := inv.CheckPhotos(open); err != nil {
 		return Point{}, err
 	}
 	p.Completed = clock()
@@ -84,10 +84,11 @@ func (p Point) CheckRestored(got Inventory, open OpenPhoto) error {
 	if got.Count != want.Count || got.Rows != want.Rows || got.Photos == nil || !maps.Equal(got.Photos, want.Photos) {
 		return ErrRecords
 	}
-	return want.checkPhotos(open)
+	return want.CheckPhotos(open)
 }
 
-func (inv Inventory) checkPhotos(open OpenPhoto) error {
+// CheckPhotos は一覧にある写真を読み直し、内容を照合する。
+func (inv Inventory) CheckPhotos(open OpenPhoto) error {
 	for id, hash := range inv.Photos {
 		if id == "" || open == nil {
 			return ErrPhoto

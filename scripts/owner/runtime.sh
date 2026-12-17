@@ -22,7 +22,7 @@ case "$action" in
     (umask 022; bash scripts/owner/build.sh)
     python3 -B scripts/owner/release.py record "$root"
     ;;
-  up|down|status|health|drill|stage|select) ;;
+  up|down|status|health|retention|drill|stage|select) ;;
   *) exit 2 ;;
 esac
 project=$(cat "$root/project")
@@ -96,6 +96,10 @@ case "$action" in
         su-exec daemon /pgbackup restore "$@"
         su-exec postgres pg_ctl -D "$PGDATA" -m fast -w stop
       ' drill "${@:2}"
+    exit ;;
+  retention)
+    [[ $# = 1 ]] || exit 2
+    compose exec -T backup /pgbackup retention-owner
     exit ;;
   health)
     failed=0

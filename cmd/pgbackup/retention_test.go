@@ -1,0 +1,69 @@
+package main
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/recovery"
+)
+
+func TestRetentionAudit(t *testing.T) {
+	archive, dir := testPrivate(t), testPrivate(t)
+	now := fixturePoint(1).Completed
+	const day = 24 * time.Hour
+	var oldest string
+	for i, age := range []time.Duration{31 * day, 30 * day, 7 * day, day} {
+		p := fixturePoint(i + 1)
+		p.Captured = now.Add(-age)
+		p.Completed = p.Captured.Add(time.Second)
+		data := []byte{byte(i + 1)}
+		p.Dump = sha256.Sum256(data)
+		p.Inventory.Photos["photo"] = p.Dump
+		path := filepath.Join(archive, fmt.Sprintf("%x.dump", p.Dump))
+		if i == 0 {
+			oldest = path
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := savePoint(archive, dir, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := map[string]recovery.Digest{"new": {9}, "duplicate": sha256.Sum256([]byte{4})}
+	free := func(string) (uint64, error) { return reserveBytes, nil }
+	result, err := auditRetention(archive, dir, now, current, free)
+	if err != nil || result[7] != (coverage{2, 3}) || result[30] != (coverage{3, 4}) {
+		t.Fatal(result, err)
+	}
+	if _, err := os.Stat(oldest); err != nil {
+		t.Fatal("expired dump removed")
+	}
+	reject := func(at time.Time, space func(string) (uint64, error), want error) {
+		t.Helper()
+		got, err := auditRetention(archive, dir, at, current, space)
+		if got != nil || !errors.Is(err, want) {
+			t.Fatal(got, err)
+		}
+	}
+	reject(now.Add(time.Second), free, recovery.ErrExpired)
+	reject(now, func(string) (uint64, error) { return reserveBytes - 1, nil }, recovery.ErrIncomplete)
+	reject(now, func(string) (uint64, error) { return 0, os.ErrPermission }, recovery.ErrIncomplete)
+	orphan := filepath.Join(archive, "unverified.dump")
+	if err := os.WriteFile(orphan, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject(now, free, recovery.ErrManifest)
+	if err := os.Remove(orphan); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldest, []byte{9}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject(now, free, recovery.ErrDump)
+}

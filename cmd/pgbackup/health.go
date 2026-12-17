@@ -63,17 +63,7 @@ func inspect(archive, dir string, now time.Time, space func(string) (uint64, err
 	if err != nil {
 		return h
 	}
-	path := filepath.Join(archive, fmt.Sprintf("%x.dump", p.Dump))
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return h
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return h
-	}
-	defer file.Close()
-	if actual, e := file.Stat(); e != nil || !os.SameFile(info, actual) || p.CheckArchive(p.Completed, file) != nil {
+	if !verifiedDump(archive, p) {
 		return h
 	}
 	w.EnableSafetySlot()
@@ -99,3 +89,20 @@ func (h health) report() string {
 	return text
 }
 func (h health) ok() bool { return h.state == "正常" && !h.low && !h.unknown }
+
+func verifiedDump(archive string, p recovery.Point) bool {
+	path := filepath.Join(archive, fmt.Sprintf("%x.dump", p.Dump))
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return false
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	if actual, e := file.Stat(); e != nil || !os.SameFile(info, actual) || p.CheckArchive(p.Completed, file) != nil {
+		return false
+	}
+	return true
+}
