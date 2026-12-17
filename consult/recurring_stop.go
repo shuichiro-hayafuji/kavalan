@@ -2,12 +2,13 @@ package consult
 
 import (
 	"fmt"
-	"math"
+
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 const stopQuestion = "このサービスを今月でやめたら？"
@@ -114,28 +115,16 @@ func (s Snapshot) stopCategories(names []string, cutoff, end string) (Selection,
 	}
 	out := &StopResult{Cutoff: cutoff, Through: s.End}
 	result := Selection{Version: s.Version, Start: s.since(), End: s.End, Stop: out}
-	counts := map[string]int{}
-	for _, rule := range s.Schedule.Rules {
-		if rule.Yen < 0 {
-			counts[rule.Category]++
-		}
+	targets, missing, err := domain.StopTargets(s.Schedule.Rules, names)
+	if err != nil {
+		return Selection{}, ErrCandidate
 	}
-	targets := map[string]int{}
-	for i, name := range names {
-		if strings.TrimSpace(name) == "" {
-			return Selection{}, ErrCandidate
+	if missing != 0 {
+		out.Missing = "この費目では継続支出を1件に特定できません。予定の内訳を確認してください。"
+		if len(names) > 1 {
+			out.Missing = fmt.Sprintf("%d番目の継続支出を1件に特定できません。登録名と重複を確認してください。全体の試算は保留しました。", missing)
 		}
-		if _, dup := targets[name]; dup || counts[name] != 1 {
-			out.Missing = "この費目では継続支出を1件に特定できません。予定の内訳を確認してください。"
-			if len(names) > 1 {
-				out.Missing = fmt.Sprintf("%d番目の継続支出を1件に特定できません。登録名と重複を確認してください。全体の試算は保留しました。", i+1)
-			}
-			return result, nil
-		}
-		targets[name] = i
-	}
-	if len(names) > 1 {
-		out.FirstByCategory = make([]string, len(names))
+		return result, nil
 	}
 	plan, err := s.scheduleFor(s.Schedule)
 	if err != nil {
@@ -145,71 +134,18 @@ func (s Snapshot) stopCategories(names []string, cutoff, end string) (Selection,
 	if err != nil {
 		return Selection{}, err
 	}
-	facts := map[string]Fact{}
+
+	facts := make(map[string]domain.SourcedFact, len(s.Facts))
 	for _, f := range s.Facts {
-		facts[f.ID] = f
+		facts[f.ID] = domain.SourcedFact{Fact: domain.Fact(f), Included: s.linked[f.ID] != "" || s.Evidence[f.ID].Included}
 	}
-	// 終了日までの利用分で、終了後の残高に反映する支払いだけを拾う。
-	used := map[string]bool{}
-	retain := func(id string, amount int64) error {
-		f := facts[id]
-		if amount <= 0 || f.Date <= cutoff || f.Date > s.End || f.Confidence == "unknown" || f.Yen == nil || *f.Yen > -amount || s.linked[id] != "" || s.Evidence[id].Included {
-			return nil
-		}
-		if out.FirstRetained == "" || f.Date < out.FirstRetained {
-			out.FirstRetained = f.Date
-			out.RetainedYen = 0
-		}
-		if f.Date == out.FirstRetained {
-			if out.RetainedYen > math.MaxInt64-amount {
-				return ErrCandidate
-			}
-			out.RetainedYen += amount
-		}
-		return nil
+	payments, err := targets.PaymentsAfterStop(cutoff, s.End, plan.Lines, s.Schedule.Bills, facts)
+	if err != nil {
+		return Selection{}, ErrCandidate
 	}
-	for _, l := range plan.Lines {
-		if _, ok := targets[l.Category]; !ok || l.Yen >= 0 || l.Use > cutoff {
-			continue
-		}
-		used[l.Key] = true
-		if !l.Review && l.Remaining < 0 {
-			if err := retain("series/"+l.Key, -l.Remaining); err != nil {
-				return Selection{}, err
-			}
-		}
-	}
-	for _, bill := range s.Schedule.Bills {
-		for key, n := range bill.Included {
-			if used[key] {
-				if err := retain("bill/"+bill.Card+"/"+bill.Payment[:7], n); err != nil {
-					return Selection{}, err
-				}
-			}
-		}
-	}
-	omit := map[string]bool{}
-	first := ""
-	for _, l := range plan.Lines {
-		if _, ok := targets[l.Category]; !ok || l.Yen >= 0 || l.Use <= cutoff || l.Payment > s.End || l.Remaining >= 0 || l.Review {
-			continue
-		}
-		id := "series/" + l.Key
-		f := facts[id]
-		if f.Confidence != "estimated" || f.Date != l.Payment || f.Category != l.Category || f.Yen == nil || *f.Yen != l.Remaining || s.linked[id] != "" || s.Evidence[id].Included {
-			continue
-		}
-		omit["fact/"+id] = true
-		if len(names) > 1 {
-			i := targets[l.Category]
-			if out.FirstByCategory[i] == "" || l.Payment < out.FirstByCategory[i] {
-				out.FirstByCategory[i] = l.Payment
-			}
-		}
-		if first == "" || l.Payment < first {
-			first = l.Payment
-		}
-	}
+	out.FirstByCategory = payments.FirstByCategory
+	out.FirstRetained, out.RetainedYen = payments.FirstRetained, payments.RetainedYen
+	first, omit := payments.FirstSaving, payments.Omit
 	if first == "" {
 		out.Missing = fmt.Sprintf("%sまで利用すると、%sまでに減らせる支払見込みは見つかりません。未確認分と期間外の決済は試算対象外です。", cutoff, s.End)
 		return result, nil
