@@ -35,11 +35,8 @@ func (b *Book) savePhoto(d DayChange, decode func([]byte) string) (int, error) {
 	if err != nil || rev != 0 {
 		return rev, err
 	}
-	if d.Grams != 0 || d.OriginalDate != "" || d.Reflection != nil || d.Goal != nil {
-		return 0, ErrCandidate
-	}
-	if duplicate {
-		return 0, ErrConflict
+	if e := d.edit().CheckPhoto(duplicate); e != nil {
+		return 0, dayError(e)
 	}
 	kind := decode(d.Photo)
 	if kind == "" {

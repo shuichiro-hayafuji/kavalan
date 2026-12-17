@@ -3,13 +3,11 @@ package consult
 import (
 	"encoding/json"
 	"io"
-
 	"mime"
 	"net/http"
 	"net/url"
 
-	"time"
-
+	"github.com/shuichiro-hayafuji/kavalan/internal/health/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/health/domain"
 )
 
@@ -25,8 +23,8 @@ func (b *Book) Health(date string) (Health, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var h Health
-	at, err := time.Parse(time.DateOnly, date)
-	if err != nil || date < "0002-01-01" || date > "9998-12-31" {
+	at, err := application.HealthDate(date)
+	if err != nil {
 		return h, ErrCandidate
 	}
 	week, items, _, err := b.state.weekInputs(at)
