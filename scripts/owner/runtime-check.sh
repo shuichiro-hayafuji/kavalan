@@ -103,6 +103,10 @@ test "$(request "$base/v1/healthz")" = 204
 key=$(python3 -c 'import sys; data=open(sys.argv[1],"rb").read(); assert len(data)==32; print(data.hex())' "$work/latest")
 compose exec -T backup cat "/witness/private/$key.proof" | cmp - "$work/latest"
 runtime health
+runtime retention >"$work/retention"
+for days in 7 30; do
+  grep -E "^保持期間の試算 ${days}日 復元点=([2-9]|[1-9][0-9]+) 保護対象の写真=[1-9][0-9]*枚.*削除なし$" "$work/retention"
+done
 echo "Owner persistent restart and identity checks OK"
 # TestReadOwner は相談を1ターン進める。実行前に復元試験の前後で元DBを照合する。
 fingerprint() {

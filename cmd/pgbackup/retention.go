@@ -1,0 +1,123 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/shuichiro-hayafuji/kavalan/internal/recovery"
+)
+
+type coverage struct {
+	Points, Photos int
+}
+
+// auditRetention は保管済みの全世代を照合し、保持期間ごとの保護対象を数える。
+// 比較中に世代が増えた場合や片側だけにファイルがある場合は再実行する。
+func auditRetention(archive, dir string, now time.Time, current map[string]recovery.Digest, space func(string) (uint64, error)) (map[int]coverage, error) {
+	for _, path := range []string{archive, dir} {
+		free, err := space(path)
+		if err != nil || free < reserveBytes {
+			return nil, recovery.ErrIncomplete
+		}
+	}
+	latestPath := filepath.Join(dir, "latest")
+	id, err := readProof(latestPath)
+	if err != nil {
+		return nil, err
+	}
+	latest, err := selectedPoint(archive, dir, fmt.Sprintf("%x", id))
+	if err != nil {
+		return nil, err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	expected := map[string]bool{}
+	var points []recovery.Point
+	for _, file := range files {
+		if file.Name() == "latest" {
+			continue
+		}
+		key, ok := strings.CutSuffix(file.Name(), ".proof")
+		if !ok {
+			return nil, recovery.ErrManifest
+		}
+		p, err := selectedPoint(archive, dir, key)
+		if err != nil || p.Captured.After(latest.Captured) {
+			return nil, recovery.ErrManifest
+		}
+		expected[key+".json"] = true
+		name := fmt.Sprintf("%x.dump", p.Dump)
+		if !expected[name] {
+			if !verifiedDump(archive, p) {
+				return nil, recovery.ErrDump
+			}
+			expected[name] = true
+		}
+		points = append(points, p)
+	}
+	stored, err := os.ReadDir(archive)
+	if err != nil || len(stored) != len(expected) {
+		return nil, recovery.ErrManifest
+	}
+	for _, file := range stored {
+		if !expected[file.Name()] {
+			return nil, recovery.ErrManifest
+		}
+	}
+	if end, e := readProof(latestPath); e != nil || id != end {
+		return nil, recovery.ErrManifest
+	}
+	out := map[int]coverage{}
+	for _, days := range []int{7, 30} {
+		keep := time.Duration(days) * 24 * time.Hour
+		protected, e := recovery.ProtectedPhotos(now, keep, current, points)
+		if e != nil {
+			return nil, e
+		}
+		c := coverage{Photos: len(protected)}
+		for _, p := range points {
+			if now.Sub(p.Captured) <= keep {
+				c.Points++
+			}
+		}
+		out[days] = c
+	}
+	return out, nil
+}
+
+func compareRetention() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	db := database{"kavalan", "archivist"}
+	var current map[string]recovery.Digest
+	err := db.snapshot(ctx, func(tx pgx.Tx) error {
+		inv, err := inventory(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err = inv.CheckPhotos(photos(ctx, tx)); err != nil {
+			return err
+		}
+		current = inv.Photos
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	result, err := auditRetention(store, proof, time.Now(), current, available)
+	if err != nil {
+		return err
+	}
+	for _, days := range []int{7, 30} {
+		c := result[days]
+		fmt.Printf("保持期間の試算 %d日 復元点=%d 保護対象の写真=%d枚（現用含む・重複除外） 削除なし\n", days, c.Points, c.Photos)
+	}
+	return nil
+}

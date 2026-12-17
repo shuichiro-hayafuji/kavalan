@@ -39,6 +39,9 @@ func report(s recovery.BackupStatus, err error) {
 }
 
 func run(mode string, args ...string) error {
+	if mode == "retention-owner" && len(args) == 0 {
+		return compareRetention()
+	}
 	if len(args) == 1 {
 		switch mode {
 		case "export":
