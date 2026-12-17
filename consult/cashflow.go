@@ -1,9 +1,8 @@
 package consult
 
 import (
-	"time"
-
 	"github.com/shuichiro-hayafuji/kavalan/forecast"
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // CashEntry は計算に使った1行、または除外理由を示す。
@@ -18,18 +17,8 @@ type CashEntry struct {
 	Budget                                     bool
 }
 
-// 月末残高は給料日基準の期末残高と別に返す。途中で終わる月は含めない。
-type MonthEnd struct {
-	Date              string
-	Required, Planned int64
-}
-
-// BeforePayday は入金予定の前日残高と、入金当日に出金が先行する場合の不足額。
-type BeforePayday struct {
-	MonthEnd
-	Payday, Confidence        string
-	RequiredRisk, PlannedRisk int64
-}
+type MonthEnd = domain.MonthEnd
+type BeforePayday = domain.BeforePayday
 
 // DailyImpact の出金と予算は負の円額。補填の試算は残高に含めない。
 type DailyImpact struct {
@@ -155,7 +144,9 @@ func (s Snapshot) Cashflow() (Overview, error) {
 	o.PlannedAlerts = cashAlerts(o.Planned.Days)
 	o.RequiredFunding = summarizeFunding(o.Required, "")
 	o.PlannedFunding = summarizeFunding(o.Planned, "")
-	s.addBalanceDates(&o)
+	if err := s.addBalanceDates(&o); err != nil {
+		return Overview{}, err
+	}
 	o.buildImpact(s.Opening)
 	o.PeriodBalances = o.periodBalances(s.since(), s.End, true)
 	o.InputNotice = o.inputNotice(len(current.Undated) > 0)
@@ -186,30 +177,10 @@ func (s Snapshot) salaryPayments() []Fact {
 	return payments
 }
 
-func (s Snapshot) addBalanceDates(o *Overview) {
-	salaries := map[string]string{}
-	for _, entry := range s.salaryPayments() {
-		if salaries[entry.Date] != "estimated" {
-			salaries[entry.Date] = entry.Confidence
-		}
-	}
-	for i, day := range o.Required.Days {
-		d, _ := time.Parse(time.DateOnly, day.Date)
-		next := d.AddDate(0, 0, 1)
-		balance := MonthEnd{day.Date, day.Closing, o.Planned.Days[i].Closing}
-		if next.Day() == 1 {
-			o.MonthEnds = append(o.MonthEnds, balance)
-		}
-		if next.Day() == s.Anchor {
-			o.PeriodEnds = append(o.PeriodEnds, balance)
-		}
-		if i+1 < len(o.Required.Days) {
-			payday := o.Required.Days[i+1]
-			if status, ok := salaries[payday.Date]; ok {
-				o.BeforePaydays = append(o.BeforePaydays, BeforePayday{balance, payday.Date, status, payday.DebitFirstGap, o.Planned.Days[i+1].DebitFirstGap})
-			}
-		}
-	}
+func (s Snapshot) addBalanceDates(o *Overview) error {
+	dates, err := s.projectionWindow().Closings(s.projectionEntries(), s.linked, o.Required.Days, o.Planned.Days)
+	o.MonthEnds, o.PeriodEnds, o.BeforePaydays = dates.MonthEnds, dates.PeriodEnds, dates.BeforePaydays
+	return err
 }
 
 // buildImpact は予測と同じ計上行を使う。期をまたいでも前日までの必要額は引き継ぐ。

@@ -48,7 +48,9 @@ func (s Snapshot) balanceDates(q Query) (Selection, error) {
 	}
 	o := Overview{Required: required, Planned: current.Forecast}
 	if q.Kind != "period_cash" {
-		s.addBalanceDates(&o)
+		if err := s.addBalanceDates(&o); err != nil {
+			return Selection{}, err
+		}
 	}
 	v := &BalanceDates{}
 	r := Selection{Version: s.Version, Start: q.Start, End: q.End, BalanceDates: v}

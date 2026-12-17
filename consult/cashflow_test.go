@@ -77,7 +77,7 @@ func TestCashflowDeadlinesAndMonthEnds(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !reflect.DeepEqual(o.MonthEnds, []MonthEnd{{"2032-02-29", 4, -16}}) {
+	if !reflect.DeepEqual(o.MonthEnds, []MonthEnd{{Date: "2032-02-29", Required: 4, Planned: -16}}) {
 		t.Fatal(o.MonthEnds)
 	}
 	if o.RequiredFunding.Total != 1 || o.RequiredFunding.Periods[0].Additional != 0 || o.RequiredFunding.Periods[2].Additional != 1 || o.RequiredFunding.DebitRisks[0].Additional != 2 {
@@ -114,9 +114,9 @@ func TestPaydayAndAnchorAreIndependent(t *testing.T) {
 		t.Fatal(e)
 	}
 	if !reflect.DeepEqual(o.BeforePaydays, []BeforePayday{
-		{MonthEnd{"2032-02-12", 13, 13}, "2032-02-13", "estimated", 2, 7},
-		{MonthEnd{"2032-03-02", 17, 12}, "2032-03-03", "confirmed", 0, 0},
-	}) || !reflect.DeepEqual(o.PeriodEnds, []MonthEnd{{"2032-02-14", 18, 13}}) || !reflect.DeepEqual(o.MonthEnds, []MonthEnd{{"2032-02-29", 17, 12}}) {
+		{MonthEnd: MonthEnd{Date: "2032-02-12", Required: 13, Planned: 13}, Payday: "2032-02-13", Confidence: "estimated", RequiredRisk: 2, PlannedRisk: 7},
+		{MonthEnd: MonthEnd{Date: "2032-03-02", Required: 17, Planned: 12}, Payday: "2032-03-03", Confidence: "confirmed", RequiredRisk: 0, PlannedRisk: 0},
+	}) || !reflect.DeepEqual(o.PeriodEnds, []MonthEnd{{Date: "2032-02-14", Required: 18, Planned: 13}}) || !reflect.DeepEqual(o.MonthEnds, []MonthEnd{{Date: "2032-02-29", Required: 17, Planned: 12}}) {
 		t.Fatal(o.BeforePaydays, o.MonthEnds, o.PeriodEnds)
 	}
 	s.Anchor = 1
