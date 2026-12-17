@@ -83,6 +83,29 @@ func checkStopHandoff(t *testing.T, send func(string, string, int) string, ios, 
 	if back := ask(3, "見込み入金を含めると？"); encode(back.Rooms) != encode(room.Rooms) {
 		t.Fatal(back.Text)
 	}
+	// 予算を比べた後で端末を替えても、提示した変更案そのものは復元しない。
+	if trial := ask(4, "解約後の2032-04-15の日用品に3円確保"); !strings.Contains(trial.Text, "日用品にこれから3円") {
+		t.Fatal(trial.Text)
+	}
+	ios()
+	if trial := ask(5, "4円なら？"); !strings.Contains(trial.Text, "日用品にこれから4円") || !strings.Contains(trial.Text, "動画") {
+		t.Fatal(trial.Text)
+	}
+	web()
+	if trial := ask(6, "見込み入金を除くと？"); !strings.Contains(trial.Text, "見込み入金を除外") || !strings.Contains(trial.Text, "日用品にこれから4円") {
+		t.Fatal(trial.Text)
+	}
+	var comparison consult.Reply
+	decode(send("consult/chat", encode(map[string]any{"ThreadID": thread.ThreadID, "Revision": 7, "Question": "この配分で予算を比較"}), 200), &comparison)
+	if len(comparison.Proposals) != 1 || comparison.Revision != 8 || !strings.Contains(comparison.Text, "登録済みの入出金") {
+		t.Fatal(comparison.Text)
+	}
+	choice := encode(consult.Choice{ThreadID: thread.ThreadID, Revision: 8, Number: 1, Version: first.Version, OperationID: "old-allocation"})
+	ios()
+	if trial := ask(8, "指定額を外して配分"); strings.Contains(trial.Text, "日用品にこれから") || !strings.Contains(trial.Text, "日用品はあと") || !strings.Contains(trial.Text, "見込み入金を除外") {
+		t.Fatal(trial.Text)
+	}
+	send("confirm", choice, 409)
 	if send("cashflow", "", 200) != before || send("schedule", "", 200) != schedule {
 		t.Fatal("trial changed ledger")
 	}
@@ -100,7 +123,12 @@ func checkStopHandoff(t *testing.T, send func(string, string, int) string, ios, 
 	rule.Category = "定期便"
 	update := preview(consult.ScheduleInput{Version: first.Version, Rules: []consult.Series{rule}})
 	send("facts/confirm", confirm(update, "stop-refresh"), 200)
-	send("consult/chat", encode(map[string]any{"ThreadID": thread.ThreadID, "Revision": 4, "ExpectedVersion": first.Version, "Question": food}), 409)
+	send("consult/chat", encode(map[string]any{"ThreadID": thread.ThreadID, "Revision": 9, "ExpectedVersion": first.Version, "Question": food}), 409)
+	updated := send("cashflow", "", 200)
+	send("confirm", choice, 409)
+	if send("cashflow", "", 200) != updated {
+		t.Fatal("stale adoption")
+	}
 	if strings.TrimSpace(send("consult/sessions", "", 200)) != "[]" {
 		t.Fatal("stale session")
 	}
