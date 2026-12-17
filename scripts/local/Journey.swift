@@ -1,0 +1,111 @@
+import Foundation
+
+@main struct Journey {
+  static let date = "2032-02-13"
+  struct Week: Decodable {
+    let Revision, Weights, Average, MealDays, Kcal, Planned, Missed: Int
+    let Reflection: String
+  }
+  struct Ticket: Decodable { let ID, Version: String }
+  struct Card: Decodable {
+    let ThreadID: String
+    let Revision: Int
+  }
+  struct Thread: Decodable { let ThreadID: String }
+  struct Answer: Decodable {
+    let Revision: Int
+    let Sources: [Source]
+  }
+  struct Source: Decodable { let Detail: String }
+  struct Status: Decodable {
+    struct Plan: Decodable {
+      struct ReviewBody: Decodable {
+        struct HistoryBody: Decodable { let Included: [String] }
+        let History: HistoryBody
+      }
+      let Review: ReviewBody
+    }
+    let Preview: Plan
+  }
+  struct Ack: Decodable {}
+  static func post<T: Decodable>(_ path: String, _ value: [String: Any]) async throws -> T {
+    print("Simulator", path)
+    return try await API.request(path, body: JSONSerialization.data(withJSONObject: value))
+  }
+  static func review() async throws -> Week {
+    try await post("week/review", ["Date": date, "Detail": "plans"])
+  }
+  static func correct() async throws {
+    let week = try await review()
+    precondition(week.Average == 54000 && week.Kcal == 320 && week.Reflection == "初回")
+    let day = try await API.read(date)
+    let change = Change(
+      Date: date, OriginalDate: date, Revision: day.Revision, Grams: 53200, Photo: nil)
+    try await API.save(change)
+    let cash = try await Cash.load()
+    precondition(cash.Required.Days.last?.Closing == 1249)
+    let row: [String: Any] = [
+      "Select": true, "Evidence": ["Source": "fixture"],
+      "Fact": [
+        "ID": "credit", "Category": "入金", "Date": "2032-02-20", "Confidence": "confirmed",
+        "Yen": 1250,
+      ] as [String: Any],
+    ]
+    let meal: [String: Any] = [
+      "ID": "morning", "ItemID": "fruit", "Date": date, "Slot": "朝", "Units": 500,
+    ]
+    let draft: Ticket = try await post(
+      "facts/review", ["Version": cash.Version, "Rows": [row], "Food": ["Meals": [meal]]])
+    let body = ["ID": draft.ID, "Version": draft.Version, "OperationID": "phone-input"]
+    for _ in 0..<2 {
+      let _: Ack = try await post("facts/confirm", body)
+    }
+    let history: [String: Status] = try await post("day/history", [:])
+    guard history.count == 1, let (key, plan) = history.first,
+      let id = plan.Preview.Review.History.Included.first
+    else { exit(1) }
+    let _: [String: Status] = try await post("day/missed", ["Key": key, "ID": id, "Missed": true])
+    let current = try await review()
+    let _: Week = try await post(
+      "week/reflection",
+      [
+        "Date": date, "OperationID": "phone-note",
+        "Revision": current.Revision, "Reflection": "訂正済み",
+      ])
+    let thread: Thread = try await post("threads", [:])
+    let reply: Answer = try await post(
+      "consult/chat", ["ThreadID": thread.ThreadID, "Question": date + "の食事を教えて"])
+    precondition(reply.Revision == 1 && reply.Sources.contains { $0.Detail.contains("160 kcal") })
+  }
+  static func run() async throws {
+    guard API.origin == "https://127.0.0.1:19443" else { exit(1) }
+    try await denied()
+    try await OwnerLogin.login("owner")
+    let update = CommandLine.arguments.last == "correct"
+    if update { try await correct() }
+    let summary = try await review()
+    precondition(
+      summary.Weights == 1 && summary.Average == 53200 && summary.MealDays == 1
+        && summary.Kcal == 160)
+    precondition(
+      summary.Reflection == "訂正済み" && summary.Planned == 1 && summary.Missed == (update ? 1 : 0))
+    let cash = try await Cash.load()
+    precondition(cash.Required.Days.last?.Closing == 1299)
+    let cards: [Card] = try await API.request("consult/sessions")
+    precondition(cards.count == 1 && cards[0].Revision == (update ? 1 : 2))
+    try await OwnerLogin.logout()
+    try await denied()
+    print("Owner Simulator journey OK")
+  }
+  static func denied() async throws {
+    let (_, response) = try await API.data(
+      for: URLRequest(url: URL(string: API.origin + "/v1/cashflow")!))
+    guard (response as? HTTPURLResponse)?.statusCode == 401 else { exit(1) }
+  }
+  static func main() async {
+    do { try await run() } catch {
+      print(error.localizedDescription)
+      exit(1)
+    }
+  }
+}

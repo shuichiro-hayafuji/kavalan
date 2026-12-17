@@ -27,6 +27,10 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
+if [[ "${1:-}" == journey ]]; then
+  source scripts/local/journey.sh
+  exit
+fi
 export LOCAL_SHORT_SESSION=1
 if [[ "${1:-}" == readiness ]]; then export LOCAL_SHORT_SESSION=0; fi
 scripts/local/run.sh up
