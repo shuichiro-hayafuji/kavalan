@@ -42,9 +42,15 @@ func Resume(ctx context.Context, writes []dayplan.Progress, deletes []dayplan.St
 		case ops.Expired(i):
 			*p = dayplan.Progress{Outcome: dayplan.Skipped, Detail: dayplan.Skipped}
 		default:
+			prior := *p
 			*p = dayplan.Progress{Outcome: dayplan.Unknown, Detail: dayplan.Unknown}
 			if err := save(); err != nil {
 				return err
+			}
+			if err := ctx.Err(); err != nil {
+				// 通信開始前の取消だけは未送信と分かる。再開時に照合待ちのまま残さない。
+				*p = prior
+				return errors.Join(err, save())
 			}
 			*p = dayplan.AfterWrite(ops.Create(ctx, i))
 		}
@@ -82,6 +88,11 @@ func Resume(ctx context.Context, writes []dayplan.Progress, deletes []dayplan.St
 		deletes[i] = dayplan.Unknown
 		if err := save(); err != nil {
 			return err
+		}
+		if err := ctx.Err(); err != nil {
+			// 通信開始前の取消だけは未送信と分かる。再開時に照合待ちのまま残さない。
+			deletes[i] = state
+			return errors.Join(err, save())
 		}
 		deletes[i] = ops.Remove(ctx, i)
 		if err := save(); err != nil {

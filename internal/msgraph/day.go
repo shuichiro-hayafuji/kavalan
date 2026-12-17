@@ -177,18 +177,17 @@ func (q *Queue) ConfirmDay(d DayDraft, expected string) error {
 func (q *Queue) SetMissed(key, id string, missed bool) error {
 	return q.locked(false, func(j *journal, save func() error) error {
 		r, ok := j.Days[key]
-		if !ok || !slices.Contains(r.Preview.Review.History.Included, id) {
+		if !ok {
 			return ErrConflict
 		}
-		i := slices.Index(r.Missed, id)
-		if (i >= 0) == missed {
+		next, changed, err := application.MarkMissed(r.Preview.Review.History.Included, r.Missed, id, missed)
+		if err != nil {
+			return ErrConflict
+		}
+		if !changed {
 			return nil
 		}
-		if missed {
-			r.Missed = append(r.Missed, id)
-		} else {
-			r.Missed = slices.Delete(r.Missed, i, i+1)
-		}
+		r.Missed = next
 		j.Days[key] = r
 		return save()
 	})
@@ -260,8 +259,7 @@ func (j *journal) checkDay(day confirmedDay, targets Check) error {
 }
 
 func (r *record) pending() bool {
-	return slices.ContainsFunc(r.Writes, func(p progress) bool { return !p.Finished() }) ||
-		slices.ContainsFunc(r.Deletes, func(s State) bool { return s != Confirmed })
+	return application.Pending(r.Writes, r.Deletes)
 }
 
 // Recover は現在の接続先と確定内容を照合してから、未完了の処理を一度ずつ進める。
