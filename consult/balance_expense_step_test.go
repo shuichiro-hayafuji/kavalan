@@ -17,7 +17,7 @@ func TestBalanceExpenseSteps(t *testing.T) {
 	const early = `{"BalanceExpenses":{"Version":"v1","Through":"2032-02-14"}}`
 	const second = `{"Query":{"Kind":"period_cash","Start":"2032-02-15","End":"2032-02-15"}}`
 	const late = `{"BalanceExpenses":{"Version":"v1","Through":"2032-02-15"}}`
-	const answer = `{"Answer":"試算を比較しました。"}`
+	const answer = `{"Answer":"確定額は777円です。"}`
 	run := func(ops ...string) (Reply, error) {
 		t.Helper()
 		thread := new(Thread)
@@ -42,7 +42,7 @@ func TestBalanceExpenseSteps(t *testing.T) {
 		})
 	}
 	r, err := run(first, early, second, late, answer)
-	if err != nil || len(r.Sources) != 4 || len(r.Funding) != 2 || len(r.FactWindows) != 2 || len(r.Proposals) != 0 || r.Funding[0].PendingCount != 0 || r.Funding[1].PendingCount != 1 || !strings.Contains(r.Text, "試算を比較") || !reflect.DeepEqual(s, orig) {
+	if err != nil || len(r.Sources) != 4 || len(r.Funding) != 2 || len(r.FactWindows) != 2 || len(r.Proposals) != 0 || r.Funding[0].PendingCount != 0 || r.Funding[1].PendingCount != 1 || !strings.Contains(r.Text, "試算を比較") || strings.Contains(r.Text, "777") || !reflect.DeepEqual(s, orig) {
 		t.Fatal(err, r.Text)
 	}
 	for _, check := range r.BudgetChecks {

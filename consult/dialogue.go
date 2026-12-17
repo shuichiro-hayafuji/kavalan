@@ -200,7 +200,8 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 	}
 	var card, revised *Reply
 	var ranges []Query
-	var notices []string
+	var notices, balances []string
+	var provisional bool
 	var increases *IncreaseReport
 	var due *Reply
 	increaseCalls := 0
@@ -255,8 +256,12 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 		}
 		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
 			// 追加照会で確定分だけを取得しても、先に見つけた未確認分は消さない。
-			if len(notices) > 0 {
+			if provisional || len(notices) > 0 {
+				notices = append(notices, balances...)
 				action.Answer = strings.Join(notices, "\n")
+				if pendingExpenseTrials && len(reply.Funding) > 1 {
+					action.Answer = "期限別の試算を比較しました。以下は未確認の入出金を除いた残高です。\n" + action.Answer
+				}
 			}
 			if due != nil {
 				due.Text += "\n" + action.Answer
@@ -611,6 +616,12 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 				}
 			}
 			if v := selected.BalanceDates; v != nil {
+				// 追加照会でも比較対象と期限を残し、見込みを確定額として返さない。
+				provisional = provisional || v.Provisional()
+				note := src.Title + "（" + src.Scope + "）\n" + src.Detail
+				if !slices.Contains(balances, note) {
+					balances = append(balances, note)
+				}
 				balanceCalls++
 				balance.record(v.Through)
 				if v.Unknown > 0 {
