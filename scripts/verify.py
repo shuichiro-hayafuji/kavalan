@@ -231,9 +231,10 @@ def check_domains():
         for dep in read(*prefix, "go", "list", "-deps", "./cmd/verification").splitlines():
             if dep.startswith(MODULE) and dep.removeprefix(MODULE) not in allowed:
                 raise ValueError("Unexpected verification dependency: " + dep)
-        if any(dep.endswith("/identity/internal/testoidc")
-               for dep in read(*prefix, "go", "list", "-deps", "./cmd/kavalan").splitlines()):
-            raise ValueError("Synthetic signing keys in owner server")
+        demo_only = {"internal/identity/internal/testoidc", "cmd/demo", "internal/plan"}
+        for dep in read(*prefix, "go", "list", "-deps", "./cmd/kavalan").splitlines():
+            if dep.removeprefix(MODULE) in demo_only:
+                raise ValueError("Demo or simulator dependency in owner server: " + dep)
 
 
 def local(swift):
