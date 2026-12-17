@@ -16,6 +16,8 @@ type DecisionEvidence struct {
 }
 
 type Decisions struct {
+	ReadChoices func() (dayplan.Choices, error)
+	UpdateRule  func(int, string, *dayplan.WeekRule) error
 	WithBudgets func(func(string, func(string) map[string]int64) error) error
 	WithPlans   func(string, func(ChoiceBasis) (*dayplan.WeekChoice, error)) error
 	Digest      func(DecisionEvidence) (string, error)
@@ -54,4 +56,58 @@ func (d Decisions) Evaluate(in ChoiceInput, save bool) (ChoiceView, error) {
 		})
 	})
 	return out, err
+}
+
+// History は本人が明示的に共有した方針と、対象週の選択だけを返す。
+func (d Decisions) History(in ChoiceInput) (ChoiceView, error) {
+	if _, err := in.Monday(); err != nil {
+		return ChoiceView{}, err
+	}
+	choices, err := d.ReadChoices()
+	if err != nil {
+		return ChoiceView{}, ErrUnavailable
+	}
+	return in.History(choices), nil
+}
+
+func (d Decisions) Categories(in ChoiceInput) (ChoiceView, error) {
+	start, err := in.Monday()
+	if err != nil {
+		return ChoiceView{}, err
+	}
+	choices, err := d.ReadChoices()
+	if err != nil {
+		return ChoiceView{}, ErrUnavailable
+	}
+	out := ChoiceView{Revision: choices.Revision}
+	err = d.WithBudgets(func(_ string, budget func(string) map[string]int64) error {
+		out.Categories = Categories(start, budget)
+		return nil
+	})
+	if err != nil {
+		return ChoiceView{}, err
+	}
+	return out, nil
+}
+
+// ReviseRule は選択当時の理由を残し、今後使う方針だけを変更・解除する。
+// 保存先でも同じ版を検査し、並行する別端末の選択を上書きしない。
+func (d Decisions) ReviseRule(in ChoiceInput) (ChoiceView, error) {
+	if _, err := in.Monday(); err != nil {
+		return ChoiceView{}, err
+	}
+	choices, err := d.ReadChoices()
+	if err != nil {
+		return ChoiceView{}, ErrUnavailable
+	}
+	if in.Revision != choices.Revision {
+		return ChoiceView{}, ErrChoiceChanged
+	}
+	if _, ok := choices.Rules[in.Input.Title]; !ok || in.Rule != nil && !in.Rule.Valid() {
+		return ChoiceView{}, dayplan.ErrPlan
+	}
+	if err := d.UpdateRule(in.Revision, in.Input.Title, in.Rule); err != nil {
+		return ChoiceView{}, err
+	}
+	return ChoiceView{Revision: in.Revision + 1}, nil
 }
