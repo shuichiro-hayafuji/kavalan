@@ -103,7 +103,14 @@ func LoadManifest(dir string, expected Digest) (Point, error) {
 		return Point{}, ErrManifest
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxManifest+1))
-	if err != nil || len(data) > maxManifest || sha256.Sum256(data) != expected {
+	if err != nil || len(data) > maxManifest {
+		return Point{}, ErrManifest
+	}
+	return decodeManifest(data, expected)
+}
+
+func decodeManifest(data []byte, expected Digest) (Point, error) {
+	if sha256.Sum256(data) != expected {
 		return Point{}, ErrManifest
 	}
 	var m manifest
