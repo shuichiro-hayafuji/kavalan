@@ -154,6 +154,16 @@ struct ReceiptCheck {
     precondition(faint.items.isEmpty && faint.total == nil && faint.uncertain > 0)
     precondition(faint.reviewNotes.contains { $0.contains("支払合計は未確認") })
     precondition(faint.reviewNotes.contains { $0.contains("購入時刻は未確認") })
+    precondition(faint.reviewMessage.contains("食品を判別できません"))
+    precondition(faint.reviewMessage.contains("手入力"))
+    precondition(!faint.reviewMessage.contains("実行できません"))
+    precondition(ReceiptReading.recognitionFailure.contains("実行できません"))
+    precondition(ReceiptReading.recognitionFailure.contains("外部AIに送信しません"))
+    var manual = MealDraft(date: Date())
+    manual.fill(faint, estimates: [:])
+    precondition(manual.total.isEmpty)
+    manual.total = "180"
+    precondition(manual.total == "180")
     let ordinary = ReceiptReading.parse(["クーポン付きパン ¥200", "合計 ¥200"])
     precondition(!ordinary.hasDiscount && !ordinary.amountMismatch && ordinary.items.count == 1)
   }

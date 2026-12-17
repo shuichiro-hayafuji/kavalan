@@ -66,6 +66,8 @@ const outcomes = {
 type Acquisition = {
   Service: "smbc" | "myjcb" | "amex";
   Started: string;
+  Saved?: string | null;
+  Finished: string;
   From: string;
   Through: string;
   Outcome: keyof typeof outcomes;
@@ -588,11 +590,12 @@ export function Intake({
             <p>
               {calendarRange(report.From, report.Through)}
               <br />
-              起動　
-              {new Date(report.Started).toLocaleString("ja-JP", {
-                timeZone: "Asia/Tokyo",
-              })}
-              （日本時間）
+              起動　{new Date(report.Started).toLocaleString("ja-JP", {timeZone: "Asia/Tokyo"})}（日本時間）
+              {report.Saved && (
+                <><br />保存　{new Date(report.Saved).toLocaleString("ja-JP", {timeZone: "Asia/Tokyo"})}（日本時間）</>
+              )}
+              <br />
+              終了　{new Date(report.Finished).toLocaleString("ja-JP", {timeZone: "Asia/Tokyo"})}（日本時間）
             </p>
             {batch && !done && <PreviousImport {...batch} />}
             <p>

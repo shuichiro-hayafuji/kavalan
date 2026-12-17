@@ -673,13 +673,18 @@ struct MealScreen: View {
             note = "残っている食品は購入済みの一覧から選べます。"
             return
           }
-          let read = try await Task.detached(priority: .userInitiated) {
-            try ReceiptReading.recognize(data)
-          }.value
-          draft.fill(read, estimates: w.Estimates)
-          note = "端末内で読み取りました。食品と金額を原本と照合し、食べた量を入力してください。"
-          for message in read.reviewNotes { note += " " + message }
-        } catch { note = saved ? "原本を開けませんでした。" : "文字を読み取れませんでした。写真は外部AIに送信しません。手入力で補ってください。" }
+          do {
+            let read = try await Task.detached(priority: .userInitiated) {
+              try ReceiptReading.recognize(data)
+            }.value
+            draft.fill(read, estimates: w.Estimates)
+            note = read.reviewMessage
+          } catch {
+            note = ReceiptReading.recognitionFailure
+          }
+        } catch {
+          note = "原本を開けませんでした。接続を確認して読み込み直してください。"
+        }
       }
     } catch { warning = error.localizedDescription }
   }

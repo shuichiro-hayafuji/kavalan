@@ -13,6 +13,9 @@ import Foundation
     let file = try await WeeklyStatement.open(url, version: initial.Version)
     precondition(file.Report.serviceName == "三井住友銀行")
     precondition(!file.Report.startedInJapan.contains("T"))
+    precondition(stopped.Report.savedInJapan == nil)
+    precondition(file.Report.savedInJapan?.contains("T") == false)
+    precondition(!file.Report.finishedInJapan.contains("T"))
     guard let batch = file.Batch else { preconditionFailure() }
     precondition(batch.Rows.count == 1 && batch.Income == 97 && batch.Expense == 0)
     precondition(batch.available(0) && !batch.Rows[0].Candidate.Select)

@@ -33,6 +33,10 @@ struct StatementScreen: View {
               VStack(alignment: .leading, spacing: 5) {
                 Text(acquisition.From + " 〜 " + acquisition.Through)
                 Text("起動　" + acquisition.startedInJapan + "（日本時間）").font(.footnote)
+                if let time = acquisition.savedInJapan {
+                  Text("保存　" + time + "（日本時間）").font(.footnote)
+                }
+                Text("終了　" + acquisition.finishedInJapan + "（日本時間）").font(.footnote)
                 Text(acquisition.status).font(.footnote).foregroundStyle(.secondary)
                 if saved == nil, let last = statement?.LastImport {
                   Text(last.summary).font(.footnote)
