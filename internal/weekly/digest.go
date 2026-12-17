@@ -11,7 +11,7 @@ import (
 )
 
 func decisions(b *consult.Book, q *msgraph.Queue) application.Decisions {
-	return application.Decisions{WithBudgets: b.WithActivityBudgets, WithPlans: q.WeekDecision, Digest: decisionDigest}
+	return application.Decisions{ReadChoices: q.Choices, UpdateRule: q.UpdateWeekRule, WithBudgets: b.WithActivityBudgets, WithPlans: q.WeekDecision, Digest: decisionDigest}
 }
 
 func decisionDigest(e application.DecisionEvidence) (string, error) {

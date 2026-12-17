@@ -73,7 +73,9 @@ func checkOwnerWeekChoices(t *testing.T, send func(string, string, int) string, 
 	propose(1)
 	in.Rule.Window = "only"
 	in.Rule.Reason = "休日の朝を使う"
-	call("rule", 200)
+	if changed := call("rule", 200); changed.Revision != in.Revision+1 {
+		t.Fatal("変更後の版", changed)
+	}
 	call("rule", 409)
 	restart("web")
 	propose(2)
@@ -91,6 +93,15 @@ func checkOwnerWeekChoices(t *testing.T, send func(string, string, int) string, 
 	old := call("choices", 200)
 	if len(old.Past) != 1 || old.Past[0].Shared == nil || old.Past[0].Shared.Window != "avoid" {
 		t.Fatal("過去の判断を書き換えました")
+	}
+	in.Revision = old.Revision
+	in.Rule = nil
+	removed := call("rule", 200)
+	call("rule", 409)
+	restart("web")
+	past := call("choices", 200)
+	if past.Revision != removed.Revision || past.Rule != nil || len(past.Past) != 1 || past.Past[0].Shared == nil || past.Past[0].Shared.Window != "avoid" || past.Past[0].Reason != "休日の朝を空ける" {
+		t.Fatal("解除した方針と選択時の理由", past)
 	}
 	checkActivityPreferences(t, send, route, restart)
 }
