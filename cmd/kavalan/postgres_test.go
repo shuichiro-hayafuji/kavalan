@@ -509,6 +509,7 @@ func TestOwnerDatabase(t *testing.T) {
 		login(fixture.Subject, fixture.WebClient, 204)
 	})
 	checkInvoiceHandoff(t, send, plan, reconnectChat)
+	checkDeadlineHandoff(t, send, plan, reconnectChat)
 	route = ""
 	checkDraftHandoff(t, send, restart, login, &client)
 	other := fixture
