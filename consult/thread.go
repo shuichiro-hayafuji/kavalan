@@ -76,7 +76,7 @@ func (t *Thread) Discuss(ctx context.Context, s Snapshot, revision uint64, quest
 }
 func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, question string, a agent) (Reply, error) {
 	t.mu.Lock()
-	if t.retired || t.expired() || revision != t.revision || (t.version != "" && s.Version != t.version) {
+	if !t.current(s.Version, revision) {
 		t.mu.Unlock()
 		return Reply{}, ErrStale
 	}
@@ -291,7 +291,7 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 	if ctx.Err() != nil {
 		return Reply{}, ctx.Err()
 	}
-	if t.retired || t.expired() || revision != t.revision {
+	if !t.current(s.Version, revision) {
 		return Reply{}, ErrStale
 	}
 	history := application.Remember(t.previous, string(b), changed)

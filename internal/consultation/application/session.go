@@ -9,13 +9,15 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/internal/consultation/domain"
 )
 
+const maxHistory = 8
+
 // Remember は応答が成功してから呼ぶ。最初の希望と直近のやり取りを保持する。
 func Remember(previous []string, item string, changed bool) []string {
 	if changed {
 		return []string{item}
 	}
-	if len(previous) >= 8 {
-		previous = append([]string{previous[0]}, previous[len(previous)-6:]...)
+	if len(previous) >= maxHistory {
+		previous = append([]string{previous[0]}, previous[len(previous)-(maxHistory-2):]...)
 	}
 	return append(previous, item)
 }
