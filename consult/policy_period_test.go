@@ -21,7 +21,7 @@ func TestPolicyPeriodClipped(t *testing.T) {
 		}}
 	q := Query{"policy_period", "2032-02-29", "2032-02-29", "食費"}
 	r, e := s.Select(q)
-	want := []PolicySpan{{"2032-02-27", "2032-02-27", "通常", false}, {"2032-02-28", "2032-02-29", "", true}}
+	want := []PolicySpan{{Start: "2032-02-27", End: "2032-02-27", Text: "通常"}, {Start: "2032-02-28", End: "2032-02-29", Pause: true}}
 	if e != nil || !reflect.DeepEqual(r.PolicySpans, want) || len(r.Budgets) != 1 || r.Remaining["a"] != 7 || r.Policies != nil || r.Start != "2032-02-27" || r.End != "2032-02-29" {
 		t.Fatal(r, e)
 	}
