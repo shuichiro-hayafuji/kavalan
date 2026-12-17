@@ -157,10 +157,11 @@ func (s Snapshot) increaseFunding(days *increaseDates, raw string) (Reply, bool,
 		if days.available < s.since() || days.available > s.End {
 			return Reply{}, true, ErrChange
 		}
-		base, e = s.applyTrial(base, FundingRequest{TrialNet: days.trial, AvailableFrom: days.available}, days.distinct, &f)
+		preview, e := s.previewInputs(base, FundingRequest{TrialNet: days.trial, AvailableFrom: days.available}, days.distinct, &f)
 		if e != nil {
 			return Reply{}, true, e
 		}
+		base = preview.Events
 		days.held = f.HeldTrial != nil
 	}
 	s.End = through
