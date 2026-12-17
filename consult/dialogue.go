@@ -73,6 +73,7 @@ type Proposal struct {
 }
 
 type Reply struct {
+	policyRead    bool
 	dayRead       bool
 	weekRead      bool
 	ExpenseHeld   bool          `json:",omitempty"`
@@ -267,6 +268,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 					action.Answer = "期限別の試算を比較しました。以下は未確認の入出金を除いた残高です。\n" + action.Answer
 				}
 			} else {
+				reply.policyRead = policy.checked
 				action.Answer = policy.answer(action.Answer)
 				if policy.paused && len(balances) > 0 {
 					action.Answer += "\n" + strings.Join(balances, "\n")

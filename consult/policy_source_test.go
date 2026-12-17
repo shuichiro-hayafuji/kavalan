@@ -40,3 +40,14 @@ func TestPolicyEvidence(t *testing.T) {
 		t.Fatal("方針の変更")
 	}
 }
+
+func TestMixedPolicyHistory(t *testing.T) {
+	s := fixture()
+	s.DefaultPolicies = map[string]string{"food": "有効な日の記述"}
+	s.PolicyWindows = []PolicyWindow{{Category: "food", Start: s.Start, End: s.Start, Pause: true}}
+	var thread Thread
+	r, err := thread.Discuss(t.Context(), s, 0, "食費の方針は？", cardSteps(t, `{"Query":{"Kind":"policy_period","Category":"food","Start":"2032-02-13","End":"2032-02-13"}}`, `{"Answer":"推測の記述"}`))
+	if err != nil || !strings.Contains(r.Text, "今月の方針「有効な日の記述」（2032-02-14〜2032-02-16）") || strings.Contains(r.Text, "推測の記述") || strings.Contains(strings.Join(thread.previous, ""), "記述") {
+		t.Fatal(r.Text, err)
+	}
+}

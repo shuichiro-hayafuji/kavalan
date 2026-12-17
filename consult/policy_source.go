@@ -1,10 +1,15 @@
 package consult
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+	"time"
+)
 
 // 方針の本文は照会履歴に複製しない。対象日の記録から適用状態を判断する。
 type policyEvidence struct {
 	checked, paused bool
+	records         []string
 }
 
 func (p *policyEvidence) describe(src *Source, spans []PolicySpan) {
@@ -27,6 +32,41 @@ func (p *policyEvidence) describe(src *Source, spans []PolicySpan) {
 	src.Detail += "\n" + strings.Join(lines, "\n")
 }
 
+// 休止日を含む場合にも、本人が登録した有効な区間は確認できるようにする。
+func (p *policyEvidence) record(s Snapshot, q Query, r Selection, spans []PolicySpan) {
+	if len(r.Budgets) != 1 {
+		return
+	}
+	b := r.Budgets[0]
+	label := "対象日"
+	if q.Kind == "policy_period" {
+		label = "対象期間"
+		if b.Start <= s.since() && s.since() <= b.End {
+			label = "今月"
+		} else {
+			for _, current := range s.Budgets {
+				if current.Category != b.Category || current.Start > s.since() || current.End < s.since() {
+					continue
+				}
+				if end, e := time.Parse(time.DateOnly, current.End); e == nil && end.AddDate(0, 0, 1).Format(time.DateOnly) == b.Start {
+					label = "翌月"
+				}
+			}
+		}
+	}
+	p.records = append(p.records, fmt.Sprintf("%sの予算残は%d円です。", q.Category, r.Remaining[b.ID]))
+	for _, v := range spans {
+		value := "は未設定"
+		switch {
+		case v.Pause:
+			value = "は休止"
+		case v.Text != "":
+			value = "「" + v.Text + "」"
+		}
+		p.records = append(p.records, label+"の方針"+value+"（"+sourcePeriod(v.Start, v.End)+"）")
+	}
+}
+
 func (p *policyEvidence) selection(s Snapshot, q Query, r Selection, src *Source) {
 	switch q.Kind {
 	case "policies":
@@ -35,8 +75,10 @@ func (p *policyEvidence) selection(s Snapshot, q Query, r Selection, src *Source
 			spans = append(spans, s.policySpan(b, q.Start))
 		}
 		p.describe(src, spans)
+		p.record(s, q, r, spans)
 	case "policy_period":
 		p.describe(src, r.PolicySpans)
+		p.record(s, q, r, r.PolicySpans)
 	case "budget_pair":
 		var spans []PolicySpan
 		for _, b := range []*PeriodBudget{r.BudgetPair.Current, r.BudgetPair.Next} {
@@ -66,6 +108,9 @@ func (p *policyEvidence) shopping(s Snapshot, q Shopping, a Advice, src *Source)
 
 func (p policyEvidence) answer(raw string) string {
 	if p.paused {
+		if len(p.records) > 0 {
+			return "本人が登録した予算と方針（休止日の提案は控えました）\n" + strings.Join(p.records, "\n")
+		}
 		return "照会した期間に方針の休止日があるため、方針に基づく提案は控えました。対象日は「照会と試算」で確認できます。"
 	}
 	if p.checked {
