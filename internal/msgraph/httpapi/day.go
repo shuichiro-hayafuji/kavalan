@@ -60,6 +60,18 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
+		current := func(d msgraph.DayDraft) bool {
+			prefs, err := q.Preferences()
+			if err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return false
+			}
+			if d.Preferences.Revision != prefs.Revision {
+				w.WriteHeader(http.StatusConflict)
+				return false
+			}
+			return true
+		}
 		var response any
 		switch strings.TrimPrefix(r.URL.Path, "/v1/day/") {
 		case "task":
@@ -140,6 +152,9 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				w.WriteHeader(422)
 				return
 			}
+			if !current(d) {
+				return
+			}
 			if in.Key == "" {
 				if len(keys) >= 64 {
 					delete(drafts, keys[0])
@@ -158,12 +173,19 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				w.WriteHeader(409)
 				return
 			}
+			if !current(d) {
+				return
+			}
 			p, err := d.Preview()
 			if err != nil || p.Digest != in.Digest {
 				w.WriteHeader(409)
 				return
 			}
 			remaining := balances(p.Date)
+			// 別端末で方針を更新した場合、古い案と最新の予算を組み合わせない。
+			if !current(d) {
+				return
+			}
 			if r.URL.Path == "/v1/day/categories" {
 				names := []string{}
 				for cat := range remaining {
