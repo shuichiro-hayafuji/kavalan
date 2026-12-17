@@ -464,6 +464,7 @@ func TestOwnerDatabase(t *testing.T) {
 		}
 	})
 	route = ""
+	restart()
 	client = "web"
 	login(fixture.Subject, fixture.WebClient, 204)
 	checkOwnerIntake(t, send, func() {
