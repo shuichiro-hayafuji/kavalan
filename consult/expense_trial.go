@@ -52,14 +52,14 @@ func (s Snapshot) askExpense(raw string, prior expenseTrial, balance balanceCont
 			x.end = s.availableDay(m[1] + m[5])
 		case prior.label == x.label:
 			x.end = prior.end
-		case balance.selected != "":
-			x.end = balance.selected
-		case len(balance.ends) == 1:
-			x.end = balance.ends[0]
-		case len(balance.ends) == 0:
+		case balance.Selected != "":
+			x.end = balance.Selected
+		case len(balance.Ends) == 1:
+			x.end = balance.Ends[0]
+		case len(balance.Ends) == 0:
 			x.end = s.End
 		default:
-			for _, end := range balance.ends {
+			for _, end := range balance.Ends {
 				r.DraftChoices = append(r.DraftChoices, end+"まで")
 			}
 		}

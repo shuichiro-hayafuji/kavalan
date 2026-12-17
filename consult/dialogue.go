@@ -392,7 +392,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 			return s.choosePeriods(*action.ChooseBudgetPeriods, queried, reply)
 		}
 		if action.ExpenseTrial != nil {
-			if len(turn.History) != balanceCalls+len(expenseResults) || balanceCalls > 0 && len(balance.ends) == 0 {
+			if len(turn.History) != balanceCalls+len(expenseResults) || balanceCalls > 0 && len(balance.Ends) == 0 {
 				return Reply{}, ErrStep
 			}
 			trial, e := action.ExpenseTrial.resolve(s, prior, reply.expense, balance, expenseResults)

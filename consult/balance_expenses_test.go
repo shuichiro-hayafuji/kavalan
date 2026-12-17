@@ -61,7 +61,7 @@ func TestBalanceExpensesCutoff(t *testing.T) {
 func TestBalanceExpensesConversation(t *testing.T) {
 	s := fixture()
 	s.Facts = append(s.Facts, Fact{"expense", "private", "2032-02-15", yen(-9), "unknown"})
-	c := balanceContext{ends: []string{"2032-02-14", "2032-02-15"}}
+	c := balanceContext{Ends: []string{"2032-02-14", "2032-02-15"}}
 	prompt, ok := c.follow(s, expenseNeed)
 	if !ok || len(prompt.DraftChoices) != 2 || len(prompt.Funding) != 0 {
 		t.Fatal(prompt)

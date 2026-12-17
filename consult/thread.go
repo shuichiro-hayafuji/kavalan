@@ -192,7 +192,7 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 	}
 	if !localBalance {
 		for _, src := range reply.Sources {
-			if len(reply.balance.ends) > 0 && src.FactQuery != nil && src.FactQuery.Kind == "room_unknown" {
+			if len(reply.balance.Ends) > 0 && src.FactQuery != nil && src.FactQuery.Kind == "room_unknown" {
 				reply.DraftChoices = []string{"未確認の内訳は？"}
 				break
 			}

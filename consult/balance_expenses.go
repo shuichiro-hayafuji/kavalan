@@ -46,7 +46,7 @@ func (s Snapshot) compareBalanceExpenses(r *Reply, end string) {
 		return
 	}
 	s.appendBalanceExpense(r, f)
-	if len(r.balance.ends) > 1 {
+	if len(r.balance.Ends) > 1 {
 		r.DraftChoices = r.balance.choices()
 	}
 }
@@ -90,7 +90,7 @@ func (s Snapshot) balanceExpenseStep(r *Reply, c balanceContext, q balanceExpens
 	if q.Version != s.Version {
 		return balanceExpenseSummary{}, ErrStale
 	}
-	if !slices.Contains(c.ends, q.Through) {
+	if !slices.Contains(c.Ends, q.Through) {
 		return balanceExpenseSummary{}, ErrStep
 	}
 	for _, prior := range r.Funding {
