@@ -208,6 +208,7 @@ struct ReceiptCheck {
           ID: "food", Category: "食費", Start: "2034-12-15", End: "2035-01-14", Limit: 800, Spent: 240
         )
       ],
+      MealBudgets: [.init(ID: "food", Start: "2034-12-15", End: "2035-01-14", Remaining: 560)],
       Purchases: purchases, Linked: ["purchase/b": "csv/b"],
       Automatic: [
         "purchase/a": .init(
@@ -216,6 +217,10 @@ struct ReceiptCheck {
           ID: "purchase/b", Category: "元の予定", Date: "2035-01-11", Confidence: "estimated"),
       ],
       Payments: [.init(ID: "csv/b", Category: "引落明細", Date: "2035-01-11", Confidence: "confirmed")])
+    precondition(ledger.foodBudgets("2034-12-14").isEmpty)
+    precondition(ledger.foodBudgets("2034-12-15").first?.Remaining == 560)
+    precondition(ledger.foodBudgets("2035-01-14").first?.ID == "food")
+    precondition(ledger.foodBudgets("2035-01-15").isEmpty)
     func week(_ ids: [String]) -> MealWeek {
       let lots = ids.map {
         FoodLot(

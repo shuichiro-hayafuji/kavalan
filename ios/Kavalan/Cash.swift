@@ -64,11 +64,6 @@ struct Cash: Decodable {
     }
     let Invoice: InvoiceDetail?
     let PendingID, PendingKind: String?
-    var pendingReason: String {
-      if let PendingKind { return PendingKind }
-      if Reason == "確認待ち" { return "awaiting" }
-      return Reason == "金額未確認" ? "amount" : ""
-    }
     let CorrectionKey: String?
     let Yen: Int?
     var status: String {
@@ -249,10 +244,18 @@ struct Cash: Decodable {
   func included(_ date: String, _ planned: Bool) -> [Entry] {
     Entries.filter { $0.Date == date && $0.Reason.isEmpty && (planned || !$0.Budget) }
   }
+  struct DayWarning: Decodable {
+    let Required, Planned: Bool
+    let Missing, Awaiting: [String]?
+  }
+  let Warnings: [String: DayWarning]
+
   struct PeriodReview {
     let period: Period
     let days: [Row]
-    let missing, awaiting: [Entry]
+    let warnings: [String: DayWarning]
+    var missing: [String] { days.flatMap(unknown) }
+    var awaiting: [String] { days.flatMap(awaitingNames) }
     var debitCount: Int { days.filter { $0.DebitFirstGap > 0 }.count }
     var summary: String {
       var lines = [String]()
@@ -263,29 +266,24 @@ struct Cash: Decodable {
       return lines.isEmpty ? "反映分では不足なし" : lines.joined(separator: " ・ ")
     }
     func awaitingNames(_ day: Row) -> [String] {
-      awaiting.filter { $0.Date == day.Date }.map(\.Category)
+      warnings[day.Date]?.Awaiting ?? []
     }
     func unknown(_ day: Row) -> [String] {
-      missing.filter { $0.Date == day.Date }.map(\.Category)
+      warnings[day.Date]?.Missing ?? []
     }
   }
 
   func periodReviews(_ planned: Bool) -> [PeriodReview] {
     let days = planned ? Planned.Days : Required.Days
     let periods = planned ? PlannedFunding.Periods : RequiredFunding.Periods
-    let pending = excluded(planned).filter {
-      !$0.Date.isEmpty && ($0.pendingReason == "amount" || $0.pendingReason == "awaiting")
-    }
-    let dates = Set(pending.map(\.Date))
     return periods.map { period in
       PeriodReview(
         period: period,
         days: days.filter { day in
-          period.contains(day.Date)
-            && (day.Closing < 0 || day.DebitFirstGap > 0 || dates.contains(day.Date))
+          guard period.contains(day.Date), let warning = Warnings[day.Date] else { return false }
+          return planned ? warning.Planned : warning.Required
         },
-        missing: pending.filter { period.contains($0.Date) && $0.pendingReason == "amount" },
-        awaiting: pending.filter { period.contains($0.Date) && $0.pendingReason == "awaiting" })
+        warnings: Warnings)
     }
   }
   var alert: String {

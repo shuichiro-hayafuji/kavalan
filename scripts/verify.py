@@ -257,7 +257,7 @@ def local(swift):
     yield "UI fixture vet", lambda: run("go", "vet", "-tags=uichecks", "./cmd/demo", "./internal/plan")
     yield "UI fixtures", lambda: run(
         "go", "test", "-race", "-tags=uichecks", "-count=1", "-run",
-        "^TestUI(Connection|Book|BalanceReview)$", "./cmd/demo")
+        "^TestUI(Connection|Book|BalanceReview|WebPeriods)$", "./cmd/demo")
     yield "Web status tests", lambda: run("npm", "--prefix", "web", "test")
     yield "Web", lambda: run("npm", "--prefix", "web", "run", "build")
     yield "Web owner and private API", lambda: run("bash", "scripts/owner/check.sh")

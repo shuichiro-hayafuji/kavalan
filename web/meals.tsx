@@ -71,6 +71,7 @@ type Purchase = {
   BudgetID: string;
 };
 type Ledger = {
+  MealBudgets: { ID: string; Start: string; End: string; Remaining: number }[];
   BillDates?: string[] | null;
   BillOptions?: PurchaseBill[];
   Capacity?: Record<string, Capacity>;
@@ -174,7 +175,7 @@ export function Meals({
     Promise.all([get("meals?date=" + date), get("purchases")])
       .then(([v, l]) => {
         if (!active) return;
-        if (v.Version !== l.Version) throw Error();
+        if (v.Version !== l.Version || !Array.isArray(l.MealBudgets)) throw Error();
         setWeek(v);
         setLedger(l);
       })
@@ -194,7 +195,7 @@ export function Meals({
   const start = ledger?.Periods[0]?.Start;
   const end = ledger?.Periods.at(-1)?.End;
   const inLedger = start && end && start <= bought && bought <= end;
-  const food = ledger?.Budgets.filter((b) => b.Category === "食費") ?? [];
+  const food = ledger?.MealBudgets ?? [];
   const candidates = food.filter((b) => b.Start <= bought && bought <= b.End);
   const budget =
     inLedger && candidates.length === 1 ? candidates[0] : undefined;
@@ -629,8 +630,8 @@ export function Meals({
                 {paid && !existing && warning}
                 {paid && !existing && budget && (
                   <p>
-                    食費の残り　{yen(budget.Limit - budget.Spent)} →{" "}
-                    {yen(budget.Limit - budget.Spent - Number(amount))}
+                    食費の残り　{yen(budget.Remaining)} →{" "}
+                    {yen(budget.Remaining - Number(amount))}
                   </p>
                 )}
                 {paid && !existing && (
@@ -1036,7 +1037,7 @@ export function Meals({
                                 <small>
                                   食費予算　
                                   {calendarRange(budget.Start, budget.End)} ・
-                                  残り{yen(budget.Limit - budget.Spent)}
+                                  残り{yen(budget.Remaining)}
                                 </small>
                                 {warning}
                               </>

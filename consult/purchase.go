@@ -145,3 +145,17 @@ func (s *Snapshot) preparePayment(c PurchaseChange) (int, error) {
 	}
 	return n, nil
 }
+
+// 購入画面では、記録時と同じ版の予算を使う。
+type purchaseView struct {
+	Ledger
+	MealBudgets []domain.MealBudget
+}
+
+func (s Snapshot) purchaseView() (purchaseView, error) {
+	ledger, err := s.Ledger()
+	if err != nil {
+		return purchaseView{}, err
+	}
+	return purchaseView{Ledger: ledger, MealBudgets: domain.MealBudgets(s.projectionBudgets())}, nil
+}
