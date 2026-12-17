@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 )
 
 // Owner はサーバー起動時の設定。ログイン要求で保存先や本人を選択させない。
@@ -17,7 +18,9 @@ var serverName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-
 var subjectID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,255}$`)
 
 func (o Owner) valid() bool {
-	return len(o.Host) <= 253 && serverName.MatchString(o.Host) && subjectID.MatchString(o.Subject) &&
+	return len(o.Host) <= 253 && serverName.MatchString(o.Host) &&
+		!strings.HasSuffix(o.Host, ".local") && !strings.HasSuffix(o.Host, ".localhost") &&
+		subjectID.MatchString(o.Subject) &&
 		clientID.MatchString(o.WebClient) && clientID.MatchString(o.IOSClient) && o.WebClient != o.IOSClient
 }
 

@@ -2,6 +2,15 @@ import Foundation
 
 @main struct OwnerConfigurationCheck {
   static func main() async throws {
+    if CommandLine.arguments.count > 1 {
+      guard CommandLine.arguments.count == 2,
+        let data = try? Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])),
+        let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+        let config = OwnerConfiguration(info)
+      else { exit(1) }
+      FileHandle.standardOutput.write(try JSONEncoder().encode([config.origin, config.webClient, config.iosClient]))
+      return
+    }
     let fixture: [String: Any] = [
       "KavalanHost": "owner.example.invalid",
       "GIDClientID": "123-ios.apps.googleusercontent.com",

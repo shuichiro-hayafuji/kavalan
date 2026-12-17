@@ -215,3 +215,34 @@ func TestRefuseSocketReplacement(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckClient(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "owner.json")
+	data, _ := json.Marshal(fixture)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pair := func(fields ...string) string {
+		b, _ := json.Marshal(fields)
+		return string(b)
+	}
+	host, web, ios := "https://"+fixture.Host, fixture.WebClient, fixture.IOSClient
+	valid := pair(host, web, ios)
+	if !checkClient(path, strings.NewReader(valid)) {
+		t.Fatal("matching client refused")
+	}
+	for _, bad := range []string{
+		"", "null", "{", pair(host, web), pair(host, web, ios, fixture.Subject),
+		pair("https://other.example.invalid", web, ios), pair(host, ios, web),
+		pair(host, "123-other.apps.googleusercontent.com", ios),
+		pair(host, web, "123-other.apps.googleusercontent.com"),
+		valid + valid, valid + strings.Repeat(" ", 4097),
+	} {
+		if checkClient(path, strings.NewReader(bad)) {
+			t.Fatal("invalid client accepted")
+		}
+	}
+	if checkClient(path+".missing", strings.NewReader(valid)) {
+		t.Fatal("missing server configuration")
+	}
+}

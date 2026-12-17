@@ -57,3 +57,20 @@ if (info.get('KavalanHost') != 'owner.example.invalid' or
 print('Owner settings and app identifier OK')
 print('Distribution and signing not tested')
 PY
+
+# 架空の本人設定と実際のビルド成果物を比較する。APIやDBは起動しない。
+GOPROXY=off go build -o "$work/api" ./cmd/kavalan
+(umask 077; echo '{"Host":"owner.example.invalid","Subject":"fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$work/owner.json")
+"$work/check" "$app/Info.plist" | "$work/api" check-client "$work/owner.json"
+cp "$app/Info.plist" "$work/mismatch.plist"
+plutil -replace GIDServerClientID -string 123-other.apps.googleusercontent.com "$work/mismatch.plist"
+"$work/check" "$work/mismatch.plist" > "$work/public.json"
+if "$work/api" check-client "$work/owner.json" < "$work/public.json" 2>"$work/rejected"; then
+  exit 1
+fi
+grep -q 'アプリとサーバーの接続設定を確認できません' "$work/rejected"
+if grep -Eq 'fixture|googleusercontent|example.invalid' "$work/rejected"; then exit 1; fi
+plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes.0 -string com.googleusercontent.apps.123-other "$work/mismatch.plist"
+if "$work/check" "$work/mismatch.plist" > "$work/public.json"; then exit 1; fi
+test ! -s "$work/public.json"
+echo "Owner app and server configuration comparison OK"
