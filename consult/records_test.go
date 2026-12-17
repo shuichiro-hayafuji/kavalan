@@ -1,6 +1,7 @@
 package consult
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -177,6 +178,46 @@ func TestPhotoRecordIndex(t *testing.T) {
 		store.memoryRecords[2].photo = bad
 		if _, e := restored.recoveryPoint(ctx); e != ErrRecovery {
 			t.Fatal("bad checkpoint")
+		}
+	}
+}
+
+type borrowedPhotos struct{ *memoryRecords }
+
+func (s borrowedPhotos) Load(ctx context.Context, visit func(int, string, []byte, []byte) error) error {
+	return s.memoryRecords.Load(ctx, func(n int, op string, payload, photo []byte) error {
+		borrowed := bytes.Clone(photo)
+		err := visit(n, op, payload, borrowed)
+		clear(borrowed)
+		return err
+	})
+}
+
+func TestPhotoBufferReleasedAfterVisit(t *testing.T) {
+	ctx := t.Context()
+	store := new(photoStore)
+	seed := fixture()
+	original, err := OpenStoredBook(ctx, store, &seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := receiptImage(t)
+	if _, e := original.SaveDay(DayChange{Date: "2032-02-15", OperationID: "photo", Photo: data}); e != nil {
+		t.Fatal(e)
+	}
+	borrowed := borrowedPhotos{&store.memoryRecords}
+	indexed := struct {
+		borrowedPhotos
+		PhotoReader
+	}{borrowed, store}
+	for _, source := range []RecordStore{borrowed, indexed} {
+		b, e := OpenStoredBook(ctx, source, nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		got, e := b.readPhoto(ctx, sum(data))
+		if e != nil || !bytes.Equal(got, data) {
+			t.Fatal("expired buffer", e)
 		}
 	}
 }

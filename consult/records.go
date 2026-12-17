@@ -9,6 +9,7 @@ import (
 )
 
 // RecordStore は認証済みの一人分だけを扱う。Append の false は版または操作IDの競合を示す。
+// Loadのコールバックは写真原本を処理中だけ参照できる。後で使う場合は複製するか版から読み直す。
 type RecordStore interface {
 	Load(context.Context, func(int, string, []byte, []byte) error) error
 	Append(context.Context, int, string, []byte, []byte) (bool, error)
