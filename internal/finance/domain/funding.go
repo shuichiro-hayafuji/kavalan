@@ -41,14 +41,33 @@ func FirstFundingIncrease(current, proposed FundingPlan) *FundingIncrease {
 
 // Summarize は入金可能日より前に必要な額と各期限の追加額を分ける。
 func Summarize(r forecast.Report, available string) FundingPlan {
+	plan, _ := SummarizeWithAlerts(r, available)
+	return plan
+}
+
+// CashAlerts は日末の補填期限と、入出金の順序だけで必要になる事前準備を区別する。
+type CashAlerts struct {
+	FirstClosing *forecast.Day
+	FirstDebit   *forecast.Day
+}
+
+// SummarizeWithAlerts は家計期間を順にたどり、二種類の不足が最初に起きる日を記録する。
+func SummarizeWithAlerts(r forecast.Report, available string) (FundingPlan, CashAlerts) {
+	var alerts CashAlerts
 	plan := FundingPlan{}
 	i := 0
 	for _, p := range r.Periods {
 		period := FundingPeriod{Period: p}
 		for i < len(r.Days) && r.Days[i].Date <= p.End {
-			d := r.Days[i]
+			d := &r.Days[i]
+			if d.Closing < 0 && alerts.FirstClosing == nil {
+				alerts.FirstClosing = d
+			}
 			i++
 			if d.DebitFirstGap > 0 {
+				if alerts.FirstDebit == nil {
+					alerts.FirstDebit = d
+				}
 				plan.DebitRisks = append(plan.DebitRisks, Deadline{Date: d.Date, Additional: d.DebitFirstGap})
 			}
 			if d.Additional > 0 {
@@ -63,5 +82,5 @@ func Summarize(r forecast.Report, available string) FundingPlan {
 		period.Cumulative = plan.Total
 		plan.Periods = append(plan.Periods, period)
 	}
-	return plan
+	return plan, alerts
 }
