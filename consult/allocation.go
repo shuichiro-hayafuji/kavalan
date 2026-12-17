@@ -95,23 +95,30 @@ func keepPayments(events []forecast.Event, omit map[string]bool) []forecast.Even
 	return slices.DeleteFunc(events, func(e forecast.Event) bool { return omit[e.ID] })
 }
 
-func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
-	if q.Version != s.Version {
-		return Reply{}, ErrStale
+func (q AllocationRequest) validate(version string) error {
+	if q.Version != version {
+		return ErrStale
 	}
 	if q.Reserve != nil && (q.Priority == "" || *q.Reserve < 0 || *q.Reserve > 999999999) {
-		return Reply{}, ErrStep
+		return ErrStep
 	}
-	if q.Priority == "" {
-		q.Priority = "日用品"
-	}
-	if q.Priority != "日用品" && q.Priority != "交際費" {
-		return Reply{}, ErrStep
+	if q.Priority != "" && q.Priority != "日用品" && q.Priority != "交際費" {
+		return ErrStep
 	}
 	if q.Start != "" {
 		if _, _, e := dates(q.Start, q.Start); e != nil {
-			return Reply{}, ErrStep
+			return ErrStep
 		}
+	}
+	return nil
+}
+
+func (s Snapshot) allocate(q AllocationRequest, stop *stopView) (Reply, error) {
+	if err := q.validate(s.Version); err != nil {
+		return Reply{}, err
+	}
+	if q.Priority == "" {
+		q.Priority = "日用品"
 	}
 	r := Reply{Version: s.Version, LocalPreview: true, allocation: &q, stopView: stop}
 	budgets := s.projectionBudgets()
