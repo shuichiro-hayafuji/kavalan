@@ -109,7 +109,9 @@ func (c balanceContext) follow(s Snapshot, raw string) (Reply, bool) {
 	r.Text = scope + "の残高から除いた未確認の入出金はありません。"
 	if count > 0 {
 		var b strings.Builder
-		BalanceDates{Unknown: count, UnknownBreakdown: u}.writeWarnings(&b)
+		var dates BalanceDates
+		dates.Unknown, dates.UnknownBreakdown = count, u
+		dates.writeWarnings(&b)
 		detail := strings.TrimSpace(b.String())
 		r.Text = scope + "\n" + detail + "\n「照会と試算」から個別の内訳を確認できます。"
 		r.Sources = []Source{{Title: "未確認の入出金", Scope: scope, Detail: detail, FactQuery: s.balanceEvidence(end)}}

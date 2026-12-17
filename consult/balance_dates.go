@@ -3,16 +3,16 @@ package consult
 import (
 	"fmt"
 	"strings"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 )
 
 // BalanceDates は基準日の残高や期間合計を返す。明細や費目名は含めない。
 type BalanceDates struct {
-	Cash                                                                   []CashPeriod   `json:",omitempty"`
-	Ends                                                                   []MonthEnd     `json:",omitempty"`
-	Before                                                                 []BeforePayday `json:",omitempty"`
-	Through                                                                string         `json:",omitempty"`
-	EstimatedIncome, EstimatedExpense, Unknown, BudgetGaps, UndatedBudgets int
-	UnknownBreakdown                                                       RoomUnknown
+	Cash   []CashPeriod   `json:",omitempty"`
+	Ends   []MonthEnd     `json:",omitempty"`
+	Before []BeforePayday `json:",omitempty"`
+	domain.BalanceBasis
 }
 
 func (s Snapshot) balanceDates(q Query) (Selection, error) {
@@ -79,24 +79,7 @@ func (s Snapshot) balanceDates(q Query) (Selection, error) {
 	if v.Through == "" {
 		return r, nil
 	}
-	// 照会開始日より前の見込みも期首残高に含まれる。
-	for _, f := range s.Facts {
-		if f.Confidence != "estimated" || f.Date > v.Through || f.Date < s.since() || s.Evidence[f.ID].Included || s.linked[f.ID] != "" {
-			continue
-		}
-		if *f.Yen > 0 {
-			v.EstimatedIncome++
-		} else if *f.Yen < 0 {
-			v.EstimatedExpense++
-		}
-	}
-	v.Unknown, v.UnknownBreakdown = s.unknownCountsThrough(v.Through)
-	v.BudgetGaps = len(s.budgetGapsThrough(v.Through))
-	for _, b := range s.Budgets {
-		if b.Start <= v.Through && current.Undated[b.ID] > 0 {
-			v.UndatedBudgets++
-		}
-	}
+	v.BalanceBasis = s.projectionWindow().BalanceThrough(v.Through, s.projectionEntries(), s.projectionBudgets(), current.Undated, len(s.budgetGapsThrough(v.Through)))
 	return r, nil
 }
 
