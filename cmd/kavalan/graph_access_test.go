@@ -20,6 +20,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	day := `{"Day":{"Date":"` + time.Now().UTC().AddDate(0, 0, 5).Format(time.DateOnly) + `","Free":[{"Start":480,"End":540}],"Activities":[{"Title":"準備","Minutes":30,"Priority":"medium"}]}}`
 	restart("ios", access)
 	send("day/preview", day, 403)
+	send("day/task-access", "{}", 403)
 	send("day/task", task, 403)
 	send("day/task-options", "{}", 403)
 	access.scopes = []string{"Tasks.ReadWrite"}
@@ -34,19 +35,37 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	access.targets = targets
 	restart("web", access)
 	send("day/preview", day, 403)
+	if strings.TrimSpace(send("day/task-access", "{}", 200)) != "true" {
+		t.Fatal("task access")
+	}
 	*route = "chatgpt"
+	send("day/task-access", "{}", 403)
 	send("day/task", task, 403)
 	*route = ""
 	if interrupted.Tasks+interrupted.Events != 0 {
 		t.Fatal("sent before consent")
 	}
-	send("day/task", task, 503)
+	receipt := strings.Replace(task, `"Title"`, `"ReceiptOnly":true,"Title"`, 1)
+	checkReceipt := func(want msgraph.State) {
+		t.Helper()
+		var status msgraph.Status
+		raw := send("day/task", receipt, 200)
+		if json.Unmarshal([]byte(raw), &status) != nil || status.Outcome != want || strings.Contains(raw, "準備") {
+			t.Fatal("task receipt", status)
+		}
+	}
+	checkReceipt(msgraph.Failed)
 	if interrupted.Tasks != 1 || len(interrupted.Remaining()) != 0 {
 		t.Fatal("provider refusal")
 	}
 	restart("ios", access)
 	send("day/task", strings.Replace(task, "準備", "変更", 1), 409)
 	interrupted.FailNextOptions = true
+	checkReceipt(msgraph.Confirmed)
+	checkReceipt(msgraph.Confirmed)
+	if !interrupted.FailNextOptions || interrupted.Tasks != 2 {
+		t.Fatal("unnecessary list or write")
+	}
 	send("day/task", task, 503)
 	if interrupted.FailNextOptions || interrupted.Tasks != 2 || len(interrupted.Remaining()) != 1 {
 		t.Fatal("一覧の取得失敗時に登録結果が変わりました")
