@@ -233,7 +233,14 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				return
 			}
 			p, err := d.Preview()
-			if err != nil || !application.ConfirmSelection(p.Review, in.Digest, p.Digest, in.DeleteIDs) || q.ConfirmDay(d, in.Digest) != nil {
+			if err != nil || !application.ConfirmSelection(p.Review, in.Digest, p.Digest, in.DeleteIDs) {
+				w.WriteHeader(409)
+				return
+			}
+			if err := q.ConfirmDay(r.Context(), c, d, in.Digest); err == msgraph.ErrSourceRead {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			} else if err != nil {
 				w.WriteHeader(409)
 				return
 			}

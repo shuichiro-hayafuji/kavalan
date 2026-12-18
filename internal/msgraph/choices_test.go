@@ -70,7 +70,7 @@ func TestWeekDecisionUsesRecordedPlan(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = q.ConfirmDay(d, p.Digest); e != nil {
+	if e = q.ConfirmDay(t.Context(), sourceClient(t), d, p.Digest); e != nil {
 		t.Fatal(e)
 	}
 	if e = q.WeekDecision("fixture", func(state WeekState) (*dayplan.WeekChoice, error) {

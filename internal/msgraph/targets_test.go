@@ -53,7 +53,7 @@ func TestRecoveryChecksAllTargetsBeforeWrite(t *testing.T) {
 	q, _ := fixture(t, Event)
 	d := draft()
 	p, b, e := d.prepare()
-	if e != nil || q.ConfirmDay(d, p.Digest) != nil {
+	if e != nil || q.ConfirmDay(t.Context(), sourceClient(t), d, p.Digest) != nil {
 		t.Fatal("confirmation", e)
 	}
 	c, _ := mock(t)

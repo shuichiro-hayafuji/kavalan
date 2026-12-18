@@ -179,6 +179,9 @@ func TestTaskToSchedule(t *testing.T) {
 	}
 	in.Day.Date = "2032-03-16"
 	call("preview", in, 200, &draft)
+	// もう一方の画面では、同じ元タスクを予定に入れた案を開いたままにする。
+	stale := draft
+	call("preview", in, 200, &stale)
 	placements := []dayplan.Placement{}
 	call("preview", dayInput{Key: draft.Key, Edits: &placements}, 200, &draft)
 	if len(draft.Preview.Review.Delete) != 1 || draft.Preview.Review.Delete[0].TaskID != first.ID {
@@ -196,6 +199,11 @@ func TestTaskToSchedule(t *testing.T) {
 	call("task-options", dayInput{}, 200, &options)
 	if len(options) != 1 || options[0].ID == first.ID || days[draft.Key].Events.Deletes[0] != msgraph.Confirmed {
 		t.Fatal("cleanup")
+	}
+	call("confirm", dayInput{Key: stale.Key, Digest: stale.Preview.Digest}, 409, nil)
+	call("history", dayInput{}, 200, &days)
+	if _, ok := days[stale.Key]; ok {
+		t.Fatal("削除済みのタスクが新しい予定として確定されました")
 	}
 	call("preview", in, 409, nil)
 }

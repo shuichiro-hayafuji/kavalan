@@ -48,7 +48,7 @@ func TestDayRecoveryAfterReconnect(t *testing.T) {
 		Sources: map[string][]dayplan.Source{"walk": {{ListID: targets.ToDo.ID, TaskID: src.ID, Title: src.Title, Revision: src.Revision}}},
 	}
 	preview, e := draft.Preview()
-	if e != nil || q.ConfirmDay(draft, preview.Digest) != nil {
+	if e != nil || q.ConfirmDay(ctx, client, draft, preview.Digest) != nil {
 		t.Fatal("confirm", e)
 	}
 	f := client.InterruptDemo()
