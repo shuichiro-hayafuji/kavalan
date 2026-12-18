@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
+	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
+	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
 	"github.com/shuichiro-hayafuji/kavalan/internal/weekly/application"
 )
 
@@ -115,6 +117,27 @@ func weeklyDrill(t *testing.T, seedWeekly bool) {
 		decision.Count = 1
 		decision.Reason = "架空の理由"
 		ios("week/choose", encode(decision), 200)
+	}
+	// バックアップ時点で送信前だったタスクは、復元後に再送せず照合を待つ。
+	ownerID, err := subject.LedgerID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue, err := msgraph.OpenStoredQueue(postgres.NewLedger(pool, ownerID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "restore-drill-task"
+	want := msgraph.Unknown
+	if seedWeekly {
+		want = msgraph.Unchecked
+		if err := queue.Confirm(msgraph.Batch{Key: key, Kind: msgraph.Task, TargetID: "tasks", Entries: []msgraph.Entry{{OperationID: "restore-drill-entry", Title: "架空の確認"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reports, err := queue.Reports()
+	if err != nil || len(reports[key].Writes) != 1 || reports[key].Writes[0].Outcome != want {
+		t.Fatal("復元前後の送信状態が一致しません", err)
 	}
 	snapshot := func() string {
 		var value string

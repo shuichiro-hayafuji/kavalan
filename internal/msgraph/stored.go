@@ -3,6 +3,7 @@
 package msgraph
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"time"
@@ -34,20 +35,8 @@ func (q *Queue) storedAt(version string, fn func(*journal, func() error) error) 
 		return ErrJournal
 	}
 	if revision != 0 {
-		if len(raw) > maxJournal || json.Unmarshal(raw, &j) != nil || j.Version != 1 || j.Batches == nil {
-			return ErrJournal
-		}
-		for key, r := range j.Batches {
-			if r == nil || r.Plan.Key != key || !r.Plan.valid() || len(r.Writes) != len(r.Plan.Entries) || len(r.Deletes) != len(r.Plan.Remove) {
-				return ErrJournal
-			}
-			for _, p := range r.Writes {
-				switch p.Outcome {
-				case Unchecked, Unknown, Confirmed, Skipped, Failed:
-				default:
-					return ErrJournal
-				}
-			}
+		if err := decodeJournal(raw, &j); err != nil {
+			return err
 		}
 	}
 	return fn(&j, func() error {
@@ -89,4 +78,54 @@ func (q *Queue) ExportJournal() ([]byte, error) {
 		return e
 	})
 	return data, err
+}
+
+func decodeJournal(raw []byte, j *journal) error {
+	if len(raw) > maxJournal || json.Unmarshal(raw, j) != nil || j.Version != 1 || j.Batches == nil {
+		return ErrJournal
+	}
+	for key, r := range j.Batches {
+		if r == nil || r.Plan.Key != key || !r.Plan.valid() || len(r.Writes) != len(r.Plan.Entries) || len(r.Deletes) != len(r.Plan.Remove) {
+			return ErrJournal
+		}
+		for _, p := range r.Writes {
+			switch p.Outcome {
+			case Unchecked, Unknown, Confirmed, Skipped, Failed:
+			default:
+				return ErrJournal
+			}
+		}
+	}
+	return nil
+}
+
+// PrepareRestoredQueue は復元先でのみ使う。変更が不要ならnilを返す。
+// 新しい形式の記録を古いプログラムで書き戻して情報を失わないようにする。
+func PrepareRestoredQueue(raw []byte) ([]byte, error) {
+	var j journal
+	if err := decodeJournal(raw, &j); err != nil {
+		return nil, err
+	}
+	changed := false
+	for _, r := range j.Batches {
+		for i, p := range r.Writes {
+			if next := p.AfterRestore(); next != p {
+				r.Writes[i] = next
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return nil, nil
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(new(journal)) != nil {
+		return nil, ErrJournal
+	}
+	data, err := json.Marshal(j)
+	if err != nil || len(data) > maxJournal {
+		return nil, ErrJournal
+	}
+	return data, nil
 }

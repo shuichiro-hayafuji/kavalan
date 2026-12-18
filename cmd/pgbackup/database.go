@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"github.com/shuichiro-hayafuji/kavalan/internal/recovery"
 )
 
@@ -28,12 +29,16 @@ func (db database) pg(ctx context.Context, tool string, args ...string) *exec.Cm
 }
 
 func (db database) snapshot(ctx context.Context, run func(pgx.Tx) error) error {
+	return db.transaction(ctx, pgx.ReadOnly, run)
+}
+
+func (db database) transaction(ctx context.Context, mode pgx.TxAccessMode, run func(pgx.Tx) error) error {
 	conn, err := pgx.Connect(ctx, "host="+socket+" user="+db.user+" dbname="+db.name+" timezone=UTC sslmode=disable")
 	if err != nil {
 		return err
 	}
 	defer conn.Close(ctx)
-	return pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, run)
+	return pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: mode}, run)
 }
 
 // 同じスナップショット内で、全テーブルの各行を主キー順に照合する。
@@ -161,11 +166,51 @@ func restore(ctx context.Context, p recovery.Point, incident time.Time) error {
 	if err := cmd.Run(); err != nil {
 		return err
 	}
-	return db.snapshot(ctx, func(tx pgx.Tx) error {
+	return db.transaction(ctx, pgx.ReadWrite, func(tx pgx.Tx) error {
 		inv, err := inventory(ctx, tx)
 		if err != nil {
 			return err
 		}
-		return p.CheckRestored(inv, photos(ctx, tx))
+		if err := p.CheckRestored(inv, photos(ctx, tx)); err != nil {
+			return err
+		}
+		// 元の復元点との全件照合が終わった後、隔離した復元先だけを更新する。
+		return reconcileQueues(ctx, tx)
 	})
+}
+
+func reconcileQueues(ctx context.Context, tx pgx.Tx) error {
+	rows, err := tx.Query(ctx, "SELECT id::text, queue_data FROM public.owners WHERE queue_revision > 0 FOR UPDATE")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	pending := map[string][]byte{}
+	for rows.Next() {
+		var id string
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			return err
+		}
+		data, err := msgraph.PrepareRestoredQueue(raw)
+		if err != nil {
+			return err
+		}
+		if data != nil {
+			pending[id] = data
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, data := range pending {
+		tag, err := tx.Exec(ctx, "UPDATE public.owners SET queue_data=$2,queue_revision=queue_revision+1 WHERE id=$1", id, data)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return recovery.ErrRecords
+		}
+	}
+	return nil
 }
