@@ -48,3 +48,12 @@ func AfterWrite(res Result) Progress {
 	}
 	return p
 }
+
+// AfterRestore は退避後の外部登録を否定できない操作を照合待ちにする。
+// 通常の再起動では、明示的に拒否された操作の再試行を妨げない。
+func (p Progress) AfterRestore() Progress {
+	if p.Outcome == Unchecked || p.Outcome == Failed {
+		p.Outcome, p.Detail = Unknown, Unknown
+	}
+	return p
+}
