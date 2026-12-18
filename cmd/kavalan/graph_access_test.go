@@ -26,6 +26,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	if raw := send(destinations, "{}", 200); strings.Count(raw, "読み取り可") != 2 || strings.Count(raw, "許可なし") != 2 || strings.Contains(raw, `"ID"`) {
 		t.Fatal("read only inspection", raw)
 	}
+	send("day/calendar-access", "{}", 403)
 	send("day/preview", day, 403)
 	send("day/task-access", "{}", 403)
 	send("day/task-history", "{}", 403)
@@ -45,6 +46,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	send("day/task", task, 403)
 	access.targets = targets
 	restart("web", access)
+	send("day/calendar-access", "{}", 403)
 	send("day/preview", day, 403)
 	if strings.TrimSpace(send("day/task-access", "{}", 200)) != "true" {
 		t.Fatal("task access")
@@ -105,6 +107,13 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	access.scopes = []string{"Calendars.ReadWrite"}
 	restart("ios", access)
 	send("day/task-options", "{}", 403)
+	if strings.TrimSpace(send("day/calendar-access", "{}", 200)) != "true" {
+		t.Fatal("calendar access")
+	}
+	*route = "chatgpt"
+	send("day/calendar-access", "{}", 403)
+	*route = ""
+	send("day/preview", strings.Replace(day, `"End":540`, `"End":470`, 1), 422)
 	var draft struct {
 		Key     string
 		Preview msgraph.Preview

@@ -467,6 +467,15 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [calendarAccess, setCalendarAccess] = useState(false);
+  useEffect(() => {
+    if (!owner || KAVALAN_DEMO) return;
+    let live = true;
+    post<boolean>("day/calendar-access", {}).then(value => {
+      if (live) setCalendarAccess(value === true);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [owner]);
   const [groupExample, setGroupExample] = useState(false);
   const [pendingExpenses, setPendingExpenses] = useState(false);
   const [pendingCards, setPendingCards] = useState(false);
@@ -936,7 +945,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
         <button disabled={busy || !!retry || !version} onClick={() => setWeekly(true)}>
           週の振り返り
         </button>
-        {!owner && <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
+        {(!owner || calendarAccess) && <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
           予定を組む
         </button>}
         <button

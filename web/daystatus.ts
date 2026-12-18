@@ -5,10 +5,10 @@ export type Report = {
   NeedsLogin?: boolean;
 };
 
-export function writeLabel(write?: Write) {
+export function writeLabel(write?: Write, demo = true) {
   switch (write?.Outcome) {
     case "confirmed":
-      return "模擬登録済み";
+      return demo ? "模擬登録済み" : "登録確認済み";
     case "skipped":
       return "開始時刻を過ぎたため未登録";
     case "failed":
@@ -20,10 +20,10 @@ export function writeLabel(write?: Write) {
   }
 }
 
-export function deleteLabel(state?: string) {
+export function deleteLabel(state?: string, demo = true) {
   switch (state) {
     case "confirmed":
-      return "模擬削除済み";
+      return demo ? "模擬削除済み" : "削除確認済み";
     case "mismatch":
       return "登録先または内容が変わったため削除保留";
     case "unknown":

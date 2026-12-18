@@ -18,3 +18,5 @@ const removed = removedIDs({
   Events: { Writes: [], Deletes: ["unknown", "confirmed", "mismatch"] },
 });
 check(removed.size === 1 && removed.has("b"));
+check(writeLabel({ Outcome: "confirmed" }, false) === "登録確認済み");
+check(deleteLabel("confirmed", false) === "削除確認済み");

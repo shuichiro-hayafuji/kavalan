@@ -50,6 +50,8 @@ const blank = (
   Minutes = 30,
   Fixed: Slot | null = null,
 ): Row => ({ Title, Priority, Minutes, Fixed, Due: "" });
+const invalidSlot = (s: Slot) =>
+  !Number.isFinite(s.Start) || !Number.isFinite(s.End) || s.End <= s.Start;
 const range = (s: Slot) => clock(s.Start) + " – " + clock(s.End);
 function Times({ slot, set }: { slot: Slot; set: (s: Slot) => void }) {
   return (
@@ -179,18 +181,24 @@ export function DayPlanner({
   close: () => void;
   ai: boolean;
 }) {
-  const [date, setDate] = useState(handoff?.Date ?? "2032-03-15");
+  const [date, setDate] = useState(
+    handoff?.Date ?? (KAVALAN_DEMO ? "2032-03-15" : ""),
+  );
   const [free, setFree] = useState<Slot[]>([
-    handoff ? { Start: NaN, End: NaN } : { Start: 540, End: 660 },
+    handoff || !KAVALAN_DEMO
+      ? { Start: NaN, End: NaN }
+      : { Start: 540, End: 660 },
   ]);
   const [rows, setRows] = useState<Row[]>(
     handoff
       ? [blank(handoff.Title, "medium", handoff.Minutes)]
-      : [
-          blank("読書"),
-          blank("打ち合わせ", "high", 30, { Start: 570, End: 600 }),
-          blank("散歩", "low", 45),
-        ],
+      : !KAVALAN_DEMO
+        ? [blank()]
+        : [
+            blank("読書"),
+            blank("打ち合わせ", "high", 30, { Start: 570, End: 600 }),
+            blank("散歩", "low", 45),
+          ],
   );
   const [draft, setDraft] = useState<Draft>();
   const [edits, setEdits] = useState<Record<string, Edit>>({});
@@ -222,6 +230,11 @@ export function DayPlanner({
     try {
       if (action === "preview") {
         const d = await post<Draft>("day/preview", body);
+        if (
+          !KAVALAN_DEMO &&
+          (d.Preview.Review.Create?.length || d.Preview.Review.Delete?.length)
+        )
+          throw Error("409");
         if (!draft) setInitial(d.Preview.Review.Events.map((v) => v.ID));
         setDraft(d);
         setEditing(false);
@@ -250,6 +263,10 @@ export function DayPlanner({
           setRows((current) =>
             current.filter((r) => !r.SourceID || !deleted.has(r.SourceID)),
           );
+          if (!KAVALAN_DEMO) {
+            setRows([blank()]);
+            setFree([{ Start: NaN, End: NaN }]);
+          }
           setDraft(undefined);
           setEdits({});
           setEditing(false);
@@ -305,11 +322,15 @@ export function DayPlanner({
           </h1>
         </div>
         <button onClick={close} disabled={busy}>
-          予算相談へ
+          {KAVALAN_DEMO ? "予算相談へ" : "ホームへ"}
         </button>
       </header>
       <div className="context">
-        <span>架空データ・予定とタスクは模擬登録</span>
+        <span>
+          {KAVALAN_DEMO
+            ? "架空データ・予定とタスクは模擬登録"
+            : "Outlook の既定予定表 ・ 日本時間"}
+        </span>
         <button
           disabled={busy}
           onClick={() => {
@@ -348,7 +369,9 @@ export function DayPlanner({
                         <strong>
                           {range(v.When!)}　{v.Title}
                         </strong>
-                        <small>予定 ・ {writeLabel(s.Events.Writes[i])}</small>
+                        <small>
+                          予定 ・ {writeLabel(s.Events.Writes[i], KAVALAN_DEMO)}
+                        </small>
                         <label>
                           <input
                             type="checkbox"
@@ -368,45 +391,80 @@ export function DayPlanner({
                     {s.Preview.Review.Delete?.map((t, i) => (
                       <p key={t.TaskID}>
                         To Do　{t.Title} ・{" "}
-                        {deleteLabel(s.Events.Deletes?.[i])}
+                        {deleteLabel(s.Events.Deletes?.[i], KAVALAN_DEMO)}
                       </p>
                     ))}
                     {s.Preview.Review.Create?.map((v, i) => (
                       <p key={i}>
                         To Do　{v.Title} ・{" "}
-                        {writeLabel(s.Tasks?.Writes[i])}
+                        {writeLabel(s.Tasks?.Writes[i], KAVALAN_DEMO)}
                       </p>
                     ))}
+                    {!KAVALAN_DEMO &&
+                      !s.Tasks &&
+                      !s.Preview.Review.Delete?.length &&
+                      s.Events.Writes.some(
+                        (w) =>
+                          w.Outcome !== "confirmed" && w.Outcome !== "skipped",
+                      ) && (
+                        <>
+                          <small>
+                            結果が不明な予定は照合だけを行います。送信に失敗した予定や未送信の予定は、開始前に限り再試行します。
+                          </small>
+                          <button
+                            onClick={() =>
+                              run("resume", {
+                                Key: key,
+                                Digest: s.Preview.Digest,
+                              })
+                            }
+                          >
+                            登録結果を確認・再試行
+                          </button>
+                        </>
+                      )}
                   </article>
                 ))}
-              <small>予定の履歴はデモサーバーの終了時に消えます。</small>
+              {KAVALAN_DEMO && (
+                <small>予定の履歴はデモサーバーの終了時に消えます。</small>
+              )}
             </>
           ) : !draft ? (
             <>
-              <DayTasks
-                ai={ai}
-                lock={setBusy}
-                used={rows.map((r) => r.Title.trim())}
-                add={(t) =>
-                  setRows([
-                    ...rows,
-                    { ...blank(t.Title), Due: t.Due, SourceID: t.ID },
-                  ])
-                }
-              />
-              <DayInput
-                ai={ai}
-                apply={(v) => {
-                  if (v.Free) setFree(v.Free);
-                  if (v.Activities)
-                    setRows([
-                      ...rows.filter((r) => r.Priority === "high"),
-                      ...v.Activities,
-                    ]);
-                  setError("");
-                }}
-              />
+              {KAVALAN_DEMO && (
+                <>
+                  <DayTasks
+                    ai={ai}
+                    lock={setBusy}
+                    used={rows.map((r) => r.Title.trim())}
+                    add={(t) =>
+                      setRows([
+                        ...rows,
+                        { ...blank(t.Title), Due: t.Due, SourceID: t.ID },
+                      ])
+                    }
+                  />
+                  <DayInput
+                    ai={ai}
+                    apply={(v) => {
+                      if (v.Free) setFree(v.Free);
+                      if (v.Activities)
+                        setRows([
+                          ...rows.filter((r) => r.Priority === "high"),
+                          ...v.Activities,
+                        ]);
+                      setError("");
+                    }}
+                  />
+                </>
+              )}
               <h2>空き時間</h2>
+              {!KAVALAN_DEMO && (
+                <small>
+                  Outlook
+                  で確認した空き時間を入力してください。既存の予定は自動で取得しません。
+                </small>
+              )}
               {handoff && (
                 <small>
                   翌週案から活動と所要時間を引き継ぎました。この日の空き時間を指定してください。
@@ -436,7 +494,14 @@ export function DayPlanner({
                 </div>
               ))}
               <button
-                onClick={() => setFree([...free, { Start: 780, End: 840 }])}
+                onClick={() =>
+                  setFree([
+                    ...free,
+                    KAVALAN_DEMO
+                      ? { Start: 780, End: 840 }
+                      : { Start: NaN, End: NaN },
+                  ])
+                }
               >
                 ＋ 空き時間
               </button>
@@ -562,6 +627,7 @@ export function DayPlanner({
                             set={(slot) => patch({ slot })}
                           />
                         ) : (
+                          KAVALAN_DEMO &&
                           initial.includes(v.ID) &&
                           v.Priority === "medium" &&
                           !rows.some(
@@ -604,22 +670,31 @@ export function DayPlanner({
                       setEditing(true);
                     }}
                   />
-                  <h2>To Do に新しく残す活動</h2>
-                  <p>
-                    {draft.Preview.Review.Create?.map((v) => v.Title).join(
-                      "、",
-                    ) || "なし"}
-                  </p>
-                  <small>実際の予定表やタスクは変更されません。</small>
-                  <h2>To Do から削除するタスク</h2>
-                  {draft.Preview.Review.Delete?.length ? (
-                    draft.Preview.Review.Delete.map((t) => (
-                      <p key={t.TaskID}>
-                        {t.Title} ・ {t.TaskID.slice(0, 8)}
+                  {KAVALAN_DEMO ? (
+                    <>
+                      <h2>To Do に新しく残す活動</h2>
+                      <p>
+                        {draft.Preview.Review.Create?.map((v) => v.Title).join(
+                          "、",
+                        ) || "なし"}
                       </p>
-                    ))
+                      <small>実際の予定表やタスクは変更されません。</small>
+                      <h2>To Do から削除するタスク</h2>
+                      {draft.Preview.Review.Delete?.length ? (
+                        draft.Preview.Review.Delete.map((t) => (
+                          <p key={t.TaskID}>
+                            {t.Title} ・ {t.TaskID.slice(0, 8)}
+                          </p>
+                        ))
+                      ) : (
+                        <p>なし</p>
+                      )}
+                    </>
                   ) : (
-                    <p>なし</p>
+                    <p>
+                      確定すると、採用した予定を Outlook
+                      の既定予定表に登録します。開始時刻を過ぎた予定は登録しません。
+                    </p>
                   )}
                   <button onClick={() => setEditing(true)}>
                     時間・採用を調整
@@ -648,11 +723,27 @@ export function DayPlanner({
             onClick={() => {
               if (
                 !draft &&
-                free.some(
-                  (s) => !Number.isFinite(s.Start) || !Number.isFinite(s.End),
-                )
+                (!date || !rows.length || rows.some((r) => !r.Title.trim()))
               ) {
-                setError("空き時間の開始と終了を指定してください。");
+                setError("日付と活動名を入力してください。");
+                return;
+              }
+              if (!draft && free.some(invalidSlot)) {
+                setError(
+                  "空き時間の開始と、それより後の終了時刻を指定してください。",
+                );
+                return;
+              }
+              if (
+                (!draft && rows.some((r) => r.Fixed && invalidSlot(r.Fixed))) ||
+                (editing &&
+                  Object.values(edits).some(
+                    (e) => e.active && invalidSlot(e.slot),
+                  ))
+              ) {
+                setError(
+                  "活動の開始と、それより後の終了時刻を指定してください。",
+                );
                 return;
               }
               if (!draft)
@@ -683,9 +774,11 @@ export function DayPlanner({
                 ? "予定案を作る"
                 : editing
                   ? "調整した案を確認"
-                  : draft.Preview.Review.Delete?.length
-                    ? "予定登録とタスク削除を確定（デモ）"
-                    : "この内容で確定（デモ）"}
+                  : !KAVALAN_DEMO
+                    ? "Outlook に登録する"
+                    : draft.Preview.Review.Delete?.length
+                      ? "予定登録とタスク削除を確定（デモ）"
+                      : "この内容で確定（デモ）"}
           </button>
         </div>
       )}
