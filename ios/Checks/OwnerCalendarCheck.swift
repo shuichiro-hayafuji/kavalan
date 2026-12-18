@@ -42,5 +42,35 @@ import Foundation
     }
     let saved = try await Plan.history()
     precondition(saved.count == 1 && saved[draft.Key]?.retry == false)
+
+    struct Receipt: Decodable { let Outcome: String }
+    let task = #"{"Key":"calendar-source-check","Task":{"Title":"片付け","Due":"2032-03-18","ReceiptOnly":true}}"#
+    let receipt: Receipt = try await API.request("day/task", body: Data(task.utf8))
+    precondition(receipt.Outcome == "confirmed")
+    let options = try await Plan.options()
+    guard let item = options.first(where: { $0.Title == "片付け" }) else { preconditionFailure() }
+    var source = try item.input()
+    source.priority = "low"
+    let linked = try await Plan.propose(date: date, free: [.init(start: "1400", end: "1600")],
+      inputs: [.init(title: "連絡"), source])
+    precondition(linked.deletionIDs.isEmpty)
+    let ids = Set(linked.Preview.Review.Events.map(\.ID))
+    var changes = linked.Preview.Plan.Decisions.map(Plan.Edit.init)
+    for i in changes.indices { changes[i].selected = changes[i].title != "片付け" }
+    let revised = try await Plan.adjust(linked, edits: changes, initial: ids)
+    precondition(revised.deletionIDs == [item.ID])
+    for invalid: Set<String> in [[], ["other"], [item.ID, "other"]] {
+      do { _ = try await Plan.confirm(revised, approved: invalid); preconditionFailure("未確認の削除") } catch {}
+    }
+    let before = try await Plan.history()
+    let unchanged = try await Plan.options()
+    precondition(before.count == 1 && unchanged.contains { $0.ID == item.ID })
+    for _ in 0..<2 {
+      let result = try await Plan.confirm(revised, approved: [item.ID])
+      guard let record = result[revised.Key] else { preconditionFailure() }
+      precondition(result.count == 2 && record.Events.deletion(0) == "削除確認済み" && !record.retry)
+    }
+    let remaining = try await Plan.options()
+    precondition(!remaining.contains { $0.ID == item.ID })
   }
 }

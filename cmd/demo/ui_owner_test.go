@@ -82,6 +82,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		if (name == "testOwnerCalendar" || name == "testOwnerTaskHistory") && (writes != 1 || lists != 1) {
 			t.Error("unexpected registration operations", writes, lists)
 		}
+		if name == "testOwnerSourceTask" && (writes != 1 || lists != 2) {
+			t.Error("元タスクの登録または照合回数が一致しません", writes, lists)
+		}
 		if name == "testOwnerCandidates" && (lines != 1 || tasks != 2) {
 			t.Error("候補の要求回数が一致しません", lines, tasks)
 		}
@@ -182,6 +185,18 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				before, e := book.Day(selected)
 				if e != nil || before.Revision != 0 || before.Grams != 0 || len(before.Photos) != 0 {
 					t.Error("中止時に記録が残っています")
+				}
+			}
+			if name == "testOwnerSourceTask" {
+				switch r.URL.Path {
+				case "/v1/day/task":
+					writes++
+				case "/v1/day/task-options":
+					lists++
+				case "/v1/day/confirm", "/v1/day/resume", "/v1/day/preview":
+					t.Error("元タスクの選択中に予定を送信しました")
+					w.WriteHeader(403)
+					return
 				}
 			}
 			if name == "testOwnerCandidates" {

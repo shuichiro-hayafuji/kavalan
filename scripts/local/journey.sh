@@ -37,7 +37,7 @@ browser() { node scripts/owner/browser.mjs "$LOCAL_PROJECT" "$LOCAL_BUILD" "$1";
 browser create
 compose restart api
 ready
-xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios18.0-simulator" -D DEBUG -enable-bare-slash-regex ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput}.swift scripts/local/Journey.swift -o "$tmp/read"
+xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios18.0-simulator" -D DEBUG -enable-bare-slash-regex ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Weekly,OwnerCalendar}.swift scripts/local/Journey.swift -o "$tmp/read"
 sim=$(xcrun simctl create "$LOCAL_PROJECT" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5)
 xcrun simctl bootstatus "$sim" -b >"$tmp/boot"
 openssl x509 -in "$LOCAL_BUILD/root.crt" -outform DER -out "$tmp/root.cer"
