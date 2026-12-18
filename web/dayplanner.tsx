@@ -50,6 +50,15 @@ const blank = (
   Minutes = 30,
   Fixed: Slot | null = null,
 ): Row => ({ Title, Priority, Minutes, Fixed, Due: "" });
+const entered = (r: Row) =>
+  !!(
+    r.Title ||
+    r.Due ||
+    r.SourceID ||
+    r.Fixed ||
+    r.Minutes !== 30 ||
+    r.Priority !== "medium"
+  );
 const invalidSlot = (s: Slot) =>
   !Number.isFinite(s.Start) || !Number.isFinite(s.End) || s.End <= s.Start;
 const range = (s: Slot) => clock(s.Start) + " – " + clock(s.End);
@@ -215,9 +224,22 @@ export function DayPlanner({
   const [history, setHistory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [taskAccess, setTaskAccess] = useState(false);
+  const [approved, setApproved] = useState<string[]>([]);
+  const deletions = draft?.Preview.Review.Delete ?? [];
+  const pendingApproval =
+    !KAVALAN_DEMO &&
+    !editing &&
+    deletions.some((t) => !approved.includes(t.TaskID));
   const [initial, setInitial] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
+    if (!KAVALAN_DEMO)
+      post<boolean>("day/task-access", {})
+        .then((ok) => {
+          if (live) setTaskAccess(ok === true);
+        })
+        .catch(() => {});
     post<Days>("day/history", {})
       .then((d) => {
         if (live) setDays(d);
@@ -240,10 +262,18 @@ export function DayPlanner({
         const d = await post<Draft>("day/preview", body);
         if (
           !KAVALAN_DEMO &&
-          (d.Preview.Review.Create?.length || d.Preview.Review.Delete?.length)
+          (d.Preview.Review.Create?.length ||
+            d.Preview.Review.Delete?.some(
+              (t) =>
+                !taskAccess ||
+                !rows.some(
+                  (r) => r.SourceID === t.TaskID && r.Title === t.Title,
+                ),
+            ))
         )
           throw Error("409");
         if (!draft) setInitial(d.Preview.Review.Events.map((v) => v.ID));
+        setApproved([]);
         setDraft(d);
         setEditing(false);
         setEdits(
@@ -410,15 +440,25 @@ export function DayPlanner({
                     ))}
                     {!KAVALAN_DEMO &&
                       !s.Tasks &&
-                      !s.Preview.Review.Delete?.length &&
-                      s.Events.Writes.some(
+                      (!s.Preview.Review.Delete?.length || taskAccess) &&
+                      (s.Events.Writes.some(
                         (w) =>
                           w.Outcome !== "confirmed" && w.Outcome !== "skipped",
-                      ) && (
+                      ) ||
+                        s.Preview.Review.Delete?.some(
+                          (_, i) =>
+                            s.Events.Deletes?.[i] !== "confirmed" &&
+                            s.Events.Deletes?.[i] !== "mismatch",
+                        )) && (
                         <>
                           <small>
                             結果が不明な予定は照合だけを行います。送信に失敗した予定や未送信の予定は、開始前に限り再試行します。
                           </small>
+                          {!!s.Preview.Review.Delete?.length && (
+                            <small>
+                              予定の照合後に、確定した元タスクの削除も再開します。
+                            </small>
+                          )}
                           <button
                             onClick={() =>
                               run("resume", {
@@ -439,20 +479,18 @@ export function DayPlanner({
             </>
           ) : !draft ? (
             <>
-              {KAVALAN_DEMO && (
-                <>
-                  <DayTasks
-                    ai={ai}
-                    lock={setBusy}
-                    used={rows.map((r) => r.Title.trim())}
-                    add={(t) =>
-                      setRows([
-                        ...rows,
-                        { ...blank(t.Title), Due: t.Due, SourceID: t.ID },
-                      ])
-                    }
-                  />
-                </>
+              {(KAVALAN_DEMO || taskAccess) && (
+                <DayTasks
+                  ai={ai}
+                  lock={setBusy}
+                  used={rows.map((r) => r.Title.trim())}
+                  add={(t) =>
+                    setRows([
+                      ...(KAVALAN_DEMO ? rows : rows.filter(entered)),
+                      { ...blank(t.Title), Due: t.Due, SourceID: t.ID },
+                    ])
+                  }
+                />
               )}
               <DayInput
                 ai={KAVALAN_DEMO && ai}
@@ -473,14 +511,7 @@ export function DayPlanner({
                   if (v.Activities)
                     setRows([
                       ...rows.filter((r) =>
-                        KAVALAN_DEMO
-                          ? r.Priority === "high"
-                          : r.Title ||
-                            r.Due ||
-                            r.SourceID ||
-                            r.Fixed ||
-                            r.Minutes !== 30 ||
-                            r.Priority !== "medium",
+                        KAVALAN_DEMO ? r.Priority === "high" : entered(r),
                       ),
                       ...v.Activities,
                     ]);
@@ -554,7 +585,7 @@ export function DayPlanner({
                 <article key={i}>
                   {r.SourceID && (
                     <small>
-                      To Do ・ {r.SourceID.slice(0, 8)}
+                      To Do ・ {r.SourceID.slice(-8)}
                       （この欄から外しても元のタスクは残ります）
                     </small>
                   )}
@@ -720,10 +751,42 @@ export function DayPlanner({
                       )}
                     </>
                   ) : (
-                    <p>
-                      確定すると、採用した予定を Outlook
-                      の既定予定表に登録します。開始時刻を過ぎた予定は登録しません。
-                    </p>
+                    <>
+                      <p>
+                        確定すると、採用した予定を Outlook
+                        の既定予定表に登録します。開始時刻を過ぎた予定は登録しません。
+                      </p>
+                      {deletions.length > 0 && (
+                        <article>
+                          <h2>Microsoft To Do から削除するタスク</h2>
+                          <p>
+                            最初の案から外した低優先度のタスクです。予定の登録結果が未確認の間は削除を保留します。全件が開始時刻を過ぎて未登録でも、照合後に削除します。
+                          </p>
+                          {deletions.map((t) => (
+                            <label key={t.TaskID}>
+                              <input
+                                type="checkbox"
+                                checked={approved.includes(t.TaskID)}
+                                onChange={(e) =>
+                                  setApproved(
+                                    e.target.checked
+                                      ? [...approved, t.TaskID]
+                                      : approved.filter(
+                                          (id) => id !== t.TaskID,
+                                        ),
+                                  )
+                                }
+                              />
+                              「{t.Title}」（{t.TaskID.slice(-8)}
+                              ）を専用リストから削除する
+                            </label>
+                          ))}
+                          <small>
+                            残す場合は「入力に戻る」で元のタスクを候補から外してください。
+                          </small>
+                        </article>
+                      )}
+                    </>
                   )}
                   <button onClick={() => setEditing(true)}>
                     時間・採用を調整
@@ -748,8 +811,9 @@ export function DayPlanner({
       {!history && (
         <div className="day-action">
           <button
-            disabled={busy}
+            disabled={busy || pendingApproval}
             onClick={() => {
+              if (pendingApproval) return;
               if (
                 !draft &&
                 (!date || !rows.length || rows.some((r) => !r.Title.trim()))
@@ -804,7 +868,9 @@ export function DayPlanner({
                 : editing
                   ? "調整した案を確認"
                   : !KAVALAN_DEMO
-                    ? "Outlook に登録する"
+                    ? deletions.length
+                      ? "予定登録とタスク削除を確定"
+                      : "Outlook に登録する"
                     : draft.Preview.Review.Delete?.length
                       ? "予定登録とタスク削除を確定（デモ）"
                       : "この内容で確定（デモ）"}

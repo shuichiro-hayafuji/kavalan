@@ -134,6 +134,32 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     assert.equal(await value("[aria-label=活動名2]"), "散歩");
     assert.deepEqual(await request("day/history", {}), {});
     await page(click("削除"));
+    const task = {
+      Key: "journey-task-source",
+      Task: { Title: "片付け", Due: "", ReceiptOnly: true },
+    };
+    assert.equal((await request("day/task", task)).Outcome, "failed");
+    assert.equal((await request("day/task", task)).Outcome, "confirmed");
+    await open("既存のタスクを予定に入れる");
+    await page(click("候補を取得"));
+    await waitFor(
+      page,
+      "!!document.querySelector('[aria-label=対象のタスク] option:nth-child(2)')",
+      "source task",
+    );
+    const select = async (selector, index) =>
+      page(`(()=>{
+    const el=document.querySelector(${JSON.stringify(selector)});
+    el.selectedIndex=${index};
+    el.dispatchEvent(new Event("change",{bubbles:true}));
+    })()`);
+    await select("[aria-label=対象のタスク]", 1);
+    await page(click("活動に追加"));
+    assert.equal(await value("[aria-label=活動名2]"), "片付け");
+    assert.ok(
+      await page("document.querySelector('[aria-label=活動名2]').readOnly"),
+    );
+    await select("article:has([aria-label=活動名2]) select", 2);
     await fill(".day-times label:last-child input", "07:00");
     await page(click("予定案を作る"));
     await waitFor(page, text("終了時刻を指定"), "invalid range");
@@ -144,6 +170,9 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
       assert.ok(await page(text(part)), part);
     assert.deepEqual(await request("day/history", {}), {});
     await page(click("時間・採用を調整"));
+    await page(
+      "document.querySelectorAll('article input[type=checkbox]')[1].click()",
+    );
     await fill(".day-times label:last-child input", "");
     await page(click("調整した案を確認"));
     await waitFor(page, text("終了時刻を指定"), "incomplete edit");
@@ -151,10 +180,34 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     await page(click("調整した案を確認"));
     await waitFor(page, text("08:00 – 08:45"), "adjusted calendar preview");
     assert.deepEqual(await request("day/history", {}), {});
-    await page(click("Outlook に登録する"));
-    await waitFor(page, text("登録結果が未確認"), "lost calendar response");
+    const confirm = "予定登録とタスク削除を確定";
+    await waitFor(page, text(confirm), "deletion review");
+    const blocked = "document.querySelector('.day-action button').disabled";
+    assert.ok(await page(blocked));
+    assert.equal((await request("day/task-options", {})).length, 1);
+    await page(
+      "document.querySelector('article input[type=checkbox]').click()",
+    );
+    assert.equal(await page(blocked), false);
+    await page(click("時間・採用を調整"));
+    await page(click("調整した案を確認"));
+    await waitFor(page, text(confirm), "renew deletion review");
+    assert.ok(await page(blocked));
+    await page(
+      "document.querySelector('article input[type=checkbox]').click()",
+    );
+    await page(click(confirm));
+    await waitFor(
+      page,
+      text("登録結果が未確認です。重複を避けるため"),
+      "lost calendar response",
+    );
     assert.equal(await page(text("登録確認済み")), false);
+    assert.ok(await page(text("削除保留")));
+    assert.equal((await request("day/task-options", {})).length, 1);
     await page(click("登録結果を確認・再試行"));
+    await waitFor(page, text("削除確認済み"), "deletion after reconciliation");
+    assert.deepEqual(await request("day/task-options", {}), []);
     await waitFor(page, text("登録確認済み"), "calendar receipt");
     assert.equal(await page(text("模擬登録済み")), false);
     assert.equal(Object.keys(await request("day/history", {})).length, 1);
