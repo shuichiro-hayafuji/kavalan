@@ -14,6 +14,7 @@ import (
 
 type coverage struct {
 	Points, Photos int
+	DumpBytes      int64
 }
 
 // auditRetention は保管済みの全世代を照合し、保持期間ごとの保護対象を数える。
@@ -39,6 +40,7 @@ func auditRetention(archive, dir string, now time.Time, current map[string]recov
 		return nil, err
 	}
 	expected := map[string]bool{}
+	sizes := map[recovery.Digest]int64{}
 	var points []recovery.Point
 	for _, file := range files {
 		if file.Name() == "latest" {
@@ -55,9 +57,11 @@ func auditRetention(archive, dir string, now time.Time, current map[string]recov
 		expected[key+".json"] = true
 		name := fmt.Sprintf("%x.dump", p.Dump)
 		if !expected[name] {
-			if !verifiedDump(archive, p) {
+			size, verified := verifiedDump(archive, p)
+			if !verified {
 				return nil, recovery.ErrDump
 			}
+			sizes[p.Dump] = size
 			expected[name] = true
 		}
 		points = append(points, p)
@@ -82,9 +86,14 @@ func auditRetention(archive, dir string, now time.Time, current map[string]recov
 			return nil, e
 		}
 		c := coverage{Photos: len(protected)}
+		counted := map[recovery.Digest]bool{}
 		for _, p := range points {
 			if now.Sub(p.Captured) <= keep {
 				c.Points++
+				if !counted[p.Dump] {
+					c.DumpBytes += sizes[p.Dump]
+					counted[p.Dump] = true
+				}
 			}
 		}
 		out[days] = c
@@ -121,7 +130,7 @@ func compareRetention() error {
 		if days == recovery.OwnerRetentionDays {
 			label = "保持方針"
 		}
-		fmt.Printf("%s %d日 復元点=%d 保護対象の写真=%d枚（現用含む・重複除外） 削除なし\n", label, days, c.Points, c.Photos)
+		fmt.Printf("%s %d日 復元点=%d 保護対象の写真=%d枚（現用含む・重複除外） 対象ダンプ=%dバイト 削除なし\n", label, days, c.Points, c.Photos, c.DumpBytes)
 	}
 	return nil
 }
