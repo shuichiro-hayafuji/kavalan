@@ -52,3 +52,36 @@ func (r Review) MatchesDeletion(ids []string) bool {
 	}
 	return true
 }
+
+// ConfirmationSources は今回の予定または削除に関わる元タスクだけを選ぶ。
+// 休止や見送りで操作しないタスクの変更は、ほかの予定の確定を妨げない。
+func (r Review) ConfirmationSources(sources map[string][]Source) []Source {
+	selected := append([]Source(nil), r.Delete...)
+	for _, event := range r.Events {
+		selected = append(selected, sources[event.ID]...)
+	}
+	return selected
+}
+
+// SourcesCurrent は提案時の元タスクと未完了一覧を照合する。
+func (d Day) SourcesCurrent(list string, selected []Source, options []TaskOption) bool {
+	links := map[string]string{}
+	expected := map[string]Source{}
+	for _, s := range selected {
+		if s.ListID != list || links[s.Title] != "" {
+			return false
+		}
+		links[s.Title] = s.TaskID
+		expected[s.TaskID] = s
+	}
+	current, err := d.LinkSources(list, links, options)
+	if err != nil {
+		return false
+	}
+	for _, tasks := range current {
+		if len(tasks) != 1 || expected[tasks[0].TaskID] != tasks[0] {
+			return false
+		}
+	}
+	return true
+}

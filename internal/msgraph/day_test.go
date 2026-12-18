@@ -4,11 +4,20 @@ package msgraph
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 )
+
+const activeSource = `{"id":"source","title":"fixture","status":"notStarted","@odata.etag":"v1"}`
+
+func sourceClient(t *testing.T) *Client {
+	t.Helper()
+	c, _ := mock(t, listOK, step{"GET", target(Task).path(), 200, `{"value":[` + activeSource + `]}`})
+	return c
+}
 
 func draft() DayDraft {
 	edits := []dayplan.Placement{{ID: "change", Slot: dayplan.Slot{Start: 480, End: 540}}}
@@ -38,14 +47,14 @@ func TestDayReplay(t *testing.T) {
 	if days, e := q.Days(); e != nil || len(days) != 0 {
 		t.Fatal("draft persisted")
 	}
-	if err = q.ConfirmDay(d, p.Digest); err != nil {
+	if err = q.ConfirmDay(t.Context(), sourceClient(t), d, p.Digest); err != nil {
 		t.Fatal(err)
 	}
 	q, err = OpenQueue(q.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = q.ConfirmDay(d, p.Digest); err != nil {
+	if err = q.ConfirmDay(t.Context(), nil, d, p.Digest); err != nil {
 		t.Fatal(err)
 	}
 	days, err := q.Days()
@@ -101,7 +110,7 @@ func TestDayReplay(t *testing.T) {
 		t.Fatal("deferred")
 	}
 	for _, missed := range []bool{true, true, false} {
-		if q.SetMissed(d.Key, "change", missed) != nil || q.ConfirmDay(d, p.Digest) != nil {
+		if q.SetMissed(d.Key, "change", missed) != nil || q.ConfirmDay(t.Context(), nil, d, p.Digest) != nil {
 			t.Fatal("missed")
 		}
 		h, e := q.History()
@@ -127,19 +136,19 @@ func TestDayConfirmationMismatch(t *testing.T) {
 	} {
 		v := draft()
 		mutate(&v)
-		if q.ConfirmDay(v, p.Digest) == nil {
+		if q.ConfirmDay(t.Context(), nil, v, p.Digest) == nil {
 			t.Fatal("stale")
 		}
 	}
 	if r, e := q.Reports(); e != nil || len(r) != 0 {
 		t.Fatal("unexpected registration")
 	}
-	if q.ConfirmDay(d, p.Digest) != nil {
+	if q.ConfirmDay(t.Context(), sourceClient(t), d, p.Digest) != nil {
 		t.Fatal("confirm")
 	}
 	d.Calendar.ID = "other"
 	updated, _ := d.Preview()
-	if q.ConfirmDay(d, updated.Digest) != ErrConflict {
+	if q.ConfirmDay(t.Context(), nil, d, updated.Digest) != ErrConflict {
 		t.Fatal("key collision")
 	}
 }
@@ -153,7 +162,7 @@ func TestAtomicDay(t *testing.T) {
 	if err = q.Confirm(b[1]); err != nil {
 		t.Fatal(err)
 	}
-	if q.ConfirmDay(d, p.Digest) != ErrConflict {
+	if q.ConfirmDay(t.Context(), sourceClient(t), d, p.Digest) != ErrConflict {
 		t.Fatal("conflict")
 	}
 	reports, e := q.Reports()
@@ -169,7 +178,7 @@ func TestTechnicalSkipDoesNotCount(t *testing.T) {
 	d := draft()
 	d.Keep["read"] = false
 	p, e := d.Preview()
-	if e != nil || q.ConfirmDay(d, p.Digest) != nil {
+	if e != nil || q.ConfirmDay(t.Context(), sourceClient(t), d, p.Digest) != nil {
 		t.Fatal(e)
 	}
 	q.now = func() time.Time { return sample(Event).End }
@@ -201,7 +210,7 @@ func TestPreferencePersistence(t *testing.T) {
 	if _, e = q.SavePreferences(change); e != ErrConflict {
 		t.Fatal("stale edit")
 	}
-	if q.ConfirmDay(d, before.Digest) != ErrConflict {
+	if q.ConfirmDay(t.Context(), nil, d, before.Digest) != ErrConflict {
 		t.Fatal("old draft accepted")
 	}
 	q, e = OpenQueue(q.dir)
@@ -216,14 +225,14 @@ func TestPreferencePersistence(t *testing.T) {
 	if e != nil || len(after.Applied) != 1 || len(after.Review.Events) != 1 || len(after.Review.Delete) != 0 || len(after.Review.History.Deferred) != 0 {
 		t.Fatal(after, e)
 	}
-	if q.ConfirmDay(d, after.Digest) != nil {
+	if q.ConfirmDay(t.Context(), nil, d, after.Digest) != nil {
 		t.Fatal("confirm")
 	}
 	saved.Rules = nil
 	if _, e = q.SavePreferences(saved); e != nil {
 		t.Fatal(e)
 	}
-	if q.ConfirmDay(d, after.Digest) != nil {
+	if q.ConfirmDay(t.Context(), nil, d, after.Digest) != nil {
 		t.Fatal("replay")
 	}
 	days, e := q.Days()
@@ -238,13 +247,13 @@ func TestResumeDayScope(t *testing.T) {
 	d.Calendar, d.List = targets.Calendar, targets.ToDo
 	d.Sources = nil
 	p, err := d.Preview()
-	if err != nil || q.ConfirmDay(d, p.Digest) != nil {
+	if err != nil || q.ConfirmDay(t.Context(), nil, d, p.Digest) != nil {
 		t.Fatal(err)
 	}
 	other := d
 	other.Key = "day-confirmation-02"
 	p2, err := other.Preview()
-	if err != nil || q.ConfirmDay(other, p2.Digest) != nil {
+	if err != nil || q.ConfirmDay(t.Context(), nil, other, p2.Digest) != nil {
 		t.Fatal(err)
 	}
 	for _, change := range []func(*Check){
@@ -269,5 +278,50 @@ func TestResumeDayScope(t *testing.T) {
 	days, err := q.Days()
 	if err != nil || days[d.Key].Events.Writes[0].Outcome != Confirmed || days[other.Key].Events.Writes[0].Outcome != Unchecked || len(c.DemoTasks()) != 1 {
 		t.Fatal("unrelated replay", err, days[d.Key].Events, days[other.Key].Events)
+	}
+}
+
+func TestSourceChangedBeforeConfirmation(t *testing.T) {
+	for _, mode := range []string{"schedule", "delete"} {
+		t.Run(mode, func(t *testing.T) {
+			d := draft()
+			if mode == "schedule" {
+				d.Edits = nil
+				d.Selected = nil
+				d.Keep = nil
+			}
+			p, err := d.Preview()
+			if err != nil || (len(p.Review.Delete) > 0) != (mode == "delete") {
+				t.Fatal("preview", err)
+			}
+			for name, row := range map[string]string{
+				"completed": strings.Replace(activeSource, "notStarted", "completed", 1),
+				"edited":    strings.Replace(activeSource, "fixture", "other", 1),
+				"revision":  strings.Replace(activeSource, "v1", "v2", 1),
+				"deadline":  strings.Replace(activeSource, `"id"`, `"dueDateTime":{"dateTime":"2032-03-01T00:00:00","timeZone":"UTC"},"id"`, 1),
+				"missing":   "",
+				"offline":   "",
+			} {
+				t.Run(name, func(t *testing.T) {
+					q, _ := fixture(t, Event)
+					page := step{"GET", d.List.path(), 200, `{"value":[` + row + `]}`}
+					want := ErrConflict
+					if name == "offline" {
+						page.code = 503
+						want = ErrSourceRead
+					}
+					c, _ := mock(t, listOK, page)
+					if err := q.ConfirmDay(t.Context(), c, d, p.Digest); err != want {
+						t.Fatal(err)
+					}
+					if days, err := q.Days(); err != nil || len(days) != 0 {
+						t.Fatal("day saved", err)
+					}
+					if reports, err := q.Reports(); err != nil || len(reports) != 0 {
+						t.Fatal("write queued", err)
+					}
+				})
+			}
+		})
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -135,8 +136,10 @@ func (d DayDraft) Preview() (Preview, error) {
 	return p, err
 }
 
+var ErrSourceRead = errors.New("元タスクを確認できません")
+
 // ConfirmDay は確認画面の内容、登録対象、履歴を一度のファイル置換で確定する。
-func (q *Queue) ConfirmDay(d DayDraft, expected string) error {
+func (q *Queue) ConfirmDay(ctx context.Context, c *Client, d DayDraft, expected string) error {
 	p, batches, err := d.prepare()
 	if err != nil {
 		return err
@@ -155,6 +158,19 @@ func (q *Queue) ConfirmDay(d DayDraft, expected string) error {
 		}
 		if replay {
 			return nil
+		}
+		// 確定後は元タスクが削除済みでも同じ操作を再開できる。
+		if selected := p.Review.ConfirmationSources(d.Sources); len(selected) > 0 {
+			if c == nil {
+				return ErrSourceRead
+			}
+			options, state := c.TaskOptions(ctx, d.List)
+			if state != Ready || ctx.Err() != nil {
+				return ErrSourceRead
+			}
+			if !d.Day.SourcesCurrent(d.List.ID, selected, options) {
+				return ErrConflict
+			}
 		}
 		r := confirmedDay{Preview: p}
 		for _, b := range batches {
