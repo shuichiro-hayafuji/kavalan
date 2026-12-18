@@ -186,6 +186,9 @@ struct Diary: View {
             }.buttonStyle(.borderedProminent).disabled(editing || photo != nil)
             Button("言葉で訂正") { correcting = true }.buttonStyle(.bordered).disabled(
               editing || photo != nil)
+            if API.ownerSession {
+              DestinationPanel().disabled(editing || photo != nil || retry != nil)
+            }
             if taskAccess {
               Button(pendingTask == nil ? "Microsoft To Do にタスクを登録" : "タスクの登録結果を確認") {
                 taskSheet = true

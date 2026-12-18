@@ -1,6 +1,35 @@
+import { inspectDestinations } from "./destinations";
 import { taskHistory, submitTask } from "./owner-task";
 
 async function run() {
+  const rowStatus = {
+    Name: "test",
+    Read: "未確認",
+    Target: "未確認",
+    Permission: "未確認",
+  };
+  globalThis.fetch = async (path, options) => {
+    if (
+      path !== "/v1/day/destinations" ||
+      options?.body !== "{}" ||
+      options.method !== "POST"
+    )
+      throw Error("route");
+    return Response.json({
+      Configured: false,
+      Calendar: rowStatus,
+      ToDo: rowStatus,
+    });
+  };
+  if ((await inspectDestinations()).Configured) throw Error("unconfigured");
+  globalThis.fetch = async () => Response.json({ Configured: true });
+  if (
+    await inspectDestinations().then(
+      () => true,
+      () => false,
+    )
+  )
+    throw Error("invalid inspection");
   const request = {
     Key: "test-standalone-task",
     Task: { Title: "準備", Due: "2032-04-01", ReceiptOnly: true as const },

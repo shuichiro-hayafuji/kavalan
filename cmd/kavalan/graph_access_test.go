@@ -19,6 +19,13 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	const task = `{"Key":"standalone-no-deadline","Task":{"Title":"準備"}}`
 	day := `{"Day":{"Date":"` + time.Now().UTC().AddDate(0, 0, 5).Format(time.DateOnly) + `","Free":[{"Start":480,"End":540}],"Activities":[{"Title":"準備","Minutes":30,"Priority":"medium"}]}}`
 	restart("ios", access)
+	const destinations = "day/destinations"
+	send(destinations, `{"Scopes":["Tasks.ReadWrite"]}`, 400)
+	send(destinations, "null", 400)
+	send(destinations+"?id=other", "{}", 400)
+	if raw := send(destinations, "{}", 200); strings.Count(raw, "読み取り可") != 2 || strings.Count(raw, "許可なし") != 2 || strings.Contains(raw, `"ID"`) {
+		t.Fatal("read only inspection", raw)
+	}
 	send("day/preview", day, 403)
 	send("day/task-access", "{}", 403)
 	send("day/task-history", "{}", 403)
@@ -31,6 +38,9 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	access.targets = targets
 	access.targets.ToDo.ID = "wrong-list"
 	restart("ios", access)
+	if raw := send(destinations, "{}", 200); !strings.Contains(raw, "指定した保存先と異なります") || strings.Contains(raw, "wrong-list") {
+		t.Fatal("mismatch", raw)
+	}
 	send("day/task-options", "{}", 403)
 	send("day/task", task, 403)
 	access.targets = targets
@@ -40,6 +50,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 		t.Fatal("task access")
 	}
 	*route = "chatgpt"
+	send(destinations, "{}", 403)
 	send("day/task-access", "{}", 403)
 	send("day/task-history", "{}", 403)
 	send("day/task", task, 403)
