@@ -51,6 +51,7 @@ struct Diary: View {
   @State private var openPending = false
   @State private var chat = false
   @State private var calendarAccess = false
+  @State private var historyOnly = false
   @State private var calendarSheet = false
   @State private var taskAccess = false
   @State private var taskSheet = false
@@ -191,8 +192,11 @@ struct Diary: View {
             if API.ownerSession {
               DestinationPanel().disabled(editing || photo != nil || retry != nil)
             }
-            if calendarAccess {
-              Button("予定を組む") { calendarSheet = true }
+            if API.ownerSession {
+              Button(calendarAccess ? "予定を組む" : "予定の確定履歴") {
+                historyOnly = !calendarAccess
+                calendarSheet = true
+              }
                 .disabled(editing || photo != nil || retry != nil)
             }
             if taskAccess {
@@ -223,7 +227,7 @@ struct Diary: View {
           openPending = false
           Task { await reload() }
         }) { FactScreen(startPending: openPending) }
-        .sheet(isPresented: $calendarSheet) { OwnerCalendarScreen() }
+        .sheet(isPresented: $calendarSheet) { OwnerCalendarScreen(historyOnly: historyOnly) }
         .task {
           if API.ownerSession { calendarAccess = await OwnerCalendar.available() }
         }

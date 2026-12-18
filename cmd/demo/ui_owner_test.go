@@ -216,6 +216,18 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 					return
 				}
 			}
+			if name == "testOwnerStoredHistory" && strings.HasPrefix(r.URL.Path, "/v1/day/") {
+				switch r.URL.Path {
+				case "/v1/day/history", "/v1/day/destinations":
+				case "/v1/day/calendar-access", "/v1/day/task-access":
+					w.WriteHeader(404)
+					return
+				default:
+					t.Error("unexpected operation", r.URL.Path)
+					w.WriteHeader(403)
+					return
+				}
+			}
 			if name == "testOwnerCalendar" {
 				switch r.URL.Path {
 				case "/v1/day/confirm":
