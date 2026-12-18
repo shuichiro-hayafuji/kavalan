@@ -77,14 +77,15 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 			input = &history
 		}
 		var resume struct{ Key, Digest string }
-		if r.URL.Path == "/v1/day/resume" {
+		checking := r.URL.Path == "/v1/day/check"
+		if checking || r.URL.Path == "/v1/day/resume" {
 			input = &resume
 		}
 		if dec.Decode(input) != nil || dec.Decode(new(any)) != io.EOF {
 			w.WriteHeader(400)
 			return
 		}
-		if r.URL.Path == "/v1/day/resume" {
+		if checking || r.URL.Path == "/v1/day/resume" {
 			in.Key, in.Digest = resume.Key, resume.Digest
 		}
 		mu.Lock()
@@ -306,9 +307,13 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				return
 			}
 			fallthrough
-		case "resume":
+		case "resume", "check":
 			// 再起動後も、本人が確認した内容と同じ登録先だけを再開する。
-			if err := q.ResumeDay(r.Context(), c, targets, in.Key, in.Digest); err == msgraph.ErrConflict {
+			recoverDay := q.ResumeDay
+			if checking {
+				recoverDay = q.CheckDay
+			}
+			if err := recoverDay(r.Context(), c, targets, in.Key, in.Digest); err == msgraph.ErrConflict {
 				w.WriteHeader(409)
 				return
 			} else if err != nil {

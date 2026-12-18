@@ -79,6 +79,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		if retry && (conflicts != 1 || checks == 0 || finishes != 1 || active) {
 			t.Error("再試行時のセッション確認またはログアウトが未完了です", conflicts, checks, finishes)
 		}
+		if name == "testOwnerCalendar" && count != 1 {
+			t.Error("照合回数", count)
+		}
 		if (name == "testOwnerCalendar" || name == "testOwnerTaskHistory") && (writes != 1 || lists != 1) {
 			t.Error("unexpected registration operations", writes, lists)
 		}
@@ -244,6 +247,15 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 					return
 				case "/v1/day/history":
 					lists++
+					// 通信途絶直後、未照合だった時点の表示を再現する。
+					recorded := httptest.NewRecorder()
+					next.ServeHTTP(recorded, r)
+					_, _ = w.Write(bytes.Replace(recorded.Body.Bytes(), []byte(`"Outcome":"confirmed"`), []byte(`"Outcome":"unknown"`), 1))
+					return
+				case "/v1/day/resume":
+					t.Error("照合だけの操作で再送を要求しました")
+				case "/v1/day/check":
+					count++
 				}
 			}
 			if name == "testOwnerTaskHistory" {

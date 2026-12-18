@@ -220,6 +220,11 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     await waitFor(page, text("確定履歴 1"), "stored plan");
     await page(click("確定履歴 1"));
     await waitFor(page, text("登録結果を確認・再試行"), "resume after returning");
+    await page(click("登録結果だけを照合"));
+    await waitFor(page, "!" + text("登録結果だけを照合"), "read only reconciliation");
+    assert.ok(await page(text("削除保留")));
+    assert.equal((await request("day/task-options", {})).length, 2);
+    assert.deepEqual(await request("day/pending", {}), { Plans: 1, Tasks: 0 });
     await page(click("登録結果を確認・再試行"));
     await waitFor(page, text("削除確認済み"), "deletion after reconciliation");
     assert.deepEqual(

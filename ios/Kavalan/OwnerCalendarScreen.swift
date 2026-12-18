@@ -327,6 +327,12 @@ struct OwnerCalendarScreen: View {
             Text("登録先に再ログインして結果を確認してください。")
           }
           if !historyOnly && record.retry && ((record.Preview.removals.isEmpty && record.Tasks == nil) || taskAccess) {
+            if record.unknown {
+              Text("結果が不明な登録だけを照合します。新規登録や削除は行いません。")
+              Button("登録結果だけを照合") {
+                run { present(try await Plan.check(key: key, record: record)) }
+              }
+            }
             if record.Tasks != nil { Text("To Do の登録も再開します。結果が不明なタスクは照合のみ行います。") }
             if !record.Preview.removals.isEmpty { Text("予定の照合後に、確定した元タスクの削除も再開します。") }
             Text("結果不明の予定は照合のみ行います。登録失敗と未送信の予定は開始前に限り再試行します。")

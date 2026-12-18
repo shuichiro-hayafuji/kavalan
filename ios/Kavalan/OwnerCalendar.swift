@@ -204,6 +204,11 @@ enum OwnerCalendar {
 
     func missed(_ id: String) -> Bool { Missed?.contains(id) == true }
 
+    var unknown: Bool {
+      Events.Writes.contains { $0.Outcome == "unknown" }
+        || Tasks?.Writes.contains { $0.Outcome == "unknown" } == true
+    }
+
     var retry: Bool {
       if Tasks?.Writes.contains(where: { $0.Outcome != "confirmed" }) == true { return true }
       if Events.Writes.contains(where: { !["confirmed", "skipped"].contains($0.Outcome) }) { return true }
@@ -294,6 +299,11 @@ enum OwnerCalendar {
       saved.Preview.Review.Events.contains(where: { $0.ID == id }), saved.missed(id) == missed
     else { throw API.Issue("未実施の記録を確認できません。履歴を更新してください。") }
     return result
+  }
+
+  static func check(key: String, record: Record) async throws -> History {
+    guard record.unknown else { throw API.Issue("結果が不明な登録はありません。") }
+    return try await submit("check", key: key, digest: record.Preview.Digest)
   }
 
   static func resume(key: String, record: Record) async throws -> History {

@@ -71,3 +71,29 @@ func TestResume(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckUnknownMixed(t *testing.T) {
+	f := &fakeDelivery{verified: true}
+	writes := []dayplan.Progress{
+		{Outcome: dayplan.Unchecked}, {Outcome: dayplan.Failed}, {Outcome: dayplan.Skipped},
+		{Outcome: dayplan.Confirmed}, {Outcome: dayplan.Unknown, ID: "created"}, {Outcome: dayplan.Unknown},
+	}
+	saves := 0
+	save := func() error { saves++; return nil }
+	for range 2 {
+		if err := CheckUnknown(t.Context(), writes, f, save); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.reads != 3 || f.writes != 0 || f.deletes != 0 || saves != 2 ||
+		writes[0].Outcome != dayplan.Unchecked || writes[1].Outcome != dayplan.Failed ||
+		writes[2].Outcome != dayplan.Skipped || writes[3].Outcome != dayplan.Confirmed ||
+		writes[4].Outcome != dayplan.Confirmed || writes[5].Outcome != dayplan.Unknown || writes[5].Detail != dayplan.Missing {
+		t.Fatal(writes, f, saves)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := CheckUnknown(ctx, writes, f, save); err != context.Canceled || f.reads != 3 {
+		t.Fatal("取消後に通信しました", err)
+	}
+}
