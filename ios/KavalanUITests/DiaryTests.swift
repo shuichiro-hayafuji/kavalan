@@ -149,6 +149,32 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(source.label.contains("fixture"))
   }
 
+  @MainActor func testOwnerRetainActivity() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["予定を組む"], in: app)
+    reach(app.buttons["明日を選ぶ"], in: app)
+    reach(app.buttons["文章から予定を入力"], in: app, back: true)
+    let field = app.descendants(matching: .any)["calendarSource"].firstMatch
+    reach(field, in: app)
+    field.typeText("09:00-11:00\nread\nwalk")
+    reach(app.buttons["入力完了"], in: app)
+    reach(app.buttons["AIを使わず行ごとに整理"], in: app)
+    reach(app.buttons["候補を入力欄に反映"], in: app)
+    reach(app.buttons["予定案を作る"], in: app)
+    reach(app.buttons["時間・採用を調整"], in: app)
+    let toggle = app.switches["予定に入れる"].firstMatch
+    waitForAction(toggle)
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    chooseReceipt(app, "To Do に残しますか", "専用リストに追加")
+    reach(app.buttons["調整した案を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["To Do の専用リストに追加するタスク"].waitForExistence(timeout: 8))
+    reach(app.buttons["予定とタスクの登録を確定"], in: app)
+    let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'To Do ・' AND label ENDSWITH '登録確認済み'")).firstMatch
+    XCTAssertTrue(result.waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["登録結果を確認・再試行"].exists)
+  }
+
   @MainActor func testOwnerCalendar() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)

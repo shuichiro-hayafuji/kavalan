@@ -28,7 +28,13 @@ import Foundation
       edits[i].selected = edits[i].title == "調整"
       edits[i].time = .init(start: "0900", end: "0945")
     }
-    let updated = try await Plan.adjust(draft, edits: edits, initial: initial)
+    do { _ = try await Plan.adjust(draft, edits: edits, initial: initial); preconditionFailure("未選択") } catch {}
+    for i in edits.indices where !edits[i].selected { edits[i].keep = false }
+    let declined = try await Plan.adjust(draft, edits: edits, initial: initial)
+    precondition(declined.Preview.additions.isEmpty)
+    for i in edits.indices where !edits[i].selected { edits[i].keep = true }
+    let updated = try await Plan.adjust(declined, edits: edits, initial: initial)
+    precondition(updated.Preview.additions.map(\.Title) == ["見送り"])
     let events = updated.Preview.Review.Events
     precondition(events.count == 2 && events.first { $0.Title == "固定" }?.When?.Start == 480)
     precondition(events.first { $0.Title == "調整" }?.When?.End == 585)
@@ -43,6 +49,19 @@ import Foundation
     let saved = try await Plan.history()
     precondition(saved.count == 1 && saved[draft.Key]?.retry == false)
 
+    let added = try await Plan.options()
+    precondition(added.filter { $0.Title == "見送り" }.count == 1)
+    guard let existing = added.first(where: { $0.Title == "見送り" }) else { preconditionFailure() }
+    let reuse = try await Plan.propose(date: date, free: [.init(start: "1200", end: "1400")],
+      inputs: [.init(title: "予定"), existing.input()])
+    var changesToExisting = reuse.Preview.Plan.Decisions.map(Plan.Edit.init)
+    for i in changesToExisting.indices where changesToExisting[i].title == "見送り" {
+      changesToExisting[i].selected = false
+      changesToExisting[i].keep = true
+    }
+    let noDuplicate = try await Plan.adjust(reuse, edits: changesToExisting,
+      initial: Set(reuse.Preview.Review.Events.map(\.ID)))
+    precondition(noDuplicate.Preview.additions.isEmpty && noDuplicate.deletionIDs.isEmpty)
     struct Receipt: Decodable { let Outcome: String }
     let task = #"{"Key":"calendar-source-check","Task":{"Title":"片付け","Due":"2032-03-18","ReceiptOnly":true}}"#
     let receipt: Receipt = try await API.request("day/task", body: Data(task.utf8))
@@ -72,5 +91,19 @@ import Foundation
     }
     let remaining = try await Plan.options()
     precondition(!remaining.contains { $0.ID == item.ID })
+
+    // 調整で時刻順が入れ替わっても、残す対象は識別子と内容で照合する。
+    let original = try await Plan.propose(date: date, free: [.init(start: "1600", end: "1900")],
+      inputs: [.init(title: "A"), .init(title: "B"), .init(title: "C")])
+    let first = Set(original.Preview.Review.Events.map(\.ID))
+    var order = original.Preview.Plan.Decisions.map(Plan.Edit.init)
+    let slots = order.map(\.time)
+    order[0].time = slots[1]
+    order[1].time = slots[0]
+    let reordered = try await Plan.adjust(original, edits: order, initial: first)
+    var omit = reordered.Preview.Plan.Decisions.map(Plan.Edit.init)
+    for i in [0, 1] { omit[i].selected = false; omit[i].keep = true }
+    let multiple = try await Plan.adjust(reordered, edits: omit, initial: first)
+    precondition(Set(multiple.Preview.additions.map(\.Title)) == ["A", "B"])
   }
 }

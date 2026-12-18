@@ -25,11 +25,11 @@ type Preview = {
   Review: {
     Delete: { TaskID: string; Title: string }[] | null;
     Events: Decision[];
-    Create: Row[] | null;
+    Create: (Row & { ID: string })[] | null;
   };
 };
 type Draft = { Key: string; Preview: Preview };
-type Edit = { slot: Slot; active: boolean; keep: boolean };
+type Edit = { slot: Slot; active: boolean; keep?: boolean };
 type Days = Record<
   string,
   {
@@ -226,6 +226,7 @@ export function DayPlanner({
   const [error, setError] = useState("");
   const [taskAccess, setTaskAccess] = useState(false);
   const [approved, setApproved] = useState<string[]>([]);
+  const additions = draft?.Preview.Review.Create ?? [];
   const deletions = draft?.Preview.Review.Delete ?? [];
   const pendingApproval =
     !KAVALAN_DEMO &&
@@ -260,9 +261,31 @@ export function DayPlanner({
     try {
       if (action === "preview") {
         const d = await post<Draft>("day/preview", body);
+        const expected =
+          draft?.Preview.Plan.Decisions.filter(
+            (v) =>
+              initial.includes(v.ID) &&
+              v.Priority === "medium" &&
+              !edits[v.ID].active &&
+              edits[v.ID].keep === true &&
+              !rows.some((r) => r.Title === v.Title && r.SourceID),
+          ) ?? [];
+        const created = d.Preview.Review.Create ?? [];
+        const byID = new Map(expected.map((v) => [v.ID, v]));
         if (
           !KAVALAN_DEMO &&
-          (d.Preview.Review.Create?.length ||
+          ((draft && d.Key !== draft.Key) ||
+            created.length !== expected.length ||
+            new Set(created.map((v) => v.ID)).size !== created.length ||
+            created.some((v) => {
+              const chosen = byID.get(v.ID);
+              return (
+                !taskAccess ||
+                !chosen ||
+                v.Title !== chosen.Title ||
+                v.Due !== chosen.Due
+              );
+            }) ||
             d.Preview.Review.Delete?.some(
               (t) =>
                 !taskAccess ||
@@ -287,7 +310,7 @@ export function DayPlanner({
                     Start: free[0].Start,
                     End: free[0].Start + v.Minutes,
                   },
-                keep: edits[v.ID]?.keep ?? false,
+                keep: v.When ? undefined : edits[v.ID]?.keep,
               },
             ]),
           ),
@@ -332,16 +355,26 @@ export function DayPlanner({
     const Edits = movable
       .filter((v) => edits[v.ID].active)
       .map((v) => ({ ID: v.ID, ...edits[v.ID].slot }));
-    const Keep = Object.fromEntries(
-      movable
-        .filter(
-          (v) =>
-            v.Priority === "medium" &&
-            initial.includes(v.ID) &&
-            !edits[v.ID].active,
-        )
-        .map((v) => [v.ID, edits[v.ID].keep]),
-    );
+    const Keep: Record<string, boolean> = {};
+    for (const v of movable) {
+      if (
+        v.Priority !== "medium" ||
+        !initial.includes(v.ID) ||
+        edits[v.ID].active
+      )
+        continue;
+      const choice = edits[v.ID].keep;
+      if (
+        !KAVALAN_DEMO &&
+        taskAccess &&
+        choice === undefined &&
+        !rows.some((r) => r.Title === v.Title && r.SourceID)
+      ) {
+        setError("「" + v.Title + "」を To Do に残すか選んでください。");
+        return;
+      }
+      Keep[v.ID] = choice ?? false;
+    }
     run("preview", { Key: draft.Key, Edits, Keep });
   }
   return (
@@ -439,12 +472,15 @@ export function DayPlanner({
                       </p>
                     ))}
                     {!KAVALAN_DEMO &&
-                      !s.Tasks &&
-                      (!s.Preview.Review.Delete?.length || taskAccess) &&
+                      ((!s.Preview.Review.Delete?.length && !s.Tasks) ||
+                        taskAccess) &&
                       (s.Events.Writes.some(
                         (w) =>
                           w.Outcome !== "confirmed" && w.Outcome !== "skipped",
                       ) ||
+                        s.Tasks?.Writes.some(
+                          (w) => w.Outcome !== "confirmed",
+                        ) ||
                         s.Preview.Review.Delete?.some(
                           (_, i) =>
                             s.Events.Deletes?.[i] !== "confirmed" &&
@@ -454,6 +490,12 @@ export function DayPlanner({
                           <small>
                             結果が不明な予定は照合だけを行います。送信に失敗した予定や未送信の予定は、開始前に限り再試行します。
                           </small>
+                          {s.Tasks && (
+                            <small>
+                              To Do
+                              の登録も再開します。結果が不明なタスクは照合のみ行います。
+                            </small>
+                          )}
                           {!!s.Preview.Review.Delete?.length && (
                             <small>
                               予定の照合後に、確定した元タスクの削除も再開します。
@@ -676,7 +718,10 @@ export function DayPlanner({
                             type="checkbox"
                             checked={edit.active}
                             onChange={(e) =>
-                              patch({ active: e.target.checked })
+                              patch({
+                                active: e.target.checked,
+                                keep: undefined,
+                              })
                             }
                           />
                           予定に入れる
@@ -687,23 +732,58 @@ export function DayPlanner({
                             set={(slot) => patch({ slot })}
                           />
                         ) : (
-                          KAVALAN_DEMO &&
                           initial.includes(v.ID) &&
                           v.Priority === "medium" &&
-                          !rows.some(
+                          (rows.some(
                             (r) => r.Title === v.Title && r.SourceID,
-                          ) && (
+                          ) ? (
+                            <small>
+                              元のタスクを残します。新しく登録しません。
+                            </small>
+                          ) : KAVALAN_DEMO ? (
                             <label>
                               <input
                                 type="checkbox"
-                                checked={edit.keep}
+                                checked={edit.keep ?? false}
                                 onChange={(e) =>
                                   patch({ keep: e.target.checked })
                                 }
                               />
                               To Do に残す
                             </label>
-                          )
+                          ) : taskAccess ? (
+                            <label>
+                              To Do に残しますか？
+                              <select
+                                aria-label={v.Title + "を To Do に残すか"}
+                                value={
+                                  edit.keep === undefined
+                                    ? ""
+                                    : edit.keep
+                                      ? "yes"
+                                      : "no"
+                                }
+                                onChange={(e) =>
+                                  patch({
+                                    keep:
+                                      e.target.value === ""
+                                        ? undefined
+                                        : e.target.value === "yes",
+                                  })
+                                }
+                              >
+                                <option value="">選択してください</option>
+                                <option value="yes">
+                                  残す（専用リストに追加）
+                                </option>
+                                <option value="no">残さない</option>
+                              </select>
+                            </label>
+                          ) : (
+                            <small>
+                              To Do が未接続のためタスクは作成しません。
+                            </small>
+                          ))
                         )}
                       </>
                     ) : (
@@ -756,6 +836,16 @@ export function DayPlanner({
                         確定すると、採用した予定を Outlook
                         の既定予定表に登録します。開始時刻を過ぎた予定は登録しません。
                       </p>
+                      {additions.length > 0 && (
+                        <article>
+                          <h2>To Do の専用リストに追加するタスク</h2>
+                          {additions.map((v) => (
+                            <p key={v.ID}>
+                              {v.Title} ・ {v.Due || "期限なし"}
+                            </p>
+                          ))}
+                        </article>
+                      )}
                       {deletions.length > 0 && (
                         <article>
                           <h2>Microsoft To Do から削除するタスク</h2>
@@ -868,9 +958,13 @@ export function DayPlanner({
                 : editing
                   ? "調整した案を確認"
                   : !KAVALAN_DEMO
-                    ? deletions.length
-                      ? "予定登録とタスク削除を確定"
-                      : "Outlook に登録する"
+                    ? additions.length
+                      ? deletions.length
+                        ? "予定登録とタスクの追加・削除を確定"
+                        : "予定とタスクの登録を確定"
+                      : deletions.length
+                        ? "予定登録とタスク削除を確定"
+                        : "Outlook に登録する"
                     : draft.Preview.Review.Delete?.length
                       ? "予定登録とタスク削除を確定（デモ）"
                       : "この内容で確定（デモ）"}
