@@ -6,6 +6,41 @@ type Request = {
   Task: { Title: string; Due: string; ReceiptOnly: true };
 };
 
+const labels = {
+  confirmed: "登録確認済み",
+  unknown: "登録結果が未確認",
+  unchecked: "送信待ち",
+  failed: "登録失敗",
+};
+type Receipt = {
+  Key: string;
+  Title: string;
+  Due: string;
+  Outcome: keyof typeof labels;
+};
+
+export async function taskHistory(key?: string) {
+  const rows = await post<Receipt[]>(
+    "day/task-history",
+    key ? { Key: key } : {},
+  );
+  if (
+    !Array.isArray(rows) ||
+    !rows.every(
+      (row) =>
+        row &&
+        typeof row.Key === "string" &&
+        row.Key &&
+        typeof row.Title === "string" &&
+        typeof row.Due === "string" &&
+        Object.hasOwn(labels, row.Outcome),
+    ) ||
+    (key && !rows.some((row) => row.Key === key))
+  )
+    throw Error("history");
+  return rows;
+}
+
 export async function submitTask(request: Request) {
   try {
     const result = await post<{ Outcome: string }>("day/task", request);
@@ -26,6 +61,40 @@ export function useOwnerTask(owner: boolean) {
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState<Request>();
   const active = useRef(false);
+  const [history, setHistory] = useState<Receipt[]>();
+  const [historyNotice, setHistoryNotice] = useState("");
+  async function inspect(key?: string) {
+    if (active.current) return;
+    active.current = true;
+    setSending(true);
+    setHistoryNotice("");
+    try {
+      const rows = await taskHistory(key);
+      setHistory(rows);
+      const result = rows.find((row) => row.Key === key);
+      if (result)
+        setHistoryNotice(result.Title + "　" + labels[result.Outcome]);
+      if (
+        pending &&
+        rows.some(
+          (row) => row.Key === pending.Key && row.Outcome === "confirmed",
+        )
+      ) {
+        setPending(undefined);
+        setTitle("");
+        setDue("");
+        setNotice("「" + pending.Task.Title + "」の登録を確認しました。");
+      }
+    } catch {
+      setHistory(undefined);
+      setHistoryNotice(
+        "登録履歴を確認できませんでした。新しく登録する前に、もう一度履歴を確認してください。",
+      );
+    } finally {
+      active.current = false;
+      setSending(false);
+    }
+  }
   useEffect(() => {
     if (!owner) return;
     let ignore = false;
@@ -45,6 +114,8 @@ export function useOwnerTask(owner: boolean) {
       Task: { Title: title.trim(), Due: due, ReceiptOnly: true as const },
     };
     setPending(req);
+    setHistory(undefined);
+    setHistoryNotice("");
     active.current = true;
     setSending(true);
     setNotice("");
@@ -65,7 +136,7 @@ export function useOwnerTask(owner: boolean) {
       setPending(undefined);
     } else {
       setNotice(
-        "登録結果は未確認です。再読み込みせずに同じ依頼で再試行してください。登録済みの可能性がある場合は照合だけを行います。",
+        "登録結果は未確認です。同じ依頼で再試行できます。画面を開き直したときは、先に登録履歴を確認してください。",
       );
     }
     active.current = false;
@@ -76,6 +147,36 @@ export function useOwnerTask(owner: boolean) {
     <details>
       <summary>Microsoft To Do にタスクを登録</summary>
       <p>専用リスト「KAVALAN」に追加します。予定は作成しません。</p>
+      <button type="button" disabled={sending} onClick={() => void inspect()}>
+        登録履歴を確認
+      </button>
+      <p role="status">{historyNotice}</p>
+      {history && (
+        <details open>
+          <summary>単独で依頼したタスク（{history.length}件）</summary>
+          <p>
+            登録時の記録です。現在の内容や完了状況は Microsoft To Do
+            で確認してください。
+          </p>
+          {history.map((row) => (
+            <article key={row.Key}>
+              <strong>{row.Title}</strong>
+              <p>
+                {row.Due || "期限なし"} ・ {labels[row.Outcome]}
+              </p>
+              {row.Outcome === "unknown" && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => void inspect(row.Key)}
+                >
+                  To Do と照合（再送なし）
+                </button>
+              )}
+            </article>
+          ))}
+        </details>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -110,11 +211,7 @@ export function useOwnerTask(owner: boolean) {
           />
         </label>
         <button disabled={sending || !title.trim()}>
-          {sending
-            ? "確認中…"
-            : pending
-              ? "同じ依頼で再試行"
-              : "タスクを登録"}
+          {sending ? "確認中…" : pending ? "同じ依頼で再試行" : "タスクを登録"}
         </button>
       </form>
       <p role="status">{notice}</p>

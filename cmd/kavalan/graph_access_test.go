@@ -21,6 +21,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	restart("ios", access)
 	send("day/preview", day, 403)
 	send("day/task-access", "{}", 403)
+	send("day/task-history", "{}", 403)
 	send("day/task", task, 403)
 	send("day/task-options", "{}", 403)
 	access.scopes = []string{"Tasks.ReadWrite"}
@@ -40,6 +41,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	}
 	*route = "chatgpt"
 	send("day/task-access", "{}", 403)
+	send("day/task-history", "{}", 403)
 	send("day/task", task, 403)
 	*route = ""
 	if interrupted.Tasks+interrupted.Events != 0 {
@@ -59,6 +61,12 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 		t.Fatal("provider refusal")
 	}
 	restart("ios", access)
+	const lookup = `{"Key":"standalone-no-deadline"}`
+	send("day/task-history", task, 400)
+	send("day/task-history", lookup, 409)
+	if !strings.Contains(send("day/task-history", "{}", 200), `"Outcome":"failed"`) || interrupted.Tasks != 1 {
+		t.Fatal("history resubmitted failed task")
+	}
 	send("day/task", strings.Replace(task, "準備", "変更", 1), 409)
 	interrupted.FailNextOptions = true
 	checkReceipt(msgraph.Confirmed)
@@ -71,6 +79,10 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 		t.Fatal("一覧の取得失敗時に登録結果が変わりました")
 	}
 	restart("web", access)
+	var records []msgraph.TaskReceipt
+	if json.Unmarshal([]byte(send("day/task-history", lookup, 200)), &records) != nil || len(records) != 1 || records[0].Outcome != msgraph.Confirmed || records[0].Title != "準備" {
+		t.Fatal("history after restart")
+	}
 	saved := send("day/task", task, 200)
 	if saved != send("day/task", task, 200) || saved != send("day/task-options", "{}", 200) || !strings.Contains(saved, "準備") || interrupted.Tasks != 2 {
 		t.Fatal("task replay")
