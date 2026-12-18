@@ -136,7 +136,7 @@ func TestSwiftChecks(t *testing.T) {
 		{"FinanceJourney", statement}, {"Statement", statement}, {"WeeklyStatement", statement}, {"Billing", billing}, {"WeeklyCard", billing},
 		{"Recurrence", fact + " Billing"}, {"Monthly", billing + " Monthly"},
 		{"Purchase", statement + " Receipt Meals PurchaseBook"}, {"Receipt", "LocalAPI Meals Receipt"},
-		{"ReceiptTrial", "Receipt"},
+		{"ReceiptTrial", "Receipt"}, {"OwnerTask", "LocalAPI OwnerTask"},
 	} {
 		t.Run(check.name, func(t *testing.T) {
 			binary := filepath.Join(t.TempDir(), check.name)

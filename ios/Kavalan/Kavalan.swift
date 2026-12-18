@@ -50,6 +50,9 @@ struct Diary: View {
   @State private var facts = false
   @State private var openPending = false
   @State private var chat = false
+  @State private var taskAccess = false
+  @State private var taskSheet = false
+  @State private var pendingTask: OwnerTask.Request?
   @State private var consultation = !API.ownerSession
   @State private var health = false
   @State private var selectedDay: Date?
@@ -72,7 +75,7 @@ struct Diary: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           CashNotice(
-            mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases || correcting,
+            mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases || correcting || taskSheet,
             updatePending: { openPending = true; facts = true },
             enterFacts: { openPending = false; facts = true }, consultBudget: consultation ? { chat = true } : nil
           ).disabled(
@@ -183,6 +186,11 @@ struct Diary: View {
             }.buttonStyle(.borderedProminent).disabled(editing || photo != nil)
             Button("言葉で訂正") { correcting = true }.buttonStyle(.bordered).disabled(
               editing || photo != nil)
+            if taskAccess {
+              Button(pendingTask == nil ? "Microsoft To Do にタスクを登録" : "タスクの登録結果を確認") {
+                taskSheet = true
+              }.disabled(editing || photo != nil || retry != nil)
+            }
             Button("週の振り返り") { health = true }.disabled(editing || photo != nil)
             Text(API.ownerBuild ? "本人用の記録" : "ローカルデモ ・ 架空の記録専用").font(.footnote).foregroundStyle(.secondary)
           } else if loading {
@@ -206,6 +214,10 @@ struct Diary: View {
           openPending = false
           Task { await reload() }
         }) { FactScreen(startPending: openPending) }
+        .sheet(isPresented: $taskSheet) { OwnerTaskScreen(pending: $pendingTask) }
+        .task {
+          if API.ownerSession { taskAccess = await OwnerTask.available() }
+        }
         .sheet(isPresented: $chat, onDismiss: { Task { await reload() } }) { ChatScreen() }
         .disabled(saving || loading)
         .task(id: key) { await reload() }

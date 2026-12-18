@@ -92,6 +92,22 @@ final class DiaryTests: XCTestCase {
     waitForAction(app.buttons["本人として試す"])
   }
 
+  @MainActor func testOwnerTaskHistory() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["Microsoft To Do にタスクを登録"], in: app)
+    let title = app.textFields["件名"]
+    reach(title, in: app)
+    title.typeText("fixture")
+    reach(app.buttons["タスクを登録"], in: app)
+    waitForAction(app.buttons["同じ依頼で再試行"])
+    reach(app.buttons["閉じる"], in: app)
+    reach(app.buttons["タスクの登録結果を確認"], in: app)
+    reach(app.buttons["登録履歴を確認"], in: app)
+    XCTAssertTrue(app.staticTexts["「fixture」の登録を確認しました。"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["同じ依頼で再試行"].exists)
+  }
+
   @MainActor func testOwnerLoginRetry() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)
