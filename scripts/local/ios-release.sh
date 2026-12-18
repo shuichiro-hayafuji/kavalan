@@ -73,6 +73,13 @@ PY
 GOPROXY=off go build -o "$work/api" ./cmd/kavalan
 (umask 077; echo '{"Host":"owner.example.invalid","Subject":"fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$work/owner.json")
 "$work/check" "$app/Info.plist" | "$work/api" check-client "$work/owner.json"
+for pair in CFBundleIdentifier:dev.kavalan.demo.Kavalan CFBundleSupportedPlatforms.0:iPhoneSimulator CFBundlePackageType:BNDL; do
+  cp "$app/Info.plist" "$work/wrong-app.plist"
+  plutil -replace "${pair%%:*}" -string "${pair#*:}" "$work/wrong-app.plist"
+  if "$work/check" "$work/wrong-app.plist" > "$work/public.json"; then exit 1; fi
+  test ! -s "$work/public.json"
+done
+echo "Non-release application metadata rejected"
 cp "$app/Info.plist" "$work/mismatch.plist"
 plutil -replace GIDServerClientID -string 123-other.apps.googleusercontent.com "$work/mismatch.plist"
 "$work/check" "$work/mismatch.plist" > "$work/public.json"

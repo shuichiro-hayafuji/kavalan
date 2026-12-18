@@ -402,7 +402,7 @@ Google認証、推論、外部の予定・タスクは模擬する。照合す�
 
 `bash scripts/local/ios-release.sh` は架空の設定で署名せずにビルドし、生成したInfo.plistをiOSと同じ処理で読み込む。正しい組み合わせだけが通り、Web用クライアントIDや戻り先が異なる場合は失敗することを確認する。
 
-実際の成果物を照合する場合は、次の手順で公開設定3項目だけを照合用に取り出す。サーバーの本人設定をMacやアプリにコピーしない。
+実際の成果物を照合する場合は、次の手順で公開設定3項目だけを照合用に取り出す。抽出時に現行の仮の配布識別子 `dev.kavalan.Kavalan`、実機用の `iPhoneOS`、アプリ種別 `APPL` を確認し、任意の通信を一括許可する設定は拒否する。配布識別子を変更する場合はXcodeと照合処理の両方を更新する。この検査では署名やGoogleへの登録状況は確認できない。サーバーの本人設定をMacやアプリにコピーしない。
 
 ```sh
 xcrun swiftc -enable-bare-slash-regex ios/Kavalan/LocalAPI.swift ios/Checks/OwnerConfigurationCheck.swift -o "$work/check"
