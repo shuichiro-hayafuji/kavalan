@@ -38,8 +38,22 @@ func config(path string) (identity.Owner, error) {
 		return o, identity.ErrDenied
 	}
 	d := json.NewDecoder(io.LimitReader(f, 4097))
-	d.DisallowUnknownFields()
-	if d.Decode(&o) != nil || d.Decode(new(any)) != io.EOF {
+	// 本人識別子などの重複を後の値で上書きしない。項目名は大小文字も照合する。
+	fields := map[string]*string{
+		"Host": &o.Host, "Subject": &o.Subject, "WebClient": &o.WebClient, "IOSClient": &o.IOSClient,
+	}
+	if start, err := d.Token(); err != nil || start != json.Delim('{') {
+		return identity.Owner{}, identity.ErrDenied
+	}
+	for d.More() {
+		key, err := d.Token()
+		name, ok := key.(string)
+		if err != nil || !ok || fields[name] == nil || d.Decode(fields[name]) != nil {
+			return identity.Owner{}, identity.ErrDenied
+		}
+		delete(fields, name)
+	}
+	if end, err := d.Token(); err != nil || end != json.Delim('}') || len(fields) != 0 || d.Decode(new(any)) != io.EOF {
 		return identity.Owner{}, identity.ErrDenied
 	}
 	if _, err = o.LedgerID(); err != nil {
