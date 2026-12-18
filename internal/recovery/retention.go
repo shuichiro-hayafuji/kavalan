@@ -1,6 +1,9 @@
 package recovery
 
-import "time"
+import (
+	"sort"
+	"time"
+)
 
 // OwnerRetentionDays はDBと同じ復元点に含まれる写真の保護期間。障害時の復元点の期限とは別に扱う。
 const OwnerRetentionDays = 7
@@ -41,4 +44,39 @@ func ProtectedPhotos(now time.Time, keep time.Duration, current map[string]Diges
 		return nil, ErrExpired
 	}
 	return protected, nil
+}
+
+// UnverifiedDuration は照合済みの全世代から、障害時点で24時間以内の
+// 復元点が使えたと確認できない時間を求める。取得開始前の期間も含む。
+func UnverifiedDuration(now time.Time, lookback time.Duration, points []Point) (time.Duration, error) {
+	if now.IsZero() || lookback <= 0 {
+		return 0, ErrIncomplete
+	}
+	type interval struct{ start, end time.Time }
+	var windows []interval
+	for _, p := range points {
+		if !p.completeAt(now) {
+			return 0, ErrIncomplete
+		}
+		end := p.Captured.Add(recoveryWindow)
+		if end.After(now) {
+			end = now
+		}
+		if p.Completed.Before(end) {
+			windows = append(windows, interval{p.Completed, end})
+		}
+	}
+	sort.Slice(windows, func(i, j int) bool { return windows[i].start.Before(windows[j].start) })
+	cursor := now.Add(-lookback)
+	var gap time.Duration
+	for _, w := range windows {
+		if !w.end.After(cursor) {
+			continue
+		}
+		if w.start.After(cursor) {
+			gap += w.start.Sub(cursor)
+		}
+		cursor = w.end
+	}
+	return gap + now.Sub(cursor), nil
 }
