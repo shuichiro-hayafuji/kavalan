@@ -37,17 +37,18 @@ func (c *Connection) call(ctx context.Context, s session, body []byte) (io.ReadC
 	switch res.StatusCode {
 	case 401, 403:
 		c.mu.Lock()
-		if c.active != nil && c.active.token == s.token {
+		if c.active != nil && c.active.browser == s.browser && c.active.token == s.token {
 			c.active = nil
 		}
 		c.mu.Unlock()
 		return nil, errSession
 	case 429:
 		c.mu.Lock()
-		if c.active != nil && c.active.browser == s.browser && c.active.token == s.token {
-			c.active.pause(res.Header.Get("Retry-After"), time.Now())
+		defer c.mu.Unlock()
+		if c.active == nil || c.active.browser != s.browser || c.active.token != s.token {
+			return nil, errSession
 		}
-		c.mu.Unlock()
+		c.active.pause(res.Header.Get("Retry-After"), time.Now())
 		return nil, errQuota
 	default:
 		return nil, errUpstream
@@ -93,6 +94,13 @@ func (c *Connection) model(ctx context.Context, browser string) (session, error)
 
 type browserKey struct{}
 
+func (c *Connection) linked(ctx context.Context, browser string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key, delegated := ctx.Value(simulatorKey{}).(string)
+	return c.active != nil && c.active.browser == browser && (!delegated || c.active.sim.valid(key))
+}
+
 func (c *Connection) generate(ctx context.Context, prompt string, input string) (string, error) {
 	browser, _ := ctx.Value(browserKey{}).(string)
 	s, e := c.model(ctx, browser)
@@ -103,12 +111,20 @@ func (c *Connection) generate(ctx context.Context, prompt string, input string) 
 	if e != nil {
 		return "", errUpstream
 	}
+	if !c.linked(ctx, browser) {
+		return "", errSession
+	}
 	body, e := c.call(ctx, s, payload)
 	if e != nil {
 		return "", e
 	}
 	defer body.Close()
-	return consume(body)
+	result, err := consume(body)
+	// 応答を読み終えるまでに連携を解除した場合は、古い回答を渡さない。
+	if !c.linked(ctx, browser) {
+		return "", errSession
+	}
+	return result, err
 }
 
 func consume(r io.Reader) (string, error) {

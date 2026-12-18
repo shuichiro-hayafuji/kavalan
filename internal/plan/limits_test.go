@@ -92,3 +92,70 @@ func TestQuotaResumeAfterUserRequest(t *testing.T) {
 		t.Fatal(e, calls)
 	}
 }
+
+func TestReplyAfterRelink(t *testing.T) {
+	for _, status := range []int{200, 401, 403, 429} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			c := fresh(t)
+			link := func(browser string) *session {
+				return &session{browser: browser, model: "mock", token: "fixture", expires: time.Now().Add(time.Hour)}
+			}
+			c.active = link("before")
+			next := link("after")
+			ctx := context.WithValue(t.Context(), browserKey{}, "before")
+			calls := 0
+			c.http.Transport = transport(func(r *http.Request) *http.Response {
+				if r.URL.String() == auth+"/oauth/revoke" {
+					return response(200, "")
+				}
+				calls++
+				if r.URL.String() != resource+"/responses" || calls != 1 {
+					t.Fatal("unexpected request")
+				}
+				if err := c.signout(ctx, "before"); err != nil {
+					t.Fatal(err)
+				}
+				c.active = next
+				return response(status, delta(`{"Answer":"old"}`)+done)
+			})
+			got, err := c.Next(ctx, consult.Turn{Question: "架空の相談"})
+			if got != "" || err != consult.ErrUnauthorized || c.active != next || !next.retryAt.IsZero() || calls != 1 {
+				t.Fatal("previous authorization affected new link", err, calls)
+			}
+		})
+	}
+}
+
+func TestSimulatorUnlinkedDuringRequest(t *testing.T) {
+	for _, stage := range []string{"models", "responses"} {
+		t.Run(stage, func(t *testing.T) {
+			c := fresh(t)
+			c.Welcomed = true
+			c.active = &session{browser: "app", token: "test", expires: time.Now().Add(time.Hour),
+				sim: simulator{key: digest("fixture"), scope: chatScope, until: time.Now().Add(time.Hour)}}
+			if stage == "responses" {
+				c.active.model = "mock"
+			}
+			ctx := context.WithValue(t.Context(), browserKey{}, "app")
+			ctx = context.WithValue(ctx, simulatorKey{}, "fixture")
+			calls := 0
+			c.http.Transport = transport(func(r *http.Request) *http.Response {
+				calls++
+				if r.URL.String() != resource+"/"+stage || calls != 1 {
+					t.Fatal("unexpected request")
+				}
+				if _, err := c.configureSimulator("app", ""); err != nil {
+					t.Fatal(err)
+				}
+				if stage == "models" {
+					return response(200, `{"models":[{"slug":"mock","visibility":"list","display_name":"Mock"}]}`)
+				}
+				return response(200, delta(`{"Answer":"old"}`)+done)
+			})
+			got, err := c.Next(ctx, consult.Turn{Question: "架空の相談"})
+			if got != "" || err != consult.ErrUnauthorized || calls != 1 || c.active == nil {
+				t.Fatal(err, calls)
+			}
+		})
+	}
+}
