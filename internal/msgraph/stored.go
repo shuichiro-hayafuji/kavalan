@@ -81,7 +81,19 @@ func (q *Queue) ExportJournal() ([]byte, error) {
 }
 
 func decodeJournal(raw []byte, j *journal) error {
-	if len(raw) > maxJournal || json.Unmarshal(raw, j) != nil || j.Version != 1 || j.Batches == nil {
+	// PostgreSQLのjsonbは区切りの後に空白を加える。保存時と同じく
+	// 文字列の中の空白は残し、区切りの空白を除いた長さで判定する。
+	if len(raw) > maxJournal {
+		if len(raw) > 2*maxJournal {
+			return ErrJournal
+		}
+		var compact bytes.Buffer
+		if json.Compact(&compact, raw) != nil || compact.Len() > maxJournal {
+			return ErrJournal
+		}
+		raw = compact.Bytes()
+	}
+	if json.Unmarshal(raw, j) != nil || j.Version != 1 || j.Batches == nil {
 		return ErrJournal
 	}
 	for key, r := range j.Batches {
