@@ -13,6 +13,12 @@ E1-05、E4-01〜03の接続処理。Microsoft Graph v1.0 の委任権限で本�
 
 本人用の「保存先と権限を確認」は選択時だけ `POST /v1/day/destinations` に `{}` を送る。[既定予定表の取得](https://learn.microsoft.com/graph/api/calendar-get?view=graph-rest-1.0)には `Calendars.ReadBasic`、`Calendars.Read`、`Calendars.ReadWrite` のいずれかを使用する。専用リストには `Tasks.Read` または `Tasks.ReadWrite` を使う。権限のない対象は照会しない。画面の「許可あり」は接続側から渡された委任権限を示す。保存先の一致、実登録と再取得の成功はそれぞれ別に確認する。
 
+## 本人用Webでの予定登録
+
+現在の接続設定に書き込み可能な既定予定表、委任権限 `Calendars.ReadWrite`、保存可能な操作記録がそろった場合に「予定を組む」を表示する。実行時には保存先を再照合する。本人がOutlookで確認した空き時間と活動を入力し、予定案の件名・日付・時刻（日本時間）を確認してから登録する。空き時間は自動取得しない。週の振り返りから開く試算は引き続き登録しない。
+
+この画面では予定だけを確定する。タスク変更を含む案は受け付けない。予定だけを確定した履歴からは、同じ操作の結果を照合し、失敗・未送信の予定を開始前に限って再試行できる。模擬環境では `bash scripts/local/check.sh journey` で画面から時間調整、応答消失、照合、別端末での読み取り、復元後の確認まで試す。
+
 ## 予定に入れるタスクの候補（S22）
 
 本人用APIでは接続側が候補の利用を有効にし、委任権限 `Tasks.ReadWrite` と専用リストを確認できた場合だけ利用できる。配布用の起動時にはまだ有効にしない。候補の表示、タスク登録後の一覧更新、予定の初回プレビューでは専用リストを再確認し、[タスク一覧](https://learn.microsoft.com/graph/api/todotasklist-list-tasks?view=graph-rest-1.0)からID、件名、状態、期限を取得する。照合には応答に含まれる `@odata.etag` を使う。本文は要求しない。

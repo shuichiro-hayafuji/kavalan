@@ -110,6 +110,8 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				return
 			}
 			response = receipts
+		case "calendar-access":
+			response = targets.Calendar.ID != ""
 		case "task-access":
 			// ローカルの接続設定のみ。実際の登録先は送信のたびに検証する。
 			response = true

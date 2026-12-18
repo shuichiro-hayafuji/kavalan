@@ -65,17 +65,54 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
       Version,
       OperationID: "web-input",
     });
-    const preview = await request("day/preview", {
-      Day: {
-        Date,
-        Free: [{ Start: 480, End: 540 }],
-        Activities: [{ Title: "散歩", Minutes: 30, Priority: "medium" }],
-      },
-    });
-    await request("day/confirm", {
-      Key: preview.Key,
-      Digest: preview.Preview.Digest,
-    });
+    await waitFor(page, text("予定を組む"), "calendar enabled");
+    await page(click("予定を組む"));
+    await waitFor(page, text("予定案を作る"), "day form");
+    const fill = async (selector, value) =>
+      page(`(()=>{
+      const field=document.querySelector(${JSON.stringify(selector)});
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,${JSON.stringify(value)});
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    })()`);
+    assert.equal(
+      await page(
+        "document.querySelector('.day-planner input[type=date]').value",
+      ),
+      "",
+    );
+    assert.equal(
+      await page("document.querySelector('[aria-label=活動名1]').value"),
+      "",
+    );
+    await fill(".day-planner input[type=date]", Date);
+    await fill(".day-times label:first-child input", "08:00");
+    await fill(".day-times label:last-child input", "07:00");
+    await fill("[aria-label=活動名1]", "散歩");
+    await page(click("予定案を作る"));
+    await waitFor(page, text("終了時刻を指定"), "invalid range");
+    await fill(".day-times label:last-child input", "09:00");
+    await page(click("予定案を作る"));
+    await waitFor(page, text("Outlook に登録する"), "calendar preview");
+    for (const part of [Date, "08:00 – 08:30", "散歩", "Outlook の既定予定表"])
+      assert.ok(await page(text(part)), part);
+    assert.deepEqual(await request("day/history", {}), {});
+    await page(click("時間・採用を調整"));
+    await fill(".day-times label:last-child input", "");
+    await page(click("調整した案を確認"));
+    await waitFor(page, text("終了時刻を指定"), "incomplete edit");
+    await fill(".day-times label:last-child input", "08:45");
+    await page(click("調整した案を確認"));
+    await waitFor(page, text("08:00 – 08:45"), "adjusted calendar preview");
+    assert.deepEqual(await request("day/history", {}), {});
+    await page(click("Outlook に登録する"));
+    await waitFor(page, text("登録結果が未確認"), "lost calendar response");
+    assert.equal(await page(text("登録確認済み")), false);
+    await page(click("登録結果を確認・再試行"));
+    await waitFor(page, text("登録確認済み"), "calendar receipt");
+    assert.equal(await page(text("模擬登録済み")), false);
+    assert.equal(Object.keys(await request("day/history", {})).length, 1);
+    await page(click("ホームへ"));
+    await waitFor(page, text("日々の記録と家計"), "calendar home");
     const view = await week();
     assert.equal(view.Planned, 1);
     assert.equal(view.Kcal, 320);

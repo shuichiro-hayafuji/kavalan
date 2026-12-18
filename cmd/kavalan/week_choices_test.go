@@ -124,6 +124,7 @@ func checkActivityPreferences(t *testing.T, send func(string, string, int) strin
 	initial := send("day/trial", trialDay, 200)
 	send("day/trial", `{"Task":{}}`, 400)
 	send("day/trial", `{"DeleteIDs":["bad"]}`, 400)
+	send("day/calendar-access", "{}", 404)
 	send("day/confirm", "{}", 404)
 	send("day/resume", "{}", 404)
 	send("day/task", "{}", 404)
