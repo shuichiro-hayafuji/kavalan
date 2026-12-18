@@ -12,12 +12,27 @@ async function attempt(mode: string) {
   globalThis.fetch = async (path, init) => {
     requests++;
     check(
-      init?.method === "POST" &&
+      init?.signal === abort.signal &&
+        init.cache === "no-store" &&
         init.credentials === "same-origin" &&
         init.redirect === "error" &&
         init.mode === "same-origin" &&
         new Headers(init.headers).get("X-Kavalan-Client") === "web",
     );
+    if (requests === 3) {
+      check(
+        path === "/v1/session" &&
+          (init?.method ?? "GET") === "GET" &&
+          init?.body === undefined &&
+          !new Headers(init?.headers).has("Content-Type"),
+      );
+      if (mode === "expired") return Response.json({ RemainingMS: 0 });
+      if (mode === "malformed") return Response.json({ RemainingMS: "60000" });
+      if (mode === "anonymous") return new Response(null, { status: 401 });
+      if (mode === "cancelProbe") abort.abort();
+      return Response.json({ RemainingMS: 60000 });
+    }
+    check(init?.method === "POST");
     if (requests === 1) {
       check(path === "/v1/login/start");
       if (mode === "active") return new Response(null, { status: 409 });
@@ -32,7 +47,10 @@ async function attempt(mode: string) {
         init?.body === JSON.stringify("example") &&
         new Headers(init.headers).get("Content-Type") === "application/json",
     );
-    return new Response(null, { status: mode === "denied" ? 401 : 204 });
+    if (mode === "cancelFinish") abort.abort();
+    if (mode === "lost" || mode === "cancelFinish") throw new TypeError();
+    if (mode === "ok") return new Response(null, { status: 204 });
+    return new Response(null, { status: mode === "denied" ? 401 : 502 });
   };
   const node = {} as HTMLElement;
   let success = false;
@@ -60,8 +78,20 @@ async function attempt(mode: string) {
     });
     success = true;
   } catch {}
-  check(success === (mode === "ok" || mode === "active"));
-  check(requests === (mode === "ok" || mode === "denied" ? 2 : 1));
+  check(success === ["ok", "active", "lost", "gateway"].includes(mode));
+  const beforeFinish = [
+    "active",
+    "invalid",
+    "demo",
+    "offline",
+    "cancel",
+    "missing",
+  ];
+  const noProbe = ["ok", "denied", "cancelFinish"];
+  check(
+    requests ===
+      (beforeFinish.includes(mode) ? 1 : noProbe.includes(mode) ? 2 : 3),
+  );
   check(loads === (["active", "invalid", "demo"].includes(mode) ? 0 : 1));
 }
 async function run() {
@@ -74,6 +104,13 @@ async function run() {
     "cancel",
     "missing",
     "denied",
+    "lost",
+    "gateway",
+    "anonymous",
+    "expired",
+    "malformed",
+    "cancelFinish",
+    "cancelProbe",
   ])
     await attempt(mode);
 }

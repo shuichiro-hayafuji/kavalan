@@ -82,6 +82,20 @@ export async function signIn(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(credential),
-  });
-  if (finish.status !== 204) throw new Error();
+  }).catch(() => null);
+  signal.throwIfAborted();
+  if (finish?.status === 204) return;
+  if (finish && finish.status < 500) throw new Error();
+
+  // Cookieだけ届いた可能性がある。トークンは再送しない。
+  const started = performance.now();
+  const session = await apiFetch("/v1/session", { signal });
+  if (session.status !== 200) throw new Error();
+  const { RemainingMS } = await session.json();
+  signal.throwIfAborted();
+  if (
+    !Number.isSafeInteger(RemainingMS) ||
+    RemainingMS <= performance.now() - started
+  )
+    throw new Error();
 }
