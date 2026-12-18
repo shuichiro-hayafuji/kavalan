@@ -212,6 +212,14 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     assert.ok(await page(text("連絡 ・ 登録確認済み")));
     assert.ok(await page(text("削除保留")));
     assert.equal((await request("day/task-options", {})).length, 2);
+    const notice = "確定履歴で登録結果の確認が必要な予定案が1件あります。";
+    await page(click("ホームへ"));
+    await waitFor(page, text(notice), "pending registration");
+    assert.deepEqual(await request("day/pending", {}), { Plans: 1, Tasks: 0 });
+    await page(click("予定を組む"));
+    await waitFor(page, text("確定履歴 1"), "stored plan");
+    await page(click("確定履歴 1"));
+    await waitFor(page, text("登録結果を確認・再試行"), "resume after returning");
     await page(click("登録結果を確認・再試行"));
     await waitFor(page, text("削除確認済み"), "deletion after reconciliation");
     assert.deepEqual(
@@ -223,6 +231,8 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     assert.equal(Object.keys(await request("day/history", {})).length, 1);
     await page(click("ホームへ"));
     await waitFor(page, text("日々の記録と家計"), "calendar home");
+    assert.deepEqual(await request("day/pending", {}), { Plans: 0, Tasks: 0 });
+    assert.equal(await page(text(notice)), false);
     const view = await week();
     assert.equal(view.Planned, 1);
     assert.equal(view.Kcal, 320);

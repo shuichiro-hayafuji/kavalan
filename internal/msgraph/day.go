@@ -347,3 +347,37 @@ func (q *Queue) ScheduleSummary(date string) (dayplan.ScheduleSummary, error) {
 	}
 	return result, nil
 }
+
+// PendingSummary は予定に付随するタスクと削除を確定単位にまとめる。
+// 単独のタスクは現在の専用リストで履歴を確認できるものに限る。
+type PendingSummary struct {
+	Plans, Tasks int
+}
+
+func (q *Queue) PendingSummary(list Destination) (PendingSummary, error) {
+	var result PendingSummary
+	err := q.locked(false, func(j *journal, _ func() error) error {
+		for _, day := range j.Days {
+			pending := false
+			for _, key := range day.Keys {
+				r := j.Batches[key]
+				if r == nil {
+					return ErrJournal
+				}
+				pending = pending || r.pending()
+			}
+			if pending {
+				result.Plans++
+			}
+		}
+		if list.Kind == Task && list.valid() {
+			for _, r := range j.standaloneTasks(list) {
+				if r.pending() {
+					result.Tasks++
+				}
+			}
+		}
+		return nil
+	})
+	return result, err
+}
