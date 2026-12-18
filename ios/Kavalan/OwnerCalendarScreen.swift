@@ -54,6 +54,16 @@ struct OwnerCalendarScreen: View {
       .task { taskAccess = await OwnerTask.available() }
   }
 
+  // 行が消えた直後にも、画面遷移中のコントロールから読み書きが届く。
+  private func row<T: Identifiable>(_ item: T, in values: Binding<[T]>) -> Binding<T> {
+    Binding(
+      get: { values.wrappedValue.first { $0.id == item.id } ?? item },
+      set: { value in
+        guard let index = values.wrappedValue.firstIndex(where: { $0.id == item.id }) else { return }
+        values.wrappedValue[index] = value
+      })
+  }
+
   private func times(_ value: Binding<Plan.Interval>) -> some View {
     HStack {
       TextField("開始時刻", text: value.start).keyboardType(.numberPad).focused($typing)
@@ -131,41 +141,42 @@ struct OwnerCalendarScreen: View {
       Button("明日を選ぶ") {
         if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) { date = tomorrow }
       }
-      ForEach($free) { $slot in
-        times($slot)
+      ForEach(free) { slot in
+        times(row(slot, in: $free))
         if free.count > 1 {
           Button("この枠を削除") { free.removeAll { $0.id == slot.id } }
         }
       }
       Button("空き時間を追加") { free.append(Plan.Interval()) }
     }
-    ForEach($inputs) { $item in
+    ForEach(inputs) { item in
+      let input = row(item, in: $inputs)
       Section("やりたいこと") {
         if let original = item.source {
           Text(original.Title).bold()
           Text("To Do ・ " + String(original.ID.suffix(8)) + " ・ " + (original.Due.isEmpty ? "期限なし" : original.Due))
         } else {
-          TextField("活動名", text: $item.title).focused($typing)
+          TextField("活動名", text: input.title).focused($typing)
         }
-        Picker("優先度", selection: $item.priority) {
+        Picker("優先度", selection: input.priority) {
           Text("最上位・固定").tag("high")
           Text("中").tag("medium")
           Text("低").tag("low")
         }
         if item.priority == "high" {
-          times($item.fixed)
+          times(input.fixed)
         } else {
           HStack {
             Text("所要時間（分）")
-            TextField("空欄は30分", text: $item.minutes).keyboardType(.numberPad)
+            TextField("空欄は30分", text: input.minutes).keyboardType(.numberPad)
               .multilineTextAlignment(.trailing).focused($typing)
           }
           if item.source == nil {
             Toggle("期限を指定", isOn: Binding(get: { item.deadline != nil },
-              set: { item.deadline = $0 ? date : nil }))
+              set: { input.deadline.wrappedValue = $0 ? date : nil }))
             if item.deadline != nil {
               DatePicker("期限", selection: Binding(get: { item.deadline ?? date },
-                set: { item.deadline = $0 }), displayedComponents: .date)
+                set: { input.deadline.wrappedValue = $0 }), displayedComponents: .date)
             }
           }
         }
@@ -208,17 +219,18 @@ struct OwnerCalendarScreen: View {
       }
     }
     if editing {
-      ForEach($edits) { $edit in
+      ForEach(edits) { edit in
+        let change = row(edit, in: $edits)
         Section(edit.title) {
-          Toggle("予定に入れる", isOn: $edit.selected)
-            .onChange(of: edit.selected) { _, _ in edit.keep = nil }
+          Toggle("予定に入れる", isOn: change.selected)
+            .onChange(of: edit.selected) { _, _ in change.keep.wrappedValue = nil }
           if edit.selected {
-            times($edit.time)
+            times(change.time)
           } else if edit.priority == "medium" && initial.contains(edit.id) {
             if current.links[edit.title] != nil {
               Text("元のタスクを残します。新しく登録しません。")
             } else if taskAccess {
-              Picker("To Do に残しますか？", selection: $edit.keep) {
+              Picker("To Do に残しますか？", selection: change.keep) {
                 Text("選択してください").tag(nil as Bool?)
                 Text("残す（専用リストに追加）").tag(true as Bool?)
                 Text("残さない").tag(false as Bool?)
