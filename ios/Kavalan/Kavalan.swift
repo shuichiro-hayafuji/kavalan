@@ -631,6 +631,9 @@ private struct OwnerAccess: View {
       }
       #endif
       await check()
+    } catch OwnerLogin.LoginError.sessionExists {
+      // 完了応答を受け取れなかった場合も、本人確認が済むまで記録は開かない。
+      await check()
     } catch {
       phase = .login
       notice = "本人を確認できませんでした。"

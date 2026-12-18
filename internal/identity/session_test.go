@@ -127,6 +127,13 @@ func TestOwnerAcrossClients(t *testing.T) {
 		t.Fatal("session lifetime")
 	}
 	ios := login(t, s, k, "ios")
+	// 完了応答を確認できずに再試行しても、既存のセッションを置き換えない。
+	retry := call(s, "ios", ios, "/v1/login/start", "{}")
+	check(t, retry, http.StatusConflict)
+	if len(retry.Result().Cookies()) != 0 {
+		t.Fatal("retry replaced the active session")
+	}
+	check(t, call(s, "ios", ios, "/v1/session", ""), http.StatusOK)
 	check(t, call(s, "ios", web, day, ""), 401)
 	check(t, call(s, "web", ios, day, ""), 401)
 	check(t, call(s, "ios", ios, "/v1/day", writeDay), 200)
