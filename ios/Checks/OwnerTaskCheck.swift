@@ -12,6 +12,13 @@ import Foundation
     precondition(available)
     precondition(OwnerTask.Request(title: " ", deadline: nil) == nil)
     precondition(OwnerTask.Request(title: String(repeating: "あ", count: 201), deadline: nil) == nil)
+    let plain = try await OwnerTask.candidate("資料整理をタスクに追加して")
+    precondition(plain.title == "資料整理" && plain.deadline == nil)
+    let dated = try await OwnerTask.candidate("資料整理 期限２０３２年２月２９日")
+    precondition(dated.title == "資料整理" && dated.deadline.map(stamp) == "2032-02-29")
+    for line in ["明日までに読書", "予定に追加", "資料整理 期限2031年2月29日"] {
+      do { _ = try await OwnerTask.candidate(line); preconditionFailure("不明確な依頼を採用しました") } catch {}
+    }
     let empty = try await OwnerTask.history()
     precondition(empty.isEmpty)
     for due in ["", "2032-02-29"] {

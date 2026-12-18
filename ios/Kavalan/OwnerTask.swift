@@ -35,6 +35,24 @@ enum OwnerTask {
     }
   }
 
+  struct Candidate {
+    let title: String
+    let deadline: Date?
+  }
+
+  static func candidate(_ text: String) async throws -> Candidate {
+    struct Reply: Decodable { let Intent, Title, Due: String }
+    let row: Reply = try await API.request("day/task-line", body: JSONEncoder().encode(["Text": text]))
+    if row.Intent == "schedule" {
+      throw API.Issue("時間を確保する場合は「予定を組む」を使ってください。")
+    }
+    let due = diaryDate(row.Due)
+    guard row.Intent == "task", row.Due.isEmpty || due != nil,
+      Request(title: row.Title, deadline: due) != nil
+    else { throw API.Issue("件名を確認してください。期限を指定する場合は西暦を含めて入力してください。") }
+    return Candidate(title: row.Title, deadline: due)
+  }
+
   static func available() async -> Bool {
     (try? await API.request("day/task-access", body: Data("{}".utf8)) as Bool) == true
   }

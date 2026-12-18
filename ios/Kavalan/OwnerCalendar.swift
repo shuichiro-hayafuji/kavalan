@@ -45,7 +45,49 @@ enum OwnerCalendar {
     }
   }
 
-  struct Activity: Encodable {
+  struct Candidates {
+    let slots: [Interval]
+    let activities: [Input]
+
+    func apply(free: inout [Interval], inputs: inout [Input]) {
+      if !slots.isEmpty {
+        free.removeAll { $0.start.isEmpty && $0.end.isEmpty }
+        free.append(contentsOf: slots)
+      }
+      if !activities.isEmpty {
+        inputs.removeAll {
+          $0.title.isEmpty && $0.priority == "medium" && $0.minutes == "30" && $0.deadline == nil
+            && $0.fixed.start.isEmpty && $0.fixed.end.isEmpty
+        }
+        inputs.append(contentsOf: activities)
+      }
+    }
+  }
+
+  static func candidates(_ text: String) async throws -> Candidates {
+    struct Reply: Decodable {
+      let Free: [Slot]?
+      let Activities: [Activity]?
+    }
+    let result: Reply = try await API.request("day/lines", body: JSONEncoder().encode(["Text": text]))
+    let invalid = API.Issue("空き時間と活動を1行ずつ入力してください。")
+    let slots = try (result.Free ?? []).map { slot -> Interval in
+      guard slot.Start >= 0, slot.Start < slot.End, slot.End <= 1440 else { throw invalid }
+      return Interval(start: clock(slot.Start), end: clock(slot.End))
+    }
+    let activities = try (result.Activities ?? []).map { row -> Input in
+      let due = diaryDate(row.Due)
+      guard row.Fixed == nil, ["medium", "low"].contains(row.Priority),
+        row.Due.isEmpty || due != nil, !row.Title.isEmpty, (0...1440).contains(row.Minutes)
+      else { throw invalid }
+      return Input(title: row.Title, priority: row.Priority,
+                   minutes: row.Minutes == 0 ? "" : String(row.Minutes), deadline: due)
+    }
+    guard !slots.isEmpty || !activities.isEmpty else { throw invalid }
+    return Candidates(slots: slots, activities: activities)
+  }
+
+  struct Activity: Codable {
     let Title, Priority, Due: String
     let Minutes: Int
     let Fixed: Slot?

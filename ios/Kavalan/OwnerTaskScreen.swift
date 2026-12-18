@@ -11,6 +11,43 @@ struct OwnerTaskScreen: View {
   @State private var history: [OwnerTask.Receipt]?
   @State private var historyNotice = ""
 
+  @State private var source = ""
+  @State private var suggestion: OwnerTask.Candidate?
+  @State private var explaining = false
+  @FocusState private var typing: Bool
+
+  private var candidateEntry: some View {
+    DisclosureGroup("文章からタスクを入力", isExpanded: $explaining) {
+      TextField("タスク1件の依頼", text: $source)
+        .focused($typing)
+        .onChange(of: source) { _, _ in suggestion = nil; notice = "" }
+      Text("期限を付ける場合は「資料整理 期限2032年3月18日」のように入力してください。").font(.footnote)
+      Button("AIを使わず整理") {
+        typing = false
+        busy = true
+        notice = ""
+        suggestion = nil
+        Task {
+          defer { busy = false }
+          do { suggestion = try await OwnerTask.candidate(source) }
+          catch { notice = error.localizedDescription }
+        }
+      }.disabled(source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      if let suggestion {
+        Text(suggestion.title + " ・ " + (suggestion.deadline.map(stamp) ?? "期限なし"))
+        Text("件名と期限を置き換えます。登録は行いません。").font(.footnote)
+        Button("タスク候補を反映") {
+          title = suggestion.title
+          dated = suggestion.deadline != nil
+          due = suggestion.deadline ?? Date()
+          self.suggestion = nil
+          source = ""
+          explaining = false
+        }
+      }
+    }
+  }
+
   var body: some View {
     NavigationStack {
       Form {
@@ -21,6 +58,7 @@ struct OwnerTaskScreen: View {
             Text("登録結果は未確認です。登録済みの可能性がある場合は照合だけを行います。")
             Button("同じ依頼で再試行") { Task { await send(pending) } }
           } else {
+            candidateEntry
             TextField("件名", text: $title)
             Toggle("期限を指定", isOn: $dated)
             if dated {
@@ -56,7 +94,10 @@ struct OwnerTaskScreen: View {
         }
       }.disabled(busy)
         .navigationTitle("タスク").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("閉じる") { dismiss() }.disabled(busy) }
+        .toolbar {
+          if typing { Button("入力完了") { typing = false } }
+          Button("閉じる") { dismiss() }.disabled(busy)
+        }
     }.interactiveDismissDisabled(busy)
   }
 
@@ -64,6 +105,9 @@ struct OwnerTaskScreen: View {
     guard !busy else { return }
     busy = true
     defer { busy = false }
+    source = ""
+    suggestion = nil
+    explaining = false
     pending = request
     history = nil
     historyNotice = ""

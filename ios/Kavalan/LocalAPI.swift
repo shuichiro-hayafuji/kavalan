@@ -228,6 +228,8 @@ extension API {
     case 412 where path == "day/preview": throw Issue("活動がすべて休止中です。期間を確認してください。")
     case 412 where path == "day/trial": throw Issue("この日は休止中です。活動の方針を確認してください。")
     case 422:
+      if path == "day/lines" { throw Issue("空き時間と活動を1行ずつ入力し、時間帯の重なりや空行を確認してください。") }
+      if path == "day/task-line" { throw Issue("タスクを1件、400文字以内の1行で入力してください。") }
       if path == "day/preview" { throw Issue("空き時間と固定枠、活動名の重複や時間の重なりを確認してください。") }
       if path == "day/trial" { throw Issue("空き時間と対象日の予算を確認してください。") }
       if path == "facts/statement" || path == "facts/csv" || path == "facts/monthly"

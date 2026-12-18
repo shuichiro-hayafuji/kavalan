@@ -92,6 +92,38 @@ final class DiaryTests: XCTestCase {
     waitForAction(app.buttons["本人として試す"])
   }
 
+  @MainActor func testOwnerCandidates() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["Microsoft To Do にタスクを登録"], in: app)
+    reach(app.buttons["文章からタスクを入力"], in: app)
+    let line = app.textFields["タスク1件の依頼"]
+    reach(line, in: app)
+    line.typeText("333")
+    reach(app.buttons["入力完了"], in: app)
+    reach(app.buttons["AIを使わず整理"], in: app)
+    waitForAction(app.buttons["タスク候補を反映"])
+    reach(line, in: app, back: true)
+    line.typeText("3")
+    XCTAssertTrue(app.buttons["タスク候補を反映"].waitForNonExistence(timeout: 5))
+    reach(app.buttons["入力完了"], in: app)
+    reach(app.buttons["AIを使わず整理"], in: app)
+    reach(app.buttons["タスク候補を反映"], in: app)
+    XCTAssertEqual(app.textFields["件名"].value as? String, "3333")
+    reach(app.buttons["閉じる"], in: app)
+    reach(app.buttons["予定を組む"], in: app)
+    reach(app.buttons["文章から予定を入力"], in: app)
+    let source = app.descendants(matching: .any)["calendarSource"].firstMatch
+    reach(source, in: app)
+    source.typeText("09:00-10:00\nwalk")
+    reach(app.buttons["入力完了"], in: app)
+    reach(app.buttons["AIを使わず行ごとに整理"], in: app)
+    reach(app.buttons["候補を入力欄に反映"], in: app)
+    XCTAssertEqual(app.textFields["開始時刻"].value as? String, "0900")
+    XCTAssertEqual(app.textFields["終了時刻"].value as? String, "1000")
+    XCTAssertEqual(app.textFields["活動名"].value as? String, "walk")
+  }
+
   @MainActor func testOwnerCalendar() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)
