@@ -69,6 +69,16 @@ async function run() {
     '/v1/day/task-history {}|/v1/day/task-history {"Key":"test-standalone-task"}'
   )
     throw Error("unexpected write");
+  const failed = { ...row, Outcome: "failed" as const };
+  await taskHistory(undefined, failed);
+  if (calls.at(-1) !== "/v1/day/task-retry " + JSON.stringify(failed))
+    throw Error("retry changed request");
+  const before = calls.length;
+  for (const Outcome of ["unknown", "confirmed"] as const) {
+    if (await taskHistory(undefined, { ...failed, Outcome }).then(() => true, () => false))
+      throw Error("not retryable");
+  }
+  if (calls.length !== before) throw Error("unexpected retry");
   for (const outcome of ["invalid", "toString"]) {
     row.Outcome = outcome;
     if (

@@ -72,6 +72,10 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		dec.DisallowUnknownFields()
 		var input any = &in
+		var retry msgraph.TaskReceipt
+		if r.URL.Path == "/v1/day/task-retry" {
+			input = &retry
+		}
 		var history struct{ Key string }
 		if r.URL.Path == "/v1/day/task-history" {
 			input = &history
@@ -120,6 +124,15 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 		}
 		var response any
 		switch strings.TrimPrefix(r.URL.Path, "/v1/day/") {
+		case "task-retry":
+			if err := q.RetryTask(r.Context(), c, targets.ToDo, retry); err == msgraph.ErrConflict {
+				w.WriteHeader(409)
+				return
+			} else if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+			fallthrough
 		case "task-history":
 			if history.Key != "" {
 				if err := q.CheckTask(r.Context(), c, targets.ToDo, history.Key); err == msgraph.ErrConflict {
