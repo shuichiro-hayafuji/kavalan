@@ -47,6 +47,10 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		dec.DisallowUnknownFields()
 		var input any = &in
+		var history struct{ Key string }
+		if r.URL.Path == "/v1/day/task-history" {
+			input = &history
+		}
 		var resume struct{ Key, Digest string }
 		if r.URL.Path == "/v1/day/resume" {
 			input = &resume
@@ -60,7 +64,7 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		if !allowTasks && (in.Task != nil || len(in.Links) != 0 || r.URL.Path == "/v1/day/task" || r.URL.Path == "/v1/day/task-options" || r.URL.Path == "/v1/day/task-access") {
+		if !allowTasks && (in.Task != nil || len(in.Links) != 0 || strings.HasPrefix(r.URL.Path, "/v1/day/task")) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -90,6 +94,22 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 		}
 		var response any
 		switch strings.TrimPrefix(r.URL.Path, "/v1/day/") {
+		case "task-history":
+			if history.Key != "" {
+				if err := q.CheckTask(r.Context(), c, targets.ToDo, history.Key); err == msgraph.ErrConflict {
+					w.WriteHeader(409)
+					return
+				} else if err != nil {
+					w.WriteHeader(503)
+					return
+				}
+			}
+			receipts, err := q.TaskHistory(targets.ToDo)
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+			response = receipts
 		case "task-access":
 			// ローカルの接続設定のみ。実際の登録先は送信のたびに検証する。
 			response = true

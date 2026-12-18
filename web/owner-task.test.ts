@@ -1,4 +1,4 @@
-import { submitTask } from "./owner-task";
+import { taskHistory, submitTask } from "./owner-task";
 
 async function run() {
   const request = {
@@ -27,5 +27,28 @@ async function run() {
     if ((await submitTask(request)) !== want) throw Error("receipt");
   }
   if (requests !== 5) throw Error("operation changed");
+  const calls: string[] = [];
+  const row = { Key: request.Key, Title: "準備", Due: "", Outcome: "unknown" };
+  globalThis.fetch = async (path, options) => {
+    calls.push(String(path) + " " + options?.body);
+    return Response.json([row]);
+  };
+  await taskHistory();
+  await taskHistory(request.Key);
+  if (
+    calls.join("|") !==
+    '/v1/day/task-history {}|/v1/day/task-history {"Key":"test-standalone-task"}'
+  )
+    throw Error("unexpected write");
+  for (const outcome of ["invalid", "toString"]) {
+    row.Outcome = outcome;
+    if (
+      await taskHistory().then(
+        () => true,
+        () => false,
+      )
+    )
+      throw Error("unsafe history");
+  }
 }
 void run();
