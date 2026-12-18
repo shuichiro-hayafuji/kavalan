@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct OwnerCalendarScreen: View {
+  let historyOnly: Bool
   typealias Plan = OwnerCalendar
   @Environment(\.dismiss) private var dismiss
   @State private var date = Date()
@@ -25,33 +26,36 @@ struct OwnerCalendarScreen: View {
     NavigationStack {
       Form {
         Section {
-          Text("Outlook の既定予定表 ・ 日本時間")
+          Text(historyOnly ? "保存済みの予定です。Outlook への登録は利用できません。" : "Outlook の既定予定表 ・ 日本時間")
           if busy { ProgressView() }
           if !error.isEmpty { Text(error).foregroundStyle(.red) }
           if history == nil {
             Button("確定履歴を確認") { loadHistory() }
-          } else {
+          } else if !historyOnly {
             Button("予定案に戻る") { history = nil; error = "" }
           }
         }
         if let history {
           records(history)
-        } else if let draft {
+        } else if !historyOnly, let draft {
           review(draft)
-        } else {
+        } else if !historyOnly {
           entry
         }
       }
       .scrollDismissesKeyboard(.interactively)
       .disabled(busy)
-      .navigationTitle(history != nil ? "確定履歴" : draft == nil ? "予定を組む" : "予定案の確認")
+      .navigationTitle(historyOnly || history != nil ? "確定履歴" : draft == nil ? "予定を組む" : "予定案の確認")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if typing { Button("入力完了") { typing = false } }
         Button("閉じる") { dismiss() }.disabled(busy)
       }
     }.interactiveDismissDisabled(busy)
-      .task { taskAccess = await OwnerTask.available() }
+      .task {
+        if historyOnly { loadHistory() }
+        else { taskAccess = await OwnerTask.available() }
+      }
   }
 
   // 行が消えた直後にも、画面遷移中のコントロールから読み書きが届く。
@@ -322,7 +326,7 @@ struct OwnerCalendarScreen: View {
           if record.Events.NeedsLogin == true || record.Tasks?.NeedsLogin == true {
             Text("登録先に再ログインして結果を確認してください。")
           }
-          if record.retry && ((record.Preview.removals.isEmpty && record.Tasks == nil) || taskAccess) {
+          if !historyOnly && record.retry && ((record.Preview.removals.isEmpty && record.Tasks == nil) || taskAccess) {
             if record.Tasks != nil { Text("To Do の登録も再開します。結果が不明なタスクは照合のみ行います。") }
             if !record.Preview.removals.isEmpty { Text("予定の照合後に、確定した元タスクの削除も再開します。") }
             Text("結果不明の予定は照合のみ行います。登録失敗と未送信の予定は開始前に限り再試行します。")

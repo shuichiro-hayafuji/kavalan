@@ -190,10 +190,12 @@ function DayInput({
   );
 }
 export function DayPlanner({
+  historyOnly = false,
   close,
   ai,
   handoff,
 }: {
+  historyOnly?: boolean;
   handoff?: Handoff;
   close: () => void;
   ai: boolean;
@@ -221,7 +223,8 @@ export function DayPlanner({
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [editing, setEditing] = useState(false);
   const [days, setDays] = useState<Days>({});
-  const [history, setHistory] = useState(false);
+  const [history, setHistory] = useState(historyOnly);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [taskAccess, setTaskAccess] = useState(false);
@@ -235,7 +238,7 @@ export function DayPlanner({
   const [initial, setInitial] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
-    if (!KAVALAN_DEMO)
+    if (!KAVALAN_DEMO && !historyOnly)
       post<boolean>("day/task-access", {})
         .then((ok) => {
           if (live) setTaskAccess(ok === true);
@@ -243,7 +246,10 @@ export function DayPlanner({
         .catch(() => {});
     post<Days>("day/history", {})
       .then((d) => {
-        if (live) setDays(d);
+        if (live) {
+          setDays(d);
+          setLoaded(true);
+        }
       })
       .catch(() => {
         if (live) setError("履歴を取得できませんでした。");
@@ -251,7 +257,7 @@ export function DayPlanner({
     return () => {
       live = false;
     };
-  }, []);
+  }, [historyOnly]);
   function update(i: number, v: Partial<Row>) {
     setRows(rows.map((r, j) => (i === j ? { ...r, ...v } : r)));
   }
@@ -318,6 +324,7 @@ export function DayPlanner({
       } else {
         const d = await post<Days>("day/" + action, body);
         setDays(d);
+        setLoaded(true);
         setHistory(true);
         if (action === "confirm") {
           const deleted = removedIDs(draft && d[draft.Key]);
@@ -400,17 +407,21 @@ export function DayPlanner({
         <span>
           {KAVALAN_DEMO
             ? "架空データ・予定とタスクは模擬登録"
-            : "Outlook の既定予定表 ・ 日本時間"}
+            : historyOnly
+              ? "保存済みの予定です。Outlook への登録は利用できません。"
+              : "Outlook の既定予定表 ・ 日本時間"}
         </span>
         <button
-          disabled={busy}
+          disabled={busy || (historyOnly && !loaded && !error)}
           onClick={() => {
             setError("");
-            if (history) setHistory(false);
+            if (history && !historyOnly) setHistory(false);
             else run("history", {});
           }}
         >
-          {history ? "予定を組む" : "確定履歴 " + Object.keys(days).length}
+          {historyOnly
+            ? "履歴を更新"
+            : history ? "予定を組む" : "確定履歴 " + Object.keys(days).length}
         </button>
       </div>
       <section
@@ -421,7 +432,8 @@ export function DayPlanner({
         <fieldset disabled={busy}>
           {history ? (
             <>
-              {Object.keys(days).length === 0 && (
+              {!loaded && !error && <p>履歴を確認しています。</p>}
+              {loaded && Object.keys(days).length === 0 && (
                 <p>確定した予定はありません。</p>
               )}
               {Object.entries(days)
@@ -471,7 +483,7 @@ export function DayPlanner({
                         {writeLabel(s.Tasks?.Writes[i], KAVALAN_DEMO)}
                       </p>
                     ))}
-                    {!KAVALAN_DEMO &&
+                    {!historyOnly && !KAVALAN_DEMO &&
                       ((!s.Preview.Review.Delete?.length && !s.Tasks) ||
                         taskAccess) &&
                       (s.Events.Writes.some(

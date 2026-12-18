@@ -467,6 +467,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [historyOnly, setHistoryOnly] = useState(false);
   const [calendarAccess, setCalendarAccess] = useState(false);
   useEffect(() => {
     if (!owner || KAVALAN_DEMO) return;
@@ -841,6 +842,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   if (planning)
     return (
       <DayPlanner
+        historyOnly={historyOnly}
         handoff={handoff}
         ai={!!plan.enabled && plan.ready}
         close={() => {
@@ -945,9 +947,12 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
         <button disabled={busy || !!retry || !version} onClick={() => setWeekly(true)}>
           週の振り返り
         </button>
-        {(!owner || calendarAccess) && <button disabled={busy || !!retry} onClick={() => setPlanning(true)}>
-          予定を組む
-        </button>}
+        <button disabled={busy || !!retry} onClick={() => {
+          setHistoryOnly(owner && !calendarAccess);
+          setPlanning(true);
+        }}>
+          {owner && !calendarAccess ? "予定の確定履歴" : "予定を組む"}
+        </button>
         <button
           disabled={busy || !!retry}
           onClick={() => setFlow({ date: "", planned: true })}

@@ -101,7 +101,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 		})
 	}
 	mux.Handle("POST /v1/day/destinations", dayapi.Destinations(services.graph, services.targets, services.scopes))
-	if services.graph != nil && queueErr == nil && q != nil {
+	if queueErr == nil && q != nil {
 		targets := services.targets.Delegated(services.scopes)
 		tasks := services.taskOptions && targets.ToDo.ID != ""
 		if !tasks {
@@ -109,6 +109,9 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 		}
 		days := dayapi.Handler(b.ActivityBudgets, q, services.graph, targets, tasks)
 		for _, name := range []string{"calendar-access", "preview", "categories", "compare", "confirm", "resume", "missed", "history", "task", "task-options", "task-access", "task-history"} {
+			if services.graph == nil && name != "history" && name != "missed" {
+				continue
+			}
 			mux.HandleFunc("POST /v1/day/"+name, func(w http.ResponseWriter, r *http.Request) {
 				if len(r.Header.Values("X-Kavalan-Plan")) > 0 {
 					w.WriteHeader(http.StatusForbidden)

@@ -138,6 +138,27 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 		}
 	}
 	inspect("day/confirm", msgraph.Unknown)
+	// 登録先が未接続でも本人の履歴だけを扱い、結果不明の予定は再送しない。
+	restart("web", connections{})
+	id := draft.Preview.Review.Events[0].ID
+	mark := `{"Key":"` + draft.Key + `","ID":"` + id + `","Missed":true}`
+	*route = "chatgpt"
+	send("day/history", "{}", 403)
+	send("day/missed", mark, 403)
+	*route = ""
+	send("day/resume", body, 404)
+	send("day/confirm", body, 404)
+	send("day/missed", mark, 200)
+	restart("ios", connections{})
+	var stored map[string]msgraph.DayStatus
+	if json.Unmarshal([]byte(send("day/history", "{}", 200)), &stored) != nil {
+		t.Fatal("stored history")
+	}
+	state := stored[draft.Key]
+	if len(state.Missed) != 1 || state.Missed[0] != id || len(state.Events.Writes) != 1 || state.Events.Writes[0].Outcome != msgraph.Unknown || interrupted.Events != 1 {
+		t.Fatal("offline history changed delivery")
+	}
+	send("day/missed", strings.Replace(mark, "true}", "false}", 1), 200)
 	changed := access
 	changed.targets.Calendar.ID = "other"
 	restart("web", changed)

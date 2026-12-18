@@ -516,6 +516,12 @@ try {
       "ledger",
     );
     if (opening) {
+      await page(click("予定の確定履歴"));
+      await waitFor(page, text("確定した予定はありません。"), "stored history");
+      assert.equal(await page(text("予定を組む")), false);
+      assert.equal(await page(text("登録結果を確認・再試行")), false);
+      await page(click("ホームへ"));
+      await waitFor(page, text("日々の記録と家計"), "back from history");
       await checkFinance(page);
       await checkWeek(page);
       await page(click("ログアウト"));
