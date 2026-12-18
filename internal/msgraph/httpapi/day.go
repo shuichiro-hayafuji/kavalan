@@ -15,7 +15,10 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 )
 
-type TaskInput struct{ Title, Due string }
+type TaskInput struct {
+	Title, Due  string
+	ReceiptOnly bool
+}
 type DayInput struct {
 	DeleteIDs       []string
 	Task            *TaskInput
@@ -57,7 +60,7 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		if !allowTasks && (in.Task != nil || len(in.Links) != 0 || r.URL.Path == "/v1/day/task" || r.URL.Path == "/v1/day/task-options") {
+		if !allowTasks && (in.Task != nil || len(in.Links) != 0 || r.URL.Path == "/v1/day/task" || r.URL.Path == "/v1/day/task-options" || r.URL.Path == "/v1/day/task-access") {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -87,6 +90,9 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 		}
 		var response any
 		switch strings.TrimPrefix(r.URL.Path, "/v1/day/") {
+		case "task-access":
+			// ローカルの接続設定のみ。実際の登録先は送信のたびに検証する。
+			response = true
 		case "task":
 			if in.Task == nil || strings.TrimSpace(in.Task.Title) == "" {
 				w.WriteHeader(422)
@@ -103,7 +109,15 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				return
 			}
 			report, err := q.Resume(r.Context(), c, in.Key)
-			if err != nil || report.Writes[0].Outcome != msgraph.Confirmed {
+			if err != nil || len(report.Writes) != 1 {
+				w.WriteHeader(503)
+				return
+			}
+			if in.Task.ReceiptOnly {
+				response = report.Writes[0]
+				break
+			}
+			if report.Writes[0].Outcome != msgraph.Confirmed {
 				w.WriteHeader(503)
 				return
 			}

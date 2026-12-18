@@ -2,7 +2,7 @@
   "name": "kavalan-web",
   "private": true,
   "scripts": {
-    "test": "esbuild daystatus.test.ts --bundle --platform=node --outfile=dist/daystatus.test.cjs && node dist/daystatus.test.cjs && esbuild review-rows.test.ts --bundle --platform=node --outfile=dist/review-rows.test.cjs && node dist/review-rows.test.cjs && esbuild google.test.ts --bundle --platform=node --outfile=dist/google.test.cjs && node dist/google.test.cjs && esbuild sessions.test.ts --bundle --platform=node --outfile=dist/sessions.test.cjs && node dist/sessions.test.cjs",
+    "test": "esbuild daystatus.test.ts --bundle --platform=node --outfile=dist/daystatus.test.cjs && node dist/daystatus.test.cjs && esbuild review-rows.test.ts --bundle --platform=node --outfile=dist/review-rows.test.cjs && node dist/review-rows.test.cjs && esbuild google.test.ts --bundle --platform=node --outfile=dist/google.test.cjs && node dist/google.test.cjs && esbuild sessions.test.ts --bundle --platform=node --outfile=dist/sessions.test.cjs && node dist/sessions.test.cjs && esbuild owner-task.test.ts --bundle --platform=node --outfile=dist/owner-task.test.cjs && node dist/owner-task.test.cjs",
     "build:owner-demo": "tsc --noEmit && esbuild owner-demo.tsx --define:KAVALAN_DEMO=true --bundle --minify --outfile=dist/owner.js",
     "build": "tsc --noEmit && esbuild demo.tsx --define:KAVALAN_DEMO=true --bundle --minify --outfile=dist/app.js",
     "build:owner": "tsc --noEmit && esbuild app=owner-google.tsx login=login.ts --define:KAVALAN_DEMO=false --bundle --minify --outdir=dist/private && cp login.html index.html app-icon.svg dist/private/ && node check-owner.mjs"
