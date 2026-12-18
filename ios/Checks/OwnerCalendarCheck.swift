@@ -47,6 +47,19 @@ import Foundation
       precondition(rows[draft.Key]?.Events.Writes.allSatisfy { $0.Outcome == "confirmed" } == true)
     }
     let saved = try await Plan.history()
+    guard let record = saved[draft.Key], let omitted = updated.Preview.additions.first else { preconditionFailure() }
+    do {
+      _ = try await Plan.setMissed(key: draft.Key, record: record, id: omitted.ID, missed: true)
+      preconditionFailure("見送りを未実施として記録しました")
+    } catch {}
+    for value in [true, true, false] {
+      let result = try await Plan.setMissed(key: draft.Key, record: record, id: events[1].ID, missed: value)
+      let refreshed = try await Plan.history()
+      for history in [result, refreshed] {
+        precondition((history[draft.Key]?.Missed ?? []) == (value ? [events[1].ID] : []))
+        precondition(history[draft.Key]?.retry == false)
+      }
+    }
     precondition(saved.count == 1 && saved[draft.Key]?.retry == false)
 
     let added = try await Plan.options()
