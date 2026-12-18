@@ -82,6 +82,10 @@ import Foundation
     try await denied()
     try await OwnerLogin.login("owner")
     let update = CommandLine.arguments.last == "correct"
+    let calendar = try await OwnerCalendar.history()
+    guard calendar.count == 1, let saved = calendar.values.first else { preconditionFailure() }
+    precondition(saved.Preview.removals.map(\.Title) == ["片付け"])
+    precondition(saved.Events.deletion(0) == "削除確認済み" && !saved.retry)
     if update { try await correct() }
     let summary = try await review()
     precondition(

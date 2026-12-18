@@ -29,6 +29,7 @@ enum OwnerCalendar {
     var minutes = "30"
     var fixed = Interval()
     var deadline: Date?
+    var source: TaskOption?
 
     func activity() throws -> Activity {
       let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -36,13 +37,29 @@ enum OwnerCalendar {
         throw API.Issue("活動名を1〜200文字で入力してください。")
       }
       if priority == "high" {
-        return try Activity(Title: name, Priority: priority, Due: "", Minutes: 0, Fixed: fixed.slot())
+        return try Activity(Title: name, Priority: priority, Due: source?.Due ?? "", Minutes: 0, Fixed: fixed.slot())
       }
       guard let n = Int(minutes.isEmpty ? "30" : minutes), (1...1440).contains(n) else {
         throw API.Issue("所要時間は1〜1440分で入力してください。")
       }
       return Activity(Title: name, Priority: priority, Due: deadline.map(stamp) ?? "", Minutes: n, Fixed: nil)
     }
+  }
+
+  struct TaskOption: Decodable {
+    let ID, Title, Due: String
+
+    func input() throws -> Input {
+      let date = diaryDate(Due)
+      guard !ID.isEmpty, !Title.isEmpty, Due.isEmpty || date != nil else {
+        throw API.Issue("元のタスクを確認してください。")
+      }
+      return Input(title: Title, deadline: date, source: self)
+    }
+  }
+
+  static func options() async throws -> [TaskOption] {
+    try await API.request("day/task-options", body: Data("{}".utf8))
   }
 
   struct Candidates {
@@ -56,7 +73,7 @@ enum OwnerCalendar {
       }
       if !activities.isEmpty {
         inputs.removeAll {
-          $0.title.isEmpty && $0.priority == "medium" && $0.minutes == "30" && $0.deadline == nil
+          $0.source == nil && $0.title.isEmpty && $0.priority == "medium" && $0.minutes == "30" && $0.deadline == nil
             && $0.fixed.start.isEmpty && $0.fixed.end.isEmpty
         }
         inputs.append(contentsOf: activities)
@@ -101,23 +118,29 @@ enum OwnerCalendar {
   struct PreviewData: Decodable {
     struct PlanData: Decodable { let Decisions: [Decision] }
     struct ReviewData: Decodable {
-      struct Change: Decodable {}
+      struct Removal: Decodable { let TaskID, Title: String }
+      struct Addition: Decodable { let Title: String }
       let Events: [Decision]
-      let Create, Delete: [Change]?
+      let Create: [Addition]?
+      let Delete: [Removal]?
     }
     let Date, Digest: String
     let Plan: PlanData
     let Review: ReviewData
-    var calendarOnly: Bool {
-      (Review.Create ?? []).isEmpty && (Review.Delete ?? []).isEmpty
-    }
+    var removals: [ReviewData.Removal] { Review.Delete ?? [] }
   }
 
   struct Draft: Decodable {
     let Key: String
     let Preview: PreviewData
+    private enum CodingKeys: String, CodingKey { case Key, Preview }
+    var links = [String: String]()
+    var deletionIDs: [String] { Preview.removals.map(\.TaskID) }
+
     func checked() throws -> Self {
-      guard !Key.isEmpty, !Preview.Digest.isEmpty, Preview.calendarOnly,
+      guard !Key.isEmpty, !Preview.Digest.isEmpty, (Preview.Review.Create ?? []).isEmpty,
+        Set(deletionIDs).count == deletionIDs.count,
+        Preview.removals.allSatisfy({ !$0.TaskID.isEmpty && links[$0.Title] == $0.TaskID }),
         !Preview.Review.Events.isEmpty, Preview.Review.Events.allSatisfy({ $0.When != nil })
       else { throw API.Issue("登録対象が変わりました。予定案を作り直してください。") }
       return self
@@ -156,11 +179,29 @@ enum OwnerCalendar {
         }
       }
       let Writes: [Write]
+      let Deletes: [String]?
+      let NeedsLogin: Bool?
+
+      func deletion(_ index: Int) -> String {
+        guard let states = Deletes, states.indices.contains(index) else { return "削除保留" }
+        switch states[index] {
+        case "confirmed": return "削除確認済み"
+        case "mismatch": return "登録先または内容が変わったため削除保留"
+        case "unknown": return "削除結果が未確認"
+        default: return "削除保留"
+        }
+      }
     }
     let Preview: PreviewData
     let Events: Report
+    let Tasks: Report?
     var retry: Bool {
-      Preview.calendarOnly && Events.Writes.contains { !["confirmed", "skipped"].contains($0.Outcome) }
+      guard Tasks == nil, (Preview.Review.Create ?? []).isEmpty else { return false }
+      if Events.Writes.contains(where: { !["confirmed", "skipped"].contains($0.Outcome) }) { return true }
+      return Preview.removals.indices.contains { i in
+        guard let states = Events.Deletes, states.indices.contains(i) else { return true }
+        return !["confirmed", "mismatch"].contains(states[i])
+      }
     }
   }
   typealias History = [String: Record]
@@ -179,7 +220,17 @@ enum OwnerCalendar {
     }
     let day = try Day(Date: date, Free: free.map { try $0.slot() }.sorted { $0.Start < $1.Start },
                       Activities: inputs.map { try $0.activity() })
-    let draft: Draft = try await API.request("day/preview", body: JSONEncoder().encode(["Day": day]))
+    var links = [String: String]()
+    for (input, activity) in zip(inputs, day.Activities) {
+      guard let source = input.source else { continue }
+      guard !source.ID.isEmpty, source.Title == activity.Title, source.Due == activity.Due,
+        links[activity.Title] == nil else { throw API.Issue("元のタスクと件名・期限が一致しません。") }
+      links[activity.Title] = source.ID
+    }
+    struct Proposal: Encodable { let Day: Day; let Links: [String: String] }
+    let body = try JSONEncoder().encode(Proposal(Day: day, Links: links))
+    var draft: Draft = try await API.request("day/preview", body: body)
+    draft.links = links
     return try draft.checked()
   }
 
@@ -197,7 +248,9 @@ enum OwnerCalendar {
       keep[item.ID] = false
     }
     let revision = Revision(Key: draft.Key, Edits: placements, Keep: keep)
-    let result: Draft = try await API.request("day/preview", body: JSONEncoder().encode(revision))
+    var result: Draft = try await API.request("day/preview", body: JSONEncoder().encode(revision))
+    guard result.Key == draft.Key else { throw API.Issue("予定案を作り直してください。") }
+    result.links = draft.links
     return try result.checked()
   }
 
@@ -205,9 +258,10 @@ enum OwnerCalendar {
     try await API.request("day/history", body: Data("{}".utf8))
   }
 
-  static func confirm(_ draft: Draft) async throws -> History {
+  static func confirm(_ draft: Draft, approved: Set<String> = []) async throws -> History {
     _ = try draft.checked()
-    return try await submit("confirm", key: draft.Key, digest: draft.Preview.Digest)
+    guard Set(draft.deletionIDs) == approved else { throw API.Issue("削除するタスクを確認してください。") }
+    return try await submit("confirm", key: draft.Key, digest: draft.Preview.Digest, deletions: draft.deletionIDs)
   }
 
   static func resume(key: String, record: Record) async throws -> History {
@@ -215,8 +269,9 @@ enum OwnerCalendar {
     return try await submit("resume", key: key, digest: record.Preview.Digest)
   }
 
-  private static func submit(_ action: String, key: String, digest: String) async throws -> History {
-    let body = try JSONEncoder().encode(["Key": key, "Digest": digest])
+  private static func submit(_ action: String, key: String, digest: String, deletions: [String]? = nil) async throws -> History {
+    struct Submission: Encodable { let Key, Digest: String; let DeleteIDs: [String]? }
+    let body = try JSONEncoder().encode(Submission(Key: key, Digest: digest, DeleteIDs: deletions))
     let result: History = try await API.request("day/" + action, body: body)
     guard result[key]?.Preview.Digest == digest else { throw API.Issue("確定履歴を確認してください。") }
     return result

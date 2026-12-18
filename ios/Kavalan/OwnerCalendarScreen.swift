@@ -16,6 +16,9 @@ struct OwnerCalendarScreen: View {
   @State private var source = ""
   @State private var candidates: Plan.Candidates?
   @State private var explaining = false
+  @State private var taskAccess = false
+  @State private var options: [Plan.TaskOption]?
+  @State private var approved = Set<String>()
   @FocusState private var typing: Bool
 
   var body: some View {
@@ -48,6 +51,7 @@ struct OwnerCalendarScreen: View {
         Button("閉じる") { dismiss() }.disabled(busy)
       }
     }.interactiveDismissDisabled(busy)
+      .task { taskAccess = await OwnerTask.available() }
   }
 
   private func times(_ value: Binding<Plan.Interval>) -> some View {
@@ -58,7 +62,39 @@ struct OwnerCalendarScreen: View {
     }
   }
 
+  private var sources: some View {
+    Section {
+      DisclosureGroup("既存のタスクを予定に入れる") {
+        Text("専用リスト「KAVALAN」から未完了のタスクを選びます。予定に入れても元のタスクは残ります。").font(.footnote)
+        Button("候補を取得") {
+          options = nil
+          run { options = try await Plan.options() }
+        }
+        if let options {
+          if options.isEmpty { Text("未完了のタスクはありません。") }
+          ForEach(Array(options.enumerated()), id: \.element.ID) { index, item in
+            let used = inputs.contains { $0.title.trimmingCharacters(in: .whitespacesAndNewlines) == item.Title }
+            Button {
+              do {
+                let input = try item.input()
+                Plan.Candidates(slots: [], activities: [input]).apply(free: &free, inputs: &inputs)
+                error = ""
+              } catch { self.error = error.localizedDescription }
+            } label: {
+              VStack(alignment: .leading) {
+                Text("\(index + 1). " + item.Title)
+                Text((item.Due.isEmpty ? "期限なし" : item.Due) + " ・ " + String(item.ID.suffix(8))).font(.footnote)
+                Text(used ? "同名の活動があります" : "活動に追加")
+              }
+            }.disabled(used).accessibilityIdentifier("sourceTask-\(index)")
+          }
+        }
+      }
+    }
+  }
+
   @ViewBuilder private var entry: some View {
+    if taskAccess { sources }
     Section {
       DisclosureGroup("文章から予定を入力", isExpanded: $explaining) {
         Text("空き時間と活動を1行ずつ入力してください。例：9時から11時、次の行に「読書 30分」。")
@@ -105,7 +141,12 @@ struct OwnerCalendarScreen: View {
     }
     ForEach($inputs) { $item in
       Section("やりたいこと") {
-        TextField("活動名", text: $item.title).focused($typing)
+        if let original = item.source {
+          Text(original.Title).bold()
+          Text("To Do ・ " + String(original.ID.suffix(8)) + " ・ " + (original.Due.isEmpty ? "期限なし" : original.Due))
+        } else {
+          TextField("活動名", text: $item.title).focused($typing)
+        }
         Picker("優先度", selection: $item.priority) {
           Text("最上位・固定").tag("high")
           Text("中").tag("medium")
@@ -119,14 +160,21 @@ struct OwnerCalendarScreen: View {
             TextField("空欄は30分", text: $item.minutes).keyboardType(.numberPad)
               .multilineTextAlignment(.trailing).focused($typing)
           }
-          Toggle("期限を指定", isOn: Binding(get: { item.deadline != nil },
-            set: { item.deadline = $0 ? date : nil }))
-          if item.deadline != nil {
-            DatePicker("期限", selection: Binding(get: { item.deadline ?? date },
-              set: { item.deadline = $0 }), displayedComponents: .date)
+          if item.source == nil {
+            Toggle("期限を指定", isOn: Binding(get: { item.deadline != nil },
+              set: { item.deadline = $0 ? date : nil }))
+            if item.deadline != nil {
+              DatePicker("期限", selection: Binding(get: { item.deadline ?? date },
+                set: { item.deadline = $0 }), displayedComponents: .date)
+            }
           }
         }
-        if inputs.count > 1 {
+        if item.source != nil {
+          Button("候補から外す（元のタスクは残す）") {
+            inputs.removeAll { $0.id == item.id }
+            if inputs.isEmpty { inputs = [Plan.Input()] }
+          }
+        } else if inputs.count > 1 {
           Button("この活動を削除") { inputs.removeAll { $0.id == item.id } }
         }
       }
@@ -136,6 +184,7 @@ struct OwnerCalendarScreen: View {
       run {
         let result = try await Plan.propose(date: stamp(date), free: free, inputs: inputs)
         initial = Set(result.Preview.Review.Events.map(\.ID))
+        approved = []
         draft = result
       }
     }
@@ -175,14 +224,25 @@ struct OwnerCalendarScreen: View {
     } else {
       Button("時間・採用を調整") {
         edits = current.Preview.Plan.Decisions.filter { $0.Priority != "high" }.map(Plan.Edit.init)
+        approved = []
         editing = true
       }
       Button("入力に戻る") { draft = nil; error = "" }
       Section {
         Text("採用した予定を Outlook の既定予定表に登録します。開始時刻を過ぎた予定は登録しません。")
-        Button("Outlook に登録する") {
-          run(writing: true) { present(try await Plan.confirm(current)) }
+        if !current.deletionIDs.isEmpty {
+          Text("最初の案から外した低優先度の元タスクです。予定の結果が未確認の間は削除を保留します。全件が開始時刻を過ぎて未登録でも、照合後に削除します。")
+          ForEach(current.Preview.removals, id: \.TaskID) { task in
+            Toggle("「" + task.Title + "」（" + String(task.TaskID.suffix(8)) + "）を専用リストから削除する",
+              isOn: Binding(get: { approved.contains(task.TaskID) }, set: { value in
+                if value { approved.insert(task.TaskID) } else { approved.remove(task.TaskID) }
+              }))
+          }
+          Text("残す場合は「入力に戻る」で元のタスクを候補から外してください。").font(.footnote)
         }
+        Button(current.deletionIDs.isEmpty ? "Outlook に登録する" : "予定登録とタスク削除を確定") {
+          run(writing: true) { present(try await Plan.confirm(current, approved: approved)) }
+        }.disabled(approved != Set(current.deletionIDs))
       }
     }
   }
@@ -199,7 +259,14 @@ struct OwnerCalendarScreen: View {
               Text(record.Events.Writes.indices.contains(i) ? record.Events.Writes[i].label : "結果未確認")
             }
           }
-          if record.retry {
+          ForEach(Array(record.Preview.removals.enumerated()), id: \.element.TaskID) { i, task in
+            Text("To Do ・ " + task.Title + " ・ " + record.Events.deletion(i))
+          }
+          if record.Events.NeedsLogin == true || record.Tasks?.NeedsLogin == true {
+            Text("登録先に再ログインして結果を確認してください。")
+          }
+          if record.retry && (record.Preview.removals.isEmpty || taskAccess) {
+            if !record.Preview.removals.isEmpty { Text("予定の照合後に、確定した元タスクの削除も再開します。") }
             Text("結果不明の予定は照合のみ行います。登録失敗と未送信の予定は開始前に限り再試行します。")
             Button("登録結果を確認・再試行") {
               run(writing: true) { present(try await Plan.resume(key: key, record: record)) }
@@ -218,6 +285,8 @@ struct OwnerCalendarScreen: View {
   private func present(_ saved: Plan.History) {
     if let draft, saved[draft.Key]?.Preview.Digest == draft.Preview.Digest {
       self.draft = nil
+      options = nil
+      approved = []
       editing = false
       free = [Plan.Interval()]
       inputs = [Plan.Input()]

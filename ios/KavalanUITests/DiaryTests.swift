@@ -124,6 +124,31 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(app.textFields["活動名"].value as? String, "walk")
   }
 
+  @MainActor func testOwnerSourceTask() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["Microsoft To Do にタスクを登録"], in: app)
+    let title = app.textFields["件名"]
+    reach(title, in: app)
+    title.typeText("fixture")
+    reach(app.buttons["タスクを登録"], in: app)
+    XCTAssertTrue(app.staticTexts["「fixture」の登録を確認しました。"].waitForExistence(timeout: 8))
+    reach(app.buttons["閉じる"], in: app)
+    reach(app.buttons["予定を組む"], in: app)
+    let group = app.buttons["既存のタスクを予定に入れる"]
+    reach(group, in: app)
+    reach(app.buttons["候補を取得"], in: app)
+    let source = app.buttons["sourceTask-0"]
+    reach(source, in: app)
+    XCTAssertFalse(source.isEnabled)
+    reach(group, in: app, back: true)
+    reach(app.buttons["候補から外す（元のタスクは残す）"], in: app)
+    reach(group, in: app, back: true)
+    reach(app.buttons["候補を取得"], in: app)
+    waitForAction(source)
+    XCTAssertTrue(source.label.contains("fixture"))
+  }
+
   @MainActor func testOwnerCalendar() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)
