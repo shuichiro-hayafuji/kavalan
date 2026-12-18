@@ -18,7 +18,7 @@ import type { Handoff } from "./weekchoice";
 import { Weekly } from "./weekly";
 import { DayTrial } from "./daytrial";
 import { Destinations } from "./destinations";
-import { useOwnerTask } from "./owner-task";
+import { PendingRegistrations, useOwnerTask } from "./owner-task";
 import { DayPlanner } from "./dayplanner";
 import { Diary } from "./diary";
 import { usePlan } from "./plan";
@@ -510,7 +510,8 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const ownerTask = useOwnerTask(owner);
+  const [registrationRevision, bumpRegistration] = useState(0);
+  const ownerTask = useOwnerTask(owner, () => bumpRegistration(v => v + 1));
   const plan = usePlan(busy);
   const consultation = !owner || (plan.enabled === true && plan.ready);
   const lifetime = useRef<AbortController | null>(null);
@@ -967,6 +968,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
         </button>
       </div>
       <section aria-live="polite">
+        {owner && <PendingRegistrations revision={registrationRevision} />}
         {owner && <Destinations />}
         {ownerTask}
         {!owner && plan.controls}

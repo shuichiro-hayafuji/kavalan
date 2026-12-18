@@ -178,6 +178,7 @@ final class DiaryTests: XCTestCase {
   @MainActor func testOwnerStoredHistory() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)
+    XCTAssertTrue(app.staticTexts["確定履歴で登録結果の確認が必要な予定案が1件あります。"].waitForExistence(timeout: 10))
     reach(app.buttons["予定の確定履歴"], in: app)
     XCTAssertTrue(app.staticTexts["確定した予定はありません。"].waitForExistence(timeout: 8))
     XCTAssertFalse(app.buttons["予定案に戻る"].exists)

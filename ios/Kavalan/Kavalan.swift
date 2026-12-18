@@ -51,6 +51,10 @@ struct Diary: View {
   @State private var openPending = false
   @State private var chat = false
   @State private var calendarAccess = false
+  @Environment(\.scenePhase) private var scenePhase
+  private struct Pending: Decodable { let Plans, Tasks: Int }
+  @State private var pending: Pending?
+  @State private var pendingError = false
   @State private var historyOnly = false
   @State private var calendarSheet = false
   @State private var taskAccess = false
@@ -190,6 +194,13 @@ struct Diary: View {
             Button("言葉で訂正") { correcting = true }.buttonStyle(.bordered).disabled(
               editing || photo != nil)
             if API.ownerSession {
+              if pendingError { Text("予定の登録状況を取得できません。確定履歴を確認してください。") }
+              if let pending, pending.Plans > 0 {
+                Text("確定履歴で登録結果の確認が必要な予定案が\(pending.Plans)件あります。")
+              }
+              if let pending, pending.Tasks > 0 {
+                Text("To Do の登録履歴で確認が必要なタスクが\(pending.Tasks)件あります。")
+              }
               DestinationPanel().disabled(editing || photo != nil || retry != nil)
             }
             if API.ownerSession {
@@ -227,6 +238,13 @@ struct Diary: View {
           openPending = false
           Task { await reload() }
         }) { FactScreen(startPending: openPending) }
+        .task(id: scenePhase == .active && !calendarSheet && !taskSheet) {
+          guard API.ownerSession, scenePhase == .active, !calendarSheet, !taskSheet else { return }
+          let result: Pending? = try? await API.request("day/pending", body: Data("{}".utf8))
+          guard !Task.isCancelled else { return }
+          pending = result
+          pendingError = result == nil
+        }
         .sheet(isPresented: $calendarSheet) { OwnerCalendarScreen(historyOnly: historyOnly) }
         .task {
           if API.ownerSession { calendarAccess = await OwnerCalendar.available() }

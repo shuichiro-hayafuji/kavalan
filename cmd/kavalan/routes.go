@@ -108,8 +108,8 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 			targets.ToDo = msgraph.Destination{}
 		}
 		days := dayapi.Handler(b.ActivityBudgets, q, services.graph, targets, tasks)
-		for _, name := range []string{"calendar-access", "preview", "categories", "compare", "confirm", "resume", "missed", "history", "task", "task-options", "task-access", "task-history"} {
-			if services.graph == nil && name != "history" && name != "missed" {
+		for _, name := range []string{"calendar-access", "preview", "categories", "compare", "confirm", "resume", "missed", "history", "pending", "task", "task-options", "task-access", "task-history"} {
+			if services.graph == nil && name != "history" && name != "missed" && name != "pending" {
 				continue
 			}
 			mux.HandleFunc("POST /v1/day/"+name, func(w http.ResponseWriter, r *http.Request) {
@@ -123,7 +123,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 						w.WriteHeader(http.StatusForbidden)
 						return
 					}
-				case "history", "missed": // 本人の保存済み記録を扱う。
+				case "history", "missed", "pending": // 本人の保存済み記録を扱う。
 				default:
 					if targets.Calendar.ID == "" {
 						w.WriteHeader(http.StatusForbidden)

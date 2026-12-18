@@ -19,6 +19,14 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	const task = `{"Key":"standalone-no-deadline","Task":{"Title":"準備"}}`
 	day := `{"Day":{"Date":"` + time.Now().UTC().AddDate(0, 0, 5).Format(time.DateOnly) + `","Free":[{"Start":480,"End":540}],"Activities":[{"Title":"準備","Minutes":30,"Priority":"medium"}]}}`
 	restart("ios", access)
+	pending := func(want string) {
+		t.Helper()
+		if got := strings.TrimSpace(send("day/pending", "{}", 200)); got != want {
+			t.Fatal("pending summary", got)
+		}
+	}
+	send("day/pending", "null", 400)
+	send("day/pending", task, 400)
 	const destinations = "day/destinations"
 	send(destinations, `{"Scopes":["Tasks.ReadWrite"]}`, 400)
 	send(destinations, "null", 400)
@@ -53,6 +61,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	}
 	*route = "chatgpt"
 	send(destinations, "{}", 403)
+	send("day/pending", "{}", 403)
 	send("day/task-access", "{}", 403)
 	send("day/task-history", "{}", 403)
 	send("day/task", task, 403)
@@ -74,6 +83,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 		t.Fatal("provider refusal")
 	}
 	restart("ios", access)
+	pending(`{"Plans":0,"Tasks":1}`)
 	const lookup = `{"Key":"standalone-no-deadline"}`
 	send("day/task-history", task, 400)
 	send("day/task-history", lookup, 409)
@@ -92,6 +102,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 		t.Fatal("一覧の取得失敗時に登録結果が変わりました")
 	}
 	restart("web", access)
+	pending(`{"Plans":0,"Tasks":0}`)
 	var records []msgraph.TaskReceipt
 	if json.Unmarshal([]byte(send("day/task-history", lookup, 200)), &records) != nil || len(records) != 1 || records[0].Outcome != msgraph.Confirmed || records[0].Title != "準備" {
 		t.Fatal("history after restart")
@@ -140,6 +151,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	inspect("day/confirm", msgraph.Unknown)
 	// 登録先が未接続でも本人の履歴だけを扱い、結果不明の予定は再送しない。
 	restart("web", connections{})
+	pending(`{"Plans":1,"Tasks":0}`)
 	id := draft.Preview.Review.Events[0].ID
 	mark := `{"Key":"` + draft.Key + `","ID":"` + id + `","Missed":true}`
 	*route = "chatgpt"
@@ -166,6 +178,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	restart("web", access)
 	inspect("day/resume", msgraph.Confirmed)
 	inspect("day/resume", msgraph.Confirmed)
+	pending(`{"Plans":0,"Tasks":0}`)
 	if interrupted.Deletes != 0 || len(interrupted.Remaining()) != 1 {
 		t.Fatal("changed unrelated task")
 	}

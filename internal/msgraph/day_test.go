@@ -75,6 +75,9 @@ func TestDayReplay(t *testing.T) {
 	if err != nil || !days[d.Key].Events.NeedsLogin || !days[d.Key].Tasks.NeedsLogin {
 		t.Fatal("sign in")
 	}
+	if counts, err := q.PendingSummary(d.List); err != nil || counts != (PendingSummary{Plans: 1}) {
+		t.Fatal("一度の確定を重複計上", counts, err)
+	}
 	var steps []step
 	if b[0].Key > b[1].Key {
 		b[0], b[1] = b[1], b[0]
@@ -102,6 +105,9 @@ func TestDayReplay(t *testing.T) {
 		t.Fatal("duplicate")
 	}
 	days, err = q.Days()
+	if counts, err := q.PendingSummary(d.List); err != nil || counts != (PendingSummary{}) {
+		t.Fatal("確認済みの件数", counts, err)
+	}
 	s := days[d.Key]
 	if err != nil || s.Events.Deletes[0] != Confirmed || s.Tasks.Writes[0].Outcome != Confirmed || s.Events.Writes[0].Outcome != Confirmed {
 		t.Fatal("incomplete")

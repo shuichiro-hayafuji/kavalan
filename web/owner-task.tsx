@@ -54,7 +54,7 @@ export async function submitTask(request: Request) {
 }
 
 // ホーム以外の画面に移っても、同じ依頼の照合に使うキーを保つ。
-export function useOwnerTask(owner: boolean) {
+export function useOwnerTask(owner: boolean, refresh: () => void) {
   const [available, setAvailable] = useState(false);
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
@@ -94,6 +94,7 @@ export function useOwnerTask(owner: boolean) {
     } finally {
       active.current = false;
       setSending(false);
+      refresh();
     }
   }
   useEffect(() => {
@@ -142,6 +143,7 @@ export function useOwnerTask(owner: boolean) {
     }
     active.current = false;
     setSending(false);
+    refresh();
   }
   if (!available) return null;
   return (
@@ -228,5 +230,60 @@ export function useOwnerTask(owner: boolean) {
       </form>
       <p role="status">{notice}</p>
     </details>
+  );
+}
+
+export function PendingRegistrations({ revision }: { revision: number }) {
+  const [counts, setCounts] = useState<{ Plans: number; Tasks: number }>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let last = 0;
+    async function read() {
+      const request = ++last;
+      try {
+        const next = await post<{ Plans: number; Tasks: number }>(
+          "day/pending",
+          {},
+        );
+        if (request !== last) return;
+        if (
+          ![next.Plans, next.Tasks].every(
+            (v) => Number.isSafeInteger(v) && v >= 0,
+          )
+        )
+          throw Error("pending");
+        setCounts(next);
+        setFailed(false);
+      } catch {
+        if (request === last) setFailed(true);
+      }
+    }
+    void read();
+    window.addEventListener("online", read);
+    window.addEventListener("focus", read);
+    return () => {
+      last++;
+      window.removeEventListener("online", read);
+      window.removeEventListener("focus", read);
+    };
+  }, [revision]);
+  if (failed)
+    return (
+      <p role="alert">
+        予定の登録状況を取得できません。確定履歴を確認してください。
+      </p>
+    );
+  if (!counts || (!counts.Plans && !counts.Tasks)) return null;
+  return (
+    <div role="status">
+      {counts.Plans > 0 && (
+        <p>
+          確定履歴で登録結果の確認が必要な予定案が{counts.Plans}件あります。
+        </p>
+      )}
+      {counts.Tasks > 0 && (
+        <p>To Do の登録履歴で確認が必要なタスクが{counts.Tasks}件あります。</p>
+      )}
+    </div>
   );
 }

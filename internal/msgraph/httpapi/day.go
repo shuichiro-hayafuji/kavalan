@@ -43,6 +43,31 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 			preferences.ServeHTTP(w, r)
 			return
 		}
+		if r.URL.Path == "/v1/day/pending" {
+			var args map[string]json.RawMessage
+			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+			if len(r.Header.Values("X-Kavalan-Plan")) > 0 {
+				w.WriteHeader(403)
+				return
+			}
+			if r.URL.RawQuery != "" || d.Decode(&args) != nil || args == nil || len(args) != 0 || d.Decode(new(any)) != io.EOF {
+				w.WriteHeader(400)
+				return
+			}
+			var list msgraph.Destination
+			if c != nil && allowTasks {
+				list = targets.ToDo
+			}
+			counts, err := q.PendingSummary(list)
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			json.NewEncoder(w).Encode(counts)
+			return
+		}
 		var in DayInput
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		dec.DisallowUnknownFields()
