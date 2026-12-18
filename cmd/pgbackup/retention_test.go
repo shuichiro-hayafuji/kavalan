@@ -45,7 +45,11 @@ func TestRetentionAudit(t *testing.T) {
 	if recovery.OwnerRetentionDays != 7 {
 		t.Fatal("owner retention must be seven days")
 	}
-	if err != nil || result[recovery.OwnerRetentionDays] != (coverage{Points: 3, Photos: 3, DumpBytes: 4}) || result[30] != (coverage{Points: 4, Photos: 4, DumpBytes: 5}) {
+	// 7日境界の2世代はほぼ重なる。直近2世代は退避中の各1秒を除く。
+	covered := 3*day - 3*time.Second + time.Nanosecond
+	week := coverage{Points: 3, Photos: 3, DumpBytes: 4, Unverified: 7*day - covered}
+	month := coverage{Points: 4, Photos: 4, DumpBytes: 5, Unverified: 30*day - covered}
+	if err != nil || result[recovery.OwnerRetentionDays] != week || result[30] != month {
 		t.Fatal(result, err)
 	}
 	if _, err := os.Stat(oldest); err != nil {

@@ -15,6 +15,7 @@ import (
 type coverage struct {
 	Points, Photos int
 	DumpBytes      int64
+	Unverified     time.Duration
 }
 
 // auditRetention は保管済みの全世代を照合し、保持期間ごとの保護対象を数える。
@@ -85,7 +86,11 @@ func auditRetention(archive, dir string, now time.Time, current map[string]recov
 		if e != nil {
 			return nil, e
 		}
-		c := coverage{Photos: len(protected)}
+		gap, e := recovery.UnverifiedDuration(now, keep, points)
+		if e != nil {
+			return nil, e
+		}
+		c := coverage{Photos: len(protected), Unverified: gap}
 		counted := map[recovery.Digest]bool{}
 		for _, p := range points {
 			if now.Sub(p.Captured) <= keep {
@@ -131,6 +136,7 @@ func compareRetention() error {
 			label = "保持方針"
 		}
 		fmt.Printf("%s %d日 復元点=%d 保護対象の写真=%d枚（現用含む・重複除外） 対象ダンプ=%dバイト 削除なし\n", label, days, c.Points, c.Photos, c.DumpBytes)
+		fmt.Printf("%s %d日 24時間以内の復元点を確認できない時間=%s\n", label, days, c.Unverified)
 	}
 	return nil
 }
