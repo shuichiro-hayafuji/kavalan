@@ -30,6 +30,8 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	var active bool
 	retry := name == "testOwnerLoginRetry"
 	retryLogout := name == "testOwnerLogoutRetry"
+	relaunch := name == "testOwnerRelaunch"
+	var reopened bool
 	logouts := 0
 	var conflicts, checks, finishes int
 	var started bool
@@ -96,6 +98,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		if retryLogout && (logouts != 2 || active || finishes != 1) {
 			t.Error("ログアウト再試行の結果が一致しません", logouts, active, finishes)
 		}
+		if relaunch && (!reopened || checks == 0 || finishes != 1 || !active || logouts != 0) {
+			t.Error("ログアウトせずに再起動したときの本人確認を検証できません")
+		}
 		if reads == 0 {
 			t.Error("本人確認後に記録を取得していません")
 		}
@@ -118,6 +123,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		}
 		switch r.URL.Path {
 		case "/v1/session":
+			if relaunch && active && c == nil && time.Now().Before(ends) {
+				reopened = true
+			}
 			if !valid {
 				w.WriteHeader(401)
 				return
@@ -154,7 +162,11 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 			if name == "testOwnerPhotoExpiry" {
 				ends = time.Now().Add(20 * time.Second)
 			}
-			http.SetCookie(w, &http.Cookie{Name: cookie, Value: "active", Path: "/", HttpOnly: true})
+			sessionCookie := &http.Cookie{Name: cookie, Value: "active", Path: "/", HttpOnly: true}
+			if relaunch {
+				sessionCookie.MaxAge = 3600
+			}
+			http.SetCookie(w, sessionCookie)
 			if retry {
 				// Cookieは受信できたが、アプリで完了を確認できなかった場合。
 				w.WriteHeader(http.StatusBadGateway)
