@@ -14,9 +14,20 @@ xcodebuild -quiet -project ios/Kavalan.xcodeproj -scheme Kavalan -configuration 
 app="$work/Build/Products/Release-iphoneos/Kavalan.app"
 test -f "$app/Kavalan"
 python3 - "$app" "$work/Build/Intermediates.noindex" <<'PY'
-import pathlib,plistlib,sys
+import pathlib,plistlib,subprocess,sys
 app=pathlib.Path(sys.argv[1])
 info=plistlib.loads((app/'Info.plist').read_bytes())
+icon = info.get('CFBundleIcons', {}).get('CFBundlePrimaryIcon', {})
+if icon.get('CFBundleIconName') != 'AppIcon' or not (app/'Assets.car').is_file():
+    raise SystemExit('配布用アプリのアイコン設定またはアセットがありません')
+names = icon.get('CFBundleIconFiles', [])
+if not any((app/(name + '@2x.png')).is_file() for name in names):
+    raise SystemExit('iPhone用のアイコンがアプリに含まれていません')
+source = 'ios/Kavalan/Assets.xcassets/AppIcon.appiconset/AppIcon.png'
+properties = subprocess.check_output(['sips', '-g', 'pixelWidth', '-g', 'pixelHeight', '-g', 'hasAlpha', source], text=True)
+if not {'pixelWidth: 1024', 'pixelHeight: 1024', 'hasAlpha: no'} <= set(line.strip() for line in properties.splitlines()):
+    raise SystemExit('配布用アイコンには透明度のない1024×1024の画像が必要です')
+print('iPhone app icon and opaque 1024px source OK')
 if info['CFBundleSupportedPlatforms'] != ['iPhoneOS'] or not info.get('NSCameraUsageDescription'):
     raise SystemExit('実機向け設定を確認してください')
 if info.get("CFBundleIdentifier") != "dev.kavalan.Kavalan" or info.get("NSAppTransportSecurity",{}).get("NSAllowsArbitraryLoads"):
