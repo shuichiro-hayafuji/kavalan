@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/shuichiro-hayafuji/kavalan/internal/datetext"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 )
 
@@ -21,18 +22,18 @@ func FactDate(raw string, window application.ForecastWindow) (string, error) {
 	if parts == nil {
 		return "", application.ErrCandidate
 	}
+	if parts[1] != "" {
+		date, ok := datetext.Full(raw)
+		if !ok {
+			return "", ErrInvalidDate
+		}
+		return date, nil
+	}
 	month, _ := strconv.Atoi(parts[2])
 	day, _ := strconv.Atoi(parts[3])
 	suffix := fmt.Sprintf("-%02d-%02d", month, day)
 	if _, err := time.Parse(time.DateOnly, "2000"+suffix); err != nil {
 		return "", ErrInvalidDate
-	}
-	if parts[1] != "" {
-		date := parts[1] + suffix
-		if _, err := time.Parse(time.DateOnly, date); err != nil || parts[1] == "0000" {
-			return "", ErrInvalidDate
-		}
-		return date, nil
 	}
 	start, e1 := time.Parse(time.DateOnly, window.Start)
 	end, e2 := time.Parse(time.DateOnly, window.End)

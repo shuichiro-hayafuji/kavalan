@@ -50,6 +50,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 		return q.ScheduleSummary(date)
 	}
 	mux := http.NewServeMux()
+	mountCandidates(mux, plan)
 	mux.HandleFunc("GET /v1/setup", func(w http.ResponseWriter, r *http.Request) {
 		onboarding.Reply(w, onboarding.Status{Ready: true, Persistent: true})
 	})

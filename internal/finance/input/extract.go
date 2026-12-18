@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/shuichiro-hayafuji/kavalan/internal/datetext"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/domain"
 	"github.com/shuichiro-hayafuji/kavalan/internal/finance/input/pay"
@@ -18,22 +19,10 @@ type Fields struct{ Action, Category, Direction, Date, OriginalDate, Amount stri
 // 金額・日付は原文全体から切り出す。部分一致で桁や月を落とさない。
 var paid = regexp.MustCompile(`[+−－-]?[0-9０-９.,，．万千億]+円`)
 var number = regexp.MustCompile(`^([0-9]+|[0-9]{1,3}(,[0-9]{3})+)(万)?円$`)
-var Calendar = regexp.MustCompile(`(?:[0-9０-９]+年)?[0-9０-９]+月[0-9０-９]+日|(?:[0-9０-９]{4}[-/])?[0-9０-９]+[-/][0-9０-９]+`)
-var DateParts = regexp.MustCompile(`^(?:([0-9]{4})[年/-])?([0-9]{1,2})[月/-]([0-9]{1,2})日?$`)
+var Calendar = datetext.Calendar
+var DateParts = datetext.DateParts
 
-func Narrow(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= '０' && r <= '９' || r == '，' {
-			return r - '０' + '0'
-		}
-		return r
-	}, s)
-}
-
-// 予定とタスクの期限は西暦の指定が必須。
-func ReadDate(raw string) (string, error) {
-	return FactDate(raw, application.ForecastWindow{})
-}
+func Narrow(s string) string { return datetext.Narrow(s) }
 
 var ExactDate = regexp.MustCompile("^" + DateToken + "$")
 var RelativeYear = regexp.MustCompile(`一昨年|再来年|今年|昨年|去年|来年|翌年|前年|本年`)
