@@ -94,8 +94,13 @@ class DomainDependencies(unittest.TestCase):
         valid += [" ".join([fact_input, pay_input, "regexp strconv unicode/utf8", app, domain])]
         weekly = module + "internal/weekly/application"
         valid += [" ".join([weekly, domain, health, plan])]
+        candidates = plan + "/input"
+        dates = module + "internal/datetext"
+        valid += [dates + " regexp time", candidates + " " + plan + " " + dates]
         verify.domain_dependencies(valid)
-        for package, dep in [(pay_input, module + "consult"), (pay_input, "net/http"),
+        for package, dep in [(candidates, fact_input), (candidates, "net/http"),
+                             (candidates, module + "internal/msgraph"), (dates, plan),
+                             (pay_input, module + "consult"), (pay_input, "net/http"),
                              (pay_input, fact_input), (pay_input, "database/sql"), (weekly, "net/http"), (weekly, "database/sql"), (weekly, delivery),
                              (weekly, module + "consult"), (weekly, session), (weekly, module + "internal/postgres"),
                              (fact_input, module + "consult"), (fact_input, "net/http"), (fact_input, "database/sql"),

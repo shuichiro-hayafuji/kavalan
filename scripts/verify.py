@@ -102,12 +102,16 @@ def domain_dependencies(lines):
     fact_input = module + "internal/finance/input"
     pay_input = fact_input + "/pay"
     allowed[pay_input] = set()
-    allowed[fact_input] = {application, domain, pay_input}
+    dates = module + "internal/datetext"
+    allowed[dates] = set()
+    allowed[fact_input] = {application, domain, pay_input, dates}
     health = module + "internal/health/domain"
     allowed[health] = set()
     allowed[module + "internal/health/application"] = {health}
     plan = module + "internal/dayplan"
     delivery = plan + "/application"
+    candidates = plan + "/input"
+    allowed[candidates] = {plan, dates}
     allowed[plan] = set()
     allowed[delivery] = {plan}
     consultation = module + "internal/consultation/domain"
@@ -130,8 +134,8 @@ def domain_dependencies(lines):
                 if dep in ("regexp", "strconv", "strings"):
                     continue
                 raise ValueError(f"Forbidden dependency {package} -> {dep}")
-            if root == fact_input:
-                if dep in pure or dep in allowed[fact_input] or dep in ("regexp", "strconv", "unicode/utf8"):
+            if root in (fact_input, candidates, dates):
+                if dep in pure or dep in allowed[root] or dep in ("regexp", "strconv", "unicode/utf8"):
                     continue
                 raise ValueError(f"Forbidden dependency {package} -> {dep}")
             if root == domain and dep == "unicode/utf8":
@@ -156,6 +160,7 @@ def domain_dependencies(lines):
 MODULE = "github.com/shuichiro-hayafuji/kavalan/"
 # 純粋層は domain_dependencies で標準ライブラリも含めて検査する。
 BUSINESS = {
+    "internal/datetext", "internal/dayplan/input",
     "forecast", "internal/finance/domain", "internal/finance/application",
     "internal/finance/input", "internal/finance/input/pay", "internal/health/domain",
     "internal/health/application", "internal/consultation/domain",
@@ -164,7 +169,8 @@ BUSINESS = {
 }
 # アダプターはモジュール内で直接参照できるパッケージを限定する。
 ADAPTERS = {
-    "consult": BUSINESS - {"internal/dayplan/application"} | {"internal/statement", "internal/localjournal"},
+    "internal/dayplan/input/httpapi": {"consult", "internal/dayplan/input"},
+    "consult": BUSINESS - {"internal/dayplan/application", "internal/dayplan/input", "internal/datetext"} | {"internal/statement", "internal/localjournal"},
     "internal/localjournal": set(),
     "internal/finance/input/httpapi": {"consult", "internal/finance/input"},
     "internal/identity": {"internal/identity/keyfeed"},
