@@ -17,11 +17,15 @@ func TestRetentionAudit(t *testing.T) {
 	now := fixturePoint(1).Completed
 	const day = 24 * time.Hour
 	var oldest string
-	for i, age := range []time.Duration{31 * day, 7*day + time.Nanosecond, 7 * day, day} {
+	for i, age := range []time.Duration{31 * day, 7*day + time.Nanosecond, 7 * day, 2 * day, day} {
 		p := fixturePoint(i + 1)
 		p.Captured = now.Add(-age)
 		p.Completed = p.Captured.Add(time.Second)
 		data := []byte{byte(i + 1)}
+		// 直近2世代は同じダンプを参照する。
+		if age <= 2*day {
+			data = []byte{4, 5, 6}
+		}
 		p.Dump = sha256.Sum256(data)
 		p.Inventory.Photos["photo"] = p.Dump
 		path := filepath.Join(archive, fmt.Sprintf("%x.dump", p.Dump))
@@ -35,13 +39,13 @@ func TestRetentionAudit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	current := map[string]recovery.Digest{"new": {9}, "duplicate": sha256.Sum256([]byte{4})}
+	current := map[string]recovery.Digest{"new": {9}, "duplicate": sha256.Sum256([]byte{4, 5, 6})}
 	free := func(string) (uint64, error) { return reserveBytes, nil }
 	result, err := auditRetention(archive, dir, now, current, free)
 	if recovery.OwnerRetentionDays != 7 {
 		t.Fatal("owner retention must be seven days")
 	}
-	if err != nil || result[recovery.OwnerRetentionDays] != (coverage{2, 3}) || result[30] != (coverage{3, 4}) {
+	if err != nil || result[recovery.OwnerRetentionDays] != (coverage{Points: 3, Photos: 3, DumpBytes: 4}) || result[30] != (coverage{Points: 4, Photos: 4, DumpBytes: 5}) {
 		t.Fatal(result, err)
 	}
 	if _, err := os.Stat(oldest); err != nil {

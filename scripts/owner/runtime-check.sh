@@ -133,7 +133,7 @@ compose exec -T backup cat "/witness/private/$key.proof" | cmp - "$work/latest"
 runtime health
 runtime retention >"$work/retention"
 for policy in "保持方針 7日" "参考 30日"; do
-  grep -E "^${policy} 復元点=([2-9]|[1-9][0-9]+) 保護対象の写真=[1-9][0-9]*枚.*削除なし$" "$work/retention"
+  grep -E "^${policy} 復元点=([2-9]|[1-9][0-9]+) 保護対象の写真=[1-9][0-9]*枚.* 対象ダンプ=[1-9][0-9]*バイト 削除なし$" "$work/retention"
 done
 echo "Owner persistent restart and identity checks OK"
 # TestReadOwner は相談を1ターン進める。実行前に復元試験の前後で元DBを照合する。
