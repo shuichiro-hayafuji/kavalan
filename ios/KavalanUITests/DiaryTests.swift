@@ -224,6 +224,7 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["閉じる"], in: app)
     reach(app.buttons["タスクの登録結果を確認"], in: app)
     reach(app.buttons["登録履歴を確認"], in: app)
+    reach(app.buttons["この内容で登録を再試行"], in: app)
     XCTAssertTrue(app.staticTexts["「fixture」の登録を確認しました。"].waitForExistence(timeout: 8))
     XCTAssertFalse(app.buttons["同じ依頼で再試行"].exists)
   }

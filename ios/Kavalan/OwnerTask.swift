@@ -1,7 +1,7 @@
 import Foundation
 
 enum OwnerTask {
-  enum Outcome: String, Decodable {
+  enum Outcome: String, Codable {
     case confirmed, failed, unknown, unchecked
 
     var label: String {
@@ -14,7 +14,7 @@ enum OwnerTask {
     }
   }
 
-  struct Receipt: Decodable {
+  struct Receipt: Codable {
     let Key, Title, Due: String
     let Outcome: OwnerTask.Outcome
   }
@@ -67,9 +67,19 @@ enum OwnerTask {
     }
   }
 
-  static func history(check key: String? = nil) async throws -> [Receipt] {
-    let body = try JSONEncoder().encode(key.map { ["Key": $0] } ?? [:])
-    let rows: [Receipt] = try await API.request("day/task-history", body: body)
+  static func history(check key: String? = nil, retry: Receipt? = nil) async throws -> [Receipt] {
+    let rows: [Receipt]
+    if let retry {
+      guard key == nil, retry.Outcome == .failed || retry.Outcome == .unchecked else {
+        throw API.Issue("再試行する前に履歴を確認してください。")
+      }
+      rows = try await API.request("day/task-retry", body: JSONEncoder().encode(retry))
+      guard rows.contains(where: { $0.Key == retry.Key && $0.Title == retry.Title && $0.Due == retry.Due })
+      else { throw API.Issue("再試行した依頼の履歴を確認できません。") }
+    } else {
+      let body = try JSONEncoder().encode(key.map { ["Key": $0] } ?? [:])
+      rows = try await API.request("day/task-history", body: body)
+    }
     guard Set(rows.map(\.Key)).count == rows.count,
       rows.allSatisfy({ !$0.Key.isEmpty && !$0.Title.isEmpty }),
       key == nil || rows.contains(where: { $0.Key == key })

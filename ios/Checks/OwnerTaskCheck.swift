@@ -32,6 +32,16 @@ import Foundation
       let matches = history.filter { $0.Key == request.Key }
       precondition(matches.count == 1 && matches[0].Due == due && matches[0].Outcome == .confirmed)
     }
+    let stored = try await OwnerTask.history()
+    for row in stored {
+      do {
+        _ = try await OwnerTask.history(retry: row)
+        preconditionFailure("確認済みの再試行")
+      } catch {}
+      let stale = OwnerTask.Receipt(Key: row.Key, Title: row.Title, Due: row.Due, Outcome: .failed)
+      let current = try await OwnerTask.history(retry: stale)
+      precondition(current.first { $0.Key == row.Key }?.Outcome == .confirmed)
+    }
     let rows = try await OwnerTask.history()
     precondition(rows.count == 2)
     do {

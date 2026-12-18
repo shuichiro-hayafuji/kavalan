@@ -84,6 +84,10 @@ struct OwnerTaskScreen: View {
                 Text(row.Title)
                 Text((row.Due.isEmpty ? "期限なし" : row.Due) + " ・ " + row.Outcome.label)
                   .font(.subheadline)
+                if row.Outcome == .failed || row.Outcome == .unchecked {
+                  Button("この内容で登録を再試行") { Task { await inspect(retry: row) } }
+                    .buttonStyle(.bordered)
+                }
                 if row.Outcome == .unknown {
                   Button("To Do と照合（再送なし）") { Task { await inspect(row.Key) } }
                     .buttonStyle(.bordered)
@@ -116,11 +120,10 @@ struct OwnerTaskScreen: View {
     case .confirmed:
       confirmed(request)
     case .failed:
-      title = request.Task.Title
-      dated = !request.Task.Due.isEmpty
-      due = diaryDate(request.Task.Due) ?? Date()
+      title = ""
+      dated = false
       pending = nil
-      notice = "登録できませんでした。内容を確認して再試行してください。"
+      notice = "登録に失敗しました。登録履歴から同じ依頼で再試行できます。"
     case .unknown, .unchecked:
       break
     }
@@ -133,15 +136,16 @@ struct OwnerTaskScreen: View {
     notice = "「" + request.Task.Title + "」の登録を確認しました。"
   }
 
-  private func inspect(_ key: String? = nil) async {
+  private func inspect(_ key: String? = nil, retry: OwnerTask.Receipt? = nil) async {
     guard !busy else { return }
     busy = true
     defer { busy = false }
     historyNotice = ""
+    if retry != nil { notice = "" }
     do {
-      let rows = try await OwnerTask.history(check: key)
+      let rows = try await OwnerTask.history(check: key, retry: retry)
       history = rows
-      if let row = rows.first(where: { $0.Key == key }) {
+      if let row = rows.first(where: { $0.Key == (retry?.Key ?? key) }) {
         historyNotice = row.Title + " ・ " + row.Outcome.label
       }
       if let pending, rows.contains(where: { $0.Key == pending.Key && $0.Outcome == .confirmed }) {

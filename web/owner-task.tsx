@@ -20,10 +20,12 @@ type Receipt = {
   Outcome: keyof typeof labels;
 };
 
-export async function taskHistory(key?: string) {
+export async function taskHistory(key?: string, retry?: Receipt) {
+  if (retry && (key || !["failed", "unchecked"].includes(retry.Outcome)))
+    throw Error("retry");
   const rows = await post<Receipt[]>(
-    "day/task-history",
-    key ? { Key: key } : {},
+    retry ? "day/task-retry" : "day/task-history",
+    retry ?? (key ? { Key: key } : {}),
   );
   if (
     !Array.isArray(rows) ||
@@ -36,6 +38,14 @@ export async function taskHistory(key?: string) {
         typeof row.Due === "string" &&
         Object.hasOwn(labels, row.Outcome),
     ) ||
+    new Set(rows.map((row) => row.Key)).size !== rows.length ||
+    (retry &&
+      !rows.some(
+        (row) =>
+          row.Key === retry.Key &&
+          row.Title === retry.Title &&
+          row.Due === retry.Due,
+      )) ||
     (key && !rows.some((row) => row.Key === key))
   )
     throw Error("history");
@@ -64,15 +74,16 @@ export function useOwnerTask(owner: boolean, refresh: () => void) {
   const active = useRef(false);
   const [history, setHistory] = useState<Receipt[]>();
   const [historyNotice, setHistoryNotice] = useState("");
-  async function inspect(key?: string) {
+  async function inspect(key?: string, retry?: Receipt) {
     if (active.current) return;
     active.current = true;
     setSending(true);
     setHistoryNotice("");
+    if (retry) setNotice("");
     try {
-      const rows = await taskHistory(key);
+      const rows = await taskHistory(key, retry);
       setHistory(rows);
-      const result = rows.find((row) => row.Key === key);
+      const result = rows.find((row) => row.Key === (retry?.Key ?? key));
       if (result)
         setHistoryNotice(result.Title + "　" + labels[result.Outcome]);
       if (
@@ -134,7 +145,9 @@ export function useOwnerTask(owner: boolean, refresh: () => void) {
       setDue("");
       setPending(undefined);
     } else if (outcome === "failed") {
-      setNotice("登録できませんでした。内容を確認して再試行してください。");
+      setNotice("登録に失敗しました。登録履歴から同じ依頼で再試行できます。");
+      setTitle("");
+      setDue("");
       setPending(undefined);
     } else {
       setNotice(
@@ -167,6 +180,15 @@ export function useOwnerTask(owner: boolean, refresh: () => void) {
               <p>
                 {row.Due || "期限なし"} ・ {labels[row.Outcome]}
               </p>
+              {(row.Outcome === "failed" || row.Outcome === "unchecked") && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => void inspect(undefined, row)}
+                >
+                  この内容で登録を再試行
+                </button>
+              )}
               {row.Outcome === "unknown" && (
                 <button
                   type="button"

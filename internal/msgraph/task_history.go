@@ -74,3 +74,24 @@ func (q *Queue) CheckTask(ctx context.Context, c *Client, list Destination, key 
 		return q.resumeRecord(ctx, c, r, save)
 	})
 }
+
+// RetryTask は本人が表示中の単独タスクと保存済みの依頼が一致するときだけ再開する。
+// 新しい依頼は作らず、別の端末で登録済みならその結果を維持する。
+func (q *Queue) RetryTask(ctx context.Context, c *Client, list Destination, shown TaskReceipt) error {
+	if c == nil || list.Kind != Task || !list.valid() || (shown.Outcome != Failed && shown.Outcome != Unchecked) {
+		return ErrConflict
+	}
+	return q.locked(false, func(j *journal, save func() error) error {
+		r := j.standaloneTasks(list)[shown.Key]
+		if r == nil || r.Plan.Entries[0].Title != shown.Title || r.Plan.Entries[0].Due != shown.Due {
+			return ErrConflict
+		}
+		if r.Writes[0].Outcome == Confirmed {
+			return nil
+		}
+		if r.Writes[0].Outcome != shown.Outcome || !c.CurrentList(ctx, list) {
+			return ErrConflict
+		}
+		return q.resumeRecord(ctx, c, r, save)
+	})
+}

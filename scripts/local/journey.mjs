@@ -105,6 +105,20 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     assert.equal(await value(title), "買い物");
     assert.equal(await value(due), "");
     assert.deepEqual(await request("day/task-history", {}), before);
+    await fill(title, "片付け");
+    await page(click("タスクを登録"));
+    await waitFor(page, text("登録に失敗しました"), "task refusal");
+    const [failed] = await request("day/task-history", {});
+    assert.equal(failed.Outcome, "failed");
+    await fill(title, "別の下書き");
+    await page(click("登録履歴を確認"));
+    await waitFor(page, text("この内容で登録を再試行"), "stored request");
+    await page(click("この内容で登録を再試行"));
+    await waitFor(page, text("登録確認済み"), "retried");
+    assert.equal(await value(title), "別の下書き");
+    assert.deepEqual(await request("day/task-history", {}), [
+      { ...failed, Outcome: "confirmed" },
+    ]);
     await waitFor(page, text("予定を組む"), "calendar enabled");
     await page(click("予定を組む"));
     await waitFor(page, text("予定案を作る"), "day form");
@@ -134,12 +148,6 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     assert.equal(await value("[aria-label=活動名2]"), "散歩");
     assert.deepEqual(await request("day/history", {}), {});
     await page(click("削除"));
-    const task = {
-      Key: "journey-task-source",
-      Task: { Title: "片付け", Due: "", ReceiptOnly: true },
-    };
-    assert.equal((await request("day/task", task)).Outcome, "failed");
-    assert.equal((await request("day/task", task)).Outcome, "confirmed");
     await open("既存のタスクを予定に入れる");
     await page(click("候補を取得"));
     await waitFor(

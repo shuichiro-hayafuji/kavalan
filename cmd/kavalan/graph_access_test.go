@@ -16,6 +16,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	_, graph, targets := msgraph.NewDemo()
 	interrupted := graph.InterruptDemo()
 	access := connections{graph: graph, targets: targets, scopes: []string{"Calendars.Read", "Tasks.Read", "Tasks.ReadWrite.Shared"}, taskOptions: true}
+	const retryTask = `{"Key":"standalone-no-deadline","Title":"準備","Due":"","Outcome":"failed"}`
 	const task = `{"Key":"standalone-no-deadline","Task":{"Title":"準備"}}`
 	day := `{"Day":{"Date":"` + time.Now().UTC().AddDate(0, 0, 5).Format(time.DateOnly) + `","Free":[{"Start":480,"End":540}],"Activities":[{"Title":"準備","Minutes":30,"Priority":"medium"}]}}`
 	restart("ios", access)
@@ -37,6 +38,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	send("day/calendar-access", "{}", 403)
 	send("day/preview", day, 403)
 	send("day/task-access", "{}", 403)
+	send("day/task-retry", retryTask, 403)
 	send("day/task-history", "{}", 403)
 	send("day/task", task, 403)
 	send("day/task-options", "{}", 403)
@@ -61,6 +63,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	}
 	*route = "chatgpt"
 	send(destinations, "{}", 403)
+	send("day/task-retry", retryTask, 403)
 	send("day/pending", "{}", 403)
 	send("day/task-access", "{}", 403)
 	send("day/task-history", "{}", 403)
@@ -91,7 +94,15 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 		t.Fatal("history resubmitted failed task")
 	}
 	send("day/task", strings.Replace(task, "準備", "変更", 1), 409)
+	send("day/task-retry", task, 400)
+	send("day/task-retry", strings.Replace(retryTask, "準備", "変更", 1), 409)
+	send("day/task-retry", strings.Replace(retryTask, "failed", "unknown", 1), 409)
 	interrupted.FailNextOptions = true
+	for range 2 {
+		if raw := send("day/task-retry", retryTask, 200); !strings.Contains(raw, `"Outcome":"confirmed"`) {
+			t.Fatal("same request retry")
+		}
+	}
 	checkReceipt(msgraph.Confirmed)
 	checkReceipt(msgraph.Confirmed)
 	if !interrupted.FailNextOptions || interrupted.Tasks != 2 {
