@@ -101,10 +101,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 	}
 	if services.graph != nil && queueErr == nil {
 		targets := services.targets.Delegated(services.scopes)
-		tasks := services.tasks
-		if targets.ToDo.ID == "" {
-			tasks = nil
-		}
+		tasks := services.taskOptions && targets.ToDo.ID != ""
 		days := dayapi.Handler(b.ActivityBudgets, q, services.graph, targets, tasks)
 		for _, name := range []string{"preview", "categories", "compare", "confirm", "resume", "missed", "history", "task", "task-options"} {
 			mux.HandleFunc("POST /v1/day/"+name, func(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +111,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 				}
 				switch name {
 				case "task", "task-options":
-					if tasks == nil || !services.graph.CurrentList(r.Context(), targets.ToDo) {
+					if !tasks {
 						w.WriteHeader(http.StatusForbidden)
 						return
 					}

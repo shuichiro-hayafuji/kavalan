@@ -7,5 +7,5 @@ import (
 )
 
 func newDayHandler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgraph.Client, targets msgraph.Check) http.Handler {
-	return httpapi.Handler(balances, q, c, targets, c.DemoTasks)
+	return httpapi.Handler(balances, q, c, targets, true)
 }

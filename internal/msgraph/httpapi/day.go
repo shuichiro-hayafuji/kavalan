@@ -30,7 +30,7 @@ type DayInput struct {
 	Preferences     *dayplan.Preferences
 }
 
-func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgraph.Client, targets msgraph.Check, tasks func() []dayplan.TaskOption) http.Handler {
+func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgraph.Client, targets msgraph.Check, allowTasks bool) http.Handler {
 	var mu sync.Mutex
 	drafts := map[string]msgraph.DayDraft{}
 	var keys []string
@@ -57,7 +57,7 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		if tasks == nil && (in.Task != nil || len(in.Links) != 0 || r.URL.Path == "/v1/day/task" || r.URL.Path == "/v1/day/task-options") {
+		if !allowTasks && (in.Task != nil || len(in.Links) != 0 || r.URL.Path == "/v1/day/task" || r.URL.Path == "/v1/day/task-options") {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -73,11 +73,27 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 			}
 			return true
 		}
+		optionsForList := func() ([]dayplan.TaskOption, bool) {
+			options, state := c.TaskOptions(r.Context(), targets.ToDo)
+			if state == msgraph.Ready {
+				return options, true
+			}
+			if state == msgraph.Denied {
+				w.WriteHeader(http.StatusForbidden)
+			} else {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+			return nil, false
+		}
 		var response any
 		switch strings.TrimPrefix(r.URL.Path, "/v1/day/") {
 		case "task":
 			if in.Task == nil || strings.TrimSpace(in.Task.Title) == "" {
 				w.WriteHeader(422)
+				return
+			}
+			if !c.CurrentList(r.Context(), targets.ToDo) {
+				w.WriteHeader(http.StatusForbidden)
 				return
 			}
 			entry := msgraph.Entry{OperationID: in.Key, Title: strings.TrimSpace(in.Task.Title), Due: in.Task.Due}
@@ -91,9 +107,13 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				w.WriteHeader(503)
 				return
 			}
-			response = tasks()
+			fallthrough
 		case "task-options":
-			response = tasks()
+			options, ok := optionsForList()
+			if !ok {
+				return
+			}
+			response = options
 		case "preview":
 			prefs, err := q.Preferences()
 			if err != nil {
@@ -117,11 +137,11 @@ func Handler(balances func(string) map[string]int64, q *msgraph.Queue, c *msgrap
 				}
 				var options []dayplan.TaskOption
 				if len(in.Links) > 0 {
-					if !c.CurrentList(r.Context(), targets.ToDo) {
-						w.WriteHeader(http.StatusForbidden)
+					var ok bool
+					options, ok = optionsForList()
+					if !ok {
 						return
 					}
-					options = tasks()
 				}
 				sources, err := in.Day.LinkSources(targets.ToDo.ID, in.Links, options)
 				if err == dayplan.ErrSelection {

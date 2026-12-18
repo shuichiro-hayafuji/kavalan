@@ -30,7 +30,7 @@ func TestDraftBudgetRequiresCurrentPreferences(t *testing.T) {
 					pause()
 				}
 				return map[string]int64{"活動": 1}
-			}, q, c, targets, nil)
+			}, q, c, targets, false)
 			call := func(path string, in DayInput, status int) []byte {
 				t.Helper()
 				data, e := json.Marshal(in)

@@ -12,6 +12,7 @@ import (
 type RecoveryFixture struct {
 	demo                   *simulation
 	Events, Tasks, Deletes int
+	FailNextOptions        bool
 }
 
 func (c *Client) InterruptDemo() *RecoveryFixture {
@@ -21,6 +22,10 @@ func (c *Client) InterruptDemo() *RecoveryFixture {
 }
 
 func (f *RecoveryFixture) RoundTrip(r *http.Request) (*http.Response, error) {
+	if f.FailNextOptions && r.Method == http.MethodGet && r.URL.Path == "/v1.0/me/todo/lists/tasks/tasks" {
+		f.FailNextOptions = false
+		return nil, errors.New("task list unavailable")
+	}
 	if r.Method == http.MethodDelete {
 		f.Deletes++
 	}
