@@ -121,18 +121,16 @@ func (q *Queue) CheckDay(ctx context.Context, c *Client, targets Check, key, exp
 		if err := j.checkDay(day, targets); err != nil {
 			return err
 		}
-		unknown, needsList := false, false
+		unknown := false
 		for _, k := range day.Keys {
 			r := j.Batches[k]
-			needsList = needsList || r.Plan.Kind == Task || len(r.Plan.Remove) != 0
 			unknown = unknown || slices.ContainsFunc(r.Writes, func(p progress) bool { return p.Outcome == Unknown })
 		}
 		if !unknown {
 			return nil
 		}
-		calendar := c.resolve(ctx, Event)
-		if !calendar.valid() || calendar.ID != targets.Calendar.ID || (needsList && !c.CurrentList(ctx, targets.ToDo)) {
-			return ErrConflict
+		if ok, err := j.currentTargets(ctx, c, targets, day.Keys, save); !ok {
+			return err
 		}
 		for _, k := range day.Keys {
 			r := j.Batches[k]
@@ -159,6 +157,12 @@ func (q *Queue) ResumeDay(ctx context.Context, c *Client, targets Check, key, ex
 			return ErrConflict
 		}
 		if err := j.checkDay(day, targets); err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(day.Keys, func(k string) bool { return j.Batches[k].pending() }) {
+			return nil
+		}
+		if ok, err := j.currentTargets(ctx, c, targets, day.Keys, save); !ok {
 			return err
 		}
 		for _, k := range day.Keys {
@@ -325,6 +329,7 @@ func (q *Queue) Recover(ctx context.Context, c *Client, targets Check) error {
 	}
 	return q.locked(false, func(j *journal, save func() error) error {
 		attached := map[string]bool{}
+		var required []string
 		for _, day := range j.Days {
 			pending := false
 			for _, key := range day.Keys {
@@ -339,6 +344,7 @@ func (q *Queue) Recover(ctx context.Context, c *Client, targets Check) error {
 				if err := j.checkDay(day, targets); err != nil {
 					return err
 				}
+				required = append(required, day.Keys...)
 			}
 		}
 		var keys []string
@@ -349,7 +355,13 @@ func (q *Queue) Recover(ctx context.Context, c *Client, targets Check) error {
 			if !attached[key] && !targets.available().Matches(r.Plan.deliveryTarget()) {
 				return ErrConflict
 			}
+			if !attached[key] {
+				required = append(required, key)
+			}
 			keys = append(keys, key)
+		}
+		if ok, err := j.currentTargets(ctx, c, targets, required, save); !ok {
+			return err
 		}
 		slices.Sort(keys)
 		for _, key := range keys {
