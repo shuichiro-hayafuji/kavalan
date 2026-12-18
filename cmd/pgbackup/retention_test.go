@@ -78,3 +78,36 @@ func TestRetentionAudit(t *testing.T) {
 	}
 	reject(now, free, recovery.ErrDump)
 }
+
+func TestRetentionAfterCaptureConflict(t *testing.T) {
+	archive, dir := testPrivate(t), testPrivate(t)
+	p := fixturePoint(1)
+	data := []byte("sample")
+	p.Dump = sha256.Sum256(data)
+	if err := os.WriteFile(filepath.Join(archive, fmt.Sprintf("%x.dump", p.Dump)), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	id, err := savePoint(archive, dir, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflict := p
+	for _, delta := range []time.Duration{-1, 0, 1} {
+		_, err := priorGeneration(archive, dir, p.Captured.Add(delta), nil)
+		if delta > 0 && err != nil || delta <= 0 && !errors.Is(err, recovery.ErrManifest) {
+			t.Fatal("new capture", delta, err)
+		}
+	}
+	conflict.Completed = p.Completed.Add(time.Second)
+	if _, err := savePoint(archive, dir, conflict); !errors.Is(err, recovery.ErrManifest) {
+		t.Fatal("conflicting completion", err)
+	}
+	if got, err := savePoint(archive, dir, p); err != nil || got != id {
+		t.Fatal("original retry", err)
+	}
+	free := func(string) (uint64, error) { return reserveBytes, nil }
+	result, err := auditRetention(archive, dir, conflict.Completed, p.Inventory.Photos, free)
+	if err != nil || result[recovery.OwnerRetentionDays].Points != 1 {
+		t.Fatal("original generation should remain auditable", result, err)
+	}
+}
