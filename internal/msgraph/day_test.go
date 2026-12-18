@@ -331,3 +331,48 @@ func TestSourceChangedBeforeConfirmation(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckDayOnlyReadsUnknown(t *testing.T) {
+	q, _ := fixture(t, Event)
+	d := draft()
+	p, batches, err := d.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if err := q.ConfirmDay(ctx, sourceClient(t), d, p.Digest); err != nil {
+		t.Fatal(err)
+	}
+	targets := Check{Calendar: d.Calendar, ToDo: d.List}
+	check := func(want error, steps ...step) {
+		t.Helper()
+		c, _ := mock(t, steps...)
+		if err := q.CheckDay(ctx, c, targets, d.Key, p.Digest); err != want {
+			t.Fatal(err)
+		}
+	}
+	check(nil)
+	client, _ := mock(t, calendarOK, step{"POST", d.Calendar.path(), 0, ""}, listOK, step{"POST", d.List.path(), 0, ""})
+	if err := q.ResumeDay(ctx, client, targets, d.Key, p.Digest); err != nil {
+		t.Fatal(err)
+	}
+	q, err = OpenQueue(q.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(ErrConflict, step{"GET", calendars, 200, strings.Replace(cal, "calendar-private", "other", 1)})
+	check(ErrConflict, calendarOK, step{"GET", lists, 200, strings.Replace(listPage, "list-private", "other", 1)})
+	steps := []step{calendarOK, listOK}
+	for _, b := range batches {
+		path := target(b.Kind).path()
+		data := result(b.Entries[0], b.Kind)
+		steps = append(steps, step{"GET", path, 200, `{"value":[` + data + `]}`}, step{"GET", path + "/external", 200, data})
+	}
+	check(nil, steps...)
+	check(nil)
+	days, err := q.Days()
+	status := days[d.Key]
+	if err != nil || status.Events.Writes[0].Outcome != Confirmed || status.Tasks.Writes[0].Outcome != Confirmed || status.Events.Deletes[0] != Unchecked {
+		t.Fatal("照合で削除を進めたか、結果を保存できませんでした", err)
+	}
+}

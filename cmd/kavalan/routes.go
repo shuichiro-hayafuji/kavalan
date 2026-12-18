@@ -108,7 +108,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 			targets.ToDo = msgraph.Destination{}
 		}
 		days := dayapi.Handler(b.ActivityBudgets, q, services.graph, targets, tasks)
-		for _, name := range []string{"calendar-access", "preview", "categories", "compare", "confirm", "resume", "missed", "history", "pending", "task", "task-options", "task-access", "task-history"} {
+		for _, name := range []string{"calendar-access", "preview", "categories", "compare", "confirm", "resume", "check", "missed", "history", "pending", "task", "task-options", "task-access", "task-history"} {
 			if services.graph == nil && name != "history" && name != "missed" && name != "pending" {
 				continue
 			}

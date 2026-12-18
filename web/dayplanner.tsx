@@ -499,6 +499,21 @@ export function DayPlanner({
                             s.Events.Deletes?.[i] !== "mismatch",
                         )) && (
                         <>
+                          {(s.Events.Writes.some((w) => w.Outcome === "unknown") ||
+                            s.Tasks?.Writes.some((w) => w.Outcome === "unknown")) && (
+                            <>
+                              <small>
+                                結果が不明な登録だけを照合します。新規登録や削除は行いません。
+                              </small>
+                              <button
+                                onClick={() =>
+                                  run("check", { Key: key, Digest: s.Preview.Digest })
+                                }
+                              >
+                                登録結果だけを照合
+                              </button>
+                            </>
+                          )}
                           <small>
                             結果が不明な予定は照合だけを行います。送信に失敗した予定や未送信の予定は、開始前に限り再試行します。
                           </small>

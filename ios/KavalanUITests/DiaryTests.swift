@@ -202,6 +202,7 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["Outlook に登録する"], in: app)
     XCTAssertTrue(app.staticTexts["登録結果を確認できません。確定履歴を確認してください。"].waitForExistence(timeout: 8))
     reach(app.buttons["確定履歴を確認"], in: app, back: true)
+    reach(app.buttons["登録結果だけを照合"], in: app)
     XCTAssertTrue(app.staticTexts["登録確認済み"].waitForExistence(timeout: 8))
     reach(app.buttons["未実施として記録する"], in: app)
     XCTAssertTrue(app.staticTexts["未実施として記録済み"].waitForExistence(timeout: 8))

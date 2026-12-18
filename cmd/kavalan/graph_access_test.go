@@ -158,6 +158,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	send("day/history", "{}", 403)
 	send("day/missed", mark, 403)
 	*route = ""
+	send("day/check", body, 404)
 	send("day/resume", body, 404)
 	send("day/confirm", body, 404)
 	send("day/missed", mark, 200)
@@ -174,8 +175,16 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	changed := access
 	changed.targets.Calendar.ID = "other"
 	restart("web", changed)
+	send("day/check", body, 409)
 	send("day/resume", body, 409)
 	restart("web", access)
+	*route = "chatgpt"
+	send("day/check", body, 403)
+	*route = ""
+	send("day/check", strings.TrimSuffix(body, "}")+`,"DeleteIDs":["other"]}`, 400)
+	send("day/check", strings.Replace(body, draft.Preview.Digest, "other", 1), 409)
+	inspect("day/check", msgraph.Confirmed)
+	inspect("day/check", msgraph.Confirmed)
 	inspect("day/resume", msgraph.Confirmed)
 	inspect("day/resume", msgraph.Confirmed)
 	pending(`{"Plans":0,"Tasks":0}`)

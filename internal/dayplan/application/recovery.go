@@ -11,8 +11,39 @@ import (
 type Delivery interface {
 	Expired(int) bool
 	Create(context.Context, int) dayplan.Result
-	Reconcile(context.Context, int, string) (string, dayplan.State)
+	Reader
 	Remove(context.Context, int) dayplan.State
+}
+
+type Reader interface {
+	Reconcile(context.Context, int, string) (string, dayplan.State)
+}
+
+func reconcile(ctx context.Context, p *dayplan.Progress, i int, reader Reader) {
+	p.ID, p.Detail = reader.Reconcile(ctx, i, p.ID)
+	if p.Detail == dayplan.Confirmed {
+		p.Outcome = dayplan.Confirmed
+	}
+}
+
+// CheckUnknown は登録結果が不明な項目だけを読み戻す。送信・削除の権限を必要としない。
+func CheckUnknown(ctx context.Context, writes []dayplan.Progress, reader Reader, save func() error) error {
+	for i := range writes {
+		if writes[i].Outcome != dayplan.Unknown {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		before := writes[i]
+		reconcile(ctx, &writes[i], i, reader)
+		if writes[i] != before {
+			if err := save(); err != nil {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
 }
 
 // Resume は登録前に結果不明を保存する。応答消失後は照合だけを行う。
@@ -35,10 +66,7 @@ func Resume(ctx context.Context, writes []dayplan.Progress, deletes []dayplan.St
 		}
 		switch {
 		case p.Outcome == dayplan.Unknown:
-			p.ID, p.Detail = ops.Reconcile(ctx, i, p.ID)
-			if p.Detail == dayplan.Confirmed {
-				p.Outcome = dayplan.Confirmed
-			}
+			reconcile(ctx, p, i, ops)
 		case ops.Expired(i):
 			*p = dayplan.Progress{Outcome: dayplan.Skipped, Detail: dayplan.Skipped}
 		default:

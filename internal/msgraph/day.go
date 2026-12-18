@@ -108,6 +108,46 @@ func confirmationDigest(p Preview, batches []Batch) string {
 	}{p, batches})
 }
 
+// CheckDay は保存済みの確定単位を照合し、登録結果だけを更新する。
+func (q *Queue) CheckDay(ctx context.Context, c *Client, targets Check, key, expected string) error {
+	if c == nil || expected == "" {
+		return ErrConflict
+	}
+	return q.locked(false, func(j *journal, save func() error) error {
+		day, ok := j.Days[key]
+		if !ok || day.Preview.Digest != expected {
+			return ErrConflict
+		}
+		if err := j.checkDay(day, targets); err != nil {
+			return err
+		}
+		unknown, needsList := false, false
+		for _, k := range day.Keys {
+			r := j.Batches[k]
+			needsList = needsList || r.Plan.Kind == Task || len(r.Plan.Remove) != 0
+			unknown = unknown || slices.ContainsFunc(r.Writes, func(p progress) bool { return p.Outcome == Unknown })
+		}
+		if !unknown {
+			return nil
+		}
+		calendar := c.resolve(ctx, Event)
+		if !calendar.valid() || calendar.ID != targets.Calendar.ID || (needsList && !c.CurrentList(ctx, targets.ToDo)) {
+			return ErrConflict
+		}
+		for _, k := range day.Keys {
+			r := j.Batches[k]
+			d := targets.Calendar
+			if r.Plan.Kind == Task {
+				d = targets.ToDo
+			}
+			if err := application.CheckUnknown(ctx, r.Writes, delivery{c, d, r.Plan, q.now}, save); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // ResumeDay は本人が選んだ計画だけを再開する。送信先が変わった場合は一件も実行しない。
 func (q *Queue) ResumeDay(ctx context.Context, c *Client, targets Check, key, expected string) error {
 	if c == nil || expected == "" {
