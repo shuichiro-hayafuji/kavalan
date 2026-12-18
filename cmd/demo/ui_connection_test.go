@@ -17,7 +17,7 @@ import (
 func uiHandler(t *testing.T, book *consult.Book, name string) http.Handler {
 	var expected, answer string
 	switch name {
-	case "testOwnerCalendar", "testOwnerTaskHistory", "testOwnerLoginRetry", "testOwnerDayCancel", "testOwnerWeekConflict", "testOwnerStaleConsultation", "testOwnerResume", "testOwnerReadBack", "testOwnerLogout", "testOwnerInputExpiry", "testOwnerPhotoExpiry":
+	case "testOwnerCandidates", "testOwnerCalendar", "testOwnerTaskHistory", "testOwnerLoginRetry", "testOwnerDayCancel", "testOwnerWeekConflict", "testOwnerStaleConsultation", "testOwnerResume", "testOwnerReadBack", "testOwnerLogout", "testOwnerInputExpiry", "testOwnerPhotoExpiry":
 		return uiOwner(t, book, name)
 	case "testChatVersionConflict", "testExpenseVersionConflict":
 		conflictAt := int64(1)

@@ -22,6 +22,7 @@ import (
 func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	t.Helper()
 	next := localHandler(book, nil)
+	var lines, tasks int
 	if name == "testOwnerWeekConflict" {
 		next = competingWeek(t, next)
 	}
@@ -80,6 +81,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		}
 		if (name == "testOwnerCalendar" || name == "testOwnerTaskHistory") && (writes != 1 || lists != 1) {
 			t.Error("unexpected registration operations", writes, lists)
+		}
+		if name == "testOwnerCandidates" && (lines != 1 || tasks != 2) {
+			t.Error("候補の要求回数が一致しません", lines, tasks)
 		}
 		if reads == 0 {
 			t.Error("本人確認後に記録を取得していません")
@@ -178,6 +182,23 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				before, e := book.Day(selected)
 				if e != nil || before.Revision != 0 || before.Grams != 0 || len(before.Photos) != 0 {
 					t.Error("中止時に記録が残っています")
+				}
+			}
+			if name == "testOwnerCandidates" {
+				switch r.URL.Path {
+				case "/v1/day/lines", "/v1/day/task-line":
+					if r.Header.Get("X-Kavalan-Plan") != "" {
+						t.Error("unexpected remote route")
+					}
+					if r.URL.Path == "/v1/day/lines" {
+						lines++
+					} else {
+						tasks++
+					}
+				case "/v1/day/extract", "/v1/day/task-extract", "/v1/day/confirm", "/v1/day/task", "/v1/day/preview":
+					t.Error("unexpected request", r.URL.Path)
+					w.WriteHeader(403)
+					return
 				}
 			}
 			if name == "testOwnerCalendar" {

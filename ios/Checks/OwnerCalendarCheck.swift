@@ -5,6 +5,16 @@ import Foundation
     typealias Plan = OwnerCalendar
     let available = await Plan.available()
     precondition(available)
+    let candidates = try await Plan.candidates("９時半から11時\n読書 45分 低\n散歩")
+    var free = [Plan.Interval(start: "0800", end: ""), Plan.Interval()]
+    var inputs = [Plan.Input(title: "固定", priority: "high"), Plan.Input()]
+    candidates.apply(free: &free, inputs: &inputs)
+    precondition(free.count == 2 && free[0].start == "0800" && free[1].start == "0930" && free[1].end == "1100")
+    precondition(inputs.map(\.title) == ["固定", "読書", "散歩"] && inputs[1].priority == "low")
+    let reading = try inputs[1].activity()
+    let walk = try inputs[2].activity()
+    precondition(reading.Minutes == 45 && inputs[2].minutes.isEmpty && walk.Minutes == 30)
+    do { _ = try await Plan.candidates("10:00-09:00"); preconditionFailure("逆転した時間帯を採用しました") } catch {}
     for slot in [Plan.Interval(start: "0900", end: "0800"), .init(start: "", end: "0900")] {
       precondition((try? slot.slot()) == nil)
     }

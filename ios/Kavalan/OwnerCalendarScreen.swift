@@ -13,6 +13,9 @@ struct OwnerCalendarScreen: View {
   @State private var history: Plan.History?
   @State private var busy = false
   @State private var error = ""
+  @State private var source = ""
+  @State private var candidates: Plan.Candidates?
+  @State private var explaining = false
   @FocusState private var typing: Bool
 
   var body: some View {
@@ -56,6 +59,36 @@ struct OwnerCalendarScreen: View {
   }
 
   @ViewBuilder private var entry: some View {
+    Section {
+      DisclosureGroup("文章から予定を入力", isExpanded: $explaining) {
+        Text("空き時間と活動を1行ずつ入力してください。例：9時から11時、次の行に「読書 30分」。")
+          .font(.footnote)
+        TextField("予定の説明", text: $source, axis: .vertical)
+          .lineLimit(2...8).focused($typing)
+          .accessibilityIdentifier("calendarSource")
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+          .onChange(of: source) { _, _ in candidates = nil }
+        Button("AIを使わず行ごとに整理") {
+          run { candidates = try await Plan.candidates(source) }
+        }.disabled(source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        if let candidates {
+          ForEach(candidates.slots) { slot in Text("空き時間　\(slot.start) 〜 \(slot.end)") }
+          ForEach(candidates.activities) { item in
+            let duration = item.minutes.isEmpty ? "30分と仮定" : item.minutes + "分"
+            let due = item.deadline.map { " ・ 期限 " + stamp($0) } ?? ""
+            Text(item.title + " ・ " + (item.priority == "low" ? "低" : "中") + " ・ " + duration + due)
+          }
+          Text("入力済みの空き時間と活動を残して追加します。登録は行いません。").font(.footnote)
+          Button("候補を入力欄に反映") {
+            candidates.apply(free: &free, inputs: &inputs)
+            self.candidates = nil
+            source = ""
+            explaining = false
+            error = ""
+          }
+        }
+      }
+    }
     Section("空き時間") {
       Text("Outlook で確認した空き時間を入力してください。午前9時は0900です。").font(.footnote)
       DatePicker("対象日", selection: $date, displayedComponents: .date)
