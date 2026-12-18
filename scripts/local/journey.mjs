@@ -65,15 +65,49 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
       Version,
       OperationID: "web-input",
     });
-    await waitFor(page, text("予定を組む"), "calendar enabled");
-    await page(click("予定を組む"));
-    await waitFor(page, text("予定案を作る"), "day form");
     const fill = async (selector, value) =>
       page(`(()=>{
       const field=document.querySelector(${JSON.stringify(selector)});
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,${JSON.stringify(value)});
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),"value").set.call(field,${JSON.stringify(value)});
       field.dispatchEvent(new Event("input",{bubbles:true}));
     })()`);
+    const open = async (label) => {
+      await waitFor(page, text(label), label);
+      await page(
+        `[...document.querySelectorAll("summary")].find(s=>s.innerText.trim()===${JSON.stringify(label)}).click()`,
+      );
+    };
+    const value = (selector) =>
+      page(`document.querySelector(${JSON.stringify(selector)}).value`);
+    await open("Microsoft To Do にタスクを登録");
+    await open("文章からタスクを入力");
+    const taskLine = '[aria-label="タスク1件の依頼"]';
+    const title = ".owner-task-form input";
+    const due = ".owner-task-form input[type=date]";
+    const before = await request("day/task-history", {});
+    await fill(title, "入力中");
+    await fill(taskLine, "明日までに資料整理");
+    await page(click("AIを使わず整理"));
+    await waitFor(page, text("件名と期限を確認"), "ambiguous deadline");
+    await fill(taskLine, "資料整理 期限2032年2月13日");
+    await page(click("AIを使わず整理"));
+    await waitFor(page, text("タスク候補を反映"), "task candidate");
+    assert.equal(await value(title), "入力中");
+    assert.equal(await value(due), "");
+    assert.equal(await page(text("ChatGPTでタスク候補を作る")), false);
+    await page(click("タスク候補を反映"));
+    assert.equal(await value(title), "資料整理");
+    assert.equal(await value(due), Date);
+    await fill(taskLine, "買い物");
+    await page(click("AIを使わず整理"));
+    await waitFor(page, text("タスク候補を反映"), "undated task");
+    await page(click("タスク候補を反映"));
+    assert.equal(await value(title), "買い物");
+    assert.equal(await value(due), "");
+    assert.deepEqual(await request("day/task-history", {}), before);
+    await waitFor(page, text("予定を組む"), "calendar enabled");
+    await page(click("予定を組む"));
+    await waitFor(page, text("予定案を作る"), "day form");
     assert.equal(
       await page(
         "document.querySelector('.day-planner input[type=date]').value",
@@ -85,9 +119,22 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
       "",
     );
     await fill(".day-planner input[type=date]", Date);
-    await fill(".day-times label:first-child input", "08:00");
+    await fill("[aria-label=活動名1]", "入力中");
+    await open("文章から予定を入力");
+    await fill("[aria-label=予定の説明]", "8時から9時\n散歩 30分");
+    await page(click("AIを使わず行ごとに整理"));
+    await waitFor(page, text("候補を入力欄に反映"), "calendar candidates");
+    assert.equal(await value(".day-times label:first-child input"), "");
+    assert.equal(await page(text("ChatGPTで候補を作る")), false);
+    await page(click("候補を入力欄に反映"));
+    assert.equal(await value(".day-planner input[type=date]"), Date);
+    assert.equal(await value(".day-times label:first-child input"), "08:00");
+    assert.equal(await value(".day-times label:last-child input"), "09:00");
+    assert.equal(await value("[aria-label=活動名1]"), "入力中");
+    assert.equal(await value("[aria-label=活動名2]"), "散歩");
+    assert.deepEqual(await request("day/history", {}), {});
+    await page(click("削除"));
     await fill(".day-times label:last-child input", "07:00");
-    await fill("[aria-label=活動名1]", "散歩");
     await page(click("予定案を作る"));
     await waitFor(page, text("終了時刻を指定"), "invalid range");
     await fill(".day-times label:last-child input", "09:00");

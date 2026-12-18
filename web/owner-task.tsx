@@ -1,3 +1,4 @@
+import { TaskInput } from "./task-input";
 import { useEffect, useRef, useState } from "react";
 import { post } from "./api";
 
@@ -177,7 +178,18 @@ export function useOwnerTask(owner: boolean) {
           ))}
         </details>
       )}
+      {!pending && !sending && (
+        <TaskInput
+          clearNotice={() => setNotice("")}
+          apply={(v) => {
+            setTitle(v.Title);
+            setDue(v.Due);
+            setNotice("");
+          }}
+        />
+      )}
       <form
+        className="owner-task-form"
         onSubmit={(e) => {
           e.preventDefault();
           void send();

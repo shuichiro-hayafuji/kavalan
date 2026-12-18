@@ -155,13 +155,21 @@ function DayInput({
             </p>
           ))}
           <small>
-            日付と最上位は維持します。{v.Free ? "空き時間を置き換えます。" : ""}
-            {v.Activities ? "中・低の活動を置き換えます。" : ""}
+            {KAVALAN_DEMO ? (
+              <>
+                日付と最上位は維持します。
+                {v.Free ? "空き時間を置き換えます。" : ""}
+                {v.Activities ? "中・低の活動を置き換えます。" : ""}
+              </>
+            ) : (
+              "入力済みの空き時間と活動を残して追加します。"
+            )}
             確定や登録は行いません。
           </small>
           <button
             onClick={() => {
               apply(v);
+              if (!KAVALAN_DEMO) setText("");
               setV(undefined);
             }}
           >
@@ -444,20 +452,41 @@ export function DayPlanner({
                       ])
                     }
                   />
-                  <DayInput
-                    ai={ai}
-                    apply={(v) => {
-                      if (v.Free) setFree(v.Free);
-                      if (v.Activities)
-                        setRows([
-                          ...rows.filter((r) => r.Priority === "high"),
-                          ...v.Activities,
-                        ]);
-                      setError("");
-                    }}
-                  />
                 </>
               )}
+              <DayInput
+                ai={KAVALAN_DEMO && ai}
+                apply={(v) => {
+                  if (v.Free)
+                    setFree(
+                      KAVALAN_DEMO
+                        ? v.Free
+                        : [
+                            ...free.filter(
+                              (s) =>
+                                Number.isFinite(s.Start) ||
+                                Number.isFinite(s.End),
+                            ),
+                            ...v.Free,
+                          ],
+                    );
+                  if (v.Activities)
+                    setRows([
+                      ...rows.filter((r) =>
+                        KAVALAN_DEMO
+                          ? r.Priority === "high"
+                          : r.Title ||
+                            r.Due ||
+                            r.SourceID ||
+                            r.Fixed ||
+                            r.Minutes !== 30 ||
+                            r.Priority !== "medium",
+                      ),
+                      ...v.Activities,
+                    ]);
+                  setError("");
+                }}
+              />
               <h2>空き時間</h2>
               {!KAVALAN_DEMO && (
                 <small>
