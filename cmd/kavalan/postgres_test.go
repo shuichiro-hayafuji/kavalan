@@ -165,6 +165,72 @@ func TestOwnerDatabase(t *testing.T) {
 	if json.Unmarshal([]byte(saved), &v) != nil || v.Reflection != "second" || v.Revision != 3 || v.Weights != 1 || v.Average != 54000 || v.Planned != 0 {
 		t.Fatal("week summary", v)
 	}
+	checkClientRotation := func() {
+		t.Helper()
+		// 旧設定で両端末から開いた後、本人を変えずに接続設定だけを更新する。
+		client = "ios"
+		login(fixture.Subject, fixture.IOSClient, 204)
+		if saved != send("week/review", review, 200) {
+			t.Fatal("更新前の端末間で記録が一致しません")
+		}
+		updated := fixture
+		updated.WebClient = "123-new-web.apps.googleusercontent.com"
+		updated.IOSClient = "123-new-ios.apps.googleusercontent.com"
+		app, err := protected(ctx, pool, updated)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, issue, err := identity.TestClientSessions(updated, app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gateway = next
+		for _, device := range []string{"web", "ios"} {
+			client = device
+			send("cashflow", "", 401)
+			old, current := fixture.WebClient, updated.WebClient
+			if device == "ios" {
+				old, current = fixture.IOSClient, updated.IOSClient
+			}
+			for _, tc := range []struct {
+				subject, audience, presenter string
+				status                       int
+			}{
+				{updated.Subject, fixture.WebClient, current, 401},
+				{updated.Subject, updated.WebClient, old, 401},
+				{"other", updated.WebClient, current, 401},
+				{updated.Subject, updated.WebClient, current, 204},
+			} {
+				var challenge struct{ Nonce, WebClient string }
+				if json.Unmarshal([]byte(send("login/start", "{}", 200)), &challenge) != nil || challenge.Nonce == "" ||
+					(device == "web" && challenge.WebClient != updated.WebClient) || (device == "ios" && challenge.WebClient != "") {
+					t.Fatal("ログイン開始時のクライアント設定が異なります")
+				}
+				token, err := issue(challenge.Nonce, tc.subject, tc.audience, tc.presenter)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, _ := json.Marshal(token)
+				send("login/finish", string(body), tc.status)
+				if tc.status == 401 {
+					send("cashflow", "", 401)
+				}
+			}
+			if before != send("cashflow", "", 200) || saved != send("week/review", review, 200) {
+				t.Fatal("更新後の台帳または週次記録が異なります")
+			}
+		}
+		client = "web"
+		send("logout", "{}", 204)
+		send("cashflow", "", 401)
+		client = "ios"
+		if before != send("cashflow", "", 200) {
+			t.Fatal("別端末のセッションが失われました")
+		}
+		client = "web"
+		t.Log("ClientRotation: both clients reopened the same ledger")
+	}
+	checkClientRotation()
 	h, err = protected(ctx, pool, fixture)
 	if err != nil {
 		t.Fatal(err)
