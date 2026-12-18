@@ -111,7 +111,7 @@ enum OwnerCalendar {
   }
 
   struct Decision: Decodable {
-    let ID, Title, Priority, Reason: String
+    let ID, Title, Priority, Reason, Due: String
     let When: Slot?
   }
 
@@ -119,7 +119,7 @@ enum OwnerCalendar {
     struct PlanData: Decodable { let Decisions: [Decision] }
     struct ReviewData: Decodable {
       struct Removal: Decodable { let TaskID, Title: String }
-      struct Addition: Decodable { let Title: String }
+      struct Addition: Decodable, Equatable { let ID, Title, Due: String }
       let Events: [Decision]
       let Create: [Addition]?
       let Delete: [Removal]?
@@ -127,6 +127,7 @@ enum OwnerCalendar {
     let Date, Digest: String
     let Plan: PlanData
     let Review: ReviewData
+    var additions: [ReviewData.Addition] { Review.Create ?? [] }
     var removals: [ReviewData.Removal] { Review.Delete ?? [] }
   }
 
@@ -135,10 +136,12 @@ enum OwnerCalendar {
     let Preview: PreviewData
     private enum CodingKeys: String, CodingKey { case Key, Preview }
     var links = [String: String]()
+    var retained = [PreviewData.ReviewData.Addition]()
     var deletionIDs: [String] { Preview.removals.map(\.TaskID) }
 
     func checked() throws -> Self {
-      guard !Key.isEmpty, !Preview.Digest.isEmpty, (Preview.Review.Create ?? []).isEmpty,
+      guard !Key.isEmpty, !Preview.Digest.isEmpty,
+        Preview.additions.sorted(by: { $0.ID < $1.ID }) == retained.sorted(by: { $0.ID < $1.ID }),
         Set(deletionIDs).count == deletionIDs.count,
         Preview.removals.allSatisfy({ !$0.TaskID.isEmpty && links[$0.Title] == $0.TaskID }),
         !Preview.Review.Events.isEmpty, Preview.Review.Events.allSatisfy({ $0.When != nil })
@@ -148,13 +151,15 @@ enum OwnerCalendar {
   }
 
   struct Edit: Identifiable {
-    let id, title: String
+    let id, title, priority: String
+    var keep: Bool?
     var selected: Bool
     var time: Interval
 
     init(_ decision: Decision) {
       id = decision.ID
       title = decision.Title
+      priority = decision.Priority
       selected = decision.When != nil
       time = Interval()
       if let slot = decision.When {
@@ -196,7 +201,7 @@ enum OwnerCalendar {
     let Events: Report
     let Tasks: Report?
     var retry: Bool {
-      guard Tasks == nil, (Preview.Review.Create ?? []).isEmpty else { return false }
+      if Tasks?.Writes.contains(where: { $0.Outcome != "confirmed" }) == true { return true }
       if Events.Writes.contains(where: { !["confirmed", "skipped"].contains($0.Outcome) }) { return true }
       return Preview.removals.indices.contains { i in
         guard let states = Events.Deletes, states.indices.contains(i) else { return true }
@@ -243,14 +248,24 @@ enum OwnerCalendar {
     }
     let selected = Set(placements.map(\.ID))
     var keep = [String: Bool]()
+    var retained = [PreviewData.ReviewData.Addition]()
     for item in draft.Preview.Plan.Decisions where item.Priority == "medium"
       && initial.contains(item.ID) && !selected.contains(item.ID) {
-      keep[item.ID] = false
+      if draft.links[item.Title] != nil {
+        keep[item.ID] = false
+        continue
+      }
+      guard let choice = edits.first(where: { $0.id == item.ID })?.keep else {
+        throw API.Issue("「" + item.Title + "」を To Do に残すか選んでください。")
+      }
+      keep[item.ID] = choice
+      if choice { retained.append(.init(ID: item.ID, Title: item.Title, Due: item.Due)) }
     }
     let revision = Revision(Key: draft.Key, Edits: placements, Keep: keep)
     var result: Draft = try await API.request("day/preview", body: JSONEncoder().encode(revision))
     guard result.Key == draft.Key else { throw API.Issue("予定案を作り直してください。") }
     result.links = draft.links
+    result.retained = retained
     return try result.checked()
   }
 
