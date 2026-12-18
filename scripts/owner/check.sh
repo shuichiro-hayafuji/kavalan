@@ -215,6 +215,10 @@ test -s "$tmp/offline.age"
 docker run "${offline[@]}" \
   --mount "type=bind,src=$tmp/identity,dst=/secret,readonly" \
   --mount "type=bind,src=$tmp/offline.age,dst=/offline.age,readonly" \
+  --mount "type=bind,src=$tmp/fixture.test,dst=/fixture.test,readonly" \
+  --mount "type=bind,src=$PWD/scripts/owner/pg_hba.conf,dst=/pg_hba.conf,readonly" \
+  --mount "type=bind,src=$PWD/scripts/owner/pg_ident.conf,dst=/pg_ident.conf,readonly" \
+  --mount "type=bind,src=$PWD/scripts/owner/permissions.sql,dst=/permissions.sql,readonly" \
   --mount "type=bind,src=$PWD/scripts/owner/roles.sql,dst=/roles.sql,readonly" postgres:16-alpine -ec '
   test ! -e /archive && test ! -e /witness
   umask 077
@@ -229,7 +233,7 @@ docker run "${offline[@]}" \
   mv "/staging/$1/archive" /archive
   mv "/staging/$1/witness" /witness
   su-exec postgres initdb -D "$PGDATA" -U postgres --auth-local=peer --auth-host=reject >/dev/null
-  su-exec postgres pg_ctl -D "$PGDATA" -l "$PGDATA/log" -o "-c listen_addresses= -c unix_socket_directories=/var/run/postgresql" -w start
+  su-exec postgres pg_ctl -D "$PGDATA" -l "$PGDATA/log" -o "-c listen_addresses= -c unix_socket_directories=/var/run/postgresql -c hba_file=/pg_hba.conf -c ident_file=/pg_ident.conf" -w start
   su-exec postgres psql -X -v ON_ERROR_STOP=1 -d postgres -f /roles.sql
   if su-exec postgres /pgbackup restore-at "$1" 2000-01-01T00:00:00Z; then exit 1; fi
   # 次の復元で新規DBを作成できれば、障害後に完成した世代はDB作成前に拒否された。
@@ -237,6 +241,12 @@ docker run "${offline[@]}" \
   incident=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   su-exec postgres /pgbackup restore-at "$1" "$incident"
   test "$(su-exec postgres psql -X -d restored -Atc "SELECT count(*) FROM record_photos")" = 2
+  su-exec postgres psql -X -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE restored RENAME TO kavalan"
+  su-exec postgres psql -X -v ON_ERROR_STOP=1 -d kavalan -f /permissions.sql
+  for check in TestReadCorrectedOwner TestWriteAfterOfflineRestore; do
+    su-exec nobody /fixture.test -test.run "^$check$" -test.v > /tmp/result || { cat /tmp/result; exit 1; }
+    grep "^--- PASS: $check " /tmp/result
+  done
   su-exec postgres pg_ctl -D "$PGDATA" -m fast -w stop
 ' unpack "$encrypted_id"
 echo "Owner encrypted generation independent restore OK"

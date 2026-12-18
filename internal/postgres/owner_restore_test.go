@@ -80,6 +80,21 @@ func TestReadOwner(t *testing.T) {
 	}
 }
 
+func TestWriteAfterOfflineRestore(t *testing.T) {
+	store, _ := drillStore(t)
+	b := openBook(t, store, nil)
+	change := consult.DayChange{OperationID: "offline-weight", Date: "2032-02-14", Revision: 2, Grams: 64000}
+	if n, err := b.SaveDay(change); err != nil || n != 3 {
+		t.Fatal(n, err)
+	}
+	fresh, _ := drillStore(t)
+	reopened := openBook(t, fresh, nil)
+	day, err := reopened.Day(change.Date)
+	if err != nil || day.Grams != change.Grams || day.Revision != 3 || len(day.Photos) != 2 {
+		t.Fatal("offline readback", err)
+	}
+}
+
 func TestNextOwnerPhoto(t *testing.T) {
 	store, _ := drillStore(t)
 	b := openBook(t, store, nil)
