@@ -17,6 +17,7 @@ func TestInspectDestinations(t *testing.T) {
 		calendar, todo Inspection
 	}{
 		{"shared", []string{"Calendars.ReadWrite.Shared", "Tasks.ReadWrite.Shared"}, nil, denied, denied},
+		{"calendar basic", []string{"Calendars.ReadBasic", "Tasks.ReadBasic"}, []step{calendarOK}, read, denied},
 		{"read only", []string{"Calendars.Read", "Tasks.Read"}, []step{calendarOK, listOK}, read, read},
 		{"tasks only", []string{"Tasks.ReadWrite"}, []step{listOK}, denied, ready},
 		{"calendar only", []string{"Calendars.ReadWrite"}, []step{calendarOK}, ready, denied},

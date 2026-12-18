@@ -1,6 +1,6 @@
 # Outlook・Microsoft To Do の接続と登録確認
 
-E1-05、E4-01〜03の接続処理。Microsoft Graph v1.0 の委任権限で本人の保存先を扱う。現在はGoの接続処理と読み取り専用の確認コマンドを実装した。通信復旧後も残る操作記録はGoで扱う。本人の認証画面と登録画面は未接続。
+E1-05、E4-01〜03の接続処理。Microsoft Graph v1.0 の委任権限で本人の保存先を扱う。現在はGoの接続処理と読み取り専用の確認コマンドを実装した。通信復旧後も残る操作記録はGoで扱う。WebとiPhoneには本人用の接続先確認、単独タスクの登録と履歴照合がある。配布用サーバーはMicrosoft未接続。実アカウントの認可と登録は未検証。
 
 ## 保存先と権限
 
@@ -10,6 +10,8 @@ E1-05、E4-01〜03の接続処理。Microsoft Graph v1.0 の委任権限で本�
 |Microsoft To Do|GET /me/todo/lists で専用リストを全ページから探す|Tasks.Read|Tasks.ReadWrite|
 
 接続先は既定予定表を第一候補とする。タスクは本人が指定した専用リストに限る。仮定として、名前が KAVALAN と完全に一致するリストが一つで、本人所有かつ非共有の場合だけ使う。リストの自動作成や既定リストへの切り替えは行わない。予定表の編集可否やリストの所有情報だけでは、アプリの書き込み権限を確認できない。
+
+本人用の「保存先と権限を確認」は選択時だけ `POST /v1/day/destinations` に `{}` を送る。[既定予定表の取得](https://learn.microsoft.com/graph/api/calendar-get?view=graph-rest-1.0)には `Calendars.ReadBasic`、`Calendars.Read`、`Calendars.ReadWrite` のいずれかを使用する。専用リストには `Tasks.Read` または `Tasks.ReadWrite` を使う。権限のない対象は照会しない。画面の「許可あり」は接続側から渡された委任権限を示す。保存先の一致、実登録と再取得の成功はそれぞれ別に確認する。
 
 ## 予定に入れるタスクの候補（S22）
 

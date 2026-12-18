@@ -24,7 +24,8 @@ func (c *Client) InspectDestinations(ctx context.Context, expected Check, scopes
 		if writable {
 			result.Permission = Ready
 		}
-		if !writable && !slices.Contains(scopes, prefix+".Read") {
+		basic := kind == Event && slices.Contains(scopes, "Calendars.ReadBasic")
+		if !writable && !basic && !slices.Contains(scopes, prefix+".Read") {
 			result.Read = Denied
 			return result
 		}
