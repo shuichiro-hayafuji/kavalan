@@ -105,6 +105,9 @@ func (db database) capture(ctx context.Context) (recovery.Point, error) {
 	var p recovery.Point
 	err := db.snapshot(ctx, func(tx pgx.Tx) error {
 		started := time.Now()
+		if _, err := priorGeneration(store, proof, started, nil); err != nil {
+			return err
+		}
 		var token string
 		if err := tx.QueryRow(ctx, "SELECT pg_export_snapshot()").Scan(&token); err != nil {
 			return err

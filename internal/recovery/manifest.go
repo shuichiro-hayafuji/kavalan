@@ -47,6 +47,12 @@ func manifestPath(dir string, id Digest) string {
 	return filepath.Join(dir, hex.EncodeToString(id[:])+".json")
 }
 
+// MatchesManifest は管理情報を保存せずに、既存世代の再試行かを判定する。
+func (p Point) MatchesManifest(expected Digest) bool {
+	data, err := encodeManifest(p)
+	return err == nil && sha256.Sum256(data) == expected
+}
+
 // SaveManifest は専用ディレクトリ内で書き込みを終えたファイルだけを公開する。
 // 呼び出し側は返されたハッシュを別の信頼できる場所に保存する。
 func (p Point) SaveManifest(dir string) (Digest, error) {
