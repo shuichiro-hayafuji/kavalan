@@ -216,6 +216,44 @@ func TestRefuseSocketReplacement(t *testing.T) {
 	}
 }
 
+func TestOwnerConfigFields(t *testing.T) {
+	client, _ := json.Marshal([]string{"https://" + fixture.Host, fixture.WebClient, fixture.IOSClient})
+	path := filepath.Join(t.TempDir(), "reordered.json")
+	reordered := `{"Subject":"fixture","Host":"app.example.invalid","IOSClient":"123-ios.apps.googleusercontent.com","WebClient":"123-web.apps.googleusercontent.com"}`
+	if err := os.WriteFile(path, []byte(reordered), 0400); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := config(path); err != nil || got != fixture || !checkClient(path, strings.NewReader(string(client))) {
+		t.Fatal("reordered config refused")
+	}
+	data, _ := json.Marshal(fixture)
+	for name, raw := range map[string]string{
+		"other subject":     strings.TrimSuffix(string(data), "}") + `,"Subject":"other"}`,
+		"escaped duplicate": strings.TrimSuffix(string(data), "}") + `,"Subj\u0065ct":"other"}`,
+		"case variant":      strings.Replace(string(data), `"Subject"`, `"subject"`, 1),
+		"same client twice": `{"WebClient":"` + fixture.WebClient + `",` + string(data[1:]),
+		"unknown":           `{"Other":true,` + string(data[1:]),
+		"missing":           strings.Replace(string(data), `"Subject":"fixture",`, "", 1),
+		"null":              strings.Replace(string(data), `"fixture"`, "null", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "owner.json")
+			if !json.Valid([]byte(raw)) {
+				t.Fatal("fixture")
+			}
+			if err := os.WriteFile(path, []byte(raw), 0400); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := config(path); err != identity.ErrDenied || got != (identity.Owner{}) {
+				t.Error("ambiguous owner configuration accepted")
+			}
+			if checkClient(path, strings.NewReader(string(client))) {
+				t.Error("client check accepted ambiguous configuration")
+			}
+		})
+	}
+}
+
 func TestCheckClient(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "owner.json")
 	data, _ := json.Marshal(fixture)
