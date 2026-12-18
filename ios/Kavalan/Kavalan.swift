@@ -50,6 +50,8 @@ struct Diary: View {
   @State private var facts = false
   @State private var openPending = false
   @State private var chat = false
+  @State private var calendarAccess = false
+  @State private var calendarSheet = false
   @State private var taskAccess = false
   @State private var taskSheet = false
   @State private var pendingTask: OwnerTask.Request?
@@ -75,7 +77,7 @@ struct Diary: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           CashNotice(
-            mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases || correcting || taskSheet,
+            mealsOpen: mealRoute != nil, chatOpen: chat || facts || purchases || correcting || taskSheet || calendarSheet,
             updatePending: { openPending = true; facts = true },
             enterFacts: { openPending = false; facts = true }, consultBudget: consultation ? { chat = true } : nil
           ).disabled(
@@ -189,6 +191,10 @@ struct Diary: View {
             if API.ownerSession {
               DestinationPanel().disabled(editing || photo != nil || retry != nil)
             }
+            if calendarAccess {
+              Button("予定を組む") { calendarSheet = true }
+                .disabled(editing || photo != nil || retry != nil)
+            }
             if taskAccess {
               Button(pendingTask == nil ? "Microsoft To Do にタスクを登録" : "タスクの登録結果を確認") {
                 taskSheet = true
@@ -217,6 +223,10 @@ struct Diary: View {
           openPending = false
           Task { await reload() }
         }) { FactScreen(startPending: openPending) }
+        .sheet(isPresented: $calendarSheet) { OwnerCalendarScreen() }
+        .task {
+          if API.ownerSession { calendarAccess = await OwnerCalendar.available() }
+        }
         .sheet(isPresented: $taskSheet) { OwnerTaskScreen(pending: $pendingTask) }
         .task {
           if API.ownerSession { taskAccess = await OwnerTask.available() }
