@@ -69,10 +69,15 @@ func (s *simulation) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, ErrConflict
 		}
 		v.ID = digest(v)
+		var statusName string
+		if path == lists+"/tasks/tasks" {
+			statusName = "notStarted"
+		}
 		body, _ = json.Marshal(struct {
+			Status string `json:"status,omitempty"`
 			item
 			Revision string `json:"@odata.etag"`
-		}{v, "demo-" + v.ID})
+		}{statusName, v, "demo-" + v.ID})
 		s.items[path+"/"+v.ID] = body
 		status = 201
 	case r.Method == "DELETE" && strings.HasPrefix(path, lists+"/tasks/tasks/") && s.items[path] != nil:
@@ -86,7 +91,7 @@ func (s *simulation) RoundTrip(r *http.Request) (*http.Response, error) {
 		delete(s.items, path)
 		status = 204
 	case r.Method == "GET" && (path == "/me/calendars/calendar/events" || path == lists+"/tasks/tasks"):
-		var values []json.RawMessage
+		values := []json.RawMessage{}
 		for key, item := range s.items {
 			if strings.HasPrefix(key, path+"/") {
 				values = append(values, item)

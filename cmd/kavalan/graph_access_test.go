@@ -15,7 +15,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	t.Helper()
 	_, graph, targets := msgraph.NewDemo()
 	interrupted := graph.InterruptDemo()
-	access := connections{graph: graph, targets: targets, scopes: []string{"Calendars.Read", "Tasks.Read", "Tasks.ReadWrite.Shared"}, tasks: interrupted.Remaining}
+	access := connections{graph: graph, targets: targets, scopes: []string{"Calendars.Read", "Tasks.Read", "Tasks.ReadWrite.Shared"}, taskOptions: true}
 	const task = `{"Key":"standalone-no-deadline","Task":{"Title":"準備"}}`
 	day := `{"Day":{"Date":"` + time.Now().UTC().AddDate(0, 0, 5).Format(time.DateOnly) + `","Free":[{"Start":480,"End":540}],"Activities":[{"Title":"準備","Minutes":30,"Priority":"medium"}]}}`
 	restart("ios", access)
@@ -46,8 +46,14 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	}
 	restart("ios", access)
 	send("day/task", strings.Replace(task, "準備", "変更", 1), 409)
+	interrupted.FailNextOptions = true
+	send("day/task", task, 503)
+	if interrupted.FailNextOptions || interrupted.Tasks != 2 || len(interrupted.Remaining()) != 1 {
+		t.Fatal("一覧の取得失敗時に登録結果が変わりました")
+	}
+	restart("web", access)
 	saved := send("day/task", task, 200)
-	if saved != send("day/task", task, 200) || interrupted.Tasks != 2 {
+	if saved != send("day/task", task, 200) || saved != send("day/task-options", "{}", 200) || !strings.Contains(saved, "準備") || interrupted.Tasks != 2 {
 		t.Fatal("task replay")
 	}
 	tasks := interrupted.Remaining()
