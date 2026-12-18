@@ -78,8 +78,8 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		if retry && (conflicts != 1 || checks == 0 || finishes != 1 || active) {
 			t.Error("再試行時のセッション確認またはログアウトが未完了です", conflicts, checks, finishes)
 		}
-		if name == "testOwnerTaskHistory" && (writes != 1 || lists != 1) {
-			t.Error("unexpected task operations", writes, lists)
+		if (name == "testOwnerCalendar" || name == "testOwnerTaskHistory") && (writes != 1 || lists != 1) {
+			t.Error("unexpected registration operations", writes, lists)
 		}
 		if reads == 0 {
 			t.Error("本人確認後に記録を取得していません")
@@ -178,6 +178,21 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				before, e := book.Day(selected)
 				if e != nil || before.Revision != 0 || before.Grams != 0 || len(before.Photos) != 0 {
 					t.Error("中止時に記録が残っています")
+				}
+			}
+			if name == "testOwnerCalendar" {
+				switch r.URL.Path {
+				case "/v1/day/confirm":
+					writes++
+					recorded := httptest.NewRecorder()
+					next.ServeHTTP(recorded, r)
+					if recorded.Code != 200 || !strings.Contains(recorded.Body.String(), `"Outcome":"confirmed"`) {
+						t.Error("fixture event failed", recorded.Code)
+					}
+					w.WriteHeader(503)
+					return
+				case "/v1/day/history":
+					lists++
 				}
 			}
 			if name == "testOwnerTaskHistory" {

@@ -225,8 +225,10 @@ extension API {
     case 504 where path == "consult/chat": throw Issue("回答が制限時間に間に合いませんでした。")
     case 409 where path == "day/trial": throw Issue("週の判断が変わりました。最新の履歴を確認してください。", conflict: true)
     case 409: throw Issue("記録が更新されました。最新の内容を確認してください。", conflict: true)
+    case 412 where path == "day/preview": throw Issue("活動がすべて休止中です。期間を確認してください。")
     case 412 where path == "day/trial": throw Issue("この日は休止中です。活動の方針を確認してください。")
     case 422:
+      if path == "day/preview" { throw Issue("空き時間と固定枠、活動名の重複や時間の重なりを確認してください。") }
       if path == "day/trial" { throw Issue("空き時間と対象日の予算を確認してください。") }
       if path == "facts/statement" || path == "facts/csv" || path == "facts/monthly"
         || path == "facts/monthly/card" || path == "facts/monthly/review"

@@ -92,6 +92,26 @@ final class DiaryTests: XCTestCase {
     waitForAction(app.buttons["本人として試す"])
   }
 
+  @MainActor func testOwnerCalendar() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["予定を組む"], in: app)
+    reach(app.buttons["明日を選ぶ"], in: app)
+    for (field, value) in [("開始時刻", "0900"), ("終了時刻", "1000"), ("活動名", "fixture")] {
+      let input = app.textFields[field]
+      reach(input, in: app)
+      input.typeText(value)
+      reach(app.buttons["入力完了"], in: app)
+    }
+    reach(app.buttons["予定案を作る"], in: app)
+    XCTAssertTrue(app.staticTexts["09:00 〜 09:30"].waitForExistence(timeout: 8))
+    reach(app.buttons["Outlook に登録する"], in: app)
+    XCTAssertTrue(app.staticTexts["登録結果を確認できません。確定履歴を確認してください。"].waitForExistence(timeout: 8))
+    reach(app.buttons["確定履歴を確認"], in: app, back: true)
+    XCTAssertTrue(app.staticTexts["登録確認済み"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["登録結果を確認・再試行"].exists)
+  }
+
   @MainActor func testOwnerTaskHistory() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)
