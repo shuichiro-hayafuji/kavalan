@@ -2,6 +2,12 @@ import Foundation
 
 @main struct OwnerTaskCheck {
   static func main() async throws {
+    let inspection = try await DestinationInspection.load()
+    precondition(inspection.Configured)
+    for row in [inspection.Calendar, inspection.ToDo] {
+      precondition(row.Read == "読み取り可" && row.Target == "指定先と一致")
+      precondition(row.Permission.hasSuffix("（許可あり）"))
+    }
     let available = await OwnerTask.available()
     precondition(available)
     precondition(OwnerTask.Request(title: " ", deadline: nil) == nil)

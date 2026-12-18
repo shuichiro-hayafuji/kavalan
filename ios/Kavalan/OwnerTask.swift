@@ -59,3 +59,15 @@ enum OwnerTask {
     return rows
   }
 }
+
+struct DestinationInspection: Decodable {
+  struct Row: Decodable {
+    let Name, Read, Target, Permission: String
+  }
+  let Configured: Bool
+  let Calendar, ToDo: Row
+
+  static func load() async throws -> Self {
+    try await API.request("day/destinations", body: Data("{}".utf8))
+  }
+}

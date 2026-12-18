@@ -253,6 +253,7 @@ func apiRoutes(b *consult.Book, c *plan.Connection, persistent bool, q *msgraph.
 		next = c.Next
 	}
 	mux := http.NewServeMux()
+	mux.Handle("POST /v1/day/destinations", dayapi.Destinations(graph, targets, []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}))
 	mux.Handle("POST /v1/day/trial", dayapi.Trial(q, b.ActivityBudgets))
 	mux.Handle("POST /v1/day/", newDayHandler(b.ActivityBudgets, q, graph, targets))
 	mux.HandleFunc("POST /v1/week/", weekly.ChoiceHandler(b, q))

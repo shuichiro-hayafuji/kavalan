@@ -109,3 +109,49 @@ struct OwnerTaskScreen: View {
     }
   }
 }
+
+struct DestinationPanel: View {
+  @State private var result: DestinationInspection?
+  @State private var busy = false
+  @State private var failed = false
+
+  var body: some View {
+    DisclosureGroup("予定とタスクの保存先") {
+      VStack(alignment: .leading, spacing: 12) {
+        Text("Microsoft に接続済みの場合、予定表とリストの設定を読み取ります。予定やタスクの登録は行いません。")
+        Button(busy ? "確認中…" : "保存先と権限を確認") {
+          Task { await inspect() }
+        }.disabled(busy)
+        if failed {
+          Text("確認できませんでした。通信状態を確認して再試行してください。")
+        }
+        if let result {
+          if !result.Configured { Text("Microsoft との接続は未設定です。") }
+          destination(result.Calendar)
+          destination(result.ToDo)
+          Text("この確認では実際の書き込みと登録後の再取得は検証していません。")
+        }
+      }.font(.subheadline).padding(.top, 8)
+    }
+  }
+
+  private func destination(_ row: DestinationInspection.Row) -> some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 6) {
+        Text(row.Name).bold()
+        Text("読み取り　" + row.Read)
+        Text("保存先　" + row.Target)
+        Text("必要な委任権限　" + row.Permission)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  private func inspect() async {
+    guard !busy else { return }
+    busy = true
+    failed = false
+    result = nil
+    do { result = try await DestinationInspection.load() } catch { failed = true }
+    busy = false
+  }
+}

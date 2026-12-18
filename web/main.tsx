@@ -17,6 +17,7 @@ import { FactEvidence, PendingEdit, type FactQuery } from "./fact-evidence";
 import type { Handoff } from "./weekchoice";
 import { Weekly } from "./weekly";
 import { DayTrial } from "./daytrial";
+import { Destinations } from "./destinations";
 import { useOwnerTask } from "./owner-task";
 import { DayPlanner } from "./dayplanner";
 import { Diary } from "./diary";
@@ -952,6 +953,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
         </button>
       </div>
       <section aria-live="polite">
+        {owner && <Destinations />}
         {ownerTask}
         {!owner && plan.controls}
         {refreshFailed && (

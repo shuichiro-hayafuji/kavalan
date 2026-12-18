@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
@@ -126,6 +127,9 @@ func checkActivityPreferences(t *testing.T, send func(string, string, int) strin
 	send("day/confirm", "{}", 404)
 	send("day/resume", "{}", 404)
 	send("day/task", "{}", 404)
+	if !strings.Contains(send("day/destinations", "{}", 200), `"Configured":false`) {
+		t.Fatal("unexpected connection")
+	}
 	saved := send(save, pause, 200)
 	send("day/trial", trialDay, 412)
 	restart("web")

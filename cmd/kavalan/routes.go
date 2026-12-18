@@ -99,6 +99,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 			prefs.ServeHTTP(w, r)
 		})
 	}
+	mux.Handle("POST /v1/day/destinations", dayapi.Destinations(services.graph, services.targets, services.scopes))
 	if services.graph != nil && queueErr == nil && q != nil {
 		targets := services.targets.Delegated(services.scopes)
 		tasks := services.taskOptions && targets.ToDo.ID != ""
