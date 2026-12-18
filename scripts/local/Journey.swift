@@ -17,16 +17,6 @@ import Foundation
     let Sources: [Source]
   }
   struct Source: Decodable { let Detail: String }
-  struct Status: Decodable {
-    struct Plan: Decodable {
-      struct ReviewBody: Decodable {
-        struct HistoryBody: Decodable { let Included: [String] }
-        let History: HistoryBody
-      }
-      let Review: ReviewBody
-    }
-    let Preview: Plan
-  }
   struct Ack: Decodable {}
   static func post<T: Decodable>(_ path: String, _ value: [String: Any]) async throws -> T {
     print("Simulator", path)
@@ -60,11 +50,11 @@ import Foundation
     for _ in 0..<2 {
       let _: Ack = try await post("facts/confirm", body)
     }
-    let history: [String: Status] = try await post("day/history", [:])
+    let history = try await OwnerCalendar.history()
     guard history.count == 1, let (key, plan) = history.first,
-      let id = plan.Preview.Review.History.Included.first
+      let id = plan.Preview.Review.Events.first?.ID
     else { exit(1) }
-    let _: [String: Status] = try await post("day/missed", ["Key": key, "ID": id, "Missed": true])
+    _ = try await OwnerCalendar.setMissed(key: key, record: plan, id: id, missed: true)
     let current = try await review()
     let _: Week = try await post(
       "week/reflection",
@@ -88,6 +78,7 @@ import Foundation
     precondition(saved.Preview.additions.map(\.Title) == ["連絡"])
     precondition(saved.Tasks?.Writes.map(\.Outcome) == ["confirmed"])
     precondition(saved.Events.deletion(0) == "削除確認済み" && !saved.retry)
+    precondition(saved.Missed?.isEmpty != false)
     if update { try await correct() }
     let summary = try await review()
     precondition(

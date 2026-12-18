@@ -192,6 +192,11 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["登録結果を確認できません。確定履歴を確認してください。"].waitForExistence(timeout: 8))
     reach(app.buttons["確定履歴を確認"], in: app, back: true)
     XCTAssertTrue(app.staticTexts["登録確認済み"].waitForExistence(timeout: 8))
+    reach(app.buttons["未実施として記録する"], in: app)
+    XCTAssertTrue(app.staticTexts["未実施として記録済み"].waitForExistence(timeout: 8))
+    reach(app.buttons["未実施の記録を取り消す"], in: app)
+    XCTAssertTrue(app.buttons["未実施として記録する"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.staticTexts["未実施として記録済み"].exists)
     XCTAssertFalse(app.buttons["登録結果を確認・再試行"].exists)
   }
 

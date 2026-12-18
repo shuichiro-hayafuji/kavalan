@@ -200,6 +200,10 @@ enum OwnerCalendar {
     let Preview: PreviewData
     let Events: Report
     let Tasks: Report?
+    let Missed: [String]?
+
+    func missed(_ id: String) -> Bool { Missed?.contains(id) == true }
+
     var retry: Bool {
       if Tasks?.Writes.contains(where: { $0.Outcome != "confirmed" }) == true { return true }
       if Events.Writes.contains(where: { !["confirmed", "skipped"].contains($0.Outcome) }) { return true }
@@ -277,6 +281,19 @@ enum OwnerCalendar {
     _ = try draft.checked()
     guard Set(draft.deletionIDs) == approved else { throw API.Issue("削除するタスクを確認してください。") }
     return try await submit("confirm", key: draft.Key, digest: draft.Preview.Digest, deletions: draft.deletionIDs)
+  }
+
+  static func setMissed(key: String, record: Record, id: String, missed: Bool) async throws -> History {
+    guard record.Preview.Review.Events.contains(where: { $0.ID == id }) else {
+      throw API.Issue("確定した予定を選んでください。")
+    }
+    struct Update: Encodable { let Key, ID: String; let Missed: Bool }
+    let body = try JSONEncoder().encode(Update(Key: key, ID: id, Missed: missed))
+    let result: History = try await API.request("day/missed", body: body)
+    guard let saved = result[key], saved.Preview.Digest == record.Preview.Digest,
+      saved.Preview.Review.Events.contains(where: { $0.ID == id }), saved.missed(id) == missed
+    else { throw API.Issue("未実施の記録を確認できません。履歴を更新してください。") }
+    return result
   }
 
   static func resume(key: String, record: Record) async throws -> History {

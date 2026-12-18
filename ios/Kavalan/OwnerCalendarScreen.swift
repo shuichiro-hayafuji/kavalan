@@ -303,6 +303,13 @@ struct OwnerCalendarScreen: View {
               Text(row.Title).bold()
               Text(timeLabel(row))
               Text(record.Events.Writes.indices.contains(i) ? record.Events.Writes[i].label : "結果未確認")
+              let missed = record.missed(row.ID)
+              if missed { Text("未実施として記録済み") }
+              Button(missed ? "未実施の記録を取り消す" : "未実施として記録する") {
+                run {
+                  present(try await Plan.setMissed(key: key, record: record, id: row.ID, missed: !missed))
+                }
+              }.buttonStyle(.borderless)
             }
           }
           ForEach(Array(record.Preview.removals.enumerated()), id: \.element.TaskID) { i, task in
