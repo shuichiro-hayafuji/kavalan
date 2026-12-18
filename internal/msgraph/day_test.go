@@ -78,7 +78,7 @@ func TestDayReplay(t *testing.T) {
 	if counts, err := q.PendingSummary(d.List); err != nil || counts != (PendingSummary{Plans: 1}) {
 		t.Fatal("一度の確定を重複計上", counts, err)
 	}
-	var steps []step
+	steps := []step{calendarOK, listOK}
 	if b[0].Key > b[1].Key {
 		b[0], b[1] = b[1], b[0]
 	}
@@ -109,7 +109,7 @@ func TestDayReplay(t *testing.T) {
 		t.Fatal("確認済みの件数", counts, err)
 	}
 	s := days[d.Key]
-	if err != nil || s.Events.Deletes[0] != Confirmed || s.Tasks.Writes[0].Outcome != Confirmed || s.Events.Writes[0].Outcome != Confirmed {
+	if err != nil || s.Events.Deletes[0] != Confirmed || s.Tasks.NeedsLogin || s.Events.NeedsLogin || s.Tasks.Writes[0].Outcome != Confirmed || s.Events.Writes[0].Outcome != Confirmed {
 		t.Fatal("incomplete")
 	}
 	if q.SetMissed(d.Key, "walk", true) != ErrConflict {
@@ -188,7 +188,7 @@ func TestTechnicalSkipDoesNotCount(t *testing.T) {
 		t.Fatal(e)
 	}
 	q.now = func() time.Time { return sample(Event).End }
-	c, _ := mock(t, listOK, original, step{"DELETE", sourcePath, 204, ""})
+	c, _ := mock(t, calendarOK, listOK, listOK, original, step{"DELETE", sourcePath, 204, ""})
 	if err := q.Recover(context.Background(), c, Check{Calendar: d.Calendar, ToDo: d.List}); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestCheckDayOnlyReadsUnknown(t *testing.T) {
 		}
 	}
 	check(nil)
-	client, _ := mock(t, calendarOK, step{"POST", d.Calendar.path(), 0, ""}, listOK, step{"POST", d.List.path(), 0, ""})
+	client, _ := mock(t, calendarOK, listOK, calendarOK, step{"POST", d.Calendar.path(), 0, ""}, listOK, step{"POST", d.List.path(), 0, ""})
 	if err := q.ResumeDay(ctx, client, targets, d.Key, p.Digest); err != nil {
 		t.Fatal(err)
 	}

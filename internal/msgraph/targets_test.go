@@ -98,11 +98,69 @@ func TestRecoverStandaloneTask(t *testing.T) {
 	}
 	data := result(b.Entries[0], Task)
 	path := target(Task).path()
-	client, posts := mock(t, listOK, step{"POST", path, 201, data}, step{"GET", path + "/external", 200, data})
+	client, posts := mock(t, listOK, listOK, step{"POST", path, 201, data}, step{"GET", path + "/external", 200, data})
 	if err := q.Recover(t.Context(), client, Check{ToDo: target(Task)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := q.Recover(t.Context(), client, Check{}); err != nil || len(*posts) != 1 {
 		t.Fatal(err)
+	}
+}
+
+func TestDayLiveTargetsBeforeAnyWrite(t *testing.T) {
+	for _, all := range []bool{false, true} {
+		q, _ := fixture(t, Event)
+		d := draft()
+		p, err := d.Preview()
+		if err != nil || q.ConfirmDay(t.Context(), sourceClient(t), d, p.Digest) != nil {
+			t.Fatal("confirmation", err)
+		}
+		targets := Check{Calendar: d.Calendar, ToDo: d.List}
+		for _, steps := range [][]step{
+			{{"GET", calendars, 200, `{"id":"other","canEdit":true}`}},
+			{calendarOK, {"GET", lists, 200, `{"value":[]}`}},
+			{calendarOK, {"GET", lists, 200, `{"value":[{"id":"other","displayName":"KAVALAN","isOwner":true,"isShared":false}]}`}},
+		} {
+			client, _ := mock(t, steps...)
+			if all {
+				err = q.Recover(t.Context(), client, targets)
+			} else {
+				err = q.ResumeDay(t.Context(), client, targets, d.Key, p.Digest)
+			}
+			if err != ErrConflict {
+				t.Fatal("保存先変更", err)
+			}
+			days, err := q.Days()
+			s := days[d.Key]
+			if err != nil || s.Events.Writes[0].Outcome != Unchecked || s.Tasks.Writes[0].Outcome != Unchecked || s.Events.Deletes[0] != Unchecked {
+				t.Fatal("保存先の照合前に処理を進めました", err)
+			}
+		}
+	}
+}
+
+func TestDayPreflightInterrupted(t *testing.T) {
+	q, _ := fixture(t, Event)
+	d := draft()
+	p, err := d.Preview()
+	if err != nil || q.ConfirmDay(t.Context(), sourceClient(t), d, p.Digest) != nil {
+		t.Fatal("confirmation", err)
+	}
+	targets := Check{Calendar: d.Calendar, ToDo: d.List}
+	for _, tc := range []struct {
+		status int
+		want   error
+	}{
+		{503, errTargetRead}, {403, ErrConflict}, {401, nil},
+	} {
+		client, _ := mock(t, calendarOK, step{"GET", lists, tc.status, ""})
+		if err := q.ResumeDay(t.Context(), client, targets, d.Key, p.Digest); err != tc.want {
+			t.Fatal(tc.status, err)
+		}
+		days, err := q.Days()
+		s := days[d.Key]
+		if err != nil || s.Events.Writes[0].Outcome != Unchecked || s.Tasks.Writes[0].Outcome != Unchecked || s.Events.Deletes[0] != Unchecked || s.Events.Writes[0].Detail != Unchecked || s.Tasks.Writes[0].Detail != Unchecked || s.Events.NeedsLogin != (tc.status == 401) || s.Tasks.NeedsLogin != (tc.status == 401) {
+			t.Fatal(tc.status, err, s.Events, s.Tasks)
+		}
 	}
 }

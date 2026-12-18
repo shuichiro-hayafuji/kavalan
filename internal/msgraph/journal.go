@@ -39,9 +39,10 @@ type journal struct {
 }
 
 type record struct {
-	Plan    Batch
-	Writes  []progress
-	Deletes []State
+	Plan        Batch
+	Writes      []progress
+	Deletes     []State
+	TargetLogin bool `json:",omitempty"`
 }
 
 type progress = dayplan.Progress

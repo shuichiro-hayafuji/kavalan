@@ -4,6 +4,7 @@ package msgraph
 
 import (
 	"context"
+	"errors"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
 )
@@ -61,4 +62,59 @@ func (c *Client) CurrentList(ctx context.Context, expected Destination) bool {
 	}
 	current := c.resolve(ctx, Task)
 	return current.valid() && current.ID == expected.ID
+}
+
+var errTargetRead = errors.New("保存先を確認できません")
+
+func (j *journal) setTargetLogin(keys []string, needed bool, save func() error) error {
+	changed := false
+	for _, key := range keys {
+		r := j.Batches[key]
+		value := needed && r.pending()
+		if r.TargetLogin != value {
+			r.TargetLogin = value
+			changed = true
+		}
+	}
+	if changed {
+		return save()
+	}
+	return nil
+}
+
+// currentTargets は確定時の保存先をすべて再取得してから処理を許可する。
+// 再ログインが必要なら、登録結果を保ったまま履歴に理由を残す。
+func (j *journal) currentTargets(ctx context.Context, c *Client, targets Check, keys []string, save func() error) (bool, error) {
+	var calendar, list bool
+	for _, key := range keys {
+		b := j.Batches[key].Plan
+		calendar = calendar || b.Kind == Event
+		list = list || b.Kind == Task || len(b.Remove) != 0
+	}
+	for _, kind := range []Kind{Event, Task} {
+		if kind == Event && !calendar || kind == Task && !list {
+			continue
+		}
+		want := targets.Calendar
+		if kind == Task {
+			want = targets.ToDo
+		}
+		got := c.resolve(ctx, kind)
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if got.Read == SignIn {
+			return false, j.setTargetLogin(keys, true, save)
+		}
+		if got.Read == Unavailable || got.Eligibility == Unavailable {
+			return false, errTargetRead
+		}
+		if !got.valid() || got.ID != want.ID {
+			return false, ErrConflict
+		}
+	}
+	if err := j.setTargetLogin(keys, false, save); err != nil {
+		return false, err
+	}
+	return true, nil
 }

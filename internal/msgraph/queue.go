@@ -98,7 +98,7 @@ func (j *journal) add(b Batch) error {
 }
 
 func (r *record) report() Report {
-	out := Report{Deletes: r.Deletes}
+	out := Report{Deletes: r.Deletes, NeedsLogin: r.TargetLogin}
 	for _, p := range r.Writes {
 		out.Writes = append(out.Writes, Status{p.Outcome, p.Detail})
 		out.NeedsLogin = out.NeedsLogin || p.Detail == SignIn
