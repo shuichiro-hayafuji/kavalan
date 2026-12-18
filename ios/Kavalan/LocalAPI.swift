@@ -288,6 +288,7 @@ struct DiaryCorrection: Decodable {
 
 // セッションの開始と確定は本人用・検証用ともに同じ経路を通す。
 enum OwnerLogin {
+  enum LoginError: Error { case sessionExists }
   private struct Start: Decodable { let Nonce: String }
   private static func submit(_ path: String, _ body: Data, status: Int = 204) async throws -> Data {
     var request = URLRequest(url: URL(string: API.origin + "/v1/" + path)!)
@@ -302,7 +303,12 @@ enum OwnerLogin {
   }
 
   @MainActor static func begin(credential: (String) async throws -> String) async throws {
-    let start: Start = try await API.request("login/start", body: Data("{}".utf8))
+    let start: Start
+    do {
+      start = try await API.request("login/start", body: Data("{}".utf8))
+    } catch let issue as API.Issue where issue.conflict {
+      throw LoginError.sessionExists
+    }
     guard start.Nonce.wholeMatch(of: /[a-zA-Z0-9_-]{43}/) != nil else { throw URLError(.badServerResponse) }
     let token = try await credential(start.Nonce)
     try Task.checkCancellation()

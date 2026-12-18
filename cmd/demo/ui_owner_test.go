@@ -26,6 +26,8 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	}
 	var mu sync.Mutex
 	var active bool
+	retry := name == "testOwnerLoginRetry"
+	var conflicts, checks, finishes int
 	var started bool
 	var reads, count, lists int
 	var original, selected string
@@ -72,6 +74,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				t.Errorf("中止と保存後の記録が一致しません %d %s %s", writes, original, selected)
 			}
 		}
+		if retry && (conflicts != 1 || checks == 0 || finishes != 1 || active) {
+			t.Error("再試行時のセッション確認またはログアウトが未完了です", conflicts, checks, finishes)
+		}
 		if reads == 0 {
 			t.Error("本人確認後に記録を取得していません")
 		}
@@ -95,8 +100,14 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				w.WriteHeader(401)
 				return
 			}
+			checks++
 			_ = json.NewEncoder(w).Encode(map[string]int64{"RemainingMS": time.Until(ends).Milliseconds()})
 		case "/v1/login/start":
+			if valid {
+				conflicts++
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
 			started = true
 			http.SetCookie(w, &http.Cookie{Name: cookie, Value: "trial", Path: "/", HttpOnly: true})
 			_ = json.NewEncoder(w).Encode(map[string]string{"Nonce": nonce})
@@ -108,6 +119,7 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 			}
 			_, _ = w.Write([]byte(input.Account))
 		case "/v1/login/finish":
+			finishes++
 			var account string
 			ok := started && c != nil && c.Value == "trial" && json.NewDecoder(r.Body).Decode(&account) == nil && account == "owner"
 			started = false
@@ -121,6 +133,11 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				ends = time.Now().Add(20 * time.Second)
 			}
 			http.SetCookie(w, &http.Cookie{Name: cookie, Value: "active", Path: "/", HttpOnly: true})
+			if retry {
+				// Cookieは受信できたが、アプリで完了を確認できなかった場合。
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
 			w.WriteHeader(204)
 		case "/v1/logout":
 			if !valid {
@@ -136,6 +153,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				w.Header().Set("X-Kavalan-Session", "required")
 				w.WriteHeader(401)
 				return
+			}
+			if retry && checks == 0 {
+				t.Error("本人確認の前に記録を要求しました")
 			}
 			if r.URL.Path == "/v1/day" && strings.HasPrefix(r.URL.RawQuery, "date=") {
 				reads++
