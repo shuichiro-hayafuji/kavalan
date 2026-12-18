@@ -29,6 +29,8 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	var mu sync.Mutex
 	var active bool
 	retry := name == "testOwnerLoginRetry"
+	retryLogout := name == "testOwnerLogoutRetry"
+	logouts := 0
 	var conflicts, checks, finishes int
 	var started bool
 	var reads, count, lists int
@@ -91,6 +93,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		if name == "testOwnerCandidates" && (lines != 1 || tasks != 2) {
 			t.Error("候補の要求回数が一致しません", lines, tasks)
 		}
+		if retryLogout && (logouts != 2 || active || finishes != 1) {
+			t.Error("ログアウト再試行の結果が一致しません", logouts, active, finishes)
+		}
 		if reads == 0 {
 			t.Error("本人確認後に記録を取得していません")
 		}
@@ -108,6 +113,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		}
 		c, _ := r.Cookie(cookie)
 		valid := c != nil && c.Value == "active" && active && time.Now().Before(ends)
+		if retryLogout && logouts == 1 && r.URL.Path != "/v1/logout" {
+			t.Error("ログアウト再試行前に通信がありました", r.URL.Path)
+		}
 		switch r.URL.Path {
 		case "/v1/session":
 			if !valid {
@@ -156,6 +164,11 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		case "/v1/logout":
 			if !valid {
 				w.WriteHeader(401)
+				return
+			}
+			logouts++
+			if retryLogout && logouts == 1 {
+				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
 			active = false

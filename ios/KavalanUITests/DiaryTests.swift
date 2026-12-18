@@ -241,6 +241,24 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(app.staticTexts["ownerNotice"].label, "ログアウトしました。")
   }
 
+  @MainActor func testOwnerLogoutRetry() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    waitForAction(app.buttons["体重を入力"])
+    reach(app.buttons["ログアウト"], in: app)
+    let retry = app.buttons["ログアウトを再試行"]
+    waitForAction(retry)
+    XCTAssertFalse(app.buttons["体重を入力"].exists)
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    waitForAction(retry)
+    XCTAssertFalse(app.buttons["体重を入力"].exists)
+    XCTAssertFalse(app.buttons["本人として試す"].exists)
+    reach(retry, in: app)
+    waitForAction(app.buttons["本人として試す"])
+    XCTAssertEqual(app.staticTexts["ownerNotice"].label, "ログアウトしました。")
+  }
+
   @MainActor func testOwnerLogout() throws {
     let app = ownerApp()
     reach(app.buttons["別のアカウントで試す"], in: app)
