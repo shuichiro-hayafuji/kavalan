@@ -150,15 +150,19 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	}
 	body := `{"Key":"` + draft.Key + `","Digest":"` + draft.Preview.Digest + `"}`
 	// サーバーを再起動せずに切断、読み取りのみ、同じ保存先への再連携を順に試す。
-	link.replace(graphAccess{})
+	link.disconnect()
 	send("day/confirm", body, 404)
 	send("day/history", "{}", 200)
 	readOnly := access
 	readOnly.scopes = []string{"Calendars.Read"}
-	link.replace(readOnly)
+	if !link.reconnect(t.Context(), "fixture", graph, readOnly.scopes) {
+		t.Fatal("read only")
+	}
 	readOnly.scopes[0] = "Calendars.ReadWrite"
 	send("day/confirm", body, 403)
-	link.replace(access)
+	if !link.reconnect(t.Context(), "fixture", graph, access.scopes) {
+		t.Fatal("calendar link")
+	}
 	send("day/confirm", body, 409)
 	if interrupted.Events != 0 {
 		t.Fatal("old draft submitted after relink")

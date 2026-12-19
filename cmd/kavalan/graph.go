@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
@@ -12,26 +14,50 @@ import (
 
 // graphLink は本人用サーバー単位で管理する。画面から権限や保存先を受け取らない。
 type graphLink struct {
-	mu      sync.RWMutex
-	initial graphAccess
-	build   func(graphAccess) http.Handler
-	current http.Handler
+	mu         sync.RWMutex
+	binding    graphBinding
+	generation uint64
+	initial    graphAccess
+	build      func(graphAccess) http.Handler
+	current    http.Handler
 }
 
-func newGraphLink(access graphAccess) *graphLink {
-	link := &graphLink{}
-	link.replace(access)
-	return link
+// graphBinding は本人が選んだ接続先。再認可の応答で設定を上書きしない。
+type graphBinding struct {
+	subject     string
+	targets     msgraph.Check
+	taskOptions bool
+}
+
+// reconnect は本人の再連携操作でだけ呼ぶ。subject は認可側で検証済みの識別子。
+func (l *graphLink) reconnect(ctx context.Context, subject string, client *msgraph.Client, scopes []string) bool {
+	l.mu.Lock()
+	l.install(graphAccess{})
+	generation := l.generation
+	l.mu.Unlock()
+	if client == nil || strings.TrimSpace(subject) == "" || subject != l.binding.subject || ctx.Err() != nil {
+		return false
+	}
+	scopes = slices.Clone(scopes)
+	targets, ok := client.LinkedTargets(ctx, l.binding.targets, scopes)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !ok || ctx.Err() != nil || l.generation != generation {
+		return false
+	}
+	l.install(graphAccess{graph: client, targets: targets, scopes: scopes, taskOptions: l.binding.taskOptions})
+	return true
+}
+
+func (l *graphLink) disconnect() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.install(graphAccess{})
 }
 
 // 処理中の登録と照合が終わってから連携を切り替える。確定履歴は同じキューに残す。
-func (l *graphLink) replace(access graphAccess) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if access.graph == nil {
-		access = graphAccess{}
-	}
-	access.scopes = slices.Clone(access.scopes)
+func (l *graphLink) install(access graphAccess) {
+	l.generation++
 	if l.build == nil {
 		l.initial = access
 		return

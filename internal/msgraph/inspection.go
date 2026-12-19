@@ -46,3 +46,19 @@ func (c *Client) InspectDestinations(ctx context.Context, expected Check, scopes
 	}
 	return inspect(Event, "Calendars", expected.Calendar), inspect(Task, "Tasks", expected.ToDo)
 }
+
+// LinkedTargets は再連携時に保存先を照合する。保存先が変わっても新しいIDを自動採用しない。
+// 権限の照会結果は画面に残し、不一致の側だけ登録を無効にする。
+func (c *Client) LinkedTargets(ctx context.Context, expected Check, scopes []string) (Check, bool) {
+	calendar, todo := c.InspectDestinations(ctx, expected, scopes)
+	if ctx.Err() != nil || calendar.Read == SignIn || todo.Read == SignIn {
+		return Check{}, false
+	}
+	if calendar.Target != Ready {
+		expected.Calendar.Eligibility = Denied
+	}
+	if todo.Target != Ready {
+		expected.ToDo.Eligibility = Denied
+	}
+	return expected, calendar.Read == Ready || todo.Read == Ready
+}
