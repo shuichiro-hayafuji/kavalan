@@ -35,7 +35,7 @@ func TestNoOwnerConnectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := records(b, nil, nil, connections{})
-	for path, code := range map[string]int{"consult/chat": 404, "day/resume": 404, "day/confirm": 404, "day/trial": 503, "week/choices": 503, "week/review": 503, "setup": 409, "mock-account": 404, "plan/simulator/connect": 404, "facts/extract": 404} {
+	for path, code := range map[string]int{"consult/chat": 404, "day/microsoft/start": 404, "day/microsoft/finish": 404, "day/microsoft/disconnect": 404, "day/resume": 404, "day/confirm": 404, "day/trial": 503, "week/choices": 503, "week/review": 503, "setup": 409, "mock-account": 404, "plan/simulator/connect": 404, "facts/extract": 404} {
 		body := "{}"
 		if path == "week/review" {
 			body = `{"Date":"2032-01-05"}`

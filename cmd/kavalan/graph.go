@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	dayapi "github.com/shuichiro-hayafuji/kavalan/internal/msgraph/httpapi"
 )
@@ -20,10 +21,12 @@ type graphLink struct {
 	initial    graphAccess
 	build      func(graphAccess) http.Handler
 	current    http.Handler
+	pending    *graphAttempt
 }
 
 // graphBinding は本人が選んだ接続先。再認可の応答で設定を上書きしない。
 type graphBinding struct {
+	flow        *identity.MicrosoftCode
 	transport   http.RoundTripper
 	subject     string
 	targets     msgraph.Check
@@ -67,6 +70,7 @@ func (l *graphLink) disconnect() {
 
 // 処理中の登録と照合が終わってから連携を切り替える。確定履歴は同じキューに残す。
 func (l *graphLink) install(access graphAccess) {
+	l.pending = nil
 	l.generation++
 	if l.build == nil {
 		l.initial = access
@@ -89,6 +93,10 @@ func graphRoutes(b *consult.Book, q *msgraph.Queue, link *graphLink) http.Handle
 	link.current = link.build(link.initial)
 	link.initial = graphAccess{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if link.binding.flow != nil && strings.HasPrefix(r.URL.Path, "/v1/day/microsoft/") {
+			link.authorize(w, r)
+			return
+		}
 		link.mu.RLock()
 		defer link.mu.RUnlock()
 		link.current.ServeHTTP(w, r)

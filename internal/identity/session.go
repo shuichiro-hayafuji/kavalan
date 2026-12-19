@@ -17,7 +17,7 @@ const cookieName = "__Host-kavalan"
 const sessionLife = 12 * time.Hour
 
 type entry struct {
-	chats  map[context.Context]context.CancelFunc
+	work   map[context.Context]context.CancelFunc
 	client string
 	until  time.Time
 	finish func(context.Context, string) error
@@ -101,7 +101,7 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 	now := s.now()
 	for id, e := range s.entries {
 		if !now.Before(e.until) {
-			e.stopChats()
+			e.stopWork()
 			delete(s.entries, id)
 		}
 	}
@@ -169,7 +169,7 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 		w.WriteHeader(204)
 	case "/v1/logout":
 		if current != nil {
-			current.stopChats()
+			current.stopWork()
 		}
 		delete(s.entries, key)
 		s.mu.Unlock()
@@ -189,8 +189,15 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 		_ = json.NewEncoder(w).Encode(struct{ RemainingMS int64 }{current.until.Sub(now).Milliseconds()})
 	default:
 		allowed := current != nil && current.active
+		if allowed && strings.HasPrefix(path, "/v1/day/microsoft/") {
+			ctx, finish := s.beginWork(r.Context(), current, current.until.Sub(now))
+			s.mu.Unlock()
+			defer finish()
+			s.next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, microsoftSessionKey{}, key)))
+			return
+		}
 		if allowed && path == "/v1/consult/chat" {
-			ctx, finish := s.beginChat(r.Context(), current, current.until.Sub(now))
+			ctx, finish := s.beginWork(r.Context(), current, current.until.Sub(now))
 			s.mu.Unlock()
 			defer finish()
 			s.serveChat(w, r.WithContext(ctx))
@@ -203,5 +210,19 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 			return
 		}
 		s.next.ServeHTTP(w, r)
+	}
+}
+
+type microsoftSessionKey struct{}
+
+// MicrosoftSession は本人ログイン中の同じ端末かを確認する。Cookieやリクエストは保持しない。
+func MicrosoftSession(ctx context.Context) func(context.Context) bool {
+	key, ok := ctx.Value(microsoftSessionKey{}).([32]byte)
+	if !ok || ctx.Err() != nil {
+		return nil
+	}
+	return func(next context.Context) bool {
+		other, ok := next.Value(microsoftSessionKey{}).([32]byte)
+		return ok && other == key && next.Err() == nil
 	}
 }

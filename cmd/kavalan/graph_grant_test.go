@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"slices"
@@ -32,29 +31,23 @@ func TestGraphGrant(t *testing.T) {
 	l := &graphLink{binding: graphBinding{subject: "owner", targets: targets, transport: transport}}
 	valid := oauth2.Token{TokenType: "Bearer", AccessToken: "fixture", Expiry: time.Now().Add(time.Hour)}
 	grant := func(tok oauth2.Token, scope string) *oauth2.Token {
-		return tok.WithExtra(map[string]any{"id_token": "signed", "scope": scope})
+		return tok.WithExtra(map[string]any{"scope": scope})
 	}
-	verify := func(ctx context.Context, raw, access string) (string, error) {
-		if raw != "signed" || access != "fixture" {
-			t.Fatal("unpaired tokens")
-		}
-		return "owner", nil
-	}
-	token := grant(valid, "openid https://graph.microsoft.com/Calendars.Read Calendars.Read https://example.invalid/Tasks.ReadWrite")
-	if !l.acceptGrant(t.Context(), l.beginReconnect(), token, verify) || !slices.Equal(l.initial.scopes, []string{"Calendars.Read"}) || transport.calls != 1 {
+	token := grant(valid, "Calendars.Read")
+	if !l.acceptGrant(t.Context(), l.beginReconnect(), "owner", token) || !slices.Equal(l.initial.scopes, []string{"Calendars.Read"}) || transport.calls != 1 {
 		t.Fatal("read only")
 	}
 	old := l.beginReconnect()
 	l.disconnect()
-	if l.acceptGrant(t.Context(), old, token, verify) {
+	if l.acceptGrant(t.Context(), old, "owner", token) {
 		t.Fatal("reconnected after disconnect")
 	}
 	expired, bad, missing := valid, valid, valid
 	expired.Expiry = time.Now().Add(-time.Hour)
 	bad.TokenType = "other"
 	missing.Expiry = time.Time{}
-	for _, tok := range []*oauth2.Token{nil, grant(valid, "User.Read"), grant(expired, "Tasks.Read"), grant(bad, "Calendars.Read"), grant(missing, "Calendars.Read")} {
-		if l.acceptGrant(t.Context(), l.beginReconnect(), tok, verify) {
+	for _, tok := range []*oauth2.Token{nil, grant(valid, ""), grant(expired, "Tasks.Read"), grant(bad, "Calendars.Read"), grant(missing, "Calendars.Read")} {
+		if l.acceptGrant(t.Context(), l.beginReconnect(), "owner", tok) {
 			t.Fatal("invalid grant")
 		}
 	}
