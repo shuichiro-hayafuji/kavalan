@@ -22,7 +22,7 @@ struct MealScreen: View {
   @State private var draft: MealDraft
   @State private var week: MealWeek?
   @State private var basket: Basket?
-  @State private var image: Data?
+  @State private var image: UIImage?
   @State private var note = ""
   @State private var warning = ""
   @State private var busy = false
@@ -73,8 +73,11 @@ struct MealScreen: View {
             summary(week)
           } else {
             Section("保存したレシート") {
-              if let image, let ui = UIImage(data: image) {
-                Image(uiImage: ui).resizable().scaledToFit().frame(maxHeight: 240)
+              if let image {
+                Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 240)
+                  .accessibilityLabel("レシートの原本")
+              } else if !busy {
+                Button("原本を再読み込み") { Task { await retryOriginal() } }
               }
               Text(note).font(.footnote)
             }
@@ -654,6 +657,26 @@ struct MealScreen: View {
       }
     }
   }
+  private func fetchOriginal() async throws -> Data {
+    let data = try await API.photo(URL(string: API.endpoint + "?photo=" + route.photo)!)
+    guard let decoded = UIImage(data: data) else { throw API.Issue("原本を開けませんでした。") }
+    image = decoded
+    return data
+  }
+
+  private func retryOriginal() async {
+    guard !busy, image == nil, !route.photo.isEmpty else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      // 手入力を残すため、再取得した画像で候補を作り直さない。
+      _ = try await fetchOriginal()
+      note = "原本を開きました。入力内容は変更していません。"
+    } catch {
+      note = "原本を開けませんでした。接続を確認して読み込み直してください。"
+    }
+  }
+
   func load() async {
     busy = true
     defer { busy = false }
@@ -667,8 +690,7 @@ struct MealScreen: View {
         linked = w.Lots?.first { $0.PhotoID == route.photo }
         saved = linked != nil
         do {
-          let data = try await API.photo(URL(string: API.endpoint + "?photo=" + route.photo)!)
-          image = data
+          let data = try await fetchOriginal()
           if saved {
             note = "残っている食品は購入済みの一覧から選べます。"
             return

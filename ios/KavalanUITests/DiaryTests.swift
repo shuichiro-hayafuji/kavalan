@@ -319,6 +319,24 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(field.exists)
   }
 
+  @MainActor func testOwnerPhotoRetry() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["写真 1 から食事を入力"], in: app)
+    let retry = app.buttons["原本を再読み込み"]
+    waitForAction(retry)
+    XCTAssertFalse(app.images["レシートの原本"].exists)
+    let field = app.textFields["foodName"]
+    reach(field, in: app)
+    field.typeText("fruit")
+    app.buttons["入力完了"].tap()
+    reach(retry, in: app, back: true)
+    XCTAssertTrue(app.images["レシートの原本"].waitForExistence(timeout: 8))
+    XCTAssertFalse(retry.exists)
+    reach(field, in: app)
+    XCTAssertEqual(field.value as? String, "fruit")
+  }
+
   @MainActor func testOwnerPhotoExpiry() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)
