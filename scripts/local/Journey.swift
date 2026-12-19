@@ -90,6 +90,22 @@ import Foundation
     precondition(cash.Required.Days.last?.Closing == 1299)
     let cards: [Card] = try await API.request("consult/sessions")
     precondition(cards.count == 1 && cards[0].Revision == (update ? 1 : 2))
+    if !update {
+      let inspection = try await DestinationInspection.load()
+      precondition(inspection.Configured)
+      for row in [inspection.Calendar, inspection.ToDo] {
+        precondition(row.Read == "読み取り可" && row.Target == "指定先と一致")
+        precondition(row.Permission.hasSuffix("（許可なし）"))
+      }
+      let canWriteCalendar = await OwnerCalendar.available()
+      let canWriteTasks = await OwnerTask.available()
+      precondition(!canWriteCalendar && !canWriteTasks)
+      precondition(inspection.canLink)
+      try await inspection.disconnect()
+      let after = try await DestinationInspection.load()
+      precondition(!after.Configured)
+      print("Owner Simulator shared Microsoft permissions and disconnect OK")
+    }
     try await OwnerLogin.logout()
     try await denied()
     print("Owner Simulator journey OK")

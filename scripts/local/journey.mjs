@@ -299,6 +299,22 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     await waitFor(page, text("毎月15日始まり"), "cashflow");
     await page(click("ホームに戻る"));
   }
+  if (phase === "restored") {
+    // 認可画面の遷移は本人用Webの隔離試験で扱い、ここでは外部へ移動しない。
+    const { URL: start } = await request("day/microsoft/start", {});
+    const params = new URL(start).searchParams;
+    assert.equal(params.get("scope"), "openid Calendars.ReadBasic Tasks.Read");
+    await request("day/microsoft/finish", {
+      State: params.get("state"), Code: "mock-" + params.get("nonce"),
+    }, 204);
+    assert.equal((await request("day/destinations", {})).Configured, true);
+  }
+  if (phase === "disconnected") {
+    assert.equal((await request("day/destinations", {})).Configured, false);
+    await request("day/task-access", {}, 404);
+    await request("day/calendar-access", {}, 404);
+    assert.equal(Object.keys(await request("day/history", {})).length, 1);
+  }
   await page(click("ログアウト"));
   await waitFor(page, text("本人として試す"), "logout");
   await request("cashflow", undefined, 401);

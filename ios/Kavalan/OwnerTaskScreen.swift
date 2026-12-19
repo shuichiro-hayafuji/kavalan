@@ -159,6 +159,10 @@ struct OwnerTaskScreen: View {
 }
 
 struct DestinationPanel: View {
+  let refresh: () -> Void
+  @Environment(\.scenePhase) private var scene
+  @State private var confirming = false
+  @State private var notice = ""
   @State private var result: DestinationInspection?
   @State private var busy = false
   @State private var failed = false
@@ -169,18 +173,63 @@ struct DestinationPanel: View {
         Text("Microsoft に接続済みの場合、予定表とリストの設定を読み取ります。予定やタスクの登録は行いません。")
         Button(busy ? "確認中…" : "保存先と権限を確認") {
           Task { await inspect() }
-        }.disabled(busy)
+        }.disabled(busy || confirming)
+        if !notice.isEmpty { Text(notice) }
         if failed {
           Text("確認できませんでした。通信状態を確認して再試行してください。")
         }
         if let result {
           if !result.Configured { Text("Microsoft との接続は未設定です。") }
+          if result.canLink {
+            if API.ownerBuild, let origin = API.configuration?.origin,
+              let url = URL(string: origin + "/")
+            {
+              Link("本人用WebでMicrosoft連携を管理", destination: url)
+              Text("ブラウザで本人確認後、「予定とタスクの保存先」を開いてください。アプリに戻ったらもう一度保存先を確認してください。")
+            }
+            if result.Configured {
+              if confirming {
+                Text("すべての端末で Microsoft との接続を切断しますか？").bold()
+                Text("Microsoft 側の同意と登録済みの予定やタスクは残ります。")
+                HStack {
+                  Button("キャンセル") { confirming = false }
+                    .accessibilityIdentifier("cancelMicrosoftDisconnect")
+                  Button("切断する", role: .destructive) {
+                    confirming = false
+                    Task { await disconnect(result) }
+                  }
+                  .accessibilityIdentifier("confirmMicrosoftDisconnect")
+                }.buttonStyle(.bordered)
+              } else {
+                Button("KAVALAN から切断", role: .destructive) { confirming = true }
+                  .buttonStyle(.bordered)
+                  .accessibilityIdentifier("disconnectMicrosoft")
+              }
+            }
+          }
           destination(result.Calendar)
           destination(result.ToDo)
           Text("この確認では実際の書き込みと登録後の再取得は検証していません。")
         }
       }.font(.subheadline).padding(.top, 8)
     }
+    .onChange(of: scene) { _, phase in
+      if phase != .active { result = nil; confirming = false }
+    }
+  }
+
+  private func disconnect(_ connection: DestinationInspection) async {
+    guard !busy else { return }
+    busy = true
+    result = nil
+    do {
+      try await connection.disconnect()
+      notice = "KAVALAN から切断しました。"
+    } catch {
+      notice = "切断を確認できません。保存先と権限をもう一度確認してください。"
+    }
+    busy = false
+    refresh()
   }
 
   private func destination(_ row: DestinationInspection.Row) -> some View {
@@ -199,7 +248,9 @@ struct DestinationPanel: View {
     busy = true
     failed = false
     result = nil
+    notice = ""
     do { result = try await DestinationInspection.load() } catch { failed = true }
+    refresh()
     busy = false
   }
 }

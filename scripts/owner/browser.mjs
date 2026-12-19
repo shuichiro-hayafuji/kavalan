@@ -12,7 +12,7 @@ const journey = project.startsWith("kavalan-check-");
 if (journey) {
   assert.match(project, /^kavalan-check-[0-9a-f-]{36}$/);
   assert.equal(dir, process.env.LOCAL_BUILD);
-  assert.ok(["create", "compare", "restored"].includes(process.argv[4]));
+  assert.ok(["create", "compare", "restored", "disconnected"].includes(process.argv[4]));
 } else {
   assert.match(project, /^kavalan-owner-[0-9a-f-]{36}$/);
   assert.equal(dir, process.env.OWNER_BUILD);

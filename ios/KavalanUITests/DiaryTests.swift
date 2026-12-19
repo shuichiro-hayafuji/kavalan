@@ -175,6 +175,24 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["登録結果を確認・再試行"].exists)
   }
 
+  @MainActor func testOwnerMicrosoftDisconnect() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["予定とタスクの保存先"], in: app)
+    let inspect = app.buttons["保存先と権限を確認"]
+    reach(inspect, in: app)
+    let disconnect = app.buttons["disconnectMicrosoft"]
+    reach(disconnect, in: app)
+    reach(app.buttons["cancelMicrosoftDisconnect"], in: app)
+    reach(disconnect, in: app, back: true)
+    reach(app.buttons["confirmMicrosoftDisconnect"], in: app)
+    XCTAssertTrue(app.staticTexts["KAVALAN から切断しました。"].waitForExistence(timeout: 8))
+    reach(inspect, in: app, back: true)
+    XCTAssertTrue(app.staticTexts["Microsoft との接続は未設定です。"].waitForExistence(timeout: 8))
+    XCTAssertFalse(disconnect.exists)
+    XCTAssertFalse(app.buttons["予定を組む"].exists)
+  }
+
   @MainActor func testOwnerStoredHistory() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)

@@ -28,6 +28,7 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	}
 	var mu sync.Mutex
 	var active bool
+	var disconnected bool
 	retry := name == "testOwnerLoginRetry"
 	retryLogout := name == "testOwnerLogoutRetry"
 	relaunch := name == "testOwnerRelaunch"
@@ -255,6 +256,32 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 					w.WriteHeader(403)
 					return
 				}
+			}
+			if name == "testOwnerMicrosoftDisconnect" && strings.HasPrefix(r.URL.Path, "/v1/day/") {
+				switch r.URL.Path {
+				case "/v1/day/pending":
+					w.Write([]byte(`{"Plans":0,"Tasks":0}`))
+				case "/v1/day/calendar-access", "/v1/day/task-access":
+					w.WriteHeader(403)
+				case "/v1/day/destinations":
+					w.Header().Set("X-Kavalan-Microsoft", "read")
+					row := map[string]string{"Name": "Outlook", "Read": "読み取り可", "Target": "指定先と一致", "Permission": "許可なし"}
+					if disconnected {
+						row["Read"] = "未確認"
+						row["Target"] = "未確認"
+					}
+					json.NewEncoder(w).Encode(map[string]any{"Configured": !disconnected, "Calendar": row, "ToDo": row})
+				case "/v1/day/microsoft/disconnect":
+					if disconnected || r.Method != "POST" {
+						t.Error("unexpected disconnect")
+					}
+					disconnected = true
+					w.WriteHeader(204)
+				default:
+					t.Error("unexpected request", r.URL.Path)
+					w.WriteHeader(403)
+				}
+				return
 			}
 			if name == "testOwnerStoredHistory" && strings.HasPrefix(r.URL.Path, "/v1/day/") {
 				switch r.URL.Path {
