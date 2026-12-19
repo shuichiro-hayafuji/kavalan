@@ -71,7 +71,11 @@ type ownerPlan interface {
 }
 
 type connections struct {
-	plan        ownerPlan
+	plan  ownerPlan
+	graph *graphLink
+}
+
+type graphAccess struct {
 	graph       *msgraph.Client
 	targets     msgraph.Check
 	scopes      []string

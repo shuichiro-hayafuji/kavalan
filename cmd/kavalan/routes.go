@@ -100,40 +100,10 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 			prefs.ServeHTTP(w, r)
 		})
 	}
-	mux.Handle("POST /v1/day/destinations", dayapi.Destinations(services.graph, services.targets, services.scopes))
-	if queueErr == nil && q != nil {
-		targets := services.targets.Delegated(services.scopes)
-		tasks := services.taskOptions && targets.ToDo.ID != ""
-		if !tasks {
-			targets.ToDo = msgraph.Destination{}
-		}
-		days := dayapi.Handler(b.ActivityBudgets, q, services.graph, targets, tasks)
-		for _, name := range []string{"calendar-access", "preview", "categories", "compare", "confirm", "resume", "check", "missed", "history", "pending", "task", "task-options", "task-access", "task-history", "task-retry"} {
-			if services.graph == nil && name != "history" && name != "missed" && name != "pending" {
-				continue
-			}
-			mux.HandleFunc("POST /v1/day/"+name, func(w http.ResponseWriter, r *http.Request) {
-				if len(r.Header.Values("X-Kavalan-Plan")) > 0 {
-					w.WriteHeader(http.StatusForbidden)
-					return
-				}
-				switch name {
-				case "task", "task-options", "task-access", "task-history", "task-retry":
-					if !tasks {
-						w.WriteHeader(http.StatusForbidden)
-						return
-					}
-				case "history", "missed", "pending": // 本人の保存済み記録を扱う。
-				default:
-					if targets.Calendar.ID == "" {
-						w.WriteHeader(http.StatusForbidden)
-						return
-					}
-				}
-				days.ServeHTTP(w, r)
-			})
-		}
+	if queueErr != nil {
+		q = nil
 	}
+	mux.Handle("/v1/day/", graphRoutes(b, q, services.graph))
 	if plan != nil {
 		mux.HandleFunc("GET /v1/consult/sessions", func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.RawQuery != "" {
