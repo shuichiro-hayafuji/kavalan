@@ -5,16 +5,29 @@ package identity
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+
+	"github.com/shuichiro-hayafuji/kavalan/internal/identity/keyfeed"
 	"testing"
 )
 
 // scripts/owner/key-check.sh の隔離した読み取り側でだけ実行する。
 func TestPublicKeyDelivery(t *testing.T) {
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, certificates, nil)
+	src := localKeys(keySocket)
+	target := certificates
+	switch os.Getenv("OWNER_KEY_SOURCE") {
+	case "google":
+	case "microsoft":
+		src.microsoft = true
+		target = keyfeed.MicrosoftURL
+	default:
+		t.Fatal("公開鍵の取得先が未設定です")
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := localKeys(keySocket).RoundTrip(req)
+	res, err := src.RoundTrip(req)
 	if err != nil {
 		t.Fatal(err)
 	}

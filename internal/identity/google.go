@@ -32,15 +32,6 @@ func NewGoogle(subject, audience, presenter string) (*Google, error) {
 	return newGoogle(subject, audience, presenter, localKeys(keySocket))
 }
 
-// 鍵のキャッシュ期限は配信側で管理する。ログインごとに配信中の鍵を
-// 照会し、以前の検証で使った鍵をAPI側で無期限に保持しない。
-type loginKeys struct{ client *http.Client }
-
-func (k loginKeys) VerifySignature(ctx context.Context, raw string) ([]byte, error) {
-	keys := oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), k.client), certificates)
-	return keys.VerifySignature(ctx, raw)
-}
-
 func newGoogle(subject, audience, presenter string, transport http.RoundTripper) (*Google, error) {
 	if transport == nil {
 		return nil, ErrDenied
@@ -51,7 +42,7 @@ func newGoogle(subject, audience, presenter string, transport http.RoundTripper)
 		}
 	}
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	keys := loginKeys{client}
+	keys := loginKeys{client, certificates}
 	verifier := oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: audience, SupportedSigningAlgs: []string{"RS256"}})
 	return &Google{subject, audience, presenter, verifier}, nil
 }

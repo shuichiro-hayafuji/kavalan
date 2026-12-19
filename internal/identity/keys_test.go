@@ -200,3 +200,35 @@ func TestOwnerKeyRotation(t *testing.T) {
 		})
 	}
 }
+
+func TestMicrosoftKeySource(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := keyEndpoint(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.RequestURI != "/microsoft" || r.Method != "GET" || r.Host != "keys.local" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.ContentLength != 0 {
+			t.Error("invalid key request")
+			w.WriteHeader(403)
+			return
+		}
+		req, _ := http.NewRequest("GET", certificates, nil)
+		res, e := (mockKeys{Key: key}).RoundTrip(req)
+		if e != nil {
+			t.Error(e)
+			return
+		}
+		defer res.Body.Close()
+		io.Copy(w, res.Body)
+	})
+	m, err := localMicrosoft("app", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce, finish := m.Begin()
+	now := time.Now()
+	raw := signed(t, key, map[string]any{"iss": consumerIssuer, "tid": consumerTenant, "ver": "2.0", "aud": "app", "sub": "user", "nonce": nonce, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
+	if sub, err := finish(t.Context(), raw, "fixture"); err != nil || sub != "user" {
+		t.Fatal("verification")
+	}
+}

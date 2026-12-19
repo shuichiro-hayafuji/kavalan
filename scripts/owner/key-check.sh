@@ -1,7 +1,12 @@
 #!/bin/bash
-# Googleの公開鍵だけを取得する。通常のローカル起動と必須検証は外部に接続しない。
+# 指定した発行元の公開鍵だけを取得する。通常のローカル起動と必須検証は外部に接続しない。
 set -euo pipefail
-[[ $# = 1 && ${1:-} = --google ]] || { echo '公開鍵を取得する場合は --google を指定してください' >&2; exit 2; }
+[[ $# = 1 ]] || exit 2
+case "$1" in
+  --google) source_name=google ;;
+  --microsoft) source_name=microsoft ;;
+  *) echo '公開鍵の取得先を --google または --microsoft で指定してください' >&2; exit 2 ;;
+esac
 cd "$(dirname "$0")/../.."
 unset DOCKER_HOST DOCKER_CONTEXT
 [[ "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" = unix://* ]] || exit 1
@@ -38,6 +43,6 @@ for n in {1..30}; do
   sleep 0.2
 done
 docker run "${opts[@]}" --network none --rm -v "$volume:/run/verification:ro" \
-  -v "$work/reader:/reader:ro" --entrypoint /reader "$image" \
+  -v "$work/reader:/reader:ro" -e "OWNER_KEY_SOURCE=$source_name" --entrypoint /reader "$image" \
   -test.v -test.run '^TestPublicKeyDelivery$' -test.timeout=12s | tee "$work/result"
 grep -q '^--- PASS: TestPublicKeyDelivery ' "$work/result"
