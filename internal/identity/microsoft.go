@@ -1,0 +1,86 @@
+package identity
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+)
+
+const consumerTenant = "9188040d-6c67-4c5b-b112-36a304b66dad"
+const consumerIssuer = "https://login.microsoftonline.com/" + consumerTenant + "/v2.0"
+
+// Microsoft は外部連携専用。KAVALANのログインには使わない。
+type Microsoft struct {
+	app      string
+	verifier *oidc.IDTokenVerifier
+}
+
+// keys はサーバーが信頼する個人用テナントの検証鍵に限る。
+func NewMicrosoft(app string, keys oidc.KeySet) (*Microsoft, error) {
+	if app == "" || strings.TrimSpace(app) != app || keys == nil {
+		return nil, ErrDenied
+	}
+	return &Microsoft{app: app, verifier: oidc.NewVerifier(consumerIssuer, keys, &oidc.Config{
+		ClientID: app, SupportedSigningAlgs: []string{"RS256"},
+	})}, nil
+}
+
+// Begin は認可コード交換で同時に受け取ったトークンを一度だけ照合する。
+// 戻り値のsubは、呼び出し側で登録済みのMicrosoft本人識別子と照合する。
+func (m *Microsoft) Begin() (string, func(context.Context, string, string) (string, error)) {
+	return m.beginAt(time.Now())
+}
+
+func (m *Microsoft) beginAt(start time.Time) (string, func(context.Context, string, string) (string, error)) {
+	var random [32]byte
+	rand.Read(random[:])
+	nonce := base64.RawURLEncoding.EncodeToString(random[:])
+	deadline := start.Add(attemptLife)
+	var once sync.Once
+	return nonce, func(ctx context.Context, raw, access string) (string, error) {
+		var sub string
+		once.Do(func() {
+			if m == nil || m.verifier == nil || ctx.Err() != nil || !time.Now().Before(deadline) {
+				return
+			}
+			if raw == "" || len(raw) > 16384 || access == "" || raw == access || len(access) > 32768 || strings.ContainsAny(access, " \t\n\r") {
+				return
+			}
+			token, err := m.verifier.Verify(ctx, raw)
+			if err != nil || token.Nonce != nonce || len(token.Audience) != 1 || token.Audience[0] != m.app {
+				return
+			}
+			if token.Subject == "" || strings.TrimSpace(token.Subject) != token.Subject {
+				return
+			}
+			var claims struct {
+				Tenant    string  `json:"tid"`
+				Presenter *string `json:"azp"`
+				Version   string  `json:"ver"`
+			}
+			if token.Claims(&claims) != nil || claims.Tenant != consumerTenant || claims.Version != "2.0" || (claims.Presenter != nil && *claims.Presenter != m.app) {
+				return
+			}
+			if token.AccessTokenHash != "" && token.VerifyAccessToken(access) != nil {
+				return
+			}
+			now := time.Now()
+			if token.IssuedAt.Before(start.Add(-time.Minute)) || token.IssuedAt.After(now.Add(time.Minute)) || !token.IssuedAt.Before(token.Expiry) {
+				return
+			}
+			if !now.Before(token.Expiry) || !now.Before(deadline) || ctx.Err() != nil {
+				return
+			}
+			sub = token.Subject
+		})
+		if sub == "" {
+			return "", ErrDenied
+		}
+		return sub, nil
+	}
+}

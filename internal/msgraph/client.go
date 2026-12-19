@@ -47,8 +47,9 @@ const (
 )
 
 type Client struct {
-	token string
-	http  *http.Client
+	token   string
+	expires time.Time
+	http    *http.Client
 }
 
 func New(token string) *Client {
@@ -56,6 +57,17 @@ func New(token string) *Client {
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
+}
+
+// NewExpiring は有効期限のない認可応答から接続を作らない。
+func NewExpiring(token string, expires time.Time, transport http.RoundTripper) *Client {
+	if transport == nil || !time.Now().Before(expires) {
+		return nil
+	}
+	c := New(token)
+	c.expires = expires
+	c.http.Transport = transport
+	return c
 }
 
 func validID(id string) bool {
@@ -75,7 +87,7 @@ func (c *Client) callWithRevision(ctx context.Context, method, path string, body
 	if method == http.MethodDelete && !validRevision(revision) {
 		return Invalid
 	}
-	if c.token == "" || strings.ContainsAny(c.token, " \t\r\n") {
+	if (!c.expires.IsZero() && !time.Now().Before(c.expires)) || c.token == "" || strings.ContainsAny(c.token, " \t\r\n") {
 		return SignIn
 	}
 	var reader io.Reader

@@ -24,17 +24,27 @@ type graphLink struct {
 
 // graphBinding は本人が選んだ接続先。再認可の応答で設定を上書きしない。
 type graphBinding struct {
+	transport   http.RoundTripper
 	subject     string
 	targets     msgraph.Check
 	taskOptions bool
 }
 
-// reconnect は本人の再連携操作でだけ呼ぶ。subject は認可側で検証済みの識別子。
-func (l *graphLink) reconnect(ctx context.Context, subject string, client *msgraph.Client, scopes []string) bool {
+func (l *graphLink) beginReconnect() uint64 {
 	l.mu.Lock()
 	l.install(graphAccess{})
 	generation := l.generation
 	l.mu.Unlock()
+	return generation
+}
+
+func (l *graphLink) applyGrant(ctx context.Context, generation uint64, subject string, client *msgraph.Client, scopes []string) bool {
+	l.mu.RLock()
+	current := l.generation == generation && generation != 0
+	l.mu.RUnlock()
+	if !current {
+		return false
+	}
 	if client == nil || strings.TrimSpace(subject) == "" || subject != l.binding.subject || ctx.Err() != nil {
 		return false
 	}

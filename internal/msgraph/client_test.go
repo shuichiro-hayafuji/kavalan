@@ -238,3 +238,17 @@ func TestFailureAndLostResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiredGraphGrant(t *testing.T) {
+	never := transport(func(*http.Request) (*http.Response, error) { t.Fatal("expired request"); return nil, nil })
+	if NewExpiring("token", time.Time{}, never) != nil || NewExpiring("token", time.Now().Add(time.Hour), nil) != nil {
+		t.Fatal("missing expiry or transport")
+	}
+	c := NewExpiring("token", time.Now().Add(time.Hour), never)
+	c.expires = time.Now().Add(-time.Minute)
+	for _, method := range []string{"GET", "POST", "DELETE"} {
+		if got := c.callWithRevision(t.Context(), method, "/me/calendar", nil, nil, "v1"); got != SignIn {
+			t.Fatal(got)
+		}
+	}
+}

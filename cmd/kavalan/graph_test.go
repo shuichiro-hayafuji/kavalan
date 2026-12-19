@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -93,4 +94,8 @@ func TestGraphAccountBinding(t *testing.T) {
 		call("task-access", 404)
 		call("history", 200)
 	}
+}
+
+func (l *graphLink) reconnect(ctx context.Context, subject string, client *msgraph.Client, scopes []string) bool {
+	return l.applyGrant(ctx, l.beginReconnect(), subject, client, scopes)
 }
