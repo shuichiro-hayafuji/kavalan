@@ -51,7 +51,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 			}
 		}
 	}
-	if name == "testOwnerPhotoExpiry" {
+	retryPhoto := name == "testOwnerPhotoRetry"
+	var photoIDs []string
+	if retryPhoto || name == "testOwnerPhotoExpiry" {
 		now := time.Now()
 		for i := -1; i <= 1; i++ {
 			day := now.AddDate(0, 0, i).Format(time.DateOnly)
@@ -100,6 +102,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		}
 		if relaunch && (!reopened || checks == 0 || finishes != 1 || !active || logouts != 0) {
 			t.Error("ログアウトせずに再起動したときの本人確認を検証できません")
+		}
+		if retryPhoto && (len(photoIDs) != 2 || photoIDs[0] != photoIDs[1]) {
+			t.Error("原本の再取得が一致しません", len(photoIDs))
 		}
 		if reads == 0 {
 			t.Error("本人確認後に記録を取得していません")
@@ -192,6 +197,13 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				w.Header().Set("X-Kavalan-Session", "required")
 				w.WriteHeader(401)
 				return
+			}
+			if retryPhoto && r.URL.Path == "/v1/day" && r.URL.Query().Get("photo") != "" {
+				photoIDs = append(photoIDs, r.URL.Query().Get("photo"))
+				if len(photoIDs) == 1 {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
 			}
 			if retry && checks == 0 {
 				t.Error("本人確認の前に記録を要求しました")
