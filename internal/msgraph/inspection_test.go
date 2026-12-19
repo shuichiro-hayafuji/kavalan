@@ -42,3 +42,31 @@ func TestInspectDestinations(t *testing.T) {
 		t.Fatal(a, b)
 	}
 }
+
+func TestLinkedTargets(t *testing.T) {
+	scopes := []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}
+	for _, tc := range []struct {
+		name                  string
+		calendar, list        step
+		linked, events, tasks bool
+	}{
+		{"both", calendarOK, listOK, true, true, true},
+		{"calendar changed", step{"GET", calendars, 200, `{"id":"other","canEdit":true}`}, listOK, true, false, true},
+		{"list shared", calendarOK, step{"GET", lists, 200, `{"value":[{"id":"list-private","displayName":"KAVALAN","isOwner":true,"isShared":true}]}`}, true, true, false},
+		{"unavailable", step{"GET", calendars, 503, ""}, listOK, true, false, true},
+		{"revoked", calendarOK, step{"GET", lists, 401, ""}, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := mock(t, tc.calendar, tc.list)
+			expected := Check{target(Event), target(Task)}
+			got, ok := c.LinkedTargets(t.Context(), expected, scopes)
+			write := got.Delegated(scopes)
+			if ok != tc.linked || (write.Calendar.ID != "") != tc.events || (write.ToDo.ID != "") != tc.tasks {
+				t.Fatal("unexpected permission")
+			}
+			if ok && (got.Calendar.ID != expected.Calendar.ID || got.ToDo.ID != expected.ToDo.ID) {
+				t.Fatal("target changed")
+			}
+		})
+	}
+}
