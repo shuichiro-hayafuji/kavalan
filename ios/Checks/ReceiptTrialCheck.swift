@@ -45,7 +45,14 @@ struct ReceiptTrialCheck {
         print(index, "execution-failed")
       }
     }
-    print("engine=Vision platform=macOS external_image_requests=0 contract_cost=unknown")
+    #if targetEnvironment(simulator)
+    let platform = "iOS-Simulator"
+    #elseif os(macOS)
+    let platform = "macOS"
+    #else
+    #error("This fixture is for macOS or the iOS Simulator only")
+    #endif
+    print("engine=Vision platform=\(platform) external_image_requests=0 contract_cost=unknown")
     print("matched", matched, "mismatched", expected.count - failed - matched - unreadable,
           "unreadable", unreadable, "failed", failed)
     if failed != 0 || matched != expected.count { exit(1) }
