@@ -64,8 +64,7 @@ export async function submitTask(request: Request) {
 }
 
 // ホーム以外の画面に移っても、同じ依頼の照合に使うキーを保つ。
-export function useOwnerTask(owner: boolean, refresh: () => void) {
-  const [available, setAvailable] = useState(false);
+export function useOwnerTask(available: boolean, refresh: () => void) {
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const [sending, setSending] = useState(false);
@@ -108,18 +107,6 @@ export function useOwnerTask(owner: boolean, refresh: () => void) {
       refresh();
     }
   }
-  useEffect(() => {
-    if (!owner) return;
-    let ignore = false;
-    post<boolean>("day/task-access", {})
-      .then((value) => {
-        if (!ignore) setAvailable(value === true);
-      })
-      .catch(() => {});
-    return () => {
-      ignore = true;
-    };
-  }, [owner]);
   async function send() {
     if (active.current || !title.trim()) return;
     const req = pending ?? {

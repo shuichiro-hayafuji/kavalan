@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { post } from "./api";
+import { useEffect, useState } from "react";
 import { apiFetch } from "./transport";
 import { authorizeURL, microsoftRequest } from "./microsoft";
 
@@ -30,7 +31,40 @@ export async function inspectDestinations() {
   };
 }
 
-export function Destinations() {
+// 端末を切り替えた後は、以前の照会結果で新しい権限を上書きしない。
+export function useDayAccess(
+  enabled: boolean,
+  kind: "calendar" | "task",
+  revision: number,
+) {
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    setAllowed(false);
+    if (!enabled) return;
+    let latest = 0;
+    async function check() {
+      const id = ++latest;
+      const value = await post<boolean>("day/" + kind + "-access", {}).catch(
+        () => false,
+      );
+      if (id === latest) setAllowed(value === true);
+    }
+    function visible() {
+      if (!document.hidden) void check();
+    }
+    void check();
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      latest++;
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [enabled, kind, revision]);
+  return enabled && allowed;
+}
+
+export function Destinations({ onChange }: { onChange: () => void }) {
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof inspectDestinations>>>();
   const [busy, setBusy] = useState(false);
@@ -52,6 +86,7 @@ export function Destinations() {
         "接続状態を確認できません。保存先と権限をもう一度確認してください。",
       );
     }
+    onChange();
     setResult(undefined);
     setBusy(false);
   }
@@ -65,6 +100,7 @@ export function Destinations() {
     } catch {
       setFailed(true);
     } finally {
+      onChange();
       setBusy(false);
     }
   }

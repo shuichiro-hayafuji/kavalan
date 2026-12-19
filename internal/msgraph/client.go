@@ -70,6 +70,10 @@ func NewExpiring(token string, expires time.Time, transport http.RoundTripper) *
 	return c
 }
 
+func (c *Client) Expired() bool {
+	return !c.expires.IsZero() && !time.Now().Before(c.expires)
+}
+
 func validID(id string) bool {
 	return utf8.ValidString(id) && id != "" && id != "." && id != ".." && len(id) <= 2048 && !strings.ContainsAny(id, "/\\?#%\x00\r\n\t ")
 }
@@ -87,7 +91,7 @@ func (c *Client) callWithRevision(ctx context.Context, method, path string, body
 	if method == http.MethodDelete && !validRevision(revision) {
 		return Invalid
 	}
-	if (!c.expires.IsZero() && !time.Now().Before(c.expires)) || c.token == "" || strings.ContainsAny(c.token, " \t\r\n") {
+	if c.Expired() || c.token == "" || strings.ContainsAny(c.token, " \t\r\n") {
 		return SignIn
 	}
 	var reader io.Reader

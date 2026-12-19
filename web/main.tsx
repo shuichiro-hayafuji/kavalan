@@ -17,7 +17,7 @@ import { FactEvidence, PendingEdit, type FactQuery } from "./fact-evidence";
 import type { Handoff } from "./weekchoice";
 import { Weekly } from "./weekly";
 import { DayTrial } from "./daytrial";
-import { Destinations } from "./destinations";
+import { Destinations, useDayAccess } from "./destinations";
 import { PendingRegistrations, useOwnerTask } from "./owner-task";
 import { DayPlanner } from "./dayplanner";
 import { Diary } from "./diary";
@@ -468,15 +468,9 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [historyOnly, setHistoryOnly] = useState(false);
-  const [calendarAccess, setCalendarAccess] = useState(false);
-  useEffect(() => {
-    if (!owner || KAVALAN_DEMO) return;
-    let live = true;
-    post<boolean>("day/calendar-access", {}).then(value => {
-      if (live) setCalendarAccess(value === true);
-    }).catch(() => {});
-    return () => { live = false; };
-  }, [owner]);
+  const [linkRevision, setLinkRevision] = useState(0);
+  const calendarAccess = useDayAccess(owner && !KAVALAN_DEMO, "calendar", linkRevision);
+  const taskAccess = useDayAccess(owner, "task", linkRevision);
   const [groupExample, setGroupExample] = useState(false);
   const [pendingExpenses, setPendingExpenses] = useState(false);
   const [pendingCards, setPendingCards] = useState(false);
@@ -511,7 +505,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [registrationRevision, bumpRegistration] = useState(0);
-  const ownerTask = useOwnerTask(owner, () => bumpRegistration(v => v + 1));
+  const ownerTask = useOwnerTask(taskAccess, () => bumpRegistration(v => v + 1));
   const plan = usePlan(busy);
   const consultation = !owner || (plan.enabled === true && plan.ready);
   const lifetime = useRef<AbortController | null>(null);
@@ -969,7 +963,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
       </div>
       <section aria-live="polite">
         {owner && <PendingRegistrations revision={registrationRevision} />}
-        {owner && <Destinations />}
+        {owner && <Destinations onChange={() => setLinkRevision(v => v + 1)} />}
         {ownerTask}
         {!owner && plan.controls}
         {refreshFailed && (
