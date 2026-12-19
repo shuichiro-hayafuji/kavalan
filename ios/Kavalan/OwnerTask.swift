@@ -95,7 +95,36 @@ struct DestinationInspection: Decodable {
   let Configured: Bool
   let Calendar, ToDo: Row
 
+  private(set) var canLink = false
+  private enum CodingKeys: String, CodingKey { case Configured, Calendar, ToDo }
+
+  private static func send(_ path: String, status: Int) async throws -> (Data, HTTPURLResponse) {
+    guard let url = URL(string: API.origin + "/v1/day/" + path) else {
+      throw API.Issue("接続先を確認してください。")
+    }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.httpBody = Data("{}".utf8)
+    request.setValue(API.origin, forHTTPHeaderField: "Origin")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    let (data, reply) = try await API.data(for: request)
+    guard let response = reply as? HTTPURLResponse, response.statusCode == status else {
+      throw API.Issue("Microsoft との接続状態を確認できません。")
+    }
+    return (data, response)
+  }
+
   static func load() async throws -> Self {
-    try await API.request("day/destinations", body: Data("{}".utf8))
+    let (data, response) = try await send("destinations", status: 200)
+    var result = try JSONDecoder().decode(Self.self, from: data)
+    result.canLink = response.value(forHTTPHeaderField: "X-Kavalan-Microsoft") == "read"
+    return result
+  }
+
+  func disconnect() async throws {
+    guard API.ownerSession, canLink, Configured else {
+      throw API.Issue("保存先と権限を確認してください。")
+    }
+    _ = try await Self.send("microsoft/disconnect", status: 204)
   }
 }

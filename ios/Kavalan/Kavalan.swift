@@ -50,6 +50,7 @@ struct Diary: View {
   @State private var facts = false
   @State private var openPending = false
   @State private var chat = false
+  @State private var accessRevision = 0
   @State private var calendarAccess = false
   @Environment(\.scenePhase) private var scenePhase
   private struct Pending: Decodable { let Plans, Tasks: Int }
@@ -201,7 +202,9 @@ struct Diary: View {
               if let pending, pending.Tasks > 0 {
                 Text("To Do の登録履歴で確認が必要なタスクが\(pending.Tasks)件あります。")
               }
-              DestinationPanel().disabled(editing || photo != nil || retry != nil)
+              DestinationPanel {
+                accessRevision += 1
+              }.disabled(editing || photo != nil || retry != nil)
             }
             if API.ownerSession {
               Button(calendarAccess ? "予定を組む" : "予定の確定履歴") {
@@ -246,12 +249,14 @@ struct Diary: View {
           pendingError = result == nil
         }
         .sheet(isPresented: $calendarSheet) { OwnerCalendarScreen(historyOnly: historyOnly) }
-        .task {
-          if API.ownerSession { calendarAccess = await OwnerCalendar.available() }
-        }
         .sheet(isPresented: $taskSheet) { OwnerTaskScreen(pending: $pendingTask) }
-        .task {
-          if API.ownerSession { taskAccess = await OwnerTask.available() }
+        .task(id: scenePhase == .active ? accessRevision : -1) {
+          guard API.ownerSession, scenePhase == .active else { return }
+          async let calendar = OwnerCalendar.available()
+          async let tasks = OwnerTask.available()
+          let access = await (calendar, tasks)
+          guard !Task.isCancelled else { return }
+          (calendarAccess, taskAccess) = access
         }
         .sheet(isPresented: $chat, onDismiss: { Task { await reload() } }) { ChatScreen() }
         .disabled(saving || loading)
