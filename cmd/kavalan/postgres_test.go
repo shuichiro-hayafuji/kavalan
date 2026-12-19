@@ -491,6 +491,40 @@ func TestOwnerDatabase(t *testing.T) {
 			t.Fatal("history after reconnect")
 		}
 	}
+	// 予定の照会後に枠が切れても、未完了の質問で履歴や有効期限を更新しない。
+	for _, target := range []string{"ios", "web"} {
+		thread = start()
+		ask(0, "週末の過ごし方を相談したい", 200)
+		saved := func() string {
+			t.Helper()
+			var row string
+			if err := pool.QueryRow(ctx, "SELECT to_jsonb(c)::text FROM consultations c WHERE thread_id=$1", thread).Scan(&row); err != nil {
+				t.Fatal(err)
+			}
+			return row
+		}
+		before, calls := saved(), len(plan.turns)
+		plan.quotaAnswer = true
+		ask(1, question, 429)
+		if plan.quotaAnswer || !plan.active || len(plan.turns) != calls+2 || saved() != before {
+			t.Fatal("quota after schedule read", target)
+		}
+		restart()
+		client = target
+		presenter := fixture.WebClient
+		if client == "ios" {
+			presenter = fixture.IOSClient
+		}
+		login(fixture.Subject, presenter, 204)
+		if saved() != before || len(plan.turns) != calls+2 {
+			t.Fatal("unexpected replay on restart")
+		}
+		resumed := ask(1, "続けて", 200)
+		last := plan.turns[len(plan.turns)-1]
+		if resumed.PreviousCount != 1 || len(last.Previous) != 1 || strings.Contains(last.Previous[0], question) || len(last.History) != 0 || len(plan.turns) != calls+3 {
+			t.Fatal("incomplete question after quota", target)
+		}
+	}
 	// 応答中に再認可が済んでいても、以前の認可で取得した結果は保存しない。
 	thread = start()
 	oldCalls := len(plan.turns)
@@ -638,6 +672,7 @@ func TestOwnerDatabase(t *testing.T) {
 
 // 失効はスキルの実行を挟む2回の呼び出しの間にも起きる。
 type fixturePlan struct {
+	quotaAnswer                  bool
 	generation                   uint64
 	answer                       func(consult.Turn) string
 	onNext                       func()
@@ -670,6 +705,10 @@ func (f *fixturePlan) Next(_ context.Context, grant uint64, t consult.Turn) (str
 	if len(t.DaySkills) > 0 && len(t.History) == 0 {
 		op, _ := json.Marshal(map[string]any{"DayRead": t.DaySkills[0]})
 		return string(op), nil
+	}
+	if f.quotaAnswer {
+		f.quotaAnswer = false
+		return "", consult.ErrQuota
 	}
 	if f.expireAnswer {
 		f.expireAnswer = false
