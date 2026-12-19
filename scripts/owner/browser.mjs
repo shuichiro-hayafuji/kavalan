@@ -17,6 +17,8 @@ if (journey) {
   assert.match(project, /^kavalan-owner-[0-9a-f-]{36}$/);
   assert.equal(dir, process.env.OWNER_BUILD);
 }
+const graph = !journey && process.argv[4] === "graph";
+let authorizations = 0;
 const opening = process.argv[4] === "opening";
 const host = "owner.example.invalid";
 const origin = journey ? "https://127.0.0.1:19443" : "https://" + host;
@@ -41,7 +43,7 @@ const browser = spawn(
     "--no-default-browser-check",
     "--disable-background-networking",
     "--no-proxy-server",
-    "--user-data-dir=" + dir + (opening ? "/opening" : "/browser"),
+    "--user-data-dir=" + dir + (graph ? "/graph" : opening ? "/opening" : "/browser"),
     "--remote-debugging-pipe",
     journey
       ? "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
@@ -92,7 +94,23 @@ browser.stdio[4].setEncoding("utf8").on("data", (chunk) => {
       else p.resolve(msg.result);
     } else if (msg.method === "Fetch.requestPaused") {
       const { requestId, request } = msg.params;
-      if (expectedReturn && request.url === origin + "/v1/day/microsoft/finish") {
+      if (graph && request.url.startsWith("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?")) {
+        const params = new URL(request.url).searchParams;
+        assert.equal(++authorizations, 1);
+        assert.equal(request.method, "GET");
+        assert.equal(params.get("scope"), "openid Calendars.ReadBasic Tasks.Read");
+        assert.equal(params.get("redirect_uri"), origin + "/microsoft/callback");
+        assert.equal(params.get("response_mode"), "fragment");
+        assert.equal(params.get("code_challenge_method"), "S256");
+        for (const name of ["nonce", "state", "code_challenge"])
+          assert.match(params.get(name), /^[A-Za-z0-9_-]{43}$/);
+        const target = origin + "/microsoft/callback#code=mock-" + params.get("nonce") + "&state=" + params.get("state");
+        void call("Fetch.fulfillRequest", {
+          requestId,
+          responseCode: 302,
+          responseHeaders: [{ name: "Location", value: target }],
+        }, msg.sessionId);
+      } else if (expectedReturn && request.url === origin + "/v1/day/microsoft/finish") {
         assert.equal(request.method, "POST");
         assert.equal(request.postData, expectedReturn);
         expectedReturn = undefined;
@@ -492,6 +510,32 @@ async function checkDay(page) {
   assert.equal(await page("!!document.querySelector('.diary')"), false);
   console.log("Owner browser conflict and cross-tab logout OK");
 }
+async function checkGraphConnection(page) {
+  await login(page, "owner");
+  const inspect = async () => {
+    await waitFor(page, text("予定とタスクの保存先"), "destination panel");
+    await page("[...document.querySelectorAll('summary')].find(el => el.innerText.trim()==='予定とタスクの保存先').parentElement.open=true");
+    await page(click("保存先と権限を確認"));
+  };
+  await inspect();
+  await waitFor(page, text("読み取り専用で連携"), "read-only connect");
+  await page(click("読み取り専用で連携"));
+  await waitFor(page, text("読み取り用の接続を確認しました"), "Microsoft callback");
+  assert.equal(authorizations, 1);
+  assert.equal(await page("location.href"), origin + "/");
+  await page(click("ホームへ"));
+  await inspect();
+  await waitFor(page, text("読み取り専用で再連携"), "connected");
+  for (const label of ["読み取り可", "指定先と一致", "許可なし"]) {
+    assert.equal(await page("document.body.innerText.split(" + JSON.stringify(label) + ").length - 1"), 2);
+  }
+  assert.equal(await page(text("予定を組む")), false);
+  await page(click("KAVALAN から切断"));
+  await waitFor(page, text("KAVALAN から切断しました"), "disconnect");
+  await inspect();
+  await waitFor(page, text("Microsoft との接続は未設定です。"), "disconnected");
+  console.log("Owner browser Microsoft read-only connection and disconnect OK");
+}
 async function checkMicrosoftReturn(page) {
   const state = "s".repeat(43);
   const fragment = "#state=" + state + "&code=fictional";
@@ -509,7 +553,11 @@ let expectedReturn;
 const timeout = setTimeout(() => browser.kill("SIGKILL"), 60000);
 try {
   const page = await open();
-  if (journey) {
+  if (graph) {
+    await checkGraphConnection(page);
+    assert.equal(external, false);
+    assert.deepEqual(logins, [204]);
+  } else if (journey) {
     const { run } = await import("../local/journey.mjs");
     await run({ page, click, text, waitFor, setup, phase: process.argv[4] });
     assert.equal(external, false);
