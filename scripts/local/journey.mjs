@@ -300,6 +300,9 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     await page(click("ホームに戻る"));
   }
   if (phase === "restored") {
+    const tasks = text("Microsoft To Do にタスクを登録");
+    await waitFor(page, tasks, "task permission before relink");
+    await waitFor(page, text("予定を組む"), "calendar permission before relink");
     // 認可画面の遷移は本人用Webの隔離試験で扱い、ここでは外部へ移動しない。
     const { URL: start } = await request("day/microsoft/start", {});
     const params = new URL(start).searchParams;
@@ -308,6 +311,11 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
       State: params.get("state"), Code: "mock-" + params.get("nonce"),
     }, 204);
     assert.equal((await request("day/destinations", {})).Configured, true);
+    // 別端末で読み取り専用に変わった後、開いたままの画面に戻る。
+    await page('window.dispatchEvent(new Event("focus"))');
+    await waitFor(page, text("予定の確定履歴"), "calendar permission after relink");
+    await waitFor(page, "!" + tasks, "task permission after relink");
+    assert.equal(await page(text("予定を組む")), false);
   }
   if (phase === "disconnected") {
     assert.equal((await request("day/destinations", {})).Configured, false);

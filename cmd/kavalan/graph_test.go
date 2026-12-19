@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
@@ -98,4 +100,44 @@ func TestGraphAccountBinding(t *testing.T) {
 
 func (l *graphLink) reconnect(ctx context.Context, subject string, client *msgraph.Client, scopes []string) bool {
 	return l.applyGrant(ctx, l.beginReconnect(), subject, client, scopes)
+}
+
+func TestGraphExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q, demo, targets := msgraph.NewDemo()
+		b, err := consult.NewBook(consult.Snapshot{Version: "sample", Start: "2032-01-01", End: "2032-01-31", Anchor: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		transport := &calendarOnly{t: t}
+		client := msgraph.NewExpiring("fixture", time.Now().Add(time.Hour), transport)
+		scopes := []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}
+		link := newGraphLink(graphAccess{graph: client, targets: targets, scopes: scopes, taskOptions: true})
+		h := graphRoutes(b, q, link)
+		call := func(route string, status int) string {
+			t.Helper()
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/day/"+route, strings.NewReader("{}")))
+			if w.Code != status {
+				t.Fatalf("%s: got %d, want %d", route, w.Code, status)
+			}
+			return w.Body.String()
+		}
+		call("calendar-access", 200)
+		call("task-access", 200)
+		time.Sleep(time.Hour)
+		for _, route := range []string{"calendar-access", "task-access", "preview", "confirm", "task", "task-retry"} {
+			call(route, 404)
+		}
+		if !strings.Contains(call("destinations", 200), `"Configured":false`) || transport.calls != 0 {
+			t.Fatal("expired connection")
+		}
+		call("history", 200)
+		call("pending", 200)
+		if !link.reconnect(t.Context(), "fixture", demo, scopes) {
+			t.Fatal("reconnect")
+		}
+		call("calendar-access", 200)
+		call("task-access", 200)
+	})
 }

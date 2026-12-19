@@ -20,6 +20,7 @@ type graphLink struct {
 	generation uint64
 	initial    graphAccess
 	build      func(graphAccess) http.Handler
+	client     *msgraph.Client
 	current    http.Handler
 	pending    *graphAttempt
 }
@@ -55,7 +56,7 @@ func (l *graphLink) applyGrant(ctx context.Context, generation uint64, subject s
 	targets, ok := client.LinkedTargets(ctx, l.binding.targets, scopes)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !ok || ctx.Err() != nil || l.generation != generation {
+	if !ok || client.Expired() || ctx.Err() != nil || l.generation != generation {
 		return false
 	}
 	l.install(graphAccess{graph: client, targets: targets, scopes: scopes, taskOptions: l.binding.taskOptions})
@@ -76,6 +77,7 @@ func (l *graphLink) install(access graphAccess) {
 		l.initial = access
 		return
 	}
+	l.client = access.graph
 	l.current = l.build(access)
 }
 
@@ -90,6 +92,7 @@ func graphRoutes(b *consult.Book, q *msgraph.Queue, link *graphLink) http.Handle
 		return graphHandler(b, q, graphAccess{})
 	}
 	link.build = func(access graphAccess) http.Handler { return graphHandler(b, q, access) }
+	link.client = link.initial.graph
 	link.current = link.build(link.initial)
 	link.initial = graphAccess{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +104,16 @@ func graphRoutes(b *consult.Book, q *msgraph.Queue, link *graphLink) http.Handle
 			return
 		}
 		link.mu.RLock()
+		// 期限切れなら未確定の案も破棄する。ロック取得中に成立した再連携は残す。
+		for link.client != nil && link.client.Expired() {
+			link.mu.RUnlock()
+			link.mu.Lock()
+			if link.client != nil && link.client.Expired() {
+				link.install(graphAccess{})
+			}
+			link.mu.Unlock()
+			link.mu.RLock()
+		}
 		defer link.mu.RUnlock()
 		link.current.ServeHTTP(w, r)
 	})
