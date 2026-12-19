@@ -99,6 +99,10 @@ test "$(request "$base/")" = 200
 cmp "$tmp/body" "$tmp/web/index.html"
 grep -iq "^content-security-policy: default-src 'self'" "$tmp/head"
 if grep -iq 'accounts.google.com' "$tmp/head"; then exit 1; fi
+test "$(request "$base/microsoft/callback")" = 200
+cmp "$tmp/body" "$tmp/web/index.html"
+grep -iq "^referrer-policy: no-referrer" "$tmp/head"
+grep -iq "^cache-control: no-store" "$tmp/head"
 test "$(request "$base/login.html")" = 200
 grep -iq '^cross-origin-opener-policy: same-origin-allow-popups' "$tmp/head"
 grep -iq '^content-security-policy: .*accounts.google.com/gsi/client' "$tmp/head"

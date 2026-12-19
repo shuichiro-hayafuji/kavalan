@@ -1,7 +1,9 @@
+import { checkMicrosoft } from "./microsoft.test";
 import { inspectDestinations } from "./destinations";
 import { taskHistory, submitTask } from "./owner-task";
 
 async function run() {
+  await checkMicrosoft();
   const rowStatus = {
     Name: "test",
     Read: "未確認",
@@ -21,7 +23,24 @@ async function run() {
       ToDo: rowStatus,
     });
   };
-  if ((await inspectDestinations()).Configured) throw Error("unconfigured");
+  const offline = await inspectDestinations();
+  if (offline.Configured || offline.canLink) throw Error("unconfigured");
+  globalThis.fetch = async () =>
+    Response.json({
+      Configured: false,
+      Calendar: rowStatus,
+      ToDo: rowStatus,
+      canLink: true,
+    });
+  if ((await inspectDestinations()).canLink)
+    throw Error("unexpected connection control");
+  globalThis.fetch = async () =>
+    Response.json(
+      { Configured: false, Calendar: rowStatus, ToDo: rowStatus },
+      { headers: { "X-Kavalan-Microsoft": "read" } },
+    );
+  if (!(await inspectDestinations()).canLink)
+    throw Error("missing connection control");
   globalThis.fetch = async () => Response.json({ Configured: true });
   if (
     await inspectDestinations().then(
@@ -75,7 +94,12 @@ async function run() {
     throw Error("retry changed request");
   const before = calls.length;
   for (const Outcome of ["unknown", "confirmed"] as const) {
-    if (await taskHistory(undefined, { ...failed, Outcome }).then(() => true, () => false))
+    if (
+      await taskHistory(undefined, { ...failed, Outcome }).then(
+        () => true,
+        () => false,
+      )
+    )
       throw Error("not retryable");
   }
   if (calls.length !== before) throw Error("unexpected retry");

@@ -24,6 +24,7 @@ https://owner.example.invalid {
         file_server
     }
     handle {
+        rewrite /microsoft/callback /index.html
         header Content-Security-Policy "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
         root * /srv
         file_server

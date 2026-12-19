@@ -58,7 +58,9 @@ func checkMicrosoftSession(t *testing.T, send func(string, string, int) string, 
 		return string(body)
 	}
 	send(start, `{"Scopes":["Calendars.ReadWrite"]}`, 400)
+	old := begin()
 	body := begin()
+	send(finish, old, 403)
 	*route = "chatgpt"
 	send(start, "{}", 403)
 	send(finish, body, 403)
