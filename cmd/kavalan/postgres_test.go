@@ -296,7 +296,7 @@ func TestOwnerDatabase(t *testing.T) {
 	_, graph, targets := msgraph.NewDemo()
 	restart := func() {
 		t.Helper()
-		h, err := ownerAPI(ctx, pool, fixture, connections{plan: plan, graph: graph, targets: targets, scopes: []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}})
+		h, err := ownerAPI(ctx, pool, fixture, connections{plan: plan, graph: newGraphLink(graphAccess{graph: graph, targets: targets, scopes: []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}})})
 		if err != nil {
 			t.Fatal(err)
 		}

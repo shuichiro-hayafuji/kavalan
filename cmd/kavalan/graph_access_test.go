@@ -15,11 +15,16 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	t.Helper()
 	_, graph, targets := msgraph.NewDemo()
 	interrupted := graph.InterruptDemo()
-	access := connections{graph: graph, targets: targets, scopes: []string{"Calendars.Read", "Tasks.Read", "Tasks.ReadWrite.Shared"}, taskOptions: true}
+	access := graphAccess{graph: graph, targets: targets, scopes: []string{"Calendars.Read", "Tasks.Read", "Tasks.ReadWrite.Shared"}, taskOptions: true}
+	var link *graphLink
+	connect := func(device string, grant graphAccess) {
+		link = newGraphLink(grant)
+		restart(device, connections{graph: link})
+	}
 	const retryTask = `{"Key":"standalone-no-deadline","Title":"準備","Due":"","Outcome":"failed"}`
 	const task = `{"Key":"standalone-no-deadline","Task":{"Title":"準備"}}`
 	day := `{"Day":{"Date":"` + time.Now().UTC().AddDate(0, 0, 5).Format(time.DateOnly) + `","Free":[{"Start":480,"End":540}],"Activities":[{"Title":"準備","Minutes":30,"Priority":"medium"}]}}`
-	restart("ios", access)
+	connect("ios", access)
 	pending := func(want string) {
 		t.Helper()
 		if got := strings.TrimSpace(send("day/pending", "{}", 200)); got != want {
@@ -44,18 +49,18 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	send("day/task-options", "{}", 403)
 	access.scopes = []string{"Tasks.ReadWrite"}
 	access.targets.ToDo.Eligibility = msgraph.Denied
-	restart("web", access)
+	connect("web", access)
 	send("day/task", task, 403)
 	access.targets = targets
 	access.targets.ToDo.ID = "wrong-list"
-	restart("ios", access)
+	connect("ios", access)
 	if raw := send(destinations, "{}", 200); !strings.Contains(raw, "指定した保存先と異なります") || strings.Contains(raw, "wrong-list") {
 		t.Fatal("mismatch", raw)
 	}
 	send("day/task-options", "{}", 403)
 	send("day/task", task, 403)
 	access.targets = targets
-	restart("web", access)
+	connect("web", access)
 	send("day/calendar-access", "{}", 403)
 	send("day/preview", day, 403)
 	if strings.TrimSpace(send("day/task-access", "{}", 200)) != "true" {
@@ -85,7 +90,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	if interrupted.Tasks != 1 || len(interrupted.Remaining()) != 0 {
 		t.Fatal("provider refusal")
 	}
-	restart("ios", access)
+	connect("ios", access)
 	pending(`{"Plans":0,"Tasks":1}`)
 	const lookup = `{"Key":"standalone-no-deadline"}`
 	send("day/task-history", task, 400)
@@ -112,7 +117,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	if interrupted.FailNextOptions || interrupted.Tasks != 2 || len(interrupted.Remaining()) != 1 {
 		t.Fatal("一覧の取得失敗時に登録結果が変わりました")
 	}
-	restart("web", access)
+	connect("web", access)
 	pending(`{"Plans":0,"Tasks":0}`)
 	var records []msgraph.TaskReceipt
 	if json.Unmarshal([]byte(send("day/task-history", lookup, 200)), &records) != nil || len(records) != 1 || records[0].Outcome != msgraph.Confirmed || records[0].Title != "準備" {
@@ -127,7 +132,7 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 		t.Fatal("unexpected task")
 	}
 	access.scopes = []string{"Calendars.ReadWrite"}
-	restart("ios", access)
+	connect("ios", access)
 	send("day/task-options", "{}", 403)
 	if strings.TrimSpace(send("day/calendar-access", "{}", 200)) != "true" {
 		t.Fatal("calendar access")
@@ -144,6 +149,24 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 		t.Fatal("calendar draft")
 	}
 	body := `{"Key":"` + draft.Key + `","Digest":"` + draft.Preview.Digest + `"}`
+	// サーバーを再起動せずに切断、読み取りのみ、同じ保存先への再連携を順に試す。
+	link.replace(graphAccess{})
+	send("day/confirm", body, 404)
+	send("day/history", "{}", 200)
+	readOnly := access
+	readOnly.scopes = []string{"Calendars.Read"}
+	link.replace(readOnly)
+	readOnly.scopes[0] = "Calendars.ReadWrite"
+	send("day/confirm", body, 403)
+	link.replace(access)
+	send("day/confirm", body, 409)
+	if interrupted.Events != 0 {
+		t.Fatal("old draft submitted after relink")
+	}
+	if json.Unmarshal([]byte(send("day/preview", day, 200)), &draft) != nil || draft.Preview.Digest == "" {
+		t.Fatal("new draft")
+	}
+	body = `{"Key":"` + draft.Key + `","Digest":"` + draft.Preview.Digest + `"}`
 	send("day/confirm", strings.Replace(body, draft.Preview.Digest, "invalid", 1), 409)
 	if interrupted.Events != 0 {
 		t.Fatal("early calendar write")
@@ -185,10 +208,10 @@ func checkGraphAccess(t *testing.T, send func(string, string, int) string, resta
 	send("day/missed", strings.Replace(mark, "true}", "false}", 1), 200)
 	changed := access
 	changed.targets.Calendar.ID = "other"
-	restart("web", changed)
+	connect("web", changed)
 	send("day/check", body, 409)
 	send("day/resume", body, 409)
-	restart("web", access)
+	connect("web", access)
 	*route = "chatgpt"
 	send("day/check", body, 403)
 	*route = ""

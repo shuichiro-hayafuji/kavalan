@@ -56,7 +56,7 @@ func TestJourneyServer(t *testing.T) {
 	_, graph, targets := msgraph.NewDemo()
 	// 最初の予定を登録した直後に応答を失い、本人用画面から照合する。
 	graph.InterruptDemo()
-	h, err := ownerAPI(ctx, pool, owner, connections{plan: journeyPlan{}, graph: graph, targets: targets, scopes: []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}, taskOptions: true})
+	h, err := ownerAPI(ctx, pool, owner, connections{plan: journeyPlan{}, graph: newGraphLink(graphAccess{graph: graph, targets: targets, scopes: []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}, taskOptions: true})})
 	if err != nil {
 		t.Fatal(err)
 	}
