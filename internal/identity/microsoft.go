@@ -4,20 +4,34 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/shuichiro-hayafuji/kavalan/internal/identity/keyfeed"
 )
 
 const consumerTenant = "9188040d-6c67-4c5b-b112-36a304b66dad"
-const consumerIssuer = "https://login.microsoftonline.com/" + consumerTenant + "/v2.0"
+const consumerIssuer = keyfeed.MicrosoftIssuer
 
 // Microsoft は外部連携専用。KAVALANのログインには使わない。
 type Microsoft struct {
 	app      string
 	verifier *oidc.IDTokenVerifier
+}
+
+// LocalMicrosoft は本人用APIから専用ソケットを通じて検証鍵だけを取得する。
+func LocalMicrosoft(app string) (*Microsoft, error) {
+	return localMicrosoft(app, localKeys(keySocket))
+}
+
+func localMicrosoft(app string, source *keySource) (*Microsoft, error) {
+	ms := *source
+	ms.microsoft = true
+	client := &http.Client{Transport: &ms, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return NewMicrosoft(app, loginKeys{client, keyfeed.MicrosoftURL})
 }
 
 // keys はサーバーが信頼する個人用テナントの検証鍵に限る。

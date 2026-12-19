@@ -168,3 +168,58 @@ func TestExpiredResponse(t *testing.T) {
 		t.Fatal("stale response")
 	}
 }
+
+func TestMicrosoftFeed(t *testing.T) {
+	google := fixture(t)
+	personal := strings.Replace(fixture(t), `"alg":"RS256"`, `"issuer":"`+MicrosoftIssuer+`","use":"sig","x5c":["extra"]`, 1)
+	if len(publicKeys([]byte(personal), false)) != 0 || len(publicKeys([]byte(google), true)) != 0 {
+		t.Fatal("issuer boundary")
+	}
+	for _, bad := range []string{strings.Replace(personal, `"issuer"`, `"alg":null,"issuer"`, 1), strings.Replace(personal, MicrosoftIssuer, "https://example.invalid", 1), strings.Replace(personal, `"sig"`, `"enc"`, 1), strings.Replace(personal, `"issuer"`, `"alg":"other","issuer"`, 1)} {
+		if len(publicKeys([]byte(bad), true)) != 0 {
+			t.Fatal("wrong issuer, purpose or algorithm")
+		}
+	}
+	if len(publicKeys([]byte(strings.Replace(personal, MicrosoftIssuer, "https://login.microsoftonline.com/{tenantid}/v2.0", 1)), true)) == 0 {
+		t.Fatal("tenant template")
+	}
+	calls := map[string]int{}
+	h := providers(upstream(func(r *http.Request) (*http.Response, error) {
+		calls[r.URL.String()]++
+		if len(r.Header) != 0 || r.Method != "GET" || r.Body != nil {
+			t.Fatal("unexpected upstream data")
+		}
+		switch r.URL.String() {
+		case URL:
+			return reply(google), nil
+		case MicrosoftURL:
+			return reply(personal), nil
+		default:
+			t.Fatal("destination")
+			return nil, nil
+		}
+	}), time.Now)
+	for _, path := range []string{"/keys", MicrosoftPath, "/keys", MicrosoftPath, MicrosoftPath + "?x", MicrosoftPath + "/other"} {
+		r := request()
+		r.RequestURI = path
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		switch path {
+		case "/keys":
+			if w.Code != 200 || w.Body.String() != string(publicKeys([]byte(google), false)) {
+				t.Fatal("google")
+			}
+		case MicrosoftPath:
+			if w.Code != 200 || w.Body.String() != string(publicKeys([]byte(personal), true)) || strings.Contains(w.Body.String(), "extra") {
+				t.Fatal("microsoft")
+			}
+		default:
+			if w.Code != 403 {
+				t.Fatal("unexpected path")
+			}
+		}
+	}
+	if calls[URL] != 1 || calls[MicrosoftURL] != 1 {
+		t.Fatal("cache")
+	}
+}

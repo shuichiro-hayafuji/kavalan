@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity/keyfeed"
 )
 
@@ -17,10 +18,13 @@ import (
 const keySocket = keyfeed.Socket
 const maxKeyBytes = keyfeed.MaxBytes
 
-type keySource struct{ transport *http.Transport }
+type keySource struct {
+	transport *http.Transport
+	microsoft bool
+}
 
 func localKeys(path string) *keySource {
-	return &keySource{&http.Transport{
+	return &keySource{transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", path)
@@ -37,10 +41,14 @@ func (k *keySource) RoundTrip(r *http.Request) (*http.Response, error) {
 		r.Body.Close()
 		return nil, ErrDenied
 	}
-	if r.Method != http.MethodGet || r.URL.String() != certificates {
+	target, local := certificates, "http://keys.local/keys"
+	if k.microsoft {
+		target, local = keyfeed.MicrosoftURL, "http://keys.local"+keyfeed.MicrosoftPath
+	}
+	if r.Method != http.MethodGet || r.URL.String() != target {
 		return nil, ErrDenied
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "http://keys.local/keys", nil)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, local, nil)
 	if err != nil {
 		return nil, ErrDenied
 	}
@@ -57,4 +65,16 @@ func (k *keySource) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, ErrDenied
 	}
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(raw)), ContentLength: int64(len(raw)), Request: r}, nil
+}
+
+// 鍵のキャッシュ期限は配信側で管理する。検証ごとに配信中の鍵を
+// 照会し、以前の検証で使った鍵をAPI側で無期限に保持しない。
+type loginKeys struct {
+	client *http.Client
+	url    string
+}
+
+func (k loginKeys) VerifySignature(ctx context.Context, raw string) ([]byte, error) {
+	keys := oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), k.client), k.url)
+	return keys.VerifySignature(ctx, raw)
 }

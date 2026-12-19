@@ -366,7 +366,7 @@ iPhoneでは[Google Sign-In for iOS 10.1.0](https://github.com/google/GoogleSign
 
 ### M48 本人用APIの公開鍵取得（ローカル検証）
 
-本人用のAPIはネットワークを持たない。署名の検証に必要なGoogleの公開鍵一覧の取得に限り、専用のUnixソケット `/run/verification/keys.sock` に固定の `GET /keys` を送る。APIへの入力やCookie、IDトークンは送らない。取得先をリクエストから選ばせず、別のURL、リダイレクト、128KiBを超える応答、壊れたJSONを拒否する。署名や発行元、本人、宛先、端末、期限、nonceの検証は既存の処理を使う。必要な鍵を取得できなければログインは成立しない。
+本人用のAPIはネットワークを持たない。Googleの公開鍵を取得するときは、専用のUnixソケット `/run/verification/keys.sock` に固定の `GET /keys` を送る。APIへの入力やCookie、IDトークンは送らない。取得先をリクエストから選ばせず、別のURL、リダイレクト、128KiBを超える応答、壊れたJSONを拒否する。署名や発行元、本人、宛先、端末、期限、nonceの検証は既存の処理を使う。必要な鍵を取得できなければログインは成立しない。
 
 M61ではログインのたびに配信中の公開鍵を照会し、API側で以前の鍵を使い続けないようにした。WebとiPhoneの模擬試験で、同じ鍵IDのまま署名鍵が替わっても旧鍵を拒否し、配信停止中は新たにログインできないことを確認した。既に発行したセッションの有効期限は変えない。
 
@@ -375,6 +375,14 @@ M62の配信プロセス `cmd/verification` は、Googleの固定URL `https://ww
 配信元の `max-age` から `Date` と `Age` を基に経過時間を差し引き、最長5分だけ再利用する仮定。保存禁止や有効期間不明なら次回は再取得する。鍵が入れ替わってからキャッシュが切れるまで、新しい鍵が認識されず旧鍵が有効な場合がある。更新時の取得失敗では期限切れの鍵を返さない。取得の上限は3秒。指数65537、2048〜8192ビットのRSAを想定する。
 
 公開鍵を渡すプロセスは認証の信頼境界に含まれる。専用ボリュームにはそのプロセスだけが書き込み、APIには読み取り専用で渡す。通常のローカル構成では鍵配信側も外部通信を遮断する。試験用の鍵配信を運用環境に接続しない。
+
+### S22 Microsoftの公開鍵の受け渡し
+
+Microsoftの個人用アカウントには同じソケットの固定経路 `GET /microsoft` を使用する。[個人用の公開設定](https://login.microsoftonline.com/consumers/v2.0/.well-known/openid-configuration)に記載された `https://login.microsoftonline.com/consumers/discovery/v2.0/keys` に限って取得し、Googleとキャッシュを分ける。リクエストから外部URLを受け取らない。
+
+鍵の用途は署名に限る。発行元は個人用テナントの完全一致、または[公式の発行元テンプレート](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#validate-the-signing-key-issuer)に限る。本人確認側でテナントと発行元の両方を個人用に固定する。Microsoftの鍵でアルゴリズムの項目が省略された場合のみRS256を補い、署名の検証側でもRS256だけを許可する。
+
+`bash scripts/owner/key-check.sh --microsoft` は下記のGoogleと同じ隔離条件でMicrosoftの公開鍵だけを取得する。接続元IPはMicrosoftに伝わる。実アカウントの認可、トークン交換やGraphの通信には使用しない。
 
 ### M14 Googleの公開鍵を受け取れるか確認する
 

@@ -14,16 +14,20 @@ import (
 )
 
 const URL = "https://www.googleapis.com/oauth2/v3/certs"
+const MicrosoftURL = "https://login.microsoftonline.com/consumers/discovery/v2.0/keys"
+const MicrosoftIssuer = "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0"
+const MicrosoftPath = "/microsoft"
 const Socket = "/run/verification/keys.sock"
 const MaxBytes = 128 << 10
 
 type feed struct {
-	client  *http.Client
-	now     func() time.Time
-	mu      sync.Mutex
-	data    []byte
-	expires time.Time
-	loading *fetch
+	microsoft bool
+	client    *http.Client
+	now       func() time.Time
+	mu        sync.Mutex
+	data      []byte
+	expires   time.Time
+	loading   *fetch
 }
 
 type fetch struct {
@@ -32,7 +36,21 @@ type fetch struct {
 }
 
 func Handler() http.Handler {
-	return newFeed(&http.Transport{DisableCompression: true, MaxResponseHeaderBytes: 8192}, time.Now)
+	return providers(&http.Transport{DisableCompression: true, MaxResponseHeaderBytes: 8192}, time.Now)
+}
+
+// 配信経路とキャッシュは発行元ごとに分ける。受信したURLを外部に転送しない。
+func providers(rt http.RoundTripper, now func() time.Time) http.Handler {
+	google := newFeed(rt, now)
+	microsoft := newFeed(rt, now)
+	microsoft.microsoft = true
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.RequestURI == MicrosoftPath {
+			microsoft.ServeHTTP(w, r)
+			return
+		}
+		google.ServeHTTP(w, r)
+	})
 }
 
 func newFeed(rt http.RoundTripper, now func() time.Time) *feed {
@@ -42,7 +60,11 @@ func newFeed(rt http.RoundTripper, now func() time.Time) *feed {
 
 func (f *feed) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.Method != http.MethodGet || r.Host != "keys.local" || r.RequestURI != "/keys" || r.ContentLength != 0 || len(r.TransferEncoding) != 0 || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+	path := "/keys"
+	if f.microsoft {
+		path = MicrosoftPath
+	}
+	if r.Method != http.MethodGet || r.Host != "keys.local" || r.RequestURI != path || r.ContentLength != 0 || len(r.TransferEncoding) != 0 || len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -93,7 +115,11 @@ func (f *feed) keys(ctx context.Context) []byte {
 
 func (f *feed) download() ([]byte, time.Time) {
 	start := f.now()
-	res, err := f.client.Get(URL)
+	url := URL
+	if f.microsoft {
+		url = MicrosoftURL
+	}
+	res, err := f.client.Get(url)
 	if err != nil {
 		return nil, time.Time{}
 	}
@@ -105,7 +131,7 @@ func (f *feed) download() ([]byte, time.Time) {
 	if err != nil || len(data) > MaxBytes {
 		return nil, time.Time{}
 	}
-	public := publicKeys(data)
+	public := publicKeys(data, f.microsoft)
 	if len(public) == 0 || len(public) > MaxBytes {
 		return nil, time.Time{}
 	}
@@ -113,14 +139,15 @@ func (f *feed) download() ([]byte, time.Time) {
 }
 
 // 署名検証に使う公開フィールドだけを返す。鍵の強度と指数は現行のRSAを前提とする。
-func publicKeys(raw []byte) []byte {
+func publicKeys(raw []byte, microsoft bool) []byte {
 	type key struct {
-		Kind      string `json:"kty"`
-		ID        string `json:"kid"`
-		Algorithm string `json:"alg"`
-		Use       string `json:"use,omitempty"`
-		N         string `json:"n"`
-		E         string `json:"e"`
+		Issuer    string          `json:"issuer,omitempty"`
+		Kind      string          `json:"kty"`
+		ID        string          `json:"kid"`
+		Algorithm json.RawMessage `json:"alg"`
+		Use       string          `json:"use,omitempty"`
+		N         string          `json:"n"`
+		E         string          `json:"e"`
 	}
 	var set struct {
 		Keys []key `json:"keys"`
@@ -129,9 +156,20 @@ func publicKeys(raw []byte) []byte {
 		return nil
 	}
 	seen := map[string]bool{}
-	for _, k := range set.Keys {
+	for i := range set.Keys {
+		k := &set.Keys[i]
+		if microsoft {
+			if k.Use != "sig" || (k.Issuer != MicrosoftIssuer && k.Issuer != "https://login.microsoftonline.com/{tenantid}/v2.0") {
+				return nil
+			}
+			// 個人用の公開鍵はalgを省く。署名検証側もRS256に固定する。
+			if k.Algorithm == nil {
+				k.Algorithm = json.RawMessage(`"RS256"`)
+			}
+		}
+		k.Issuer = ""
 		n, err := base64.RawURLEncoding.Strict().DecodeString(k.N)
-		if k.Kind != "RSA" || k.Algorithm != "RS256" || (k.Use != "" && k.Use != "sig") || k.ID == "" || seen[k.ID] || k.E != "AQAB" ||
+		if k.Kind != "RSA" || string(k.Algorithm) != `"RS256"` || (k.Use != "" && k.Use != "sig") || k.ID == "" || seen[k.ID] || k.E != "AQAB" ||
 			err != nil || len(n) < 256 || len(n) > 1024 || n[0] < 128 || n[len(n)-1]&1 == 0 {
 			return nil
 		}
