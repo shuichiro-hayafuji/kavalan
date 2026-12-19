@@ -438,6 +438,22 @@ test "$(client_request ios -b "$tmp/ios.jar" -H 'Content-Type: application/json'
 ios_balance
 echo "Owner iOS initial balance and conflict OK"
 
+# 配布用APIでの確認後、外部通信できない試験用APIでのみMicrosoft連携を有効化する。
+cat >"$tmp/graph.yaml" <<'YAML'
+services:
+  api:
+    entrypoint: ["/weekly.test", "-test.run=^TestMicrosoftGateway$", "-test.timeout=3m"]
+    environment:
+      OWNER_GRAPH_FIXTURE: isolated
+    volumes:
+      - "${OWNER_BUILD:?}/weekly.test:/weekly.test:ro"
+YAML
+configs+=(-f "$tmp/graph.yaml")
+compose up --pull never -d --no-deps api
+test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q api)")" = none
+ready
+node scripts/owner/browser.mjs "$project" "$tmp" graph
+
 # 2番目の架空の家計を独立したDBに復元し、週の判断と日別の試算を比較する。
 compose stop -t 4 api
 compose exec -T -u nobody db /weekly.test -test.run '^TestSeedWeeklyDrill$' -test.v | tee "$tmp/weekly-before"
