@@ -67,6 +67,11 @@ func (f *MicrosoftCode) Start(calendarWrite, taskWrite bool) (string, *Microsoft
 	return cfg.AuthCodeURL(a.state, oauth2.S256ChallengeOption(a.verifier), oauth2.SetAuthURLParam("nonce", nonce), oauth2.SetAuthURLParam("response_mode", "fragment")), a
 }
 
+// Matches は同じ端末の別タブから戻った古い応答を、進行中の試行を消費せずに退ける。
+func (a *MicrosoftAttempt) Matches(state string) bool {
+	return a != nil && state != "" && a.state == state && time.Now().Before(a.deadline)
+}
+
 // Finish は認可コードを一度だけ交換する。交換先のエラー本文や更新用トークンを返さない。
 func (a *MicrosoftAttempt) Finish(ctx context.Context, state, code string) (string, *oauth2.Token, error) {
 	var subject string
@@ -75,7 +80,7 @@ func (a *MicrosoftAttempt) Finish(ctx context.Context, state, code string) (stri
 		return "", nil, ErrDenied
 	}
 	a.once.Do(func() {
-		if a.verify == nil || ctx.Err() != nil || !time.Now().Before(a.deadline) || state != a.state {
+		if a.verify == nil || ctx.Err() != nil || !a.Matches(state) {
 			return
 		}
 		if code == "" || len(code) > 16384 || strings.ContainsAny(code, " \r\n\t") {

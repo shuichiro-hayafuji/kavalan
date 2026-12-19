@@ -93,6 +93,9 @@ func graphRoutes(b *consult.Book, q *msgraph.Queue, link *graphLink) http.Handle
 	link.current = link.build(link.initial)
 	link.initial = graphAccess{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if link.binding.flow != nil && r.URL.Path == "/v1/day/destinations" {
+			w.Header().Set("X-Kavalan-Microsoft", "read")
+		}
 		if link.binding.flow != nil && strings.HasPrefix(r.URL.Path, "/v1/day/microsoft/") {
 			link.authorize(w, r)
 			return

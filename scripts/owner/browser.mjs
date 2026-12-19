@@ -92,7 +92,12 @@ browser.stdio[4].setEncoding("utf8").on("data", (chunk) => {
       else p.resolve(msg.result);
     } else if (msg.method === "Fetch.requestPaused") {
       const { requestId, request } = msg.params;
-      if (request.url.startsWith(origin + "/")) {
+      if (expectedReturn && request.url === origin + "/v1/day/microsoft/finish") {
+        assert.equal(request.method, "POST");
+        assert.equal(request.postData, expectedReturn);
+        expectedReturn = undefined;
+        void call("Fetch.fulfillRequest", { requestId, responseCode: 204 }, msg.sessionId);
+      } else if (request.url.startsWith(origin + "/")) {
         void call("Fetch.continueRequest", { requestId }, msg.sessionId);
       } else if (request.url === "https://accounts.google.com/gsi/client") {
         void call(
@@ -487,6 +492,20 @@ async function checkDay(page) {
   assert.equal(await page("!!document.querySelector('.diary')"), false);
   console.log("Owner browser conflict and cross-tab logout OK");
 }
+async function checkMicrosoftReturn(page) {
+  const state = "s".repeat(43);
+  const fragment = "#state=" + state + "&code=fictional";
+  expectedReturn = JSON.stringify({Code:"fictional",State:state});
+  await page("location.replace(" + JSON.stringify("/microsoft/callback" + fragment) + ")");
+  await waitFor(page, text("読み取り用の接続を確認しました"), "read-only callback");
+  assert.equal(expectedReturn, undefined);
+  assert.equal(await page("location.href"), origin + "/");
+  assert.equal(await page(text("fictional")), false);
+  await page(click("ホームへ"));
+  await waitFor(page, text("日々の記録と家計"), "home after callback");
+  await waitFor(page, "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='入出金を入力'&&!b.disabled)", "ledger after callback");
+}
+let expectedReturn;
 const timeout = setTimeout(() => browser.kill("SIGKILL"), 60000);
 try {
   const page = await open();
@@ -497,6 +516,12 @@ try {
     assert.deepEqual(logins, [204]);
   } else {
     if (!opening) {
+      await waitFor(page, loginLink, "initial login");
+      await page("location.replace('/microsoft/callback#error=access_denied&state=fixture')");
+      await waitFor(page, text("連携を完了できませんでした"), "cancelled authorization");
+      assert.equal(await page("location.href"), origin + "/");
+      assert.equal(await page(text("access_denied")), false);
+      await page("location.reload()");
       await login(page, "other");
       await waitFor(page, text("本人を確認できませんでした"), "reject other");
       assert.equal(
@@ -516,6 +541,7 @@ try {
       "ledger",
     );
     if (opening) {
+      await checkMicrosoftReturn(page);
       await page(click("予定の確定履歴"));
       await waitFor(page, text("確定した予定はありません。"), "stored history");
       assert.equal(await page(text("予定を組む")), false);

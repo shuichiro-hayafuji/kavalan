@@ -1,11 +1,18 @@
 import { useState } from "react";
-import { post } from "./api";
+import { apiFetch } from "./transport";
+import { authorizeURL, microsoftRequest } from "./microsoft";
 
 type Row = { Name: string; Read: string; Target: string; Permission: string };
 type Inspection = { Configured: boolean; Calendar: Row; ToDo: Row };
 
 export async function inspectDestinations() {
-  const result = await post<Inspection>("day/destinations", {});
+  const res = await apiFetch("/v1/day/destinations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) throw Error("inspection");
+  const result: Inspection = await res.json();
   if (
     typeof result.Configured !== "boolean" ||
     ![result.Calendar, result.ToDo].every(
@@ -17,14 +24,39 @@ export async function inspectDestinations() {
     )
   )
     throw Error("inspection");
-  return result;
+  return {
+    ...result,
+    canLink: res.headers.get("X-Kavalan-Microsoft") === "read",
+  };
 }
 
 export function Destinations() {
-  const [result, setResult] = useState<Inspection>();
+  const [result, setResult] =
+    useState<Awaited<ReturnType<typeof inspectDestinations>>>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function link(action: "start" | "disconnect") {
+    setBusy(true);
+    setFailed(false);
+    setNotice("");
+    try {
+      const r = await microsoftRequest(action);
+      if (action === "start") {
+        location.assign(authorizeURL((await r.json()).URL, location.origin));
+        return;
+      }
+      setNotice("KAVALAN から切断しました。Microsoft 側の同意は残ります。");
+    } catch {
+      setNotice(
+        "接続状態を確認できません。保存先と権限をもう一度確認してください。",
+      );
+    }
+    setResult(undefined);
+    setBusy(false);
+  }
   async function inspect() {
+    setNotice("");
     setResult(undefined);
     setBusy(true);
     setFailed(false);
@@ -46,6 +78,7 @@ export function Destinations() {
       <button type="button" disabled={busy} onClick={inspect}>
         {busy ? "確認中…" : "保存先と権限を確認"}
       </button>
+      {notice && <p role="status">{notice}</p>}
       {failed && (
         <p role="alert">
           確認できませんでした。通信状態を確認して再試行してください。
@@ -54,6 +87,32 @@ export function Destinations() {
       {result && (
         <>
           {!result.Configured && <p>Microsoft との接続は未設定です。</p>}
+          {result.canLink && (
+            <section>
+              <p>
+                Microsoft
+                の画面に移動して、予定表とタスクリストの読み取りを許可します。開始すると現在の接続が切れます。入力中の内容は先に保存してください。
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => link("start")}
+              >
+                {result.Configured
+                  ? "読み取り専用で再連携"
+                  : "読み取り専用で連携"}
+              </button>
+              {result.Configured && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => link("disconnect")}
+                >
+                  KAVALAN から切断
+                </button>
+              )}
+            </section>
+          )}
           {[result.Calendar, result.ToDo].map((row) => (
             <article key={row.Name}>
               <strong>{row.Name}</strong>

@@ -63,7 +63,7 @@ func (l *graphLink) authorize(w http.ResponseWriter, r *http.Request) {
 	case "/v1/day/microsoft/finish":
 		l.mu.Lock()
 		pending, generation := l.pending, l.generation
-		if pending == nil || !pending.same(ctx) {
+		if pending == nil || !pending.same(ctx) || !pending.attempt.Matches(input.State) {
 			l.mu.Unlock()
 			w.WriteHeader(403)
 			return
