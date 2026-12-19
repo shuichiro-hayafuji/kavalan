@@ -28,7 +28,7 @@ func (c *codeReply) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(data)))}, nil
 }
 
-func checkMicrosoftSession(t *testing.T, send func(string, string, int) string, restart func(string, connections), client *string, login func(string, string, int)) {
+func checkMicrosoftSession(t *testing.T, send func(string, string, int) string, restart func(string, connections), client, route *string, login func(string, string, int)) {
 	t.Helper()
 	reply := &codeReply{}
 	flow, sign, err := identity.TestMicrosoft(fixture, reply)
@@ -59,6 +59,11 @@ func checkMicrosoftSession(t *testing.T, send func(string, string, int) string, 
 	}
 	send(start, `{"Scopes":["Calendars.ReadWrite"]}`, 400)
 	body := begin()
+	*route = "chatgpt"
+	send(start, "{}", 403)
+	send(finish, body, 403)
+	send("day/microsoft/disconnect", "{}", 403)
+	*route = ""
 	*client = "ios"
 	login(fixture.Subject, fixture.IOSClient, 204)
 	send(finish, body, 403)

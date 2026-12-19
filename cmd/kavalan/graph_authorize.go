@@ -16,6 +16,10 @@ type graphAttempt struct {
 
 // authorize は本人の明示操作だけを扱う。最初は保存先の読み取りに限定する。
 func (l *graphLink) authorize(w http.ResponseWriter, r *http.Request) {
+	if len(r.Header.Values("X-Kavalan-Plan")) > 0 {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	ctx := r.Context()
 	same := identity.MicrosoftSession(ctx)
 	if same == nil {
