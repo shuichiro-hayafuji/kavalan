@@ -48,7 +48,10 @@ YAML
   configs+=(-f "$tmp/compare.yaml")
   seed=/previous.test
 elif [[ $# = 1 && $1 = --capacity ]]; then
-  :
+  photos=24
+elif [[ $# = 1 && $1 = --bounded ]]; then
+  photos=90
+  configs+=(-f scripts/owner/bounded.yaml)
 elif [[ $# != 0 ]]; then
   exit 2
 fi
@@ -384,36 +387,53 @@ read_day ios 4 63500
 echo "Owner key rotation, outage and recovery OK"
 node scripts/owner/browser.mjs "$project" "$tmp"
 read_day ios 5 64500
-if [[ ${1:-} = --capacity ]]; then
+if [[ ${1:-} = --capacity || ${1:-} = --bounded ]]; then
   capacity_metrics() {
-    local service
-    for service in api db proxy; do
-      printf "capacity %s %s peak_bytes=" "$1" "$service"
-      compose exec -T "$service" sh -ec 'cd /sys/fs/cgroup; cat memory.peak; grep -qx "oom_kill 0" memory.events'
+    local phase=$1 service
+    shift
+    for service in "$@"; do
+      compose exec -T "$service" sh -ec '
+        cd /sys/fs/cgroup
+        printf "capacity %s %s peak_bytes=%s current_bytes=%s\n" "$1" "$2" "$(cat memory.peak)" "$(cat memory.current)"
+        grep -E "^(anon|file|shmem) " memory.stat
+        grep -E "^(max|oom|oom_kill) " memory.events
+        grep -qx "oom 0" memory.events
+        grep -qx "oom_kill 0" memory.events' sh "$phase" "$service"
     done
   }
   compose restart api
   ready
   for client in web ios; do login_fixture "$client" owner 204; done
-  python3 -B scripts/owner/capacity.py "$tmp" register
-  capacity_metrics register
+  python3 -B scripts/owner/capacity.py "$tmp" register "$photos"
+  capacity_metrics register api db proxy keys
   compose restart api
   ready
   for client in web ios; do login_fixture "$client" owner 204; done
   python3 -B scripts/owner/capacity.py "$tmp" restart
-  capacity_metrics restart
+  capacity_metrics restart api db proxy keys
   original=$(owner_digest)
-  python3 -B scripts/owner/capacity.py "$tmp" concurrent "$project"
-  capacity_metrics capture
+  if [[ $1 = --bounded ]]; then
+    # 設定値だけでなくLinux側で有効になった上限を確認する。
+    check_memory_limit() {
+      compose exec -T "$1" sh -ec 'cd /sys/fs/cgroup; test "$(cat memory.max)" = "$1"; test "$(cat memory.swap.max)" = 0' sh "$(($2 * 1048576))"
+    }
+    check_memory_limit api 128
+    check_memory_limit db 320
+    check_memory_limit proxy 96
+    check_memory_limit keys 32
+    check_memory_limit drill 512
+  fi
+  python3 -B scripts/owner/capacity.py "$tmp" concurrent "$project" "$1"
+  capacity_metrics capture api db proxy keys
   compose exec -T drill sh -ec '
     mv /archive /earlier-archive
     mv /witness /earlier-witness
     cp -R /source/archive /source/witness /
     chown -R postgres:postgres /archive /witness'
   compose exec -T -u postgres drill /pgbackup restore
-  test "$(compose exec -T -u postgres drill psql -X -d restored -Atc 'SELECT count(*) FROM record_photos')" = 26
+  test "$(compose exec -T -u postgres drill psql -X -d restored -Atc 'SELECT count(*) FROM record_photos')" = "$((photos + 2))"
   test "$original" = "$(owner_digest)"
-  compose exec -T drill sh -ec 'cd /sys/fs/cgroup; printf "capacity restore peak_bytes="; cat memory.peak; grep -qx "oom_kill 0" memory.events'
+  capacity_metrics restore drill
 fi
 # 台帳作成の試験は空の別プロジェクトで始める。最初の一時環境はここで片付ける。
 compose down -v --timeout 6
