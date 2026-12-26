@@ -15,7 +15,6 @@ from pathlib import Path
 
 ORIGIN = "https://owner.example.invalid"
 DAY = "2032-02-16"
-COUNT = 24
 
 
 def png(index):
@@ -52,12 +51,12 @@ def report(label, timings):
     print(f"capacity {label} n={len(timings)} p95_ms={p95:.2f} max_ms={max(timings):.2f}")
 
 
-def register(root):
+def register(root, count):
     initial = json.loads(request(root, "web", "?date=" + DAY)[0])
     assert not initial["Photos"]
     rev = initial["Revision"]
     ids, times = [], []
-    for i in range(COUNT):
+    for i in range(count):
         data = png(i)
         ids.append(hashlib.sha256(data).hexdigest())
         body = dict(OperationID=f"capacity-{i}", Date=DAY, Revision=rev+i,
@@ -65,7 +64,7 @@ def register(root):
         reply, ms = request(root, "ios", "", json.dumps(body).encode())
         assert json.loads(reply)["Revision"] == rev+i+1
         times.append(ms)
-    (root / "trial.json").write_text(json.dumps([rev+COUNT, ids]))
+    (root / "trial.json").write_text(json.dumps([rev+count, ids]))
     report("register", times)
 
 
@@ -81,7 +80,13 @@ def check(root, label, client):
     report(label, times)
 
 
-def concurrent(root, project):
+def concurrent(root, project, bounded):
+    compose = ["docker", "compose", "-p", project, "-f", "scripts/owner/compose.yaml"]
+    limits = ""
+    if bounded:
+        compose += ["-f", "scripts/owner/bounded.yaml"]
+        limits = ('test "$(cat /sys/fs/cgroup/memory.max)" = "$((192*1048576))"; '
+                  'test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0; ')
     _, ids = json.loads((root / "trial.json").read_text())
     ready = threading.Barrier(3, timeout=30)
     stop = threading.Event()
@@ -104,11 +109,13 @@ def concurrent(root, project):
         try:
             ready.wait()
             begin = time.monotonic()
-            subprocess.run(["docker", "compose", "-p", project, "-f", "scripts/owner/compose.yaml",
+            subprocess.run([*compose,
                             "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "backup",
-                            "-ec", '/pgbackup capture-owner; cd /sys/fs/cgroup; '
+                            "-ec", limits + '/pgbackup capture-owner; cd /sys/fs/cgroup; '
                             'printf "capacity backup peak_bytes="; cat memory.peak; '
-                            'grep -qx "oom_kill 0" memory.events'], check=True, timeout=120)
+                            'grep -E "^(anon|file|shmem) " memory.stat; '
+                            'grep -E "^(max|oom|oom_kill) " memory.events; '
+                            'grep -qx "oom 0" memory.events; grep -qx "oom_kill 0" memory.events'], check=True, timeout=120)
             end = time.monotonic()
         finally:
             stop.set()
@@ -126,11 +133,11 @@ if __name__ == "__main__":
     directory = Path(sys.argv[1])
     mode = sys.argv[2]
     if mode == "register":
-        register(directory)
+        register(directory, int(sys.argv[3]))
         check(directory, "web-read", "web")
     elif mode == "restart":
         check(directory, "ios-restart", "ios")
     elif mode == "concurrent":
-        concurrent(directory, sys.argv[3])
+        concurrent(directory, sys.argv[3], sys.argv[4] == "--bounded")
     else:
         raise ValueError("unknown mode")
