@@ -262,6 +262,10 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 			return a.weekReply(s.Version, week, detail)
 		}
 		if action.Answer != "" && strings.TrimSpace(action.Answer) != "" {
+			if len(turn.DaySkills) > 0 {
+				reply.Text = dailyAnswer(turn.DaySkills, reply.Sources)
+				return reply, nil
+			}
 			// 同じカードの別月や別カードの照会結果を混ぜず、未確認額も計算側の表記を使う。
 			for _, bill := range bills {
 				text := bill.Detail
@@ -282,7 +286,7 @@ func (s Snapshot) discuss(ctx context.Context, question string, a agent, previou
 				}
 			} else {
 				reply.policyRead = policy.checked
-				if raw != calculated && len(turn.DaySkills) == 0 && !policy.paused && consultation.NeedsEvidence(action.Answer) {
+				if raw != calculated && !policy.paused && consultation.NeedsEvidence(action.Answer) {
 					reply.grounded = true
 					action.Answer = financeSummary(reply.Sources)
 					if revised != nil && len(revised.Rooms) == 1 && !revised.Rooms[0].Feasible {

@@ -373,6 +373,24 @@ func TestOwnerDatabase(t *testing.T) {
 		t.Fatal("day data retained")
 	}
 	thread = start()
+	plan.answer = func(consult.Turn) string { return `{"Answer":"体重は99 kgです。"}` }
+	const unread = "2032-02-13の体重"
+	missing := ask(0, unread, 200)
+	if len(missing.Sources) != 0 || !strings.Contains(missing.Text, "体重は未照会") || strings.Contains(missing.Text, "99 kg") {
+		t.Fatal("未照会の体重を表示")
+	}
+	plan.answer = nil
+	restart()
+	client = "ios"
+	login(fixture.Subject, fixture.IOSClient, 204)
+	ask(1, "今月の家計を確認", 200)
+	last = plan.turns[len(plan.turns)-1]
+	if len(last.Previous) != 1 || strings.Contains(last.Previous[0], unread) || strings.Contains(last.Previous[0], "99 kg") {
+		t.Fatal("別端末に未照会の質問や回答を引き継いだ")
+	}
+	client = "web"
+	login(fixture.Subject, fixture.WebClient, 204)
+	thread = start()
 	ask(0, "別件", 200)
 	if len(plan.turns[len(plan.turns)-1].Previous) != 0 {
 		t.Fatal("history leaked")
