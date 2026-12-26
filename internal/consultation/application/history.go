@@ -5,6 +5,8 @@ import (
 	"strings"
 )
 
+const DailyTitle = "日別記録の照会"
+
 // 採用できる差分と一時的なカード・日額の候補は保存対象から外す。
 // 旧版と同じ JSON 表現で、復元時は保存対象外の値があれば拒否する。
 type historySummary struct {
@@ -31,6 +33,10 @@ func summaries(items []string, restoring bool) ([]string, bool) {
 		}
 		if restoring && (len(item.Alternatives) > 0 || present(item.Card) || present(item.Daily)) {
 			return nil, false
+		}
+		// 旧版では照会前に回答すると、日別の質問と回答が原文で残った。
+		if len(DaySkills(item.Question)) > 0 {
+			item = historySummary{Question: DailyTitle, Answer: "アプリ内で確認"}
 		}
 		item.Card, item.Daily, item.Alternatives = nil, nil, nil
 		data, err := json.Marshal(item)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	session "github.com/shuichiro-hayafuji/kavalan/internal/consultation/application"
 	"github.com/shuichiro-hayafuji/kavalan/internal/dayplan"
@@ -122,4 +123,20 @@ func (a agent) weekReply(version string, skill session.Skill, detail string) (Re
 		return Reply{}, err
 	}
 	return Reply{Version: version, weekRead: true, Text: text, Sources: []Source{source(skill.Kind, sourcePeriod(view.Start, view.End), "KAVALANに登録した記録を集計しました。")}}, nil
+}
+
+// 質問の対象と実際の照会結果を突き合わせる。未照会と記録なしを区別する。
+func dailyAnswer(skills []session.Skill, sources []Source) string {
+	lines := []string{skills[0].Date + "の記録です。"}
+	for _, skill := range skills {
+		detail := skill.Kind + "は未照会です。"
+		for _, src := range sources {
+			if src.Title == skill.Kind && src.Scope == skill.Date {
+				detail = src.Detail
+				break
+			}
+		}
+		lines = append(lines, detail)
+	}
+	return strings.Join(lines, "\n")
 }

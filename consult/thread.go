@@ -223,8 +223,8 @@ func (t *Thread) answer(ctx context.Context, s Snapshot, revision uint64, questi
 	}
 	if reply.weekRead {
 		item = historyItem{Question: "週次記録の照会", Answer: "アプリ内で確認"}
-	} else if reply.dayRead {
-		item = historyItem{Question: "日別記録の照会", Answer: "アプリ内で確認"}
+	} else if reply.dayRead || len(application.DaySkills(question)) > 0 {
+		item = historyItem{Question: application.DailyTitle, Answer: "アプリ内で確認"}
 	}
 	// 端末内の候補から選んだサービス名は、次のモデル呼び出しの履歴に含めない。
 	if reply.LocalPreview && (len(reply.recurring.spans) > 0 || reply.groupStop || reply.stopView != nil) {

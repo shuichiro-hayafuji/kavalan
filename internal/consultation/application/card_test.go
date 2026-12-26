@@ -22,3 +22,17 @@ func TestCardMinimizes(t *testing.T) {
 		t.Fatal("history")
 	}
 }
+
+func TestOldDailyHistoryStaysPrivate(t *testing.T) {
+	const raw = `{"Question":"2032-02-13の体重","Answer":"99 kgです。"}`
+	card, err := Card(strings.Repeat("a", 32), "v", 1, time.Now(), raw)
+	if err != nil || card.Title != DailyTitle {
+		t.Fatal(card, err)
+	}
+	for _, f := range []func([]string) ([]string, bool){SaveHistory, RestoreHistory} {
+		history, ok := f([]string{raw})
+		if !ok || len(history) != 1 || strings.Contains(history[0], "2032") || strings.Contains(history[0], "99 kg") || !strings.Contains(history[0], DailyTitle) {
+			t.Fatal(history)
+		}
+	}
+}

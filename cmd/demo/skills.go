@@ -1,9 +1,6 @@
 package main
 
 import (
-	"encoding/json"
-	"strings"
-
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 )
 
@@ -15,13 +12,5 @@ func simulateDay(t consult.Turn) (string, error) {
 	if len(t.History) < len(t.DaySkills) {
 		return operation("DayRead", t.DaySkills[len(t.History)])
 	}
-	lines := []string{t.DaySkills[0].Date + "の記録です。"}
-	for _, x := range t.History {
-		var result string
-		if json.Unmarshal([]byte(x.Result), &result) != nil {
-			return "", consult.ErrStep
-		}
-		lines = append(lines, result)
-	}
-	return operation("Answer", strings.Join(lines, "\n"))
+	return operation("Answer", "照会しました")
 }

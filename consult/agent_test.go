@@ -127,3 +127,50 @@ func TestAgentRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDailyAnswerUsesOnlyReadRecords(t *testing.T) {
+	for _, reads := range []int{0, 1, 2} {
+		b, err := NewBook(fixture())
+		if err != nil {
+			t.Fatal(err)
+		}
+		const date = "2032-02-13"
+		if _, err = b.SaveDay(DayChange{Date: date, OperationID: "weight", Grams: 54000}); err != nil {
+			t.Fatal(err)
+		}
+		id, err := b.StartThread()
+		if err != nil {
+			t.Fatal(err)
+		}
+		const question = date + "の食事と体重"
+		next := func(ctx context.Context, turn Turn) (string, error) {
+			ReportChatRoute(ctx, "demo")
+			if turn.Question != question {
+				raw, _ := json.Marshal(turn.Previous)
+				if strings.Contains(string(raw), date) || strings.Contains(string(raw), "99 kg") || strings.Contains(string(raw), "54.000") {
+					t.Errorf("%d件照会後の履歴に日別情報が残った", reads)
+				}
+				return `{"Answer":"ok"}`, nil
+			}
+			if len(turn.History) < reads {
+				kind := []string{"体重", "食事"}[len(turn.History)]
+				return `{"DayRead":{"Kind":"` + kind + `","Date":"2032-02-13"}}`, nil
+			}
+			return `{"Answer":"99 kg、食事は999 kcal、残高は確定です。"}`, nil
+		}
+		h := AppWithSchedule(func(*http.Request, bool) (*Book, error) { return b, nil }, next, func(string) (ScheduleSummary, error) { return ScheduleSummary{}, nil })
+		for i, q := range []string{question, "家計の相談"} {
+			data, _ := json.Marshal(map[string]any{"Question": q, "ThreadID": id, "Revision": i})
+			w := request(h, "consult/chat", string(data))
+			var r Reply
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil {
+				t.Fatal(w.Code)
+			}
+			if i == 0 && (len(r.Sources) != reads || strings.Contains(r.Text, "99") || strings.Contains(r.Text, "残高") ||
+				strings.Contains(r.Text, "54.000 kg") != (reads > 0) || strings.Contains(r.Text, "食事の記録") != (reads == 2) ||
+				strings.Contains(r.Text, "未照会") != (reads < 2)) {
+				t.Errorf("%d件照会時の回答 %q", reads, r.Text)
+			}
+		}
+	}
+}
