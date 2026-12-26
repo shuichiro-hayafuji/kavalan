@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/consult"
@@ -289,4 +291,55 @@ func TestProxyBoundary(t *testing.T) {
 			t.Fatalf("%+v got %d", tc, w.Code)
 		}
 	}
+}
+
+func TestOwnerLateResponse(t *testing.T) {
+	for _, path := range []string{"/v1/day/destinations", "/v1/day/task-options", "/v1/day/microsoft/start", "/v1/cashflow", "/v1/day"} {
+		t.Run(path, func(t *testing.T) {
+			s, k := ownerApp(t)
+			ios := login(t, s, k, "ios")
+			web := login(t, s, k, "web")
+			s.next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Kavalan-Client") == "ios" {
+					check(t, call(s, "ios", ios, "/v1/logout", "{}"), 204)
+					if r.Context().Err() == nil {
+						t.Error("request still running after logout")
+					}
+				}
+				w.Header().Set("Content-Length", "4")
+				_, _ = w.Write([]byte("late"))
+			})
+			out := call(s, "ios", ios, path, "{}")
+			check(t, out, 401)
+			if out.Header().Get("X-Kavalan-Session") != "required" || out.Header().Get("Content-Length") != "" {
+				t.Fatal("expired response headers")
+			}
+			other := call(s, "web", web, path, "{}")
+			check(t, other, 200)
+			if other.Body.String() != "late" {
+				t.Fatal("other device affected")
+			}
+		})
+	}
+}
+
+func TestOwnerExpiryDuringResponse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, k := ownerApp(t)
+		cookie := login(t, s, k, "ios")
+		s.next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("first"))
+			time.Sleep(sessionLife + time.Second)
+			if context.Cause(r.Context()) != ErrDenied {
+				t.Fatal("missing expiry")
+			}
+			if n, err := w.Write([]byte("late")); n != 0 || err == nil {
+				t.Fatal("late body")
+			}
+		})
+		out := call(s, "ios", cookie, day, "")
+		if out.Code != 200 || out.Body.String() != "first" {
+			t.Fatal("unexpected response")
+		}
+	})
 }

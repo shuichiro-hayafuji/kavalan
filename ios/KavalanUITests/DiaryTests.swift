@@ -259,6 +259,16 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(app.staticTexts["ownerNotice"].label, "ログアウトしました。")
   }
 
+  @MainActor func testOwnerSlowSession() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    waitForAction(app.buttons["体重を入力"])
+    XCTAssertTrue(app.buttons["本人として試す"].waitForExistence(timeout: 37))
+    XCTAssertFalse(app.buttons["体重を入力"].exists)
+    XCTAssertFalse(app.buttons["ログアウト"].exists)
+    XCTAssertEqual(app.staticTexts["ownerNotice"].label, "ログインの有効期限が切れました。もう一度ログインしてください。")
+  }
+
   @MainActor func testOwnerRelaunch() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)
@@ -298,6 +308,8 @@ final class DiaryTests: XCTestCase {
     let field = app.textFields["kg"]
     reach(field, in: app)
     field.typeText("63.75")
+    reach(app.buttons["入力完了"], in: app)
+    XCTAssertTrue(app.buttons["入力完了"].waitForNonExistence(timeout: 5))
     reach(app.buttons["体重を保存"], in: app)
     waitForAction(app.buttons["体重を訂正"])
     reach(app.buttons["ログアウト"], in: app)
@@ -328,6 +340,8 @@ final class DiaryTests: XCTestCase {
     let field = app.textFields["kg"]
     reach(field, in: app)
     field.typeText("63.75")
+    reach(app.buttons["入力完了"], in: app)
+    XCTAssertTrue(app.buttons["入力完了"].waitForNonExistence(timeout: 5))
     reach(app.buttons["体重を保存"], in: app)
     waitForAction(app.buttons["本人として試す"])
     XCTAssertFalse(field.exists)
