@@ -141,3 +141,59 @@ func TestLoginConsumedOnce(t *testing.T) {
 		t.Fatal(accepted)
 	}
 }
+
+func TestGoogleCandidate(t *testing.T) {
+	const client = "123-web.apps.googleusercontent.com"
+	if _, _, err := BeginGoogleCandidate("not-a-client"); err != ErrDenied {
+		t.Fatal("client")
+	}
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := newGoogleVerifier(client, client, mockKeys{Key: k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"ok", "iss", "aud", "azp", "nonce", "iat", "exp", "invalid subject", "empty subject", "no subject", "signature", "expired attempt"} {
+		t.Run(field, func(t *testing.T) {
+			now := time.Now()
+			start := now
+			if field == "expired attempt" {
+				start = start.Add(-attemptLife)
+			}
+			nonce, finish := v.begin(start)
+			claims := map[string]any{"iss": issuer, "aud": client, "azp": client, "nonce": nonce, "sub": "candidate", "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "email": "ignored@example.invalid"}
+			switch field {
+			case "ok", "signature", "expired attempt":
+			case "no subject":
+				delete(claims, "sub")
+			case "empty subject":
+				claims["sub"] = ""
+			case "invalid subject":
+				claims["sub"] = "a/b"
+			case "iat":
+				claims["iat"] = now.Add(3 * time.Minute).Unix()
+			case "exp":
+				claims["exp"] = now.Add(-time.Minute).Unix()
+			default:
+				claims[field] = "other"
+			}
+			raw := signed(t, k, claims)
+			if field == "signature" {
+				raw += "bad"
+			}
+			sub, err := finish(t.Context(), raw)
+			if field == "ok" {
+				if sub != "candidate" || err != nil {
+					t.Fatal("verified candidate")
+				}
+			} else if sub != "" || err != ErrDenied {
+				t.Fatal("unverified candidate")
+			}
+			if sub, err = finish(t.Context(), raw); sub != "" || err != ErrDenied {
+				t.Fatal("repeated attempt")
+			}
+		})
+	}
+}

@@ -193,7 +193,7 @@ ADAPTERS = {
                         "internal/weekly/application"},
 }
 COMMANDS = {"cmd/" + name for name in (
-    "demo", "graphcheck", "kavalan", "pgbackup", "pgmigrate", "recovery",
+    "demo", "googlecandidate", "graphcheck", "kavalan", "pgbackup", "pgmigrate", "recovery",
     "statement", "verification",
 )} | {"scripts/owner"}
 

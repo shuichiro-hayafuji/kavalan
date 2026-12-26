@@ -3,7 +3,7 @@ import { signIn } from "./google";
 function check(ok: boolean) {
   if (!ok) throw Error("unexpected login result");
 }
-async function attempt(mode: string) {
+async function attempt(mode: string, candidate = false) {
   const abort = new AbortController();
   const nonce = "a".repeat(43),
     client = "123-web.apps.googleusercontent.com";
@@ -55,30 +55,40 @@ async function attempt(mode: string) {
   const node = {} as HTMLElement;
   let success = false;
   try {
-    await signIn(node, abort.signal, async () => {
-      loads++;
-      if (mode === "offline") throw Error();
-      let finish: (response: { credential?: string }) => void;
-      return {
-        initialize(options) {
-          check(
-            options.client_id === client &&
-              options.nonce === nonce &&
-              !options.auto_select,
-          );
-          finish = options.callback;
-        },
-        renderButton(container) {
-          check(container === node);
-          if (mode === "cancel") abort.abort();
-          finish({ credential: mode === "missing" ? "" : "example" });
-          finish({ credential: "duplicate" });
-        },
-      };
-    });
+    await signIn(
+      node,
+      abort.signal,
+      async () => {
+        loads++;
+        if (mode === "offline") throw Error();
+        let finish: (response: { credential?: string }) => void;
+        return {
+          initialize(options) {
+            check(
+              options.client_id === client &&
+                options.nonce === nonce &&
+                !options.auto_select,
+            );
+            finish = options.callback;
+          },
+          renderButton(container) {
+            check(container === node);
+            if (mode === "cancel") abort.abort();
+            finish({ credential: mode === "missing" ? "" : "example" });
+            finish({ credential: "duplicate" });
+          },
+        };
+      },
+      candidate ? "candidate" : "login",
+    );
     success = true;
   } catch {}
-  check(success === ["ok", "active", "lost", "gateway"].includes(mode));
+  check(
+    success ===
+      (candidate
+        ? mode === "ok"
+        : ["ok", "active", "lost", "gateway"].includes(mode)),
+  );
   const beforeFinish = [
     "active",
     "invalid",
@@ -90,7 +100,11 @@ async function attempt(mode: string) {
   const noProbe = ["ok", "denied", "cancelFinish"];
   check(
     requests ===
-      (beforeFinish.includes(mode) ? 1 : noProbe.includes(mode) ? 2 : 3),
+      (beforeFinish.includes(mode)
+        ? 1
+        : candidate || noProbe.includes(mode)
+          ? 2
+          : 3),
   );
   check(loads === (["active", "invalid", "demo"].includes(mode) ? 0 : 1));
 }
@@ -113,5 +127,7 @@ async function run() {
     "cancelProbe",
   ])
     await attempt(mode);
+  for (const mode of ["ok", "active", "lost", "gateway", "denied"])
+    await attempt(mode, true);
 }
 void run();
