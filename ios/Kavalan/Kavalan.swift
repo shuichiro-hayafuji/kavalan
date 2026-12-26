@@ -643,6 +643,12 @@ private struct OwnerAccess: View {
   private func expire() {
     guard case .active = phase else { return }
     revision = UUID()
+    // シートは親画面とは別に表示されるため、ログイン画面より先に閉じる。
+    for window in UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }) {
+      if let root = window.rootViewController, root.presentedViewController != nil {
+        root.dismiss(animated: false)
+      }
+    }
     phase = .login
     notice = "ログインの有効期限が切れました。もう一度ログインしてください。"
   }

@@ -29,6 +29,7 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	var mu sync.Mutex
 	var active bool
 	var disconnected bool
+	expiredSaves := 0
 	slow := name == "testOwnerSlowSession"
 	retry := name == "testOwnerLoginRetry"
 	retryLogout := name == "testOwnerLogoutRetry"
@@ -101,6 +102,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		}
 		if retryLogout && (logouts != 2 || active || finishes != 1) {
 			t.Error("ログアウト再試行の結果が一致しません", logouts, active, finishes)
+		}
+		if name == "testOwnerInputExpiry" && (expiredSaves != 1 || finishes != 2) {
+			t.Error("保存時の失効または再ログインを確認できません", expiredSaves, finishes)
 		}
 		if slow && checks < 2 {
 			t.Error("期限前にセッションを再確認していません")
@@ -209,7 +213,12 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 			http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1})
 			w.WriteHeader(204)
 		default:
-			if !valid || name == "testOwnerInputExpiry" && r.URL.Path == "/v1/day" && r.Method == "POST" {
+			if name == "testOwnerInputExpiry" && r.URL.Path == "/v1/day" && r.Method == "POST" {
+				expiredSaves++
+				active = false
+				valid = false
+			}
+			if !valid {
 				active = false
 				w.Header().Set("X-Kavalan-Session", "required")
 				w.WriteHeader(401)
