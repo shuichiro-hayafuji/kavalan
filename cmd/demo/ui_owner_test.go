@@ -56,7 +56,8 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	}
 	retryPhoto := name == "testOwnerPhotoRetry"
 	var photoIDs []string
-	if retryPhoto || name == "testOwnerPhotoExpiry" {
+	recheckPhoto := name == "testOwnerPhotoRecheck"
+	if retryPhoto || recheckPhoto || name == "testOwnerPhotoExpiry" {
 		now := time.Now()
 		for i := -1; i <= 1; i++ {
 			day := now.AddDate(0, 0, i).Format(time.DateOnly)
@@ -106,6 +107,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		if name == "testOwnerInputExpiry" && (expiredSaves != 1 || finishes != 2) {
 			t.Error("保存時の失効または再ログインを確認できません", expiredSaves, finishes)
 		}
+		if recheckPhoto && (checks < 3 || finishes != 1) {
+			t.Error("本人確認の再試行が完了していません", checks, finishes)
+		}
 		if slow && checks < 2 {
 			t.Error("期限前にセッションを再確認していません")
 		}
@@ -145,6 +149,10 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				return
 			}
 			checks++
+			if recheckPhoto && checks == 2 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
 			if slow && checks > 1 {
 				// 残り時間より長く再確認の応答を待たせる。
 				select {
