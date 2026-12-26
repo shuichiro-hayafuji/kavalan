@@ -226,11 +226,15 @@ struct Diary: View {
         }.padding()
       }.navigationTitle("日々の記録")
         .toolbar {
-          Button("入出金を入力") { facts = true }.disabled(
-            editing || photo != nil || retry != nil || saving || loading)
-          if consultation {
-            Button("予算を相談") { chat = true }.disabled(
+          if focused {
+            Button("入力完了") { focused = false }
+          } else {
+            Button("入出金を入力") { facts = true }.disabled(
               editing || photo != nil || retry != nil || saving || loading)
+            if consultation {
+              Button("予算を相談") { chat = true }.disabled(
+                editing || photo != nil || retry != nil || saving || loading)
+            }
           }
         }
         .sheet(isPresented: $correcting, onDismiss: { Task { await reload() } }) {

@@ -308,6 +308,8 @@ final class DiaryTests: XCTestCase {
     let field = app.textFields["kg"]
     reach(field, in: app)
     field.typeText("63.75")
+    reach(app.buttons["入力完了"], in: app)
+    XCTAssertTrue(app.buttons["入力完了"].waitForNonExistence(timeout: 5))
     reach(app.buttons["体重を保存"], in: app)
     waitForAction(app.buttons["体重を訂正"])
     reach(app.buttons["ログアウト"], in: app)
@@ -338,6 +340,8 @@ final class DiaryTests: XCTestCase {
     let field = app.textFields["kg"]
     reach(field, in: app)
     field.typeText("63.75")
+    reach(app.buttons["入力完了"], in: app)
+    XCTAssertTrue(app.buttons["入力完了"].waitForNonExistence(timeout: 5))
     reach(app.buttons["体重を保存"], in: app)
     waitForAction(app.buttons["本人として試す"])
     XCTAssertFalse(field.exists)
