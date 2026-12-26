@@ -369,6 +369,20 @@ final class DiaryTests: XCTestCase {
     XCTAssertEqual(field.value as? String, "fruit")
   }
 
+  @MainActor func testOwnerPhotoRecheck() throws {
+    let app = ownerApp()
+    reach(app.buttons["本人として試す"], in: app)
+    reach(app.buttons["レシート 1 を開く"], in: app)
+    XCTAssertTrue(app.images["レシートの原本"].waitForExistence(timeout: 8))
+    let retry = app.buttons["もう一度確認"]
+    XCTAssertTrue(retry.waitForExistence(timeout: 36))
+    XCTAssertFalse(app.images["レシートの原本"].exists)
+    XCTAssertFalse(app.buttons["cashNotice"].exists)
+    retry.tap()
+    XCTAssertTrue(app.buttons["ログアウト"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.images["レシートの原本"].exists)
+  }
+
   @MainActor func testOwnerPhotoExpiry() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)

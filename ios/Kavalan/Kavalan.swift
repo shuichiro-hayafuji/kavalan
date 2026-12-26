@@ -644,15 +644,20 @@ private struct OwnerAccess: View {
       }
   }
 
-  private func expire() {
-    guard case .active = phase else { return }
+  private func closeRecords() {
     revision = UUID()
-    // シートは親画面とは別に表示されるため、ログイン画面より先に閉じる。
+    guard case .active = phase else { return }
+    // シートは親画面とは別に表示されるため、本人確認の画面に戻る前に閉じる。
     for window in UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }) {
       if let root = window.rootViewController, root.presentedViewController != nil {
         root.dismiss(animated: false)
       }
     }
+  }
+
+  private func expire() {
+    guard case .active = phase else { return }
+    closeRecords()
     phase = .login
     notice = "ログインの有効期限が切れました。もう一度ログインしてください。"
   }
@@ -672,10 +677,14 @@ private struct OwnerAccess: View {
       guard status == 200 else { throw URLError(.badServerResponse) }
       let session = try JSONDecoder().decode(Session.self, from: data)
       let deadline = start.addingTimeInterval(Double(session.RemainingMS) / 1000)
-      guard deadline > Date() else { phase = .login; return }
+      guard deadline > Date() else {
+        if case .active = phase { expire() } else { phase = .login }
+        return
+      }
       phase = .active(deadline)
     } catch {
       guard revision == id else { return }
+      closeRecords()
       phase = .retryCheck
       notice = "ログイン状態を確認できません。"
     }
@@ -713,7 +722,7 @@ private struct OwnerAccess: View {
   }
 
   private func logout() async {
-    revision = UUID()
+    closeRecords()
     phase = .checking
     do {
       try await OwnerLogin.logout()
