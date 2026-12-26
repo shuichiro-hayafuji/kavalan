@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// 同じ端末で進行中の相談と認可処理だけを中断する。確定済みの操作や他端末は対象外。
+// 同じセッションで進行中の処理だけを中断する。確定済みの操作や他端末は対象外。
 func (e *entry) stopWork() {
 	for _, cancel := range e.work {
 		cancel()
@@ -30,23 +30,23 @@ func (s *Sessions) beginWork(parent context.Context, e *entry, remaining time.Du
 	}
 }
 
-func (s *Sessions) serveChat(w http.ResponseWriter, r *http.Request) {
+func (s *Sessions) serveProtected(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	response := &chatResponse{ResponseWriter: w, ctx: ctx}
+	response := &sessionResponse{ResponseWriter: w, ctx: ctx}
 	s.next.ServeHTTP(response, r)
 	if !response.started && context.Cause(ctx) == ErrDenied {
 		response.WriteHeader(http.StatusUnauthorized)
 	}
 }
 
-// 中断を無視した接続先から遅れて届く回答を端末に返さない。
-type chatResponse struct {
+// 中断を無視した接続先から遅れて届く応答を端末に返さない。
+type sessionResponse struct {
 	http.ResponseWriter
 	ctx             context.Context
 	started, denied bool
 }
 
-func (w *chatResponse) WriteHeader(code int) {
+func (w *sessionResponse) WriteHeader(code int) {
 	if w.started {
 		return
 	}
@@ -59,11 +59,11 @@ func (w *chatResponse) WriteHeader(code int) {
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
-func (w *chatResponse) Write(data []byte) (int, error) {
+func (w *sessionResponse) Write(data []byte) (int, error) {
 	if !w.started {
 		w.WriteHeader(http.StatusOK)
 	}
-	if w.denied {
+	if w.denied || context.Cause(w.ctx) == ErrDenied {
 		return 0, w.ctx.Err()
 	}
 	return w.ResponseWriter.Write(data)

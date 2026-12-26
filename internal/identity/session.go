@@ -188,28 +188,19 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(struct{ RemainingMS int64 }{current.until.Sub(now).Milliseconds()})
 	default:
-		allowed := current != nil && current.active
-		if allowed && strings.HasPrefix(path, "/v1/day/microsoft/") {
-			ctx, finish := s.beginWork(r.Context(), current, current.until.Sub(now))
+		if current == nil || !current.active {
 			s.mu.Unlock()
-			defer finish()
-			s.next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, microsoftSessionKey{}, key)))
-			return
-		}
-		if allowed && path == "/v1/consult/chat" {
-			ctx, finish := s.beginWork(r.Context(), current, current.until.Sub(now))
-			s.mu.Unlock()
-			defer finish()
-			s.serveChat(w, r.WithContext(ctx))
-			return
-		}
-		s.mu.Unlock()
-		if !allowed {
 			w.Header().Set("X-Kavalan-Session", "required")
 			w.WriteHeader(401)
 			return
 		}
-		s.next.ServeHTTP(w, r)
+		ctx, finish := s.beginWork(r.Context(), current, current.until.Sub(now))
+		s.mu.Unlock()
+		defer finish()
+		if strings.HasPrefix(path, "/v1/day/microsoft/") {
+			ctx = context.WithValue(ctx, microsoftSessionKey{}, key)
+		}
+		s.serveProtected(w, r.WithContext(ctx))
 	}
 }
 

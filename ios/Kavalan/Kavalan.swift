@@ -617,10 +617,20 @@ private struct OwnerAccess: View {
       .task { if phase == .checking { await check() } }
       .task(id: phase) {
         guard case .active(let deadline) = phase else { return }
-        let remaining = max(0, deadline.timeIntervalSinceNow)
-        try? await Task.sleep(nanoseconds: UInt64(min(30, remaining) * 1_000_000_000))
+        // 再確認の応答を待っている間も、受け取った期限で記録を閉じる。
+        try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)), tolerance: .zero)
         guard !Task.isCancelled, phase == .active(deadline) else { return }
-        if deadline <= Date() { expire() } else { await check() }
+        expire()
+      }
+      .task(id: phase) {
+        guard case .active(let deadline) = phase else { return }
+        while deadline.timeIntervalSinceNow > 30 {
+          try? await Task.sleep(for: .seconds(30), tolerance: .zero)
+          guard !Task.isCancelled, phase == .active(deadline) else { return }
+          if deadline <= Date() { expire(); return }
+          await check()
+          guard !Task.isCancelled, phase == .active(deadline) else { return }
+        }
       }
       .onReceive(NotificationCenter.default.publisher(for: API.sessionEnded)) { _ in expire() }
       .onChange(of: scene) { _, value in

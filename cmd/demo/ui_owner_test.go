@@ -29,6 +29,7 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 	var mu sync.Mutex
 	var active bool
 	var disconnected bool
+	slow := name == "testOwnerSlowSession"
 	retry := name == "testOwnerLoginRetry"
 	retryLogout := name == "testOwnerLogoutRetry"
 	relaunch := name == "testOwnerRelaunch"
@@ -101,6 +102,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 		if retryLogout && (logouts != 2 || active || finishes != 1) {
 			t.Error("ログアウト再試行の結果が一致しません", logouts, active, finishes)
 		}
+		if slow && checks < 2 {
+			t.Error("期限前にセッションを再確認していません")
+		}
 		if relaunch && (!reopened || checks == 0 || finishes != 1 || !active || logouts != 0) {
 			t.Error("ログアウトせずに再起動したときの本人確認を検証できません")
 		}
@@ -137,6 +141,15 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 				return
 			}
 			checks++
+			if slow && checks > 1 {
+				// 残り時間より長く再確認の応答を待たせる。
+				select {
+				case <-r.Context().Done():
+				case <-time.After(11 * time.Second):
+					w.WriteHeader(503)
+				}
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]int64{"RemainingMS": time.Until(ends).Milliseconds()})
 		case "/v1/login/start":
 			if valid {
@@ -165,6 +178,9 @@ func uiOwner(t *testing.T, book *consult.Book, name string) http.Handler {
 			}
 			active = true
 			ends = time.Now().Add(time.Hour)
+			if slow {
+				ends = time.Now().Add(33 * time.Second)
+			}
 			if name == "testOwnerPhotoExpiry" {
 				ends = time.Now().Add(20 * time.Second)
 			}
