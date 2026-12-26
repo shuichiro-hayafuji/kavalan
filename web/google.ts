@@ -38,10 +38,11 @@ export async function signIn(
   container: HTMLElement,
   signal: AbortSignal,
   load = loadButton,
+  purpose: "login" | "candidate" = "login",
 ): Promise<void> {
   signal.throwIfAborted();
   const start = await apiFetch("/v1/login/start", { method: "POST", signal });
-  if (start.status === 409) return;
+  if (start.status === 409 && purpose === "login") return;
   if (!start.ok) throw new Error();
   const { Nonce, WebClient } = await start.json();
   if (
@@ -85,7 +86,8 @@ export async function signIn(
   }).catch(() => null);
   signal.throwIfAborted();
   if (finish?.status === 204) return;
-  if (finish && finish.status < 500) throw new Error();
+  if (purpose === "candidate" || (finish && finish.status < 500))
+    throw new Error();
 
   // Cookieだけ届いた可能性がある。トークンは再送しない。
   const started = performance.now();
