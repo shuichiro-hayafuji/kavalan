@@ -93,7 +93,9 @@ func amexRows(data []byte) (*csv.Reader, error) {
 	reader := csv.NewReader(bytes.NewReader(data))
 	reader.FieldsPerRecord = 6
 	header, err := reader.Read()
-	if err != nil || !slices.Equal(header, []string{"利用日", "データ処理日", "利用内容", "金額", "海外通貨利用金額", "換算レート"}) {
+	standard := []string{"利用日", "データ処理日", "利用内容", "金額", "海外通貨利用金額", "換算レート"}
+	issued := []string{"ご利用日", "データ処理日", "ご利用内容", "金額", "海外通貨利用金額", "換算レート"}
+	if err != nil || (!slices.Equal(header, standard) && !slices.Equal(header, issued)) {
 		return nil, errInvoice
 	}
 	return reader, nil

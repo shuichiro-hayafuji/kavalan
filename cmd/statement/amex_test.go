@@ -124,3 +124,33 @@ func TestRejectUnverifiedAmex(t *testing.T) {
 		})
 	}
 }
+
+func TestAmexIssuedColumns(t *testing.T) {
+	issued := strings.NewReplacer("利用日", "ご利用日", "利用内容", "ご利用内容").Replace(amexRows)
+	convert := func(input string) string {
+		t.Helper()
+		return finish(t, amexFiles(t, input, screen), "amex_csv", "saved").CSV
+	}
+	if convert(issued) != convert(amexRows) {
+		t.Fatal("invoice changed")
+	}
+	raw, err := japanese.ShiftJIS.NewEncoder().Bytes([]byte(issued))
+	if err != nil {
+		t.Fatal(err)
+	}
+	monthly, err := statement.MonthlyCharges("amex", "sample", [][]byte{raw, []byte(amexRows)}, "2032-03-01")
+	if err != nil || monthly.Overlaps != 2 || len(monthly.Origins) != 2 || monthly.Excluded != 4 {
+		t.Fatal("reissue must preserve transaction IDs and exclusions")
+	}
+	for _, bad := range []string{
+		strings.Replace(issued, "ご利用日", "利用日", 1),
+		strings.Replace(issued, "ご利用内容", "利用内容", 1),
+		strings.Replace(issued, "ご利用日,データ処理日", "データ処理日,ご利用日", 1),
+		strings.Replace(issued, "金額,海外通貨利用金額", "海外通貨利用金額,金額", 1),
+	} {
+		if _, err := statement.MonthlyCharges("amex", "sample", [][]byte{[]byte(bad)}, "2032-03-01"); err == nil {
+			t.Fatal("unexpected columns accepted")
+		}
+		finish(t, amexFiles(t, bad, screen), "amex_csv", "invalid_file")
+	}
+}
