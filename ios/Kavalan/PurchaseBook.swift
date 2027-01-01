@@ -19,6 +19,8 @@ struct PurchaseBook: Decodable {
     let Cards: CardActivity?
     let Start, End: String
     let Income, Purchases, Net: Int
+    let IncomeCount, PurchaseCount: Int
+    var recordedNet: Int? { PurchaseCount > 0 ? Net : nil }
     var label: String { Start + " 〜 " + End }
     func contains(_ date: String) -> Bool { Start <= date && date <= End }
   }

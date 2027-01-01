@@ -120,3 +120,44 @@ func TestLedgerModelQueries(t *testing.T) {
 		t.Fatal(e, r)
 	}
 }
+
+func TestRecordedLedgerCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		income, purchase int
+		want             string
+	}{
+		{0, 0, "確定入金と購入の登録なし"},
+		{1, 0, "確定入金 1件 30円、購入の登録なし"},
+		{0, 1, "確定入金の登録なし、購入 1件 30円、差引 -30円"},
+		{1, 1, "確定入金 1件 30円、購入 1件 30円、差引 0円"},
+	} {
+		s := spendingBook(t).Snapshot()
+		if tc.income == 0 {
+			s.Facts[3].Confidence = "estimated"
+		}
+		if tc.purchase == 1 {
+			s.Purchases = []Purchase{{"first", "s", "2032-02-14", "card", "card", "見本", 30}}
+			s.Facts[0].Yen = yen(-30)
+			s.Budgets[1].Spent = 30
+		}
+		book, err := s.Ledger()
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := Query{"ledger_period", s.Start, s.Start, ""}
+		result, err := s.Select(q)
+		if err != nil || len(result.LedgerTotals) != 1 {
+			t.Fatal(result, err)
+		}
+		row, total := book.Periods[0], result.LedgerTotals[0]
+		if row.IncomeCount != tc.income || row.PurchaseCount != tc.purchase ||
+			row.IncomeCount != total.IncomeCount || row.PurchaseCount != total.PurchaseCount ||
+			row.Net != total.Net || row.Net != int64(30*(tc.income-tc.purchase)) {
+			t.Fatal(row, total)
+		}
+		text := selectionSource(q, result).Detail
+		if !strings.Contains(text, tc.want) || strings.Contains(text, "差引 ") != (tc.purchase == 1) || strings.Contains(text, "0件 0円") {
+			t.Fatal(text)
+		}
+	}
+}

@@ -32,6 +32,8 @@ type Period = {
   Start: string;
   End: string;
   Income: number;
+  IncomeCount: number;
+  PurchaseCount: number;
   Purchases: number;
   Net: number;
 };
@@ -673,12 +675,14 @@ export function Purchases({ close }: { close: (changed: boolean) => void }) {
             <article>
               <h2>登録した購入と確定入金</h2>
               <p>
-                入金 {yen(period.Income)}　購入 {yen(period.Purchases)}
+                確定入金 {period.IncomeCount > 0 ? yen(period.Income) : "登録なし"}　購入 {period.PurchaseCount > 0 ? yen(period.Purchases) : "登録なし"}
                 <br />
-                差額　<b>{yen(period.Net)}</b>
+                {period.PurchaseCount > 0
+                  ? <>登録分の差引　<b>{yen(period.Net)}</b></>
+                  : "購入の登録がないため、実際の支出額は分かりません。"}
               </p>
               <p>
-                未分類の出金と見込み入金は含みません。引落やチャージは購入と重ねて計上しません。
+                未取得の明細、未分類の出金、見込み入金は含みません。引落やチャージは購入と重ねて計上しません。
               </p>
               {ledger.Purchases?.filter(
                 (p) => p.Use >= period.Start && p.Use <= period.End,

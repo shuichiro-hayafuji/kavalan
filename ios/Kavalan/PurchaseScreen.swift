@@ -108,10 +108,14 @@ struct PurchaseScreen: View {
         ForEach(book.Periods, id: \.Start) { p in Text(p.label).tag(p.Start) }
       }.accessibilityIdentifier("purchasePeriod")
       if let p = book.Periods.first(where: { $0.Start == periodKey }) {
-        LabeledContent("確定入金", value: yen(p.Income))
-        LabeledContent("購入実績", value: yen(p.Purchases))
-        LabeledContent("差引", value: yen(p.Net))
-        Text("確定入金から購入実績を引いた金額です。引落・チャージ・ATM出金は購入に重ねません。").font(.footnote)
+        LabeledContent("確定入金", value: p.IncomeCount > 0 ? yen(p.Income) : "登録なし")
+        LabeledContent("購入実績", value: p.PurchaseCount > 0 ? yen(p.Purchases) : "登録なし")
+        if let net = p.recordedNet {
+          LabeledContent("登録分の差引", value: yen(net))
+        } else {
+          Text("購入の登録がないため、実際の支出額は分かりません。").font(.footnote)
+        }
+        Text("未取得の明細と見込み入金は含みません。引落・チャージ・ATM出金は購入に重ねません。").font(.footnote)
         Button("購入を記録する") {
           message = ""
           draft = PurchaseBook.Draft(book, period: p)
@@ -164,7 +168,7 @@ struct PurchaseScreen: View {
         let records = (book.Purchases ?? []).filter { p.contains($0.Use) }.sorted {
           $0.Use > $1.Use
         }
-        if records.isEmpty { Text("購入はまだありません。") }
+        if records.isEmpty { Text("この期間の購入は未登録です。") }
         ForEach(records, id: \.ID) { item in
           Button {
             message = ""

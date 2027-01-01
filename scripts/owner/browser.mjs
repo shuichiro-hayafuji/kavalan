@@ -383,6 +383,16 @@ async function checkWeeklyStatement(page) {
   assert.deepEqual(await cash(), after);
   await page(click("ホームに戻る"));
   await waitFor(page, text("日々の記録と家計"), "home after weekly");
+  await clickWhenReady(page, "購入実績と予算残");
+  await waitFor(page, text("確定入金 登録なし"), "no recorded income");
+  await clickWhenReady(page, "次へ");
+  await waitFor(page, text("確定入金 195円"), "recorded income");
+  assert.equal(await page(text("購入 登録なし")), true);
+  assert.equal(await page(text("購入 0円")), false);
+  assert.equal(await page(text("登録分の差引")), false);
+  assert.equal(await page(text("購入の登録がないため、実際の支出額は分かりません。")), true);
+  await page(click("戻る"));
+  await waitFor(page, text("日々の記録と家計"), "home after ledger");
   console.log("Owner weekly stops, partial import and reopen OK");
 }
 

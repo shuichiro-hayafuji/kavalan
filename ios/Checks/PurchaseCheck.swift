@@ -50,6 +50,7 @@ import Foundation
     precondition(initial.Version == "demo" && initial.Periods.count == 6)
     let p = initial.Periods[0]
     precondition(p.End == "2032-04-14")
+    precondition(p.PurchaseCount == 0 && p.recordedNet == nil)
     try matchedBill(p, initial.budgets(p)[0])
     var item = PurchaseBook.Draft(initial, period: p)
     item.budget = "home"
@@ -69,6 +70,9 @@ import Foundation
     let saved = try await save(item.request(initial).preview())
     precondition(saved.Periods[0].Net == -8700 && saved.Periods[0].Purchases == 8700)
     let use = saved.Periods[0].Cards!
+    precondition(saved.Periods[0].IncomeCount == 0 && saved.Periods[0].PurchaseCount == 1)
+    precondition(saved.Periods[0].recordedNet == saved.Periods[0].Net)
+    precondition(saved.Periods[1].PurchaseCount == 0 && saved.Periods[1].recordedNet == nil)
     let due = saved.Periods[1].Cards!
     precondition(use.Used == 8700 && use.Later == 8700 && use.Due == 0)
     precondition(due.Earlier == 8700 && due.Due == 8700 && due.Used == 0)

@@ -3525,6 +3525,7 @@ final class DiaryTests: XCTestCase {
       button.tap()
     }
     press("購入実績と予算残")
+    XCTAssertTrue(app.staticTexts["購入の登録がないため、実際の支出額は分かりません。"].waitForExistence(timeout: 8))
     press("購入を記録する")
     press("一覧へ")
     press("購入を記録する")
