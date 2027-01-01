@@ -5,7 +5,7 @@ mkdir -p "$LOCAL_BUILD/web"
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=localstack,postgreschecks -o "$LOCAL_BUILD/api" ./cmd/kavalan
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -o "$LOCAL_BUILD/pgbackup" ./cmd/pgbackup
 device=false
-if [[ "$1" == device || "$1" == device-ui || "$1" == device-refresh ]]; then device=true; fi
+if [[ "$1" == device || "$1" == device-ui || "$1" == device-refresh || "$1" == device-conflict ]]; then device=true; fi
 (cd web && node_modules/.bin/esbuild owner-demo.tsx --define:KAVALAN_DEVICE_TRIAL="$device" --define:KAVALAN_DEMO=false --bundle --minify --outfile="$LOCAL_BUILD/web/app.js")
 cp web/index.html web/app-icon.svg "$LOCAL_BUILD/web/"
 
@@ -38,7 +38,7 @@ ready() {
 ready
 browser() { node scripts/owner/browser.mjs "$LOCAL_PROJECT" "$LOCAL_BUILD" "$1"; }
 if [[ "$device" == true ]]; then
-  if [[ "$1" != device-refresh ]]; then browser device; fi
+  if [[ "$1" == device || "$1" == device-ui ]]; then browser device; fi
 else
   browser create
   compose restart api
@@ -53,7 +53,10 @@ openssl x509 -in "$LOCAL_BUILD/root.crt" -outform DER -out "$tmp/root.cer"
 xcrun simctl keychain "$sim" add-root-cert "$tmp/root.cer"
 phone() { xcrun simctl spawn "$sim" "$tmp/read" -local-integration "$1"; }
 if [[ "$device" == true ]]; then
-  if [[ "$1" == device-refresh ]]; then
+  if [[ "$1" == device-conflict ]]; then
+    LOCAL_SIM="$sim" browser device-conflict
+    phone check-budget
+  elif [[ "$1" == device-refresh ]]; then
     LOCAL_SIM="$sim" browser device-refresh
     phone adopted
   elif [[ "$1" == device-ui ]]; then

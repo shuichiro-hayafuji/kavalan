@@ -71,6 +71,26 @@ import Foundation
     guard API.origin == "https://127.0.0.1:19443" else { exit(1) }
     try await denied()
     try await OwnerLogin.login("owner")
+    if let mode = CommandLine.arguments.last, ["change-budget", "check-budget"].contains(mode) {
+      if mode == "change-budget" {
+        let cash = try await Cash.load()
+        guard cash.Version == "trial", cash.Budgets?.first?.Limit == 300 else { exit(1) }
+        let chat = try await BudgetChat().ask("食費を350円にする案", expectedVersion: cash.Version)
+        guard let selection = chat.choose(0), selection.Revision == 1,
+          chat.last?.Proposals?.first?.Result.Differences.first?.After == 350
+        else { throw API.Issue("別の相談で作成した予算案が一致しません。") }
+        let saved = try await BudgetChat.apply(selection)
+        guard saved.Differences.first?.After == 350 else { exit(1) }
+      }
+      let updated = try await Cash.load()
+      guard updated.Version != "trial", updated.Required.Days.last?.Closing == 900,
+        updated.Budgets?.first?.Limit == 350, updated.Planned.Days.last?.Closing == 550
+      else { throw API.Issue("採用した予算と残高が一致しません。") }
+      try await OwnerLogin.logout()
+      try await denied()
+      print("Simulator", mode, "OK")
+      return
+    }
     if let mode = CommandLine.arguments.last, ["credit", "adopted"].contains(mode) {
       if mode == "credit" {
         let cash = try await Cash.load()
