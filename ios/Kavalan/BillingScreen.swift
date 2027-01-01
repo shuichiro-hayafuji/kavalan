@@ -190,6 +190,10 @@ struct BillingScreen: View {
             "支払明細 " + String(invoice.Count) + "件 ・ 利用日なし " + String(invoice.MissingUse)
               + "件 ・ 利用額なし " + String(invoice.MissingAmount) + "件"
           ).font(.footnote)
+          if let pending = invoice.PendingPayment, pending > 0 {
+            Text("要確認　Ｃリ \(pending)件は今回の支払額が空欄です。今回の請求には加算していません。今後の支払日と金額を確認してください。")
+              .foregroundStyle(.orange)
+          }
           if invoice.Changed > 0 {
             Text("支払方法変更 " + String(invoice.Changed) + "件は今回の請求額に含めていません。変更先の支払月を確認してください。").font(
               .footnote

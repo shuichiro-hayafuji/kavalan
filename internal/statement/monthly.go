@@ -163,6 +163,8 @@ func MonthlyCharges(service, source string, files [][]byte, since string) (Month
 				switch {
 				case strings.TrimSpace(row[7]) != "":
 					exclude(line, "支払方法の変更・訂正")
+				case pendingJCB(row):
+					exclude(line, "今回の支払額が空欄のため要確認")
 				case paid < 0:
 					exclude(line, "返金・入金などのマイナス明細")
 				case strings.Contains(mode, "スキップ"):

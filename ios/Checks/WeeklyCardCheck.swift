@@ -86,13 +86,13 @@
       let unverified = try await open(urls[0], initial.Version)
       precondition(
         !unverified.ScreenVerified && unverified.SkipYen == 0 && unverified.SkipCount == 0
-          && unverified.Amount == 144)
+          && unverified.Amount == 144 && unverified.PendingPayment == 1 && unverified.Changed == 1)
       let jcb = try await open(urls[1], initial.Version)
       precondition(
         jcb.Service == "myjcb" && jcb.ScreenVerified && jcb.SkipCount == 1 && jcb.SkipYen == 40)
       precondition(
         jcb.Amount == 144 && jcb.Count == 3 && jcb.Changed == 1 && jcb.MissingUse == 1
-          && jcb.MissingAmount == 1)
+          && jcb.MissingAmount == 1 && (jcb.PendingPayment ?? 0) == 0)
       let first = try await apply(jcb, initial)
       let amex = try await open(urls[2], first.Version)
       precondition(
