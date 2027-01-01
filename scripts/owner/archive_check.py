@@ -1,4 +1,6 @@
 """Xcodeの配布候補、本人設定、HTTPS設定候補をMac内で照合する。"""
+import hashlib
+import json
 import plistlib
 import subprocess
 import sys
@@ -6,6 +8,64 @@ import tempfile
 from pathlib import Path
 
 from https_candidate import HERE, candidate
+
+
+# 本人用Releaseに含めない見本入力とローカル接続の目印。
+TRIAL_MARKERS = (
+    "://127.0.0.1", "mock-account", "-local-integration", "://localhost", "://[::1]", ":18471", ":19443",
+    "ReceiptTrialCheck", "receipt-trial",
+    "食費を350円にする案",
+    "端末での模擬相談です。外部AIには送信しません。",
+    "隔離した試験環境でのみ実行できます。",
+    "-fixture-camera",
+    "架空画像で確認",
+    "見本のタオル",
+    "見本定期券",
+    "見本銀行",
+    "架空の残高例を入力",
+    "架空の月額明細で試す",
+    "架空の2か月分を入力",
+    "bank,sample,pay",
+    "myjcb,demo-jcb",
+    "4月3日に交通費を2400円支払い",
+)
+
+
+def bundled_files(folder):
+    # rglob は読めないディレクトリを飛ばすため、列挙失敗を呼び出し元へ返す。
+    for path in folder.iterdir():
+        if path.is_symlink():
+            raise ValueError
+        if path.is_dir():
+            yield from bundled_files(path)
+        else:
+            yield path
+
+
+def check_contents(app):
+    trial = HERE.parent.parent / "ios/Checks/receipt-trial"
+    fingerprints = {hashlib.sha256(path.read_bytes()).digest()
+                    for path in [trial / "expected.json", *(trial / f"{i}.png" for i in range(6))]}
+    for path in bundled_files(app):
+        if not path.is_file() or path.suffix.lower() in {".p12", ".p8", ".key", ".pem"}:
+            raise ValueError
+        if path.suffix.lower() == ".mobileprovision" and path != app / "embedded.mobileprovision":
+            raise ValueError
+        if path.name.lower() in {"owner.json", "owner.draft.json", "password", "registration.json"}:
+            raise ValueError
+        if hashlib.sha256(path.read_bytes()).digest() in fingerprints:
+            raise ValueError
+    binary = (app / "Kavalan").read_bytes()
+    if any(marker.encode() in binary for marker in TRIAL_MARKERS):
+        raise ValueError
+    # Xcodeによる画像の再圧縮後は元ファイルのハッシュが一致しない。
+    assets = subprocess.run(["xcrun", "--sdk", "iphoneos", "assetutil", "--info", app / "Assets.car"],
+                            check=True, capture_output=True)
+    entries = json.loads(assets.stdout)
+    if not isinstance(entries, list) or not all(isinstance(item, dict) for item in entries):
+        raise ValueError
+    if {item["Name"] for item in entries if "Name" in item} != {"AppIcon"}:
+        raise ValueError
 
 
 def application(archive):
@@ -23,6 +83,7 @@ def application(archive):
     for key in ("CFBundleIdentifier", "CFBundleVersion", "CFBundleShortVersionString"):
         if not isinstance(info[key], str) or not info[key] or props[key] != info[key]:
             raise ValueError
+    check_contents(app)
     return app / "Info.plist"
 
 
