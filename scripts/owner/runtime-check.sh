@@ -180,6 +180,13 @@ fingerprint() {
 before=$(fingerprint)
 runtime drill
 runtime drill "$key"
+# 模擬障害を退避後に記録し、実際に使われた判定時刻を確認する。
+incident=$(compose exec -T backup date -u +%Y-%m-%dT%H:%M:%SZ)
+runtime drill --at "$key" "$incident" >"$work/at" 2>&1
+grep -F "判定基準=$incident 取得=" "$work/at"
+runtime drill --at "$key" && exit 1 || test "$?" = 2
+if runtime drill --at "$key" 2000-01-01T00:00:00Z >"$work/too-early" 2>&1; then exit 1; fi
+grep -q "退避または復元を停止" "$work/too-early"
 if runtime drill "$(printf '%064d' 0)" >"$work/invalid-point" 2>&1; then exit 1; fi
 grep -q "退避または復元を停止" "$work/invalid-point"
 test -z "$(docker ps -aq --filter "label=kavalan.drill=$(cat "$tmp/project")")"
