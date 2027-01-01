@@ -263,6 +263,112 @@ async function setup(page) {
   );
   console.log("Owner Web first balance OK");
 }
+// 26Aの初回取り込みと過去分の追加。ファイルの選択から確定まで本人用画面を通す。
+async function initialScope(page) {
+  const header = "kind,source,id,date,yen,category,confidence,included\n";
+  const rows = [
+    "bank,alpha,posted,2032-02-13,-90,反映済み,confirmed,true",
+    "bank,alpha,due,2032-02-13,-79,未決済,confirmed,false",
+    "bank,alpha,pay,2032-02-15,120,給与,confirmed,false",
+    "bank,alpha,bill,2032-02-15,-100,引落,confirmed,false",
+    "bank,alpha,fee,2032-02-16,-40,会費,confirmed,false",
+  ];
+  const report = () =>
+    page(
+      "fetch('/v1/cashflow',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.json()).then(s=>s.Required)",
+    );
+  async function submit(csv, count, duplicateCount) {
+    await waitFor(
+      page,
+      "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='入出金を入力'&&!b.disabled)",
+      "intake ready",
+    );
+    await page(click("入出金を入力"));
+    await waitFor(page, text("明細を選ぶ"), "CSV intake");
+    await page(`(()=>{
+      const field=document.querySelector('input[type=file][accept*=".csv"]');
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([${JSON.stringify(header + csv.join("\n") + "\n")}],"initial.csv",{type:"text/csv"}));
+      field.files=transfer.files;
+      field.dispatchEvent(new Event("change",{bubbles:true}));
+    })()`);
+    await waitFor(page, text("取り込む行を選択"), "CSV rows");
+    const boxes = "article > label > input[type=checkbox]";
+    assert.equal(
+      await page(`document.querySelectorAll('${boxes}').length`),
+      csv.length,
+    );
+    assert.equal(
+      await page(`document.querySelectorAll('${boxes}:disabled').length`),
+      duplicateCount,
+    );
+    for (let i = 0; i < count; i++) {
+      await page(
+        `(()=>{const box=document.querySelectorAll('${boxes}:enabled')[${i}];if(!box.checked) box.click()})()`,
+      );
+    }
+    const preview = count + "件の反映結果を確認";
+    await waitFor(page, text(preview), "selected rows");
+    if (!duplicateCount) {
+      for (const [line, choice] of [
+        [2, "included"],
+        [3, "pending"],
+      ]) {
+        await page(`(()=>{
+          const field=document.querySelector('select[aria-label="${line}行目の基準残高への反映"]');
+          field.value="${choice}";
+          field.dispatchEvent(new Event("change",{bubbles:true}));
+        })()`);
+      }
+    }
+    const before = await report();
+    await page(click(preview));
+    await waitFor(page, text("反映前の確認"), "CSV review");
+    assert.deepEqual(await report(), before);
+    await page(click("選択した明細を反映"));
+    await waitFor(page, text(count + "件を反映しました。"), "CSV saved");
+    await page(click("ホームに戻る"));
+    await waitFor(page, text("日々の記録と家計"), "home after CSV");
+    return report();
+  }
+  const initial = await submit(rows, 5, 0);
+  assert.deepEqual(
+    initial.Days.slice(0, 4).map((d) => [d.Date, d.Closing, d.Additional]),
+    [
+      ["2032-02-13", -30, 30],
+      ["2032-02-14", -30, 0],
+      ["2032-02-15", -10, 0],
+      ["2032-02-16", -50, 20],
+    ],
+  );
+  assert.equal(initial.Days[2].DebitFirstGap, 130);
+  const updated = await submit(
+    ["bank,alpha,prior,2032-01-31,-200,過去,confirmed,true", ...rows],
+    1,
+    5,
+  );
+  assert.deepEqual(updated.Days, initial.Days);
+  assert.deepEqual(updated.Periods, initial.Periods);
+  await page(click("資金繰り"));
+  const excluded =
+    "[...document.querySelectorAll('summary')].find(el=>el.innerText.includes('日別残高に含めていない項目'))";
+  await waitFor(page, "!!" + excluded, "excluded receipts");
+  await page(excluded + ".click()");
+  const entries = await page(
+    `[...${excluded}.parentElement.querySelectorAll('.entry')].map(el=>el.innerText)`,
+  );
+  assert.equal(entries.length, 2);
+  for (const name of ["過去", "反映済み"]) {
+    assert.ok(
+      entries.some(
+        (row) => row.startsWith(name) && row.includes("基準残高に反映済み"),
+      ),
+    );
+  }
+  await page(click("ホームに戻る"));
+  await waitFor(page, text("日々の記録と家計"), "back from initial cashflow");
+  console.log("Owner initial statement and overlapping history OK");
+}
 async function checkFinance(page) {
   await page(click("資金繰り"));
   await waitFor(page, text("毎月15日始まり"), "cashflow");
@@ -601,6 +707,7 @@ try {
       await waitFor(page, text("日々の記録と家計"), "back from history");
       await checkFinance(page);
       await checkWeek(page);
+      await initialScope(page);
       await page(click("ログアウト"));
     } else await checkDay(page);
     await waitFor(page, loginLink, "sign out");
