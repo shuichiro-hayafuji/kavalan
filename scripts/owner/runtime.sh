@@ -76,7 +76,14 @@ case "$action" in
   status) echo "選択中 $active"; compose ps; exit ;;
   drill)
     # 復元元の取り違えと、存在しないボリュームの自動作成を防ぐ。
-    [[ $# = 1 || ( $# = 2 && "$2" =~ ^[a-f0-9]{64}$ ) ]] || exit 2
+    shift
+    if [[ ${1:-} = --at ]]; then
+      [[ $# = 3 && "$2" =~ ^[a-f0-9]{64}$ && -n "$3" ]] || exit 2
+      set -- restore-at "$2" "$3"
+    else
+      [[ $# = 0 || ( $# = 1 && "$1" =~ ^[a-f0-9]{64}$ ) ]] || exit 2
+      set -- restore "$@"
+    fi
     for name in archive witness; do
       test "$(docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}' "${project}_$name")" = "$project"
     done
@@ -94,9 +101,9 @@ case "$action" in
         printf "%s\n" "drill postgres postgres" "drill daemon postgres" >"$PGDATA/pg_ident.conf"
         su-exec postgres pg_ctl -D "$PGDATA" -l "$PGDATA/log" -o "-c listen_addresses= -c unix_socket_directories=/var/run/postgresql" -w start
         su-exec postgres psql -X -v ON_ERROR_STOP=1 -d postgres -f /roles.sql
-        su-exec daemon /pgbackup restore "$@"
+        su-exec daemon /pgbackup "$@"
         su-exec postgres pg_ctl -D "$PGDATA" -m fast -w stop
-      ' drill "${@:2}"
+      ' drill "$@"
     exit ;;
   retention)
     [[ $# = 1 ]] || exit 2
