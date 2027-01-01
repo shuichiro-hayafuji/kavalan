@@ -116,3 +116,18 @@ func (s *ScheduleData) linkInvoice(in ScheduleInput) error {
 	}
 	return nil
 }
+
+// 同じカード・引落月に最後に反映したMyJCB明細の件数だけを残す。
+func (s *ScheduleData) setPendingPayment(key string, count int) {
+	if count == 0 {
+		delete(s.PendingPayments, key)
+		if len(s.PendingPayments) == 0 {
+			s.PendingPayments = nil
+		}
+		return
+	}
+	if s.PendingPayments == nil {
+		s.PendingPayments = map[string]int{}
+	}
+	s.PendingPayments[key] = count
+}

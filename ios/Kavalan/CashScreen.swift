@@ -433,9 +433,13 @@ private struct CashLines: View {
             .accessibilityLabel(e.Category + "の予定を補う")
         }
         if let bill = e.Invoice {
-          DisclosureGroup(bill.Card + "の請求内訳") {
+          let pending = bill.PendingPayment ?? 0
+          DisclosureGroup(bill.Card + "の請求内訳" + (pending > 0 ? "（要確認）" : "")) {
             VStack(alignment: .leading, spacing: 10) {
               Text("請求総額 " + yen(bill.Total))
+              if pending > 0 {
+                Text("MyJCBのＣリ\(pending)件は今回の支払額が空欄です。今後の支払日と金額は未確認です。")
+              }
               if let confirmed = bill.Confirmed {
                 Text(bill.Payment + (confirmed ? " 引落（確定）" : " 引落（見込み）"))
               }

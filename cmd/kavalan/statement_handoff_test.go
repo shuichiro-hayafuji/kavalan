@@ -84,4 +84,42 @@ func checkStatementHandoff(t *testing.T, send func(string, string, int) string, 
 	if reopened == nil || reopened.LastImport == nil || reopened.LastImport.Selected != 1 || len(reopened.Rows) != 2 || reopened.Rows[0].Status != "registered" || reopened.Rows[1].Status == "registered" {
 		t.Fatal("lost registration")
 	}
+
+	// iOSで確定した要確認件数を、再起動後にWebで同じ請求から取得する。
+	transfer.Report.ID = strings.Repeat("4", 32)
+	transfer.Report.Service, transfer.Report.Alias = "myjcb", "trial-jcb"
+	transfer.CSV = "invoice,card,payment,amount,count,refunds,missing_use,missing_amount,verified,skip_count,skip_yen,changed,pending_payment\nmyjcb,trial-jcb," + date + ",59,1,0,0,0,false,0,0,0,2\n"
+	transfer.Report.Digest = statement.Digest(transfer.CSV)
+	var candidate struct {
+		Invoice struct {
+			StatementKey   string
+			PendingPayment int
+		}
+	}
+	raw := send("facts/statement", encode(map[string]any{"Version": after.Version, "Transfer": transfer}), 200)
+	if json.Unmarshal([]byte(raw), &candidate) != nil || candidate.Invoice.StatementKey == "" || candidate.Invoice.PendingPayment != 2 {
+		t.Fatal("missing pending count")
+	}
+	input := consult.ScheduleInput{Version: after.Version, StatementKey: candidate.Invoice.StatementKey,
+		InvoiceSource: &consult.InvoiceSource{Service: "myjcb", Alias: "trial-jcb", Payment: date},
+		Bills:         []consult.Bill{{Card: "trial-jcb", Payment: date, Amount: 59, Confirmed: true}}}
+	var bill consult.ScheduleReview
+	if json.Unmarshal([]byte(send("facts/schedule", encode(input), 200)), &bill) != nil || bill.ID == "" {
+		t.Fatal("invoice preview")
+	}
+	send("facts/confirm", encode(consult.ConfirmImport{ID: bill.ID, Version: bill.Version, OperationID: "trial-jcb-confirm"}), 200)
+	restart("web", connections{})
+	current := flow()
+	found := 0
+	for _, entry := range current.Entries {
+		if inv := entry.Invoice; inv != nil && inv.Card == "trial-jcb" {
+			found++
+			if inv.PendingPayment != 2 || inv.Total != 59 {
+				t.Fatal("incorrect invoice after restart")
+			}
+		}
+	}
+	if found != 1 || current.Required.Days[i].Closing != after.Required.Days[i].Closing-59 {
+		t.Fatal("invoice was lost or counted twice")
+	}
 }

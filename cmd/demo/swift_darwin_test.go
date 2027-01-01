@@ -83,7 +83,7 @@ func weeklyCardSamples(t *testing.T) []string {
 			// 共通の架空明細の引落日をデモの予測期間内に移す。
 			data := []byte(strings.NewReplacer("2032/02/15", "2032/04/10", "2032-02-15", "2032-04-10").Replace(string(raw)))
 			if ext == ".csv" {
-				if service == "myjcb" && !sample.withScreen {
+				if service == "myjcb" {
 					data = append(data, []byte("見本,見本,2032/01/10,架空保留,456,Ｃリ,,,,国内,,\n")...)
 				}
 				data, err = japanese.ShiftJIS.NewEncoder().Bytes(data)

@@ -25,6 +25,7 @@ type Entry = {
     Previous?: BillRevision;
     Confirmed?: boolean;
     PostponementFee?: number;
+    PendingPayment?: number;
     Items: {
       Label: string;
       Use: string;
@@ -165,7 +166,13 @@ function Entries({
             )}
             {e.Invoice && (
               <details className="invoice">
-                <summary>{e.Invoice.Card}の請求内訳</summary>
+                <summary>
+                  {e.Invoice.Card}の請求内訳
+                  {!!e.Invoice.PendingPayment && "（要確認）"}
+                </summary>
+                {!!e.Invoice.PendingPayment && (
+                  <p>MyJCBのＣリ{e.Invoice.PendingPayment}件は今回の支払額が空欄です。今後の支払日と金額は未確認です。</p>
+                )}
                 <small>請求総額 {yen(e.Invoice.Total)}</small>
                 {e.Invoice.Confirmed !== undefined && (
                   <small>{e.Invoice.Payment} 引落（{e.Invoice.Confirmed ? "確定" : "見込み"}）</small>

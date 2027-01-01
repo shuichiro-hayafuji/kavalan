@@ -21,13 +21,14 @@ type PaymentCapacity struct {
 }
 
 type PurchaseLedger struct {
-	Start, End string
-	Facts      []Fact
-	Budgets    []Budget
-	Purchases  []Purchase
-	Bills      []Bill
-	Fees       map[string]int64
-	Linked     map[string]string
+	Start, End      string
+	Facts           []Fact
+	Budgets         []Budget
+	Purchases       []Purchase
+	Bills           []Bill
+	Fees            map[string]int64
+	PendingPayments map[string]int
+	Linked          map[string]string
 }
 
 var ErrPurchase = errors.New("購入と支払元の割り当てを確認してください")

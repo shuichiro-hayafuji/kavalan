@@ -51,7 +51,7 @@ func (s Snapshot) validatePurchases() error {
 }
 
 func (s Snapshot) purchaseLedger() domain.PurchaseLedger {
-	return domain.PurchaseLedger{Start: s.Start, End: s.End, Linked: s.linked, Bills: s.Schedule.Bills, Fees: s.Schedule.PostponementFees, Facts: s.Facts, Budgets: s.projectionBudgets(), Purchases: s.projectionPurchases()}
+	return domain.PurchaseLedger{Start: s.Start, End: s.End, Linked: s.linked, Bills: s.Schedule.Bills, Fees: s.Schedule.PostponementFees, PendingPayments: s.Schedule.PendingPayments, Facts: s.Facts, Budgets: s.projectionBudgets(), Purchases: s.projectionPurchases()}
 }
 
 func purchaseError(err error) error {

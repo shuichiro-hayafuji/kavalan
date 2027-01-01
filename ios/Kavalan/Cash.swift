@@ -60,6 +60,7 @@ struct Cash: Decodable {
       let Previous: BillRevision?
       let Confirmed: Bool?
       let PostponementFee: Int?
+      let PendingPayment: Int?
       let Items: [Item]
     }
     let Invoice: InvoiceDetail?

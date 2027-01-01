@@ -18,10 +18,11 @@ type statementTrace struct {
 	LastImport   *StatementReceipt `json:",omitempty"`
 }
 type statementDraft struct {
-	version string
-	source  string
-	rows    map[string]bool
-	invoice *InvoiceSource
+	version        string
+	source         string
+	rows           map[string]bool
+	invoice        *InvoiceSource
+	pendingPayment int
 }
 
 func (b *Book) statementReview(in statementInput) (statementResult, error) {
@@ -44,6 +45,7 @@ func (b *Book) statementReview(in statementInput) (statementResult, error) {
 	if i := result.Invoice; i != nil {
 		i.statementTrace = trace
 		d.invoice = &InvoiceSource{i.Service, i.Card, i.Payment}
+		d.pendingPayment = i.PendingPayment
 	} else {
 		result.Batch.statementTrace = trace
 		d.rows = map[string]bool{}
