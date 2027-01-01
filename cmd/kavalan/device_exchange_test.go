@@ -156,13 +156,16 @@ func TestDeviceExchange(t *testing.T) {
 	if first.ID == second.ID || len(second.Turn.History) != 1 || !strings.Contains(second.Turn.History[0].Result, "Differences") {
 		t.Fatal("calculation")
 	}
-	if ios("plan/reply", reply(second.ID, `{"Answer":"ok"}`, "")).code != 204 {
+	if ios("plan/reply", reply(second.ID, `{"Answer":"食費の試算を確認しました"}`, "")).code != 204 {
 		t.Fatal("answer")
 	}
 	res := <-done
 	var answer consult.Reply
 	if res.code != 200 || json.Unmarshal([]byte(res.body), &answer) != nil || answer.Disclosure == nil || answer.Disclosure.Route != "demo" || len(answer.Proposals) != 1 || len(answer.Proposals[0].Result.Differences) != 1 || answer.Proposals[0].Result.Differences[0].Delta != 100 {
 		t.Fatal("proposal", res.code)
+	}
+	if !strings.Contains(answer.Text, "今回の照会と試算の結果です。") || !strings.Contains(answer.Text, "予算変更の試算") || strings.Contains(answer.Text, "食費の試算を確認しました") {
+		t.Fatal("expected calculation summary", answer.Text)
 	}
 	done = ask(web, 1)
 	next := take(web)

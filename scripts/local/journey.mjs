@@ -67,6 +67,8 @@ export async function run({ page, open, click, text, waitFor, setup, phase }) {
     await page("window.releaseTurn()");
     assert.deepEqual(attempts, Array(4).fill([204,0]), "other tab must not receive a turn");
     await waitFor(page, text("予算案の比較"), "trial proposal");
+    assert.ok(await page(text("今回の照会と試算の結果です。")));
+    assert.equal(await page(text("食費の試算を確認しました")), false);
     await page("document.querySelector('.consult-sources summary').click()");
     assert.ok(await page(text("ローカルの模擬応答です")));
     const rows = await page("[...document.querySelectorAll('article tbody tr')].map(r=>[...r.cells].map(c=>c.innerText))");

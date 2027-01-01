@@ -403,8 +403,17 @@ struct BudgetChat {
   func ask(_ question: String, grant: Grant? = nil, requestID: String = UUID().uuidString, expectedVersion: String? = nil) async throws -> BudgetChat {
     let next = try await prepare(question, grant: grant)
     let input = Message(ThreadID: next.id, Question: question, RequestID: requestID, ExpectedVersion: expectedVersion ?? last?.Version, Revision: revision)
+    #if DEBUG && targetEnvironment(simulator) && DEVICE_TRIAL
+      guard API.origin == "https://127.0.0.1:19443", let expectedVersion else {
+        throw API.Issue("隔離した試験環境でのみ実行できます。")
+      }
+      async let response: Void = DeviceTrial.respond(requestID: requestID, version: expectedVersion, question: question)
+    #endif
     let answer: Reply = try await API.request(
       "consult/chat", body: JSONEncoder().encode(input), simulatorKey: grant?.Key)
+    #if DEBUG && targetEnvironment(simulator) && DEVICE_TRIAL
+      try await response
+    #endif
     return try next.received(answer)
   }
   func retrieve(_ lookup: Lookup, grant: Grant?) async throws -> BudgetChat {
@@ -464,3 +473,60 @@ struct BudgetChat {
     try await API.request("confirm", body: JSONEncoder().encode(selection))
   }
 }
+
+#if DEBUG && targetEnvironment(simulator) && DEVICE_TRIAL
+enum DeviceTrial {
+  struct DeviceTask: Decodable {
+    struct TurnData: Decodable {
+      struct Exchange: Decodable { let Result: String }
+      let Version, Question: String
+      let Previous: [String]?
+      let History: [Exchange]?
+    }
+    let ID, Instruction: String
+    let Turn: TurnData
+  }
+
+  static func exchange(_ path: String, _ body: [String: String]) async throws -> Data? {
+    var request = URLRequest(url: URL(string: API.origin + "/v1/plan/" + path)!)
+    request.httpMethod = "POST"
+    request.setValue(API.origin, forHTTPHeaderField: "Origin")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("chatgpt", forHTTPHeaderField: "X-Kavalan-Plan")
+    request.httpBody = try JSONEncoder().encode(body)
+    let (data, response) = try await API.data(for: request)
+    switch (response as? HTTPURLResponse)?.statusCode {
+    case 204: return nil
+    case 200 where path == "turn": return data
+    default: throw API.Issue("模擬端末との通信に失敗しました。")
+    }
+  }
+
+  static func respond(requestID: String, version: String, question: String) async throws {
+    var previousID = ""
+    for step in 0...1 {
+      var input: Data?
+      for _ in 0..<60 {
+        input = try await exchange("turn", ["RequestID": requestID])
+        if input != nil { break }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      guard let input else { throw API.Issue("相談が届きませんでした。") }
+      let task = try JSONDecoder().decode(DeviceTask.self, from: input)
+      guard !task.ID.isEmpty, task.ID != previousID, !task.Instruction.isEmpty,
+        task.Turn.Version == version, task.Turn.Question == question,
+        task.Turn.Previous?.isEmpty == false, (task.Turn.History ?? []).count == step
+      else { throw API.Issue("相談の引き継ぎを確認できません。") }
+      previousID = task.ID
+      let output: String
+      if step == 0 {
+        output = #"{"Preview":{"Version":"trial","Changes":[{"ID":"food","Limit":400}]}}"#
+      } else {
+        guard task.Turn.History?.first?.Result.contains("Differences") == true else { throw API.Issue("試算結果がありません。") }
+        output = #"{"Answer":"食費の試算を確認しました"}"#
+      }
+      _ = try await exchange("reply", ["RequestID": requestID, "ID": task.ID, "Output": output])
+    }
+  }
+}
+#endif

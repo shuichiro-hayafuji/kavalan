@@ -5,7 +5,7 @@ mkdir -p "$LOCAL_BUILD/web"
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=localstack,postgreschecks -o "$LOCAL_BUILD/api" ./cmd/kavalan
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -o "$LOCAL_BUILD/pgbackup" ./cmd/pgbackup
 device=false
-if [[ "$1" == device ]]; then device=true; fi
+if [[ "$1" == device || "$1" == device-ui ]]; then device=true; fi
 (cd web && node_modules/.bin/esbuild owner-demo.tsx --define:KAVALAN_DEVICE_TRIAL="$device" --define:KAVALAN_DEMO=false --bundle --minify --outfile="$LOCAL_BUILD/web/app.js")
 cp web/index.html web/app-icon.svg "$LOCAL_BUILD/web/"
 
@@ -44,14 +44,29 @@ else
   compose restart api
   ready
 fi
-xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios18.0-simulator" -D DEBUG -enable-bare-slash-regex ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Weekly,OwnerTask,OwnerCalendar}.swift scripts/local/Journey.swift -o "$tmp/read"
+trial_flag=""
+if [[ "$device" == true ]]; then trial_flag="-DDEVICE_TRIAL"; fi
+xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios18.0-simulator" -D DEBUG $trial_flag -enable-bare-slash-regex ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Weekly,OwnerTask,OwnerCalendar}.swift scripts/local/Journey.swift -o "$tmp/read"
 sim=$(xcrun simctl create "$LOCAL_PROJECT" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5)
 xcrun simctl bootstatus "$sim" -b >"$tmp/boot"
 openssl x509 -in "$LOCAL_BUILD/root.crt" -outform DER -out "$tmp/root.cer"
 xcrun simctl keychain "$sim" add-root-cert "$tmp/root.cer"
 phone() { xcrun simctl spawn "$sim" "$tmp/read" -local-integration "$1"; }
 if [[ "$device" == true ]]; then
-  phone device
+  if [[ "$1" == device-ui ]]; then
+    xcodebuild -project ios/Kavalan.xcodeproj -scheme Kavalan -configuration Debug \
+      -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$tmp/ui" \
+      -disableAutomaticPackageResolution -parallel-testing-enabled NO \
+      -only-testing:KavalanUITests/DiaryTests/testDeviceResume \
+      'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEVICE_TRIAL' test >"$tmp/ui.log" 2>&1 || {
+        tail -60 "$tmp/ui.log"
+        exit 1
+      }
+    grep -E "Test Case .*testDeviceResume.* passed" "$tmp/ui.log"
+    phone after-ui
+  else
+    phone device
+  fi
   return
 fi
 phone correct
