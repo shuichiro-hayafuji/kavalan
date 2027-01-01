@@ -339,6 +339,12 @@ CaddyだけがAPIと内部ネットワークを共有する。専用の入口で
 
 ### M16 iPhoneだけでの契約枠連携の検証
 
+**2027-01-02 本人回答23A**　次の検証では、本人が管理するiPhoneとPCでそれぞれ契約枠の認可と推論サービスの呼び出しを行う。Googleログインとは別に各端末で連携する。契約枠の認証情報をクラウドに置かない。共通のGo側が相談履歴、家計版、許可する操作、試算、本人による確定を管理する。端末のモデルが返す操作もGoで検査する。失効時はその端末で再認可を求め、上限到達時は停止する。他の端末や従量課金先へ自動で切り替えない。
+
+`go test ./internal/plan -run '^TestDeviceInference$'` はGo内で2台を模擬する。各端末の登録とトークン発行、モデル一覧、推論応答は架空。家計側の `Thread.Discuss` と端末側の `Connection.Next` は既存処理を使う。相談をJSONに変換して渡し、両端末の試算結果と未確定予算、失効後の再連携、429後の再送停止を照合する。実通信の経路、iOS・PCアプリへの組み込み、端末間での待機期限の共有は未検証。
+
+[利用条件第1節](https://openai.com/policies/sign-in-with-chatgpt-terms/)は、トークンを永続保存できる場所を本人管理のローカル環境に限定する。本人専用VMの例だけではKAVALANへの適用可否を確定できない。実際の契約枠の利用可否、iPhoneだけでの初回連携と再連携は未確認。23Aは模擬試験までとし、実認可、申請、ライセンス変更は含まない。
+
 2026-12-16時点で確認した[契約枠の対象](https://developers.openai.com/siwc/token-sharing-open-source)は、公開ソースとローカル運用を想定している。リモート提供には別の案内がある。[自己管理VMの手順](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)は、ローカルで認可を完了した後に保護した認証情報を転送する方式。[契約枠用の初回登録と再認可](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)にはHTTPのループバックが必要で、[通常のモバイル認証](https://developers.openai.com/siwc/native-mobile)で利用できるHTTPSコールバックをそのまま使える根拠はない。
 
 - `scripts/local/device-check.sh` でiOS 26.5の一時シミュレータ内に限り、127.0.0.1の空きポートで架空の応答を2回受けた。各回で前の試行と同じ応答の再使用を拒否した。M64ではURLSessionの試験に加え、同じ一時端末でSafariを先に起動してから架空の応答を2回受けた。各回で受信した要求がSafari由来であることをUser-Agentで確認し、古い試行と再送はURLSessionで拒否を確認した。受信側はシミュレータ内の単体プロセス。実機、実際の認可と推論は未検証。
