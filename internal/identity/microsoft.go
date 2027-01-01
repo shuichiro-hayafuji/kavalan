@@ -54,9 +54,19 @@ func (m *Microsoft) beginAt(start time.Time) (string, func(context.Context, stri
 	var random [32]byte
 	rand.Read(random[:])
 	nonce := base64.RawURLEncoding.EncodeToString(random[:])
+	return nonce, m.verification(start, nonce, "", nil)
+}
+
+// BeginRenewal は更新時に署名済みの本人と、同じ応答のアクセストークンで
+// 照会した本人の両方を登録済みの識別子と照合する。
+func (m *Microsoft) BeginRenewal(subject string, userInfo func(context.Context, string) (string, error)) func(context.Context, string, string) (string, error) {
+	return m.verification(time.Now(), "", subject, userInfo)
+}
+
+func (m *Microsoft) verification(start time.Time, nonce, subject string, userInfo func(context.Context, string) (string, error)) func(context.Context, string, string) (string, error) {
 	deadline := start.Add(attemptLife)
 	var once sync.Once
-	return nonce, func(ctx context.Context, raw, access string) (string, error) {
+	return func(ctx context.Context, raw, access string) (string, error) {
 		var sub string
 		once.Do(func() {
 			if m == nil || m.verifier == nil || ctx.Err() != nil || !time.Now().Before(deadline) {
@@ -70,6 +80,9 @@ func (m *Microsoft) beginAt(start time.Time) (string, func(context.Context, stri
 				return
 			}
 			if token.Subject == "" || strings.TrimSpace(token.Subject) != token.Subject {
+				return
+			}
+			if nonce == "" && (token.Subject != subject || userInfo == nil) {
 				return
 			}
 			var claims struct {
@@ -89,6 +102,12 @@ func (m *Microsoft) beginAt(start time.Time) (string, func(context.Context, stri
 			}
 			if !now.Before(token.Expiry) || !now.Before(deadline) || ctx.Err() != nil {
 				return
+			}
+			if nonce == "" {
+				id, err := userInfo(ctx, access)
+				if err != nil || id != subject || ctx.Err() != nil || !time.Now().Before(token.Expiry) || !time.Now().Before(deadline) {
+					return
+				}
 			}
 			sub = token.Subject
 		})
