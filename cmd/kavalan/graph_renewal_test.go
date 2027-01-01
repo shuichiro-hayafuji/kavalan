@@ -6,9 +6,11 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shuichiro-hayafuji/kavalan/consult"
+	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
 	"golang.org/x/oauth2"
 )
@@ -164,11 +168,11 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 		return false
 	}
 	scope, _ := tok.Extra("scope").(string)
-	// 試験対象は予定表の読み取りだけ。過去の書き込み許可を引き継がない。
-	if scope != "Calendars.ReadBasic" && scope != "Calendars.ReadWrite" {
+	limited := identity.LimitMicrosoftScopes(scope, false, false)
+	if !v.link.binding.taskOptions && limited != "Calendars.ReadBasic" {
 		return false
 	}
-	access := (&oauth2.Token{TokenType: tok.TokenType, AccessToken: tok.AccessToken, Expiry: tok.Expiry}).WithExtra(map[string]any{"scope": "Calendars.ReadBasic"})
+	access := (&oauth2.Token{TokenType: tok.TokenType, AccessToken: tok.AccessToken, Expiry: tok.Expiry}).WithExtra(map[string]any{"scope": limited})
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !v.link.acceptGrant(ctx, gen, v.link.binding.subject, access) {
@@ -182,6 +186,10 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 }
 
 type renewalTransport struct {
+	scopes                      string
+	list                        string
+	taskReads                   int
+	taskStatus                  int
 	t                           *testing.T
 	want                        string
 	calls, reads                int
@@ -210,10 +218,24 @@ func (tr *renewalTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		if tr.reject {
 			return response(400, `{"error":"invalid_grant"}`), nil
 		}
+		if tr.scopes != "" {
+			data, _ := json.Marshal(map[string]any{"access_token": "session-only", "refresh_token": "fixture-next", "expires_in": 3600, "token_type": "Bearer", "scope": tr.scopes})
+			return response(200, string(data)), nil
+		}
 		if tr.omitRefresh {
 			return response(200, `{"access_token":"session-only","expires_in":3600,"token_type":"Bearer","scope":"Calendars.ReadBasic"}`), nil
 		}
 		return response(200, `{"access_token":"session-only","refresh_token":"fixture-next","expires_in":3600,"token_type":"Bearer","scope":"Calendars.ReadWrite"}`), nil
+	case "https://graph.microsoft.com/v1.0/me/todo/lists?$select=id,displayName,isOwner,isShared":
+		tr.taskReads++
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer session-only" {
+			tr.t.Error("unexpected task access")
+			return nil, io.ErrUnexpectedEOF
+		}
+		if tr.taskStatus != 0 {
+			return response(tr.taskStatus, "{}"), nil
+		}
+		return response(200, tr.list), nil
 	case "https://graph.microsoft.com/v1.0/me/calendar?$select=id,canEdit":
 		tr.reads++
 		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer session-only" {
@@ -458,6 +480,114 @@ func TestMicrosoftRenewalTrialInterrupted(t *testing.T) {
 			}
 			if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
 				t.Fatal("credential files retained", err)
+			}
+		})
+	}
+}
+
+// 予定表だけで同意した試験用データをTo Doの再接続には使わない。
+func newTaskTrial(t *testing.T, dir string, key []byte, tr *renewalTransport) *renewalTrial {
+	t.Helper()
+	v := newTrial(t, dir, key, "person", tr)
+	v.binding = append(v.binding, []byte("\x00Tasks.Read")...)
+	v.link.binding.taskOptions = true
+	return v
+}
+
+func TestMicrosoftRenewalTrialTasks(t *testing.T) {
+	const own = `{"value":[{"id":"tasks","displayName":"KAVALAN","isOwner":true,"isShared":false}]}`
+	const both = "Calendars.ReadWrite https://graph.microsoft.com/Tasks.ReadWrite Tasks.Read"
+	for _, tc := range []struct {
+		name, scope, list, effective string
+		status                       int
+		valid                        bool
+	}{
+		{"tasks", "Tasks.Read", own, "Tasks.Read", 0, true},
+		{"both", both, own, "Calendars.ReadBasic Tasks.Read", 0, true},
+		{"different-list", both, strings.Replace(own, "tasks", "changed", 1), "Calendars.ReadBasic Tasks.Read", 0, false},
+		{"shared", "Tasks.Read", strings.Replace(own, "false", "true", 1), "Tasks.Read", 0, false},
+		{"not-owner", "Tasks.Read", strings.Replace(own, "true", "false", 1), "Tasks.Read", 0, false},
+		{"denied", both, own, "Calendars.ReadBasic Tasks.Read", 403, false},
+		{"expired", both, own, "", 401, false},
+		{"unexpected", "Tasks.ReadWrite.Shared", own, "", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := make([]byte, 32)
+			rand.Read(key)
+			dir := t.TempDir()
+			tr := &renewalTransport{t: t, want: "fixture-first", scopes: tc.scope, list: tc.list, taskStatus: tc.status}
+			seed := newTaskTrial(t, dir, key, tr)
+			if err := newTrial(t, dir, key, "person", tr).replace(tr.want); err != nil {
+				t.Fatal(err)
+			}
+			if seed.resume(t.Context()) || tr.calls != 0 {
+				t.Fatal("calendar-only consent reused")
+			}
+			if err := seed.replace(tr.want); err != nil {
+				t.Fatal(err)
+			}
+			if newTrial(t, dir, key, "person", tr).resume(t.Context()) || tr.calls != 0 {
+				t.Fatal("different consent reused")
+			}
+			v := newTaskTrial(t, dir, key, tr)
+			if v.resume(t.Context()) != (tc.effective != "") || tr.calls != 1 {
+				t.Fatal("unexpected renewal")
+			}
+			wantTasks, wantCalendar := 1, 0
+			if tc.name == "unexpected" {
+				wantTasks = 0
+			}
+			if tc.scope == both {
+				wantCalendar = 1
+			}
+			if tr.taskReads != wantTasks || tr.reads != wantCalendar {
+				t.Fatal("wrong destination", tr.taskReads, tr.reads)
+			}
+			a := v.link.initial
+			if strings.Join(a.scopes, " ") != tc.effective || (a.graph != nil) != (tc.effective != "") {
+				t.Fatal("unexpected permissions")
+			}
+			if tc.effective == "" {
+				return
+			}
+			if (a.targets.ToDo.Eligibility == msgraph.Ready) != tc.valid || a.targets.ToDo.ID != "tasks" {
+				t.Fatal("task list changed")
+			}
+			if (a.targets.Calendar.Eligibility == msgraph.Ready) != (tc.scope == both) {
+				t.Fatal("calendar permission changed")
+			}
+			q, _, _ := msgraph.NewDemo()
+			b, err := consult.NewBook(consult.Snapshot{Version: "sample", Start: "2032-01-01", End: "2032-01-31", Anchor: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := graphRoutes(b, q, v.link)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/day/destinations", strings.NewReader("{}")))
+			var status struct {
+				Configured bool
+				ToDo       struct{ Target, Permission string }
+			}
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &status) != nil || !status.Configured ||
+				(status.ToDo.Target == "指定先と一致") != tc.valid || !strings.Contains(status.ToDo.Permission, "許可なし") ||
+				strings.Contains(w.Body.String(), "changed") {
+				t.Fatal("wrong task destination status")
+			}
+			for _, path := range []string{"task", "task-retry", "task-options", "confirm", "preview"} {
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/day/"+path, strings.NewReader("{}")))
+				if w.Code != 403 {
+					t.Fatal("expected read only", path, w.Code)
+				}
+			}
+			if err := v.disconnect(); err != nil {
+				t.Fatal(err)
+			}
+			if tr.taskReads != 2*wantTasks || tr.reads != 2*wantCalendar {
+				t.Fatal("unexpected operation")
+			}
+			if newTaskTrial(t, dir, key, tr).resume(t.Context()) || tr.calls != 1 {
+				t.Fatal("revived after disconnect")
 			}
 		})
 	}

@@ -98,7 +98,7 @@ func (a *MicrosoftAttempt) Finish(ctx context.Context, state, code string) (stri
 			return
 		}
 		scope, _ := tok.Extra("scope").(string)
-		limited := a.limit(scope)
+		limited := LimitMicrosoftScopes(scope, a.calendarWrite, a.taskWrite)
 		if limited == "" {
 			return
 		}
@@ -111,18 +111,18 @@ func (a *MicrosoftAttempt) Finish(ctx context.Context, state, code string) (stri
 	return subject, grant, nil
 }
 
-// 過去に同意済みの権限が応答に含まれても、今回要求した範囲を超えない。
-func (a *MicrosoftAttempt) limit(scope string) string {
+// LimitMicrosoftScopes は初回と更新時にアプリで使う権限を絞る。発行元の権限は変更しない。
+func LimitMicrosoftScopes(scope string, calendarWrite, taskWrite bool) string {
 	var out []string
 	for _, s := range strings.Split(scope, " ") {
 		s = strings.TrimPrefix(s, "https://graph.microsoft.com/")
 		switch s {
 		case "Calendars.ReadWrite", "Calendars.Read", "Calendars.ReadBasic":
-			if !a.calendarWrite {
+			if !calendarWrite {
 				s = "Calendars.ReadBasic"
 			}
 		case "Tasks.ReadWrite", "Tasks.Read":
-			if !a.taskWrite {
+			if !taskWrite {
 				s = "Tasks.Read"
 			}
 		default:
