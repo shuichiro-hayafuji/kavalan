@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 
 // ブラウザの本人セッションで、シミュレータと同じ台帳を読む。
@@ -27,7 +28,7 @@ export async function run({ page, open, click, text, waitFor, setup, phase }) {
   }
   const week = () => request("week/review", { Date, Detail: "plans" });
   const flow = await request("cashflow");
-  if (phase === "device") {
+  if (phase === "device" || phase === "device-refresh") {
     assert.equal(flow.Budgets[0].Limit, 300);
     const other = await open();
     await waitFor(other, text("端末での模擬相談"), "second tab");
@@ -76,6 +77,38 @@ export async function run({ page, open, click, text, waitFor, setup, phase }) {
     assert.ok(rows.some(([name,a,b])=>name.endsWith("残高") && a==="600円" && b==="500円"));
     assert.deepEqual(await request("cashflow"), flow);
     assert.equal((await request("consult/sessions")).length, 1);
+    if (phase === "device-refresh") {
+      const { LOCAL_SIM, LOCAL_BUILD } = process.env;
+      assert.match(LOCAL_SIM, /^[0-9a-f-]{36}$/i);
+      execFileSync("xcrun", ["simctl", "spawn", LOCAL_SIM, LOCAL_BUILD + "/../read", "-local-integration", "credit"],
+        { stdio: "inherit", timeout: 20000 });
+      const updated = await request("cashflow");
+      assert.notEqual(updated.Version, flow.Version);
+      assert.equal(updated.Budgets[0].Limit, 300);
+      await page(`(()=>{
+        const original = window.fetch;
+        window.decisions = [];
+        window.fetch = async (path, options) => {
+          const response = await original(path, options);
+          if (["/v1/confirm","/v1/recheck","/v1/consult/chat","/v1/plan/turn"].includes(path)) {
+            window.decisions.push([path,response.status]);
+          }
+          return response;
+        };
+      })()`);
+      await page(click("予算に反映"));
+      await waitFor(page, text("再試算した案を反映"), "stale proposal rechecked");
+      assert.deepEqual(await page("window.decisions"), [["/v1/confirm",409],["/v1/recheck",200]]);
+      assert.deepEqual(await request("cashflow"), updated);
+      const comparison = await page("[...document.querySelectorAll('article tbody tr')].map(r=>[...r.cells].map(c=>c.innerText))");
+      assert.ok(comparison.some(([name,a,b])=>name.endsWith("残高") && a==="680円" && b==="580円"));
+      await page(click("再試算した案を反映"));
+      await waitFor(page, text("400円に変更しました"), "adopted after review");
+      assert.deepEqual(await page("window.decisions"), [["/v1/confirm",409],["/v1/recheck",200],["/v1/confirm",200]]);
+      assert.equal((await request("cashflow")).Budgets[0].Limit, 400);
+      console.log("Web stale proposal rejected and refreshed budget explicitly adopted OK");
+      return;
+    }
     console.log("Web device consultation and unchanged budget OK");
     return;
   }
