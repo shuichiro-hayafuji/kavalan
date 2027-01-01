@@ -17,9 +17,10 @@ type CardActivityItem struct {
 	Amount                              int64
 }
 type SpendingPeriod struct {
-	Cards                  *CardActivity `json:",omitempty"`
-	Start, End             string
-	Income, Purchases, Net int64
+	Cards                      *CardActivity `json:",omitempty"`
+	Start, End                 string
+	Income, Purchases, Net     int64
+	IncomeCount, PurchaseCount int
 }
 
 // PurchaseBill は銀行明細との照合後も請求の識別子を維持する。
@@ -120,7 +121,10 @@ func (s PurchaseLedger) Report(periods []forecast.Period) (PurchaseReport, error
 		if err != nil {
 			return PurchaseReport{}, err
 		}
-		row := SpendingPeriod{Start: totals.Start, End: totals.End, Income: totals.Income, Purchases: totals.Purchases, Net: totals.Net}
+		row := SpendingPeriod{
+			Start: totals.Start, End: totals.End, Income: totals.Income, Purchases: totals.Purchases, Net: totals.Net,
+			IncomeCount: totals.IncomeCount, PurchaseCount: totals.PurchaseCount,
+		}
 		for _, p := range s.Purchases {
 			if p.Method == "card" {
 				used := p.Use >= row.Start && p.Use <= row.End

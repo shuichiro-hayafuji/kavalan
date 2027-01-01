@@ -2,7 +2,6 @@ package consult
 
 import (
 	"fmt"
-
 	"strings"
 	"time"
 
@@ -52,15 +51,20 @@ func (s Snapshot) ledgerQuery(q Query) (Selection, error) {
 
 func (r Selection) LedgerDescription(pair bool) string {
 	var b strings.Builder
-	b.WriteString("登録済みの購入額を利用日で集計し、確定入金から引きました。カード引落・チャージ・ATM出金は重ねて引きません。口座残高や使える額とは異なります。")
+	b.WriteString("購入は利用日で集計します。購入の登録がある期間だけ、確定入金から登録した購入額を引いた差引を示します。カード引落・チャージ・ATM出金は重ねて引きません。口座残高や使える額とは異なります。")
 	for _, row := range r.LedgerTotals {
 		b.WriteString("\n" + sourcePeriod(row.Start, row.End))
 		if row.Partial {
 			b.WriteString("（期間の一部）")
 		}
-		if row.PurchaseCount+row.IncomeCount == 0 {
+		switch {
+		case row.PurchaseCount+row.IncomeCount == 0:
 			b.WriteString("　確定入金と購入の登録なし")
-		} else {
+		case row.PurchaseCount == 0:
+			fmt.Fprintf(&b, "　確定入金 %d件 %d円、購入の登録なし", row.IncomeCount, row.Income)
+		case row.IncomeCount == 0:
+			fmt.Fprintf(&b, "　確定入金の登録なし、購入 %d件 %d円、差引 %d円", row.PurchaseCount, row.Purchases, row.Net)
+		default:
 			fmt.Fprintf(&b, "　確定入金 %d件 %d円、購入 %d件 %d円、差引 %d円", row.IncomeCount, row.Income, row.PurchaseCount, row.Purchases, row.Net)
 		}
 		if row.EstimatedCount > 0 {
