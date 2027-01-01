@@ -165,3 +165,21 @@ WebとiOSの形式でログインを開始し、未認証の記録取得と別�
 2回とも復元先で196行、既存分を含む写真92枚を照合し、退避元の記録のハッシュが変わらないことを確認した。強制終了は0件。2回目にメモリ不足の発生と内訳も計測した。DBと復元先は上限に達し、`memory.events` の `max` は各1,316回と425回、`oom` はいずれも0回だった。退避後のDBの `file` は約281 MiB、復元後の復元先では約455 MiB。各時点で共有メモリを含む値であり、すべてが解放可能なキャッシュとは限らない。
 
 同じDocker Desktop上に復元用コンテナも置いた。OSやDocker自体、初期化と試験用の処理、外部保管先への転送は768 MiBに含めていない。1GBのホストで同時に復元できることや、長期利用時の容量は未確認。AWSでの判断には、実ホストの空きメモリ、CPU、ディスク、通信、別ホストでの復元と費用の確認が残る。
+
+## 本人用のHTTPS設定候補を手元で照合する（M14・M20）
+
+`bash scripts/local/ios-release.sh` は架空ホストを使って、署名なしの実機向けReleaseからHTTPS設定候補を作る。実際の接続先を扱う前に、DNSの管理権限と本人用Webクライアントを確認する。本人設定の下書きは、本人が選択して認証済みの候補からMac内だけで作成する。
+
+次は照合用の手順。リポジトリ直下で、実機向けビルドのInfo.plist、下書き、新しい出力先のパスをそれぞれ `IOS_PLIST`、`OWNER_DRAFT`、`CADDY_CANDIDATE` に指定する。出力先はGit管理外の本人専用ディレクトリとし、稼働環境から読まれない場所を選ぶ。
+
+```bash
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+xcrun swiftc -enable-bare-slash-regex ios/Kavalan/LocalAPI.swift ios/Checks/OwnerConfigurationCheck.swift -o "$work/check"
+"$work/check" "$IOS_PLIST" | python3 -B scripts/owner/https_candidate.py "$OWNER_DRAFT" "$CADDY_CANDIDATE"
+```
+
+Goの `check-client` がホスト名とGoogleのWeb・iOSクライアントIDを照合する。Caddyにはホスト名と既存の経路設定だけを渡す。API、ログイン専用ページ、通常画面の設定はローカル版と共通で、試験用CAの指定を外し、HTTPSの自動設定を使う。ローカルのDockerイメージで `caddy adapt --validate` をネットワークなしで実行し、ホストと待受が1つずつであることを確認してから新規ファイルを作る。既存の出力先は上書きしない。
+
+この照合ではDNS、ドメインの管理権限、Googleの登録、証明書の取得や更新、外部からの到達性は確認できない。候補は自動適用しない。ローカル用のComposeは引き続きループバックだけで待ち受け、公開鍵の配信コンテナは外部通信を行わない。実際の公開には別途承認を得て、Caddyの証明書保管領域、外部との接続、公開鍵の取得経路を用意する。
