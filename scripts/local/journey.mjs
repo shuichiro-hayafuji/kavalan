@@ -27,6 +27,27 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
   }
   const week = () => request("week/review", { Date, Detail: "plans" });
   const flow = await request("cashflow");
+  if (phase === "device") {
+    assert.equal(flow.Budgets[0].Limit, 300);
+    await waitFor(page, "!!document.querySelector('input[aria-label=予算を相談]:enabled')", "chat ready");
+    await page(`(()=>{
+      const field=document.querySelector("input[aria-label=予算を相談]");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,"食費の変更を試算");
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    })()`);
+    await waitFor(page, "!!document.querySelector('button[aria-label=送信]:enabled')", "submit");
+    await page("document.querySelector('button[aria-label=送信]').click()");
+    await waitFor(page, text("予算案の比較"), "trial proposal");
+    await page("document.querySelector('.consult-sources summary').click()");
+    assert.ok(await page(text("ローカルの模擬応答です")));
+    const rows = await page("[...document.querySelectorAll('article tbody tr')].map(r=>[...r.cells].map(c=>c.innerText))");
+    assert.ok(rows.some(([name,a,b])=>name.startsWith("食費") && a==="300円" && b==="400円"));
+    assert.ok(rows.some(([name,a,b])=>name.endsWith("残高") && a==="600円" && b==="500円"));
+    assert.deepEqual(await request("cashflow"), flow);
+    assert.equal((await request("consult/sessions")).length, 1);
+    console.log("Web device consultation and unchanged budget OK");
+    return;
+  }
   assert.equal(flow.Balance.Yen, 49);
   if (phase === "create") {
     await request("day", { OperationID: "web-weight", Date, Grams: 54000 });

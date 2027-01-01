@@ -47,9 +47,11 @@ export async function post<T>(
   path: string,
   body: unknown,
   plan = false,
+  signal?: AbortSignal,
 ): Promise<T> {
   const res = await apiFetch("/v1/" + path, {
     method: "POST",
+    signal,
     headers: {
       "Content-Type": "application/json",
       ...(plan ? { "X-Kavalan-Plan": "chatgpt" } : {}),

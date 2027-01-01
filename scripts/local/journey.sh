@@ -4,7 +4,9 @@ arch=$(docker image inspect postgres:16-alpine --format '{{.Architecture}}')
 mkdir -p "$LOCAL_BUILD/web"
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go test -c -tags=localstack,postgreschecks -o "$LOCAL_BUILD/api" ./cmd/kavalan
 GOOS=linux GOARCH="$arch" CGO_ENABLED=0 GOPROXY=off go build -o "$LOCAL_BUILD/pgbackup" ./cmd/pgbackup
-(cd web && node_modules/.bin/esbuild owner-demo.tsx --define:KAVALAN_DEMO=false --bundle --minify --outfile="$LOCAL_BUILD/web/app.js")
+device=false
+if [[ "$1" == device ]]; then device=true; fi
+(cd web && node_modules/.bin/esbuild owner-demo.tsx --define:KAVALAN_DEVICE_TRIAL="$device" --define:KAVALAN_DEMO=false --bundle --minify --outfile="$LOCAL_BUILD/web/app.js")
 cp web/index.html web/app-icon.svg "$LOCAL_BUILD/web/"
 
 cat >"$tmp/journey.yaml" <<'YAML'
@@ -23,6 +25,7 @@ volumes:
 YAML
 compose() { docker compose -p "$LOCAL_PROJECT" -f scripts/local/compose.yaml -f "$tmp/journey.yaml" "$@"; }
 export TRIAL_DB=empty TRIAL_SOCKET=socket
+if [[ "$device" == true ]]; then export TRIAL_DB=device; fi
 compose up --pull never -d --wait --wait-timeout 80 db api proxy
 ready() {
   for n in {1..45}; do
@@ -34,15 +37,23 @@ ready() {
 }
 ready
 browser() { node scripts/owner/browser.mjs "$LOCAL_PROJECT" "$LOCAL_BUILD" "$1"; }
-browser create
-compose restart api
-ready
+if [[ "$device" == true ]]; then
+  browser device
+else
+  browser create
+  compose restart api
+  ready
+fi
 xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios18.0-simulator" -D DEBUG -enable-bare-slash-regex ios/Kavalan/{LocalAPI,Cash,BudgetChat,FactInput,Weekly,OwnerTask,OwnerCalendar}.swift scripts/local/Journey.swift -o "$tmp/read"
 sim=$(xcrun simctl create "$LOCAL_PROJECT" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5)
 xcrun simctl bootstatus "$sim" -b >"$tmp/boot"
 openssl x509 -in "$LOCAL_BUILD/root.crt" -outform DER -out "$tmp/root.cer"
 xcrun simctl keychain "$sim" add-root-cert "$tmp/root.cer"
 phone() { xcrun simctl spawn "$sim" "$tmp/read" -local-integration "$1"; }
+if [[ "$device" == true ]]; then
+  phone device
+  return
+fi
 phone correct
 browser compare
 compose stop api

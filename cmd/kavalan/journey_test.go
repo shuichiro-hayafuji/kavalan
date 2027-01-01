@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
+	"github.com/shuichiro-hayafuji/kavalan/internal/plan"
 	"github.com/shuichiro-hayafuji/kavalan/internal/postgres"
 )
 
@@ -32,7 +34,7 @@ func TestJourneyServer(t *testing.T) {
 	db := "postgres"
 	if mode == "restore" {
 		db = "restored"
-	} else if mode != "empty" {
+	} else if mode != "empty" && mode != "device" {
 		t.Fatal("isolated trial only")
 	}
 	ctx := t.Context()
@@ -41,7 +43,7 @@ func TestJourneyServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if mode == "empty" {
+	if mode == "empty" || mode == "device" {
 		conn, err := pool.Acquire(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -66,7 +68,24 @@ func TestJourneyServer(t *testing.T) {
 		transport.sign = sign
 		link.binding = graphBinding{subject: "owner", targets: targets, flow: flow, transport: transport, taskOptions: true}
 	}
-	h, err := ownerAPI(ctx, pool, owner, connections{plan: fixtureConnection(journeyPlan{}), graph: link})
+	services := connections{plan: fixtureConnection(journeyPlan{}), graph: link}
+	if mode == "device" {
+		id, e := owner.LedgerID()
+		if e != nil {
+			t.Fatal(e)
+		}
+		const start, end = "2031-03-15", "2031-04-14"
+		_, e = consult.OpenStoredBook(ctx, postgres.NewLedger(pool, id), &consult.Snapshot{Version: "trial", Opening: 900, Anchor: 15, Start: start, End: end, Budgets: []consult.Budget{{ID: "food", Category: "食費", Start: start, End: end, Mode: "daily", Limit: 300}}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		var devices sync.Map
+		services.plan = func(session *identity.PlanSession) ownerPlan {
+			device, _ := devices.LoadOrStore(session, plan.NewDeviceTrial())
+			return device.(*plan.DeviceTrial)
+		}
+	}
+	h, err := ownerAPI(ctx, pool, owner, services)
 	if err != nil {
 		t.Fatal(err)
 	}
