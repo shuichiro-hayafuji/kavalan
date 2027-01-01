@@ -16,7 +16,21 @@ import (
 const cookieName = "__Host-kavalan"
 const sessionLife = 12 * time.Hour
 
+// PlanSession はログインごとの接続を識別する。Cookieや本人の識別子は含めない。
+// ポインタを比較するため、サイズがゼロの構造体にはしない。
+type PlanSession struct{ _ byte }
+type planSessionKey struct{}
+
+func CurrentPlanSession(ctx context.Context) *PlanSession {
+	if ctx.Err() != nil {
+		return nil
+	}
+	session, _ := ctx.Value(planSessionKey{}).(*PlanSession)
+	return session
+}
+
 type entry struct {
+	plan   *PlanSession
 	work   map[context.Context]context.CancelFunc
 	client string
 	until  time.Time
@@ -165,7 +179,7 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 			w.WriteHeader(401)
 			return
 		}
-		s.issue(w, &entry{client: client, active: true}, s.lifetime)
+		s.issue(w, &entry{client: client, active: true, plan: new(PlanSession)}, s.lifetime)
 		w.WriteHeader(204)
 	case "/v1/logout":
 		if current != nil {
@@ -199,6 +213,10 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 		defer finish()
 		if strings.HasPrefix(path, "/v1/day/microsoft/") {
 			ctx = context.WithValue(ctx, microsoftSessionKey{}, key)
+		}
+		switch path {
+		case "/v1/plan", "/v1/consult/sessions", "/v1/consult/chat", "/v1/day/extract", "/v1/day/task-extract":
+			ctx = context.WithValue(ctx, planSessionKey{}, current.plan)
 		}
 		s.serveProtected(w, r.WithContext(ctx))
 	}

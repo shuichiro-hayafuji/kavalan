@@ -296,7 +296,7 @@ func TestOwnerDatabase(t *testing.T) {
 	_, graph, targets := msgraph.NewDemo()
 	restart := func() {
 		t.Helper()
-		h, err := ownerAPI(ctx, pool, fixture, connections{plan: plan, graph: newGraphLink(graphAccess{graph: graph, targets: targets, scopes: []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}})})
+		h, err := ownerAPI(ctx, pool, fixture, connections{plan: fixtureConnection(plan), graph: newGraphLink(graphAccess{graph: graph, targets: targets, scopes: []string{"Calendars.ReadWrite", "Tasks.ReadWrite"}})})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -670,9 +670,10 @@ func TestOwnerDatabase(t *testing.T) {
 		login(fixture.Subject, presenter, 204)
 	}
 	checkPlanLimits(t, send, func(device string, provider ownerPlan) {
-		restartOwner(device, connections{plan: provider})
+		restartOwner(device, connections{plan: fixtureConnection(provider)})
 		route = "chatgpt"
 	})
+	checkDevicePlans(t, send, restartOwner, &client, &route, login)
 	checkGraphAccess(t, send, restartOwner, &route)
 	checkMicrosoftSession(t, send, restartOwner, &client, &route, login)
 	checkStatementHandoff(t, send, restartOwner)
@@ -690,6 +691,11 @@ func TestOwnerDatabase(t *testing.T) {
 }
 
 // 失効はスキルの実行を挟む2回の呼び出しの間にも起きる。
+// 従来の単一接続を使う試験だけで固定の模擬応答を返す。
+func fixtureConnection(p ownerPlan) func(*identity.PlanSession) ownerPlan {
+	return func(*identity.PlanSession) ownerPlan { return p }
+}
+
 type fixturePlan struct {
 	quotaAnswer                  bool
 	generation                   uint64

@@ -66,7 +66,7 @@ func TestJourneyServer(t *testing.T) {
 		transport.sign = sign
 		link.binding = graphBinding{subject: "owner", targets: targets, flow: flow, transport: transport, taskOptions: true}
 	}
-	h, err := ownerAPI(ctx, pool, owner, connections{plan: journeyPlan{}, graph: link})
+	h, err := ownerAPI(ctx, pool, owner, connections{plan: fixtureConnection(journeyPlan{}), graph: link})
 	if err != nil {
 		t.Fatal(err)
 	}
