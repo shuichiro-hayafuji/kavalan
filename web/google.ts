@@ -38,11 +38,26 @@ export async function signIn(
   container: HTMLElement,
   signal: AbortSignal,
   load = loadButton,
-  purpose: "login" | "candidate" = "login",
+  candidate?: { deadline: number },
 ): Promise<void> {
-  signal.throwIfAborted();
-  const start = await apiFetch("/v1/login/start", { method: "POST", signal });
-  if (start.status === 409 && purpose === "login") return;
+  const headers = new Headers();
+  function checkAttempt() {
+    signal.throwIfAborted();
+    if (
+      candidate &&
+      (!Number.isSafeInteger(candidate.deadline) ||
+        candidate.deadline <= Date.now())
+    )
+      throw new Error();
+  }
+  checkAttempt();
+  if (candidate) headers.set("X-Kavalan-Candidate", String(candidate.deadline));
+  const start = await apiFetch("/v1/login/start", {
+    method: "POST",
+    signal,
+    headers,
+  });
+  if (start.status === 409 && !candidate) return;
   if (!start.ok) throw new Error();
   const { Nonce, WebClient } = await start.json();
   if (
@@ -52,12 +67,12 @@ export async function signIn(
     !/^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/.test(WebClient)
   )
     throw new Error();
-  signal.throwIfAborted();
+  checkAttempt();
   const credential = await new Promise<string>((resolve, reject) => {
     signal.addEventListener("abort", () => reject(new Error()), { once: true });
     load()
       .then((button) => {
-        signal.throwIfAborted();
+        checkAttempt();
         button.initialize({
           client_id: WebClient,
           nonce: Nonce,
@@ -77,17 +92,19 @@ export async function signIn(
       })
       .catch(reject);
   });
-  signal.throwIfAborted();
+  checkAttempt();
   const finish = await apiFetch("/v1/login/finish", {
     signal,
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: new Headers([
+      ...headers.entries(),
+      ["Content-Type", "application/json"],
+    ]),
     body: JSON.stringify(credential),
   }).catch(() => null);
   signal.throwIfAborted();
   if (finish?.status === 204) return;
-  if (purpose === "candidate" || (finish && finish.status < 500))
-    throw new Error();
+  if (candidate || (finish && finish.status < 500)) throw new Error();
 
   // Cookieだけ届いた可能性がある。トークンは再送しない。
   const started = performance.now();

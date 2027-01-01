@@ -5,8 +5,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 )
@@ -14,7 +16,8 @@ import (
 func TestLocalOnly(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "candidate")
 	calls := 0
-	h := handler([]byte("js"), "client", "nonce", func(ctx context.Context, raw string) (string, error) {
+	deadline := time.Now().Add(time.Minute)
+	h := handler([]byte("js"), "client", "nonce", deadline, func(ctx context.Context, raw string) (string, error) {
 		calls++
 		if raw != "credential" {
 			return "", identity.ErrDenied
@@ -28,6 +31,7 @@ func TestLocalOnly(t *testing.T) {
 		r := httptest.NewRequest("POST", "http://"+target+path, strings.NewReader(`"credential"`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("X-Kavalan-Client", "web")
+		r.Header.Set("X-Kavalan-Candidate", strconv.FormatInt(deadline.UnixMilli(), 10))
 		r.Header.Set("Origin", from)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
@@ -73,12 +77,14 @@ func TestLocalOnly(t *testing.T) {
 }
 func TestCandidateRejected(t *testing.T) {
 	for _, raw := range []string{`"unsigned"`, `""`, `"extra" true`, strings.Repeat("x", 16387)} {
-		h := handler(nil, "client", "nonce", func(context.Context, string) (string, error) { return "", identity.ErrDenied }, func(string) error { t.Fatal("saved invalid token"); return nil })
+		deadline := time.Now().Add(time.Minute)
+		h := handler(nil, "client", "nonce", deadline, func(context.Context, string) (string, error) { return "", identity.ErrDenied }, func(string) error { t.Fatal("saved invalid token"); return nil })
 		for _, step := range []string{"start", "finish"} {
 			r := httptest.NewRequest("POST", origin+"/v1/login/"+step, strings.NewReader(raw))
 			r.Header.Set("Origin", origin)
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("X-Kavalan-Client", "web")
+			r.Header.Set("X-Kavalan-Candidate", strconv.FormatInt(deadline.UnixMilli(), 10))
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 			if step == "finish" && w.Code != 400 && w.Code != 401 {
@@ -99,5 +105,45 @@ func TestCandidateRejected(t *testing.T) {
 	}
 	if save(dir, "candidate") == nil {
 		t.Fatal("directory is not private")
+	}
+}
+
+func TestOldTabDoesNotConsumeNewAttempt(t *testing.T) {
+	now := time.Now()
+	for _, deadline := range []time.Time{now.Add(time.Minute), now.Add(-time.Minute)} {
+		saved := 0
+		h := handler(nil, "client", "nonce", deadline, func(context.Context, string) (string, error) { return "sample", nil }, func(string) error { saved++; return nil })
+		page := httptest.NewRecorder()
+		h.ServeHTTP(page, httptest.NewRequest("GET", origin+"/", nil))
+		id := strconv.FormatInt(deadline.UnixMilli(), 10)
+		if !strings.Contains(page.Body.String(), `data-deadline="`+id+`"`) {
+			t.Fatal("missing deadline")
+		}
+		for _, step := range []string{"start", "finish"} {
+			for _, value := range []string{"", "old", id} {
+				r := httptest.NewRequest("POST", origin+"/v1/login/"+step, strings.NewReader(`"credential"`))
+				r.Header.Set("Origin", origin)
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("X-Kavalan-Client", "web")
+				if value != "" {
+					r.Header.Set("X-Kavalan-Candidate", value)
+				}
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				want := 410
+				if value == id && deadline.After(now) {
+					want = 200
+					if step == "finish" {
+						want = 204
+					}
+				}
+				if w.Code != want {
+					t.Fatalf("%s got %d want %d", step, w.Code, want)
+				}
+			}
+		}
+		if deadline.After(now) && saved != 1 || deadline.Before(now) && saved != 0 {
+			t.Fatal("wrong candidate saved")
+		}
 	}
 }

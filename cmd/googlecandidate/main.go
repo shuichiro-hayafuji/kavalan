@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 const host = "localhost:19445"
 const origin = "http://" + host
 const html = `<!doctype html><html lang="ja"><meta charset="utf-8"><title>KAVALAN 本人確認の準備</title>
-<main><h1>Googleの本人識別子を確認</h1>
+<main data-deadline="%d"><h1>Googleの本人識別子を確認</h1>
 <p>本人として使うアカウントの識別子だけを、このMacに候補として保存します。サーバーには登録しません。</p>
 <button>Googleアカウントを選ぶ</button><section></section></main><script src="/candidate.js"></script></html>`
 
@@ -49,7 +50,7 @@ func savePrivate(dir, filename, value string) error {
 	return err
 }
 
-func handler(js []byte, client, nonce string, verify func(context.Context, string) (string, error), persist func(string) error) http.Handler {
+func handler(js []byte, client, nonce string, deadline time.Time, verify func(context.Context, string) (string, error), persist func(string) error) http.Handler {
 	var started, finished atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -65,7 +66,7 @@ func handler(js []byte, client, nonce string, verify func(context.Context, strin
 		switch r.Method + " " + r.URL.Path {
 		case "GET /":
 			h.Set("Content-Type", "text/html; charset=utf-8")
-			io.WriteString(w, html)
+			fmt.Fprintf(w, html, deadline.UnixMilli())
 			return
 		case "GET /candidate.js":
 			h.Set("Content-Type", "text/javascript")
@@ -74,6 +75,11 @@ func handler(js []byte, client, nonce string, verify func(context.Context, strin
 		}
 		if r.Method != "POST" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin || r.Header.Get("X-Kavalan-Client") != "web" {
 			w.WriteHeader(403)
+			return
+		}
+		// 古いタブからの送信で、新たな受付の一度限りの処理を消費しない。
+		if values := r.Header.Values("X-Kavalan-Candidate"); len(values) != 1 || values[0] != strconv.FormatInt(deadline.UnixMilli(), 10) || !time.Now().Before(deadline) {
+			w.WriteHeader(http.StatusGone)
 			return
 		}
 		switch r.URL.Path {
@@ -96,7 +102,7 @@ func handler(js []byte, client, nonce string, verify func(context.Context, strin
 				return
 			}
 			sub, err := verify(r.Context(), raw)
-			if err != nil || sub == "" || r.Context().Err() != nil {
+			if err != nil || sub == "" || r.Context().Err() != nil || !time.Now().Before(deadline) {
 				w.WriteHeader(401)
 				return
 			}
@@ -113,6 +119,7 @@ func handler(js []byte, client, nonce string, verify func(context.Context, strin
 
 func run() error {
 	client := os.Getenv("KAVALAN_WEB_CLIENT")
+	deadline := time.Now().Add(5 * time.Minute)
 	nonce, verify, err := identity.BeginGoogleCandidate(client)
 	if err != nil {
 		return err
@@ -135,7 +142,7 @@ func run() error {
 	}
 	defer ln.Close()
 	done := make(chan struct{})
-	h := handler(js, client, nonce, verify, func(sub string) error {
+	h := handler(js, client, nonce, deadline, verify, func(sub string) error {
 		if err := save(dir, sub); err != nil {
 			return err
 		}
@@ -148,7 +155,7 @@ func run() error {
 	fmt.Println("5分以内にこのMacで開いてください。", origin)
 	select {
 	case <-done:
-	case <-time.After(5 * time.Minute):
+	case <-time.After(time.Until(deadline)):
 		srv.Close()
 		return identity.ErrDenied
 	case err := <-stopped:

@@ -5,12 +5,17 @@ function check(ok: boolean) {
 }
 async function attempt(mode: string, candidate = false) {
   const abort = new AbortController();
+  const attemptInfo = candidate ? { deadline: Date.now() + 60000 } : undefined;
   const nonce = "a".repeat(43),
     client = "123-web.apps.googleusercontent.com";
   let requests = 0,
     loads = 0;
   globalThis.fetch = async (path, init) => {
     requests++;
+    check(
+      new Headers(init?.headers).get("X-Kavalan-Candidate") ===
+        (attemptInfo ? String(attemptInfo.deadline) : null),
+    );
     check(
       init?.signal === abort.signal &&
         init.cache === "no-store" &&
@@ -74,12 +79,14 @@ async function attempt(mode: string, candidate = false) {
           renderButton(container) {
             check(container === node);
             if (mode === "cancel") abort.abort();
+            if (mode === "late" && attemptInfo)
+              attemptInfo.deadline = Date.now() - 1;
             finish({ credential: mode === "missing" ? "" : "example" });
             finish({ credential: "duplicate" });
           },
         };
       },
-      candidate ? "candidate" : "login",
+      attemptInfo,
     );
     success = true;
   } catch {}
@@ -90,6 +97,7 @@ async function attempt(mode: string, candidate = false) {
         : ["ok", "active", "lost", "gateway"].includes(mode)),
   );
   const beforeFinish = [
+    "late",
     "active",
     "invalid",
     "demo",
@@ -127,7 +135,79 @@ async function run() {
     "cancelProbe",
   ])
     await attempt(mode);
-  for (const mode of ["ok", "active", "lost", "gateway", "denied"])
+  for (const mode of ["ok", "active", "lost", "gateway", "denied", "late"])
     await attempt(mode, true);
 }
-void run();
+async function expireWhileChoosing() {
+  let elapsed!: () => void;
+  let render!: () => void;
+  const rendered = new Promise<void>((resolve) => {
+    render = resolve;
+  });
+  let shown = false;
+  let requests = 0;
+  const button = { disabled: false, onclick: async () => {} };
+  const message = { textContent: "" };
+  const elements: Record<string, unknown> = {
+    main: { dataset: { deadline: String(Date.now() + 60000) } },
+    button,
+    p: message,
+    section: {
+      replaceChildren() {
+        shown = false;
+      },
+    },
+  };
+  Object.assign(globalThis, {
+    window: {
+      setTimeout(fn: () => void, ms: number) {
+        check(ms > 0 && ms <= 60000);
+        elapsed = fn;
+        return 0;
+      },
+      addEventListener() {},
+      google: {
+        accounts: {
+          id: {
+            initialize() {},
+            renderButton() {
+              shown = true;
+              render();
+            },
+          },
+        },
+      },
+    },
+    document: {
+      querySelector: (name: string) => elements[name],
+      createElement: () => ({}),
+      head: {
+        appendChild(script: { onload: () => void }) {
+          script.onload();
+        },
+      },
+    },
+    fetch: async () => {
+      requests++;
+      return Response.json({
+        Nonce: "a".repeat(43),
+        WebClient: "123-web.apps.googleusercontent.com",
+      });
+    },
+  });
+  await import("./google-candidate");
+  const login = button.onclick();
+  await Promise.race([rendered, login]);
+  check(shown && button.disabled);
+  elapsed();
+  await login;
+  check(
+    !shown && message.textContent.includes("受付時間が終了") && requests === 1,
+  );
+}
+const watchdog = setTimeout(() => {
+  throw Error("login test timed out");
+}, 10000);
+void run()
+  .then(expireWhileChoosing)
+  .finally(() => clearTimeout(watchdog));
