@@ -61,7 +61,7 @@ func run(mode string, args ...string) error {
 		return migrateLatest(store, proof, args[0], time.Now())
 	}
 	if mode == "retention-owner" && len(args) == 0 {
-		return compareRetention()
+		return compareRetention(false)
 	}
 	if len(args) == 1 {
 		switch mode {
@@ -161,6 +161,13 @@ func run(mode string, args ...string) error {
 	}
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "inspect-week" {
+		if compareRetention(true) != nil {
+			fmt.Fprintln(os.Stderr, "週次点検で7日間の復元条件を確認できませんでした。")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "inspect-owner" {
 		h := inspect(store, proof, time.Now(), available)
 		fmt.Println(h.report())
