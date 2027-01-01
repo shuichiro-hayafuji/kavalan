@@ -3024,6 +3024,17 @@ final class DiaryTests: XCTestCase {
     reach(app.buttons["完了"], in: app)
   }
 
+  @MainActor private func reopenImportedBills(_ app: XCUIApplication) {
+    let done = app.buttons["完了"]
+    waitForAction(done)
+    done.tap()
+    XCTAssertTrue(done.waitForNonExistence(timeout: 10))
+    let update = app.buttons["カード請求を更新"]
+    waitForAction(update)
+    XCTAssertTrue(update.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    update.tap()
+  }
+
   @MainActor func testMyJCBInvoice() throws {
     let app = XCUIApplication()
     app.launch()
@@ -3044,8 +3055,7 @@ final class DiaryTests: XCTestCase {
     press("請求を反映")
     waitForAction(app.buttons["完了"])
     XCTAssertTrue(pending.exists)
-    press("完了")
-    press("カード請求を更新")
+    reopenImportedBills(app)
     XCTAssertTrue(app.buttons["demo-jcb ・ 2032-08-10　144円（確定）"].waitForExistence(timeout: 10))
   }
 
@@ -3064,8 +3074,7 @@ final class DiaryTests: XCTestCase {
     XCTAssertFalse(app.buttons["csvPreview"].exists)
     press("請求の差額と残高を確認")
     press("請求を反映")
-    press("完了")
-    press("カード請求を更新")
+    reopenImportedBills(app)
     XCTAssertTrue(app.buttons["demo-card ・ 2032-08-10　127円（確定）"].waitForExistence(timeout: 10))
   }
 
