@@ -15,7 +15,12 @@ func TestOwnerHealth(t *testing.T) {
 	p := fixturePoint(1)
 	data := []byte("private-fixture")
 	p.Dump = sha256.Sum256(data)
-	free := func(string) (uint64, error) { return reserveBytes, nil }
+	free := func(path string) (uint64, error) {
+		if path == a {
+			return reserveBytes + uint64(len(data)), nil
+		}
+		return reserveBytes, nil
+	}
 	now := p.Completed
 	check := func(expected string) {
 		t.Helper()
@@ -40,6 +45,25 @@ func TestOwnerHealth(t *testing.T) {
 	}
 	write(path, data)
 	check("正常")
+	for _, tc := range []struct {
+		extra uint64
+		want  string
+	}{
+		{0, "不足"},
+		{uint64(len(data) - 1), "不足"},
+		{uint64(len(data)), "確保"},
+		{^uint64(0) - reserveBytes, "確保"},
+	} {
+		h := inspect(a, d, now, func(path string) (uint64, error) {
+			if path == a {
+				return reserveBytes + tc.extra, nil
+			}
+			return reserveBytes, nil
+		})
+		if h.low || h.unknown || h.state != "正常" || h.ok() != (tc.want == "確保") || !strings.Contains(h.report(), "同容量の退避後の予備領域="+tc.want) {
+			t.Fatalf("extra=%d %s", tc.extra, h.report())
+		}
+	}
 	if h := inspect(a, d, now, free); !h.deadline.Equal(p.Captured.Add(24*time.Hour)) || !strings.Contains(h.report(), "+09:00") {
 		t.Fatal(h.report())
 	}
@@ -55,7 +79,7 @@ func TestOwnerHealth(t *testing.T) {
 		}
 	}
 	h := inspect(a, d, now, func(string) (uint64, error) { return 0, os.ErrPermission })
-	if !h.unknown || h.ok() {
+	if !h.unknown || h.ok() || !strings.Contains(h.report(), "同容量の退避後の予備領域=未確認") {
 		t.Fatal(h.report())
 	}
 	now = p.Captured.Add(23*time.Hour + 30*time.Minute)
@@ -64,6 +88,9 @@ func TestOwnerHealth(t *testing.T) {
 	check("期限超過")
 	write(path, []byte("different"))
 	check("照合失敗")
+	if h := inspect(a, d, now, free); !strings.Contains(h.report(), "同容量の退避後の予備領域=未確認") {
+		t.Fatal(h.report())
+	}
 	write(path, data)
 	write(proofPath(d, id), []byte("bad"))
 	check("照合失敗")
