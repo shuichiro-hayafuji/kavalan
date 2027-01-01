@@ -27,6 +27,24 @@ cleanup() {
 }
 trap cleanup EXIT
 runtime init
+# ローカル用のホストと本人用の設定を混在させない。既存の出力も壊さない。
+https_candidate() {
+  printf '["https://%s","123-web.apps.googleusercontent.com","123-ios.apps.googleusercontent.com"]' "$1" |
+    python3 -B scripts/owner/https_candidate.py "$2" "$work/Caddyfile"
+}
+(umask 077; sed 's/owner.example.invalid/finance.example.org/' "$tmp/owner.json" > "$work/trial.json")
+if https_candidate owner.example.invalid "$tmp/owner.json" 2>"$work/local-err"; then exit 1; fi
+if https_candidate wrong.example.org "$work/trial.json" 2>"$work/mismatch-err"; then exit 1; fi
+test ! -e "$work/Caddyfile"
+https_candidate finance.example.org "$work/trial.json"
+grep -Fxq 'https://finance.example.org {' "$work/Caddyfile"
+grep -Fq 'reverse_proxy unix//run/kavalan/api.sock' "$work/Caddyfile"
+grep -Fq 'same-origin-allow-popups' "$work/Caddyfile"
+if grep -Eq 'only-fixture|googleusercontent|tls internal|disable_redirects|owner.example.invalid' "$work/Caddyfile" "$work/"*-err; then exit 1; fi
+echo existing > "$work/Caddyfile"
+if https_candidate finance.example.org "$work/trial.json" 2>"$work/exists-err"; then exit 1; fi
+grep -Fxq existing "$work/Caddyfile"
+echo "Owner HTTPS candidate and mismatch checks OK"
 compose config --format json | python3 -c '
 import json,sys
 services=json.load(sys.stdin)["services"]

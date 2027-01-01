@@ -8,7 +8,7 @@ xcrun swiftc -enable-bare-slash-regex ios/Kavalan/LocalAPI.swift ios/Checks/Owne
 "$work/check"
 xcodebuild -quiet -project ios/Kavalan.xcodeproj -scheme Kavalan -configuration Release \
   -destination generic/platform=iOS -derivedDataPath "$work" -disableAutomaticPackageResolution \
-  KAVALAN_HOST=owner.example.invalid KAVALAN_IOS_CLIENT=123-ios.apps.googleusercontent.com \
+  KAVALAN_HOST=finance.example.org KAVALAN_IOS_CLIENT=123-ios.apps.googleusercontent.com \
   KAVALAN_WEB_CLIENT=123-web.apps.googleusercontent.com KAVALAN_GOOGLE_SCHEME=com.googleusercontent.apps.123-ios \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 app="$work/Build/Products/Release-iphoneos/Kavalan.app"
@@ -60,7 +60,7 @@ if local in binary:
     print('Loopback comparison only in GTMSessionFetcher, app objects clean:', len(objects))
 if '.demo.' in info['CFBundleIdentifier'] or any(x in binary for x in (b'://localhost', b'://[::1]', b':18471', b':19443')):
     raise SystemExit('デモ用識別子または接続先が残っています')
-if (info.get('KavalanHost') != 'owner.example.invalid' or
+if (info.get('KavalanHost') != 'finance.example.org' or
     info.get('GIDClientID') != '123-ios.apps.googleusercontent.com' or
     info.get('GIDServerClientID') != '123-web.apps.googleusercontent.com' or
     info['CFBundleURLTypes'][0]['CFBundleURLSchemes'] != ['com.googleusercontent.apps.123-ios']):
@@ -71,7 +71,7 @@ PY
 
 # 架空の本人設定と実際のビルド成果物を比較する。APIやDBは起動しない。
 GOPROXY=off go build -o "$work/api" ./cmd/kavalan
-(umask 077; echo '{"Host":"owner.example.invalid","Subject":"fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$work/owner.json")
+(umask 077; echo '{"Host":"finance.example.org","Subject":"fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$work/owner.json")
 "$work/check" "$app/Info.plist" | "$work/api" check-client "$work/owner.json"
 # 実際のMacの本人設定から隔離し、架空の候補で初回設定を通す。
 GOPROXY=off go build -o "$work/candidate" ./cmd/googlecandidate
@@ -81,6 +81,10 @@ mkdir -p -m 700 "$private"
 "$work/check" "$app/Info.plist" | HOME="$work/home" "$work/candidate" draft
 "$work/check" "$app/Info.plist" | "$work/api" check-client "$private/owner.draft.json"
 test ! -e "$private/owner.json"
+# 配布候補の接続先だけをCaddyに渡す。証明書の取得、公開、実ログインは行わない。
+"$work/check" "$app/Info.plist" | python3 -B scripts/owner/https_candidate.py "$private/owner.draft.json" "$work/Caddyfile"
+grep -Fxq 'https://finance.example.org {' "$work/Caddyfile"
+if grep -Eq 'fixture|googleusercontent|tls internal|owner.example.invalid' "$work/Caddyfile"; then exit 1; fi
 for pair in CFBundleIdentifier:dev.kavalan.demo.Kavalan CFBundleSupportedPlatforms.0:iPhoneSimulator CFBundlePackageType:BNDL; do
   cp "$app/Info.plist" "$work/wrong-app.plist"
   plutil -replace "${pair%%:*}" -string "${pair#*:}" "$work/wrong-app.plist"
@@ -94,8 +98,10 @@ plutil -replace GIDServerClientID -string 123-other.apps.googleusercontent.com "
 if "$work/api" check-client "$work/owner.json" < "$work/public.json" 2>"$work/rejected"; then
   exit 1
 fi
+if python3 -B scripts/owner/https_candidate.py "$private/owner.draft.json" "$work/wrong-caddy" < "$work/public.json" 2>"$work/rejected-https"; then exit 1; fi
+test ! -e "$work/wrong-caddy"
 grep -q 'アプリとサーバーの接続設定を確認できません' "$work/rejected"
-if grep -Eq 'fixture|googleusercontent|example.invalid' "$work/rejected"; then exit 1; fi
+if grep -Eq 'fixture|googleusercontent|example.invalid|finance.example.org' "$work/rejected"; then exit 1; fi
 plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes.0 -string com.googleusercontent.apps.123-other "$work/mismatch.plist"
 if "$work/check" "$work/mismatch.plist" > "$work/public.json"; then exit 1; fi
 test ! -s "$work/public.json"
