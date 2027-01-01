@@ -13,6 +13,8 @@ import (
 func TestPurchaseReportParity(t *testing.T) {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
+	updated := sha256.New()
+	current := json.NewEncoder(updated)
 	valid := 0
 	for _, anchor := range []int{1, 10, 15, 28} {
 		for _, fee := range []int64{0, 1, 7, 40} {
@@ -33,7 +35,11 @@ func TestPurchaseReportParity(t *testing.T) {
 						t.Fatal(err)
 					}
 					inv := s.invoices(plan, nil)
-					if err := enc.Encode([]any{report, fmt.Sprint(e), inv}); err != nil {
+					if err := current.Encode([]any{report, fmt.Sprint(e), inv}); err != nil {
+						t.Fatal(err)
+					}
+					original := previousReport(t, s, report)
+					if err := enc.Encode([]any{original, fmt.Sprint(e), inv}); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -46,7 +52,34 @@ func TestPurchaseReportParity(t *testing.T) {
 	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "7086180d6073cbae538ba1b9c47cc6c3cf0838c4870b237b247a1a3d8eabd5f1" {
 		t.Fatal(got)
 	}
+	// 追加した登録件数を含む全フィールドも固定する。
+	if got := fmt.Sprintf("%x", updated.Sum(nil)); got != "e6ae52f8b28aa03f8ff16fc8aea1db2113e0cec99f13f55950f899448be91c6b" {
+		t.Fatal(got)
+	}
 }
+
+// 追加した件数は相談用の集計と照合し、元の全項目は移行前と同じ順序で比較する。
+func previousReport(t *testing.T, s Snapshot, report Ledger) any {
+	t.Helper()
+	type originalPeriod struct {
+		Cards                  *CardActivity `json:",omitempty"`
+		Start, End             string
+		Income, Purchases, Net int64
+	}
+	original := struct {
+		Ledger
+		Periods []originalPeriod
+	}{Ledger: report}
+	for _, p := range report.Periods {
+		totals, err := s.ledgerTotals(p.Start, p.End)
+		if err != nil || p.IncomeCount != totals.IncomeCount || p.PurchaseCount != totals.PurchaseCount {
+			t.Fatal(p, totals, err)
+		}
+		original.Periods = append(original.Periods, originalPeriod{p.Cards, p.Start, p.End, p.Income, p.Purchases, p.Net})
+	}
+	return original
+}
+
 func TestPurchaseRejectedRevisionKeepsOriginal(t *testing.T) {
 	b := spendingBook(t)
 	p := Purchase{ID: "buy", BudgetID: "s", Use: "2032-02-14", Label: "本", Method: "card", PaymentID: "card", Amount: 11}
