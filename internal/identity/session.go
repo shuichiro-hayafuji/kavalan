@@ -215,7 +215,7 @@ func (s *Sessions) serve(w http.ResponseWriter, r *http.Request, secure bool) {
 			ctx = context.WithValue(ctx, microsoftSessionKey{}, key)
 		}
 		switch path {
-		case "/v1/plan", "/v1/consult/sessions", "/v1/consult/chat", "/v1/day/extract", "/v1/day/task-extract":
+		case "/v1/plan", "/v1/plan/turn", "/v1/plan/reply", "/v1/consult/sessions", "/v1/consult/chat", "/v1/day/extract", "/v1/day/task-extract":
 			ctx = context.WithValue(ctx, planSessionKey{}, current.plan)
 		}
 		s.serveProtected(w, r.WithContext(ctx))

@@ -109,6 +109,7 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 	}
 	mux.Handle("/v1/day/", graphRoutes(b, q, services.graph))
 	if resolvePlan != nil {
+		mountDeviceExchange(mux, resolvePlan)
 		mux.HandleFunc("GET /v1/consult/sessions", func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.RawQuery != "" {
 				w.WriteHeader(http.StatusBadRequest)
