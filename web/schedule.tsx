@@ -44,6 +44,7 @@ export type Invoice = Trace & {
   MissingUse: number;
   MissingAmount: number;
   Changed: number;
+  PendingPayment?: number;
   SkipCount: number;
   SkipYen: number;
   Card: string;
@@ -1073,6 +1074,12 @@ export function ScheduleEditor({
                   支払明細 {invoice.Count}件 ・ 利用日なし {invoice.MissingUse}
                   件 ・ 利用額なし {invoice.MissingAmount}件
                 </p>
+                {(invoice.PendingPayment ?? 0) > 0 && (
+                  <p>
+                    要確認　Ｃリ {invoice.PendingPayment}
+                    件は今回の支払額が空欄です。今回の請求には加算していません。今後の支払日と金額を確認してください。
+                  </p>
+                )}
                 {invoice.Changed > 0 && (
                   <p>
                     支払方法変更 {invoice.Changed}

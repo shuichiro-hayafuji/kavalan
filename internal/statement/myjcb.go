@@ -14,9 +14,15 @@ import (
 
 const jcbHeader = "invoice,card,payment,amount,count,refunds,missing_use,missing_amount,verified,skip_count,skip_yen,changed\n"
 
+var jcbPendingHeader = strings.TrimSuffix(jcbHeader, "\n") + ",pending_payment\n"
+
 func (t Transfer) jcbInvoice() (*Invoice, error) {
-	fields := strings.Split(strings.TrimSuffix(strings.TrimPrefix(t.CSV, jcbHeader), "\n"), ",")
-	if len(fields) != 12 || t.Report.Service != "myjcb" {
+	header, columns := jcbHeader, 12
+	if strings.HasPrefix(t.CSV, jcbPendingHeader) {
+		header, columns = jcbPendingHeader, 13
+	}
+	fields := strings.Split(strings.TrimSuffix(strings.TrimPrefix(t.CSV, header), "\n"), ",")
+	if len(fields) != columns || t.Report.Service != "myjcb" {
 		return nil, errInvoice
 	}
 	v := Invoice{Service: fields[0], Card: fields[1], Payment: fields[2]}
@@ -29,7 +35,10 @@ func (t Transfer) jcbInvoice() (*Invoice, error) {
 	v.SkipCount, _ = strconv.Atoi(fields[9])
 	v.SkipYen, _ = strconv.ParseInt(fields[10], 10, 64)
 	v.Changed, _ = strconv.Atoi(fields[11])
-	if v.Changed < 0 || v.Changed > 1000-v.Count || !t.Report.checkInvoice(v) || v.csv(t.Report.Service) != t.CSV || v.MissingUse < 0 || v.MissingUse > v.Count || v.MissingAmount < 0 || v.MissingAmount > v.Count || v.SkipCount < 0 || v.SkipCount > v.Count-v.Refunds || v.SkipYen < 0 || v.SkipYen > int64(v.SkipCount)*999999999 || !v.ScreenVerified && v.SkipCount != 0 {
+	if columns == 13 {
+		v.PendingPayment, _ = strconv.Atoi(fields[12])
+	}
+	if !t.Report.checkInvoice(v) || v.Changed < 0 || v.Changed > 1000-v.Count || v.PendingPayment < 0 || v.PendingPayment > 1000-v.Count-v.Changed || v.csv(t.Report.Service) != t.CSV || v.MissingUse < 0 || v.MissingUse > v.Count || v.MissingAmount < 0 || v.MissingAmount > v.Count || v.SkipCount < 0 || v.SkipCount > v.Count-v.Refunds || v.SkipYen < 0 || v.SkipYen > int64(v.SkipCount)*999999999 || !v.ScreenVerified && v.SkipCount != 0 {
 		return nil, errInvoice
 	}
 	return &v, nil
@@ -135,7 +144,7 @@ func (r Run) parseJCB(data, screen []byte, collect func([]string, int64, int)) (
 		if err == io.EOF {
 			break
 		}
-		if err != nil || v.Count+v.Changed >= 1000 {
+		if err != nil || v.Count+v.Changed+v.PendingPayment >= 1000 {
 			return "", errInvoice
 		}
 		if strings.TrimSpace(row[8]) == "" && strings.TrimSpace(row[7]) == "支払方法変更" {
@@ -157,6 +166,18 @@ func (r Run) parseJCB(data, screen []byte, collect func([]string, int64, int)) (
 			v.MissingAmount++
 		} else if _, err := bankYen(value, false); err != nil {
 			return "", errInvoice
+		}
+		// Ｃリの利用額から今回・次回の支払額を推定しない。
+		if pendingJCB(row) {
+			if used == "" || strings.TrimSpace(row[4]) == "" {
+				return "", errInvoice
+			}
+			v.PendingPayment++
+			if collect != nil {
+				line, _ := rd.FieldPos(0)
+				collect(row, 0, line)
+			}
+			continue
 		}
 		n, err := bankYen(strings.TrimSpace(row[8]), false)
 		if err != nil || n < -999999999 || n > 999999999 {
@@ -180,4 +201,8 @@ func (r Run) parseJCB(data, screen []byte, collect func([]string, int64, int)) (
 		return "", errInvoice
 	}
 	return v.csv(r.Service), nil
+}
+
+func pendingJCB(row []string) bool {
+	return strings.TrimSpace(row[8]) == "" && strings.TrimSpace(row[5]) == "Ｃリ" && strings.TrimSpace(row[7]) == ""
 }

@@ -123,3 +123,37 @@ func TestRejectUnverifiedJCB(t *testing.T) {
 		})
 	}
 }
+
+func TestJCBPendingPayment(t *testing.T) {
+	const row = "見本,見本,2032/01/10,架空保留,456,Ｃリ,,,,国内,,\n"
+	_, post, _ := handoff(t)
+	for _, proof := range []string{"", jcbScreen} {
+		tr := finish(t, jcbFiles(t, jcbCSV+row, proof), "myjcb_csv", "saved")
+		var result struct{ Invoice *statement.Invoice }
+		post("statement", map[string]any{"Version": "v1", "Transfer": tr}, &result, 200)
+		v := result.Invoice
+		if v == nil || v.PendingPayment != 1 || v.Changed != 1 || v.Amount != 144 || v.Count != 3 || v.ScreenVerified != (proof != "") || strings.Contains(tr.CSV, "456") {
+			t.Fatal("unexpected invoice")
+		}
+		for _, bad := range []string{"-1", "0", "997", "bad"} {
+			invalid := tr
+			invalid.CSV = strings.TrimSuffix(tr.CSV, ",1\n") + "," + bad + "\n"
+			if _, err := invalid.Invoice(); err == nil {
+				t.Fatal("invalid pending count")
+			}
+		}
+	}
+	monthly, err := statement.MonthlyCharges("myjcb", "sample", [][]byte{[]byte(jcbCSV + row)}, "2032-03-01")
+	if err != nil || monthly.Excluded != 4 || strings.Contains(monthly.CSV, "架空保留") {
+		t.Fatal("pending payment counted")
+	}
+	for _, bad := range []string{
+		strings.Replace(row, "Ｃリ", "１回", 1),
+		strings.Replace(row, "456", "", 1),
+		strings.Replace(row, "2032/01/10", "", 1),
+		strings.Replace(row, "Ｃリ,,,,", "Ｃリ,,訂正,,", 1),
+		strings.Replace(row, "Ｃリ,,,,", "Ｃリ,,,50,", 1),
+	} {
+		finish(t, jcbFiles(t, jcbCSV+bad, ""), "myjcb_csv", "invalid_file")
+	}
+}

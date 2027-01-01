@@ -10,12 +10,12 @@ import (
 
 // Invoice は会員画面と締め済み明細を照合した後の請求候補。個々の購入は出金にしない。
 type Invoice struct {
-	Service, Card, Payment                        string
-	MissingUse, MissingAmount, SkipCount, Changed int
-	SkipYen                                       int64
-	ScreenVerified                                bool
-	Amount                                        int64
-	Count, Refunds, PriorPayments                 int
+	Service, Card, Payment                                        string
+	MissingUse, MissingAmount, SkipCount, Changed, PendingPayment int
+	SkipYen                                                       int64
+	ScreenVerified                                                bool
+	Amount                                                        int64
+	Count, Refunds, PriorPayments                                 int
 }
 
 const invoiceHeader = "invoice,card,payment,amount,count,refunds,prior_payments\n"
@@ -30,13 +30,17 @@ func (r Run) checkInvoice(v Invoice) bool {
 
 func (v Invoice) csv(service string) string {
 	if service == "myjcb" {
-		return jcbHeader + fmt.Sprintf("%s,%s,%s,%d,%d,%d,%d,%d,%t,%d,%d,%d\n", service, v.Card, v.Payment, v.Amount, v.Count, v.Refunds, v.MissingUse, v.MissingAmount, v.ScreenVerified, v.SkipCount, v.SkipYen, v.Changed)
+		row := fmt.Sprintf("%s,%s,%s,%d,%d,%d,%d,%d,%t,%d,%d,%d\n", service, v.Card, v.Payment, v.Amount, v.Count, v.Refunds, v.MissingUse, v.MissingAmount, v.ScreenVerified, v.SkipCount, v.SkipYen, v.Changed)
+		if v.PendingPayment > 0 {
+			return jcbPendingHeader + strings.TrimSuffix(row, "\n") + "," + strconv.Itoa(v.PendingPayment) + "\n"
+		}
+		return jcbHeader + row
 	}
 	return invoiceHeader + fmt.Sprintf("%s,%s,%s,%d,%d,%d,%d\n", service, v.Card, v.Payment, v.Amount, v.Count, v.Refunds, v.PriorPayments)
 }
 
 func (t Transfer) Invoice() (*Invoice, error) {
-	if strings.HasPrefix(t.CSV, jcbHeader) {
+	if strings.HasPrefix(t.CSV, jcbHeader) || strings.HasPrefix(t.CSV, jcbPendingHeader) {
 		return t.jcbInvoice()
 	}
 	if !strings.HasPrefix(t.CSV, invoiceHeader) {

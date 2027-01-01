@@ -513,8 +513,11 @@ async function checkDay(page) {
 async function checkGraphConnection(page) {
   await login(page, "owner");
   const inspect = async () => {
-    await waitFor(page, text("予定とタスクの保存先"), "destination panel");
-    await page("[...document.querySelectorAll('summary')].find(el => el.innerText.trim()==='予定とタスクの保存先').parentElement.open=true");
+    // 戻り先の案内文にも同じ文字列があるため、ホームの操作対象を待つ。
+    const summary = "[...document.querySelectorAll('details > summary')].find(el => el.innerText.trim()==='予定とタスクの保存先')";
+    await waitFor(page, "!!" + summary, "destination panel");
+    await page(summary + ".parentElement.open=true");
+    await waitFor(page, "[...document.querySelectorAll('details[open] button')].some(el => !el.disabled && el.innerText.trim()==='保存先と権限を確認')", "destination action");
     await page(click("保存先と権限を確認"));
   };
   await inspect();
