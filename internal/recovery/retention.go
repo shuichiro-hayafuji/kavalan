@@ -46,17 +46,26 @@ func ProtectedPhotos(now time.Time, keep time.Duration, current map[string]Diges
 	return protected, nil
 }
 
-// UnverifiedDuration は照合済みの全世代から、障害時点で24時間以内の
-// 復元点が使えたと確認できない時間を求める。取得開始前の期間も含む。
-func UnverifiedDuration(now time.Time, lookback time.Duration, points []Point) (time.Duration, error) {
+// Gaps は現存する最古の退避完了までの記録不足と、それ以降の空白を区別する。
+type Gaps struct {
+	BeforeFirst, AfterFirst time.Duration
+}
+
+// CoverageGaps は障害時点で取得から24時間以内の復元点が使えたと
+// 確認できない時間を、照合済みの全世代から求める。
+func CoverageGaps(now time.Time, lookback time.Duration, points []Point) (Gaps, error) {
 	if now.IsZero() || lookback <= 0 {
-		return 0, ErrIncomplete
+		return Gaps{}, ErrIncomplete
 	}
 	type interval struct{ start, end time.Time }
 	var windows []interval
+	first := now
 	for _, p := range points {
 		if !p.completeAt(now) {
-			return 0, ErrIncomplete
+			return Gaps{}, ErrIncomplete
+		}
+		if p.Completed.Before(first) {
+			first = p.Completed
 		}
 		end := p.Captured.Add(recoveryWindow)
 		if end.After(now) {
@@ -68,15 +77,20 @@ func UnverifiedDuration(now time.Time, lookback time.Duration, points []Point) (
 	}
 	sort.Slice(windows, func(i, j int) bool { return windows[i].start.Before(windows[j].start) })
 	cursor := now.Add(-lookback)
-	var gap time.Duration
+	var gap Gaps
+	if first.After(cursor) {
+		gap.BeforeFirst = first.Sub(cursor)
+		cursor = first
+	}
 	for _, w := range windows {
 		if !w.end.After(cursor) {
 			continue
 		}
 		if w.start.After(cursor) {
-			gap += w.start.Sub(cursor)
+			gap.AfterFirst += w.start.Sub(cursor)
 		}
 		cursor = w.end
 	}
-	return gap + now.Sub(cursor), nil
+	gap.AfterFirst += now.Sub(cursor)
+	return gap, nil
 }

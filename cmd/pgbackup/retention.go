@@ -13,10 +13,12 @@ import (
 )
 
 type coverage struct {
-	Points, Photos int
-	DumpBytes      int64
-	Unverified     time.Duration
+	Points, Photos          int
+	DumpBytes               int64
+	Unverified, BeforeFirst time.Duration
 }
+
+func (c coverage) continuous() bool { return c.Points > 0 && c.Unverified == 0 }
 
 // auditRetention は保管済みの全世代を照合し、保持期間ごとの保護対象を数える。
 // 比較中に世代が増えた場合や片側だけにファイルがある場合は再実行する。
@@ -86,11 +88,11 @@ func auditRetention(archive, dir string, now time.Time, current map[string]recov
 		if e != nil {
 			return nil, e
 		}
-		gap, e := recovery.UnverifiedDuration(now, keep, points)
+		gap, e := recovery.CoverageGaps(now, keep, points)
 		if e != nil {
 			return nil, e
 		}
-		c := coverage{Photos: len(protected), Unverified: gap}
+		c := coverage{Photos: len(protected), Unverified: gap.BeforeFirst + gap.AfterFirst, BeforeFirst: gap.BeforeFirst}
 		counted := map[recovery.Digest]bool{}
 		for _, p := range points {
 			if now.Sub(p.Captured) <= keep {
@@ -106,7 +108,7 @@ func auditRetention(archive, dir string, now time.Time, current map[string]recov
 	return out, nil
 }
 
-func compareRetention() error {
+func compareRetention(weekly bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	db := database{"kavalan", "archivist"}
@@ -128,6 +130,14 @@ func compareRetention() error {
 	result, err := auditRetention(store, proof, time.Now(), current, available)
 	if err != nil {
 		return err
+	}
+	if weekly {
+		c := result[recovery.OwnerRetentionDays]
+		fmt.Printf("保持方針 %d日 最古の退避完了前=%s 完了後の空白=%s\n", recovery.OwnerRetentionDays, c.BeforeFirst, c.Unverified-c.BeforeFirst)
+		if !c.continuous() {
+			return recovery.ErrIncomplete
+		}
+		return nil
 	}
 	for _, days := range []int{recovery.OwnerRetentionDays, 30} {
 		c := result[days]

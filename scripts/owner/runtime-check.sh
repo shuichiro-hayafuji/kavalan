@@ -157,6 +157,12 @@ test "$(request "$base/v1/healthz")" = 204
 key=$(python3 -c 'import sys; data=open(sys.argv[1],"rb").read(); assert len(data)==32; print(data.hex())' "$work/latest")
 compose exec -T backup cat "/witness/private/$key.proof" | cmp - "$work/latest"
 runtime health
+if runtime health --week >"$work/week" 2>&1; then exit 1; fi
+grep -E '^保持方針 7日 最古の退避完了前=[1-9][0-9]*h.* 完了後の空白=0s$' "$work/week"
+grep -q '週次点検で7日間の復元条件を確認できませんでした。' "$work/week"
+grep -q '^復元点=正常 ' "$work/week"
+grep -q '^DB空き容量正常' "$work/week"
+runtime health --invalid && exit 1 || test "$?" = 2
 runtime retention >"$work/retention"
 for policy in "保持方針 7日" "参考 30日"; do
   grep -E "^${policy} 24時間以内の復元点を確認できない時間=[1-9][0-9]*h.*$" "$work/retention"

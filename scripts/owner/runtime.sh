@@ -103,7 +103,11 @@ case "$action" in
     compose exec -T backup /pgbackup retention-owner
     exit ;;
   health)
+    [[ $# = 1 || ( $# = 2 && "${2:-}" = --week ) ]] || exit 2
     failed=0
+    if [[ $# = 2 ]]; then
+      compose exec -T backup /pgbackup inspect-week || failed=1
+    fi
     compose exec -T backup /pgbackup inspect-owner || failed=1
     compose exec -T db df -Pk /var/lib/postgresql/data | awk '
       NR==2 && $4 ~ /^[0-9]+$/ {seen=1; if ($4<1048576) {print "DB空き容量不足";exit 1} print "DB空き容量正常"}

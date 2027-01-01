@@ -111,3 +111,52 @@ func TestRetentionAfterCaptureConflict(t *testing.T) {
 		t.Fatal("original generation should remain auditable", result, err)
 	}
 }
+
+func TestWeeklyCoverage(t *testing.T) {
+	if (coverage{}).continuous() {
+		t.Fatal("missing report")
+	}
+	now := time.Date(2027, 1, 2, 3, 0, 0, 0, time.UTC)
+	free := func(string) (uint64, error) { return reserveBytes, nil }
+	for _, skip := range []bool{false, true} {
+		archive, dir := testPrivate(t), testPrivate(t)
+		var older string
+		for hours := 180; hours > 0; hours -= 12 {
+			if skip && hours == 120 {
+				continue
+			}
+			p := fixturePoint(hours)
+			p.Captured = now.Add(-time.Duration(hours) * time.Hour)
+			p.Completed = p.Captured.Add(time.Nanosecond)
+			data := []byte{byte(hours)}
+			p.Dump = sha256.Sum256(data)
+			p.Inventory.Photos["photo"] = p.Dump
+			path := filepath.Join(archive, fmt.Sprintf("%x.dump", p.Dump))
+			if hours == 96 {
+				older = path
+			}
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := savePoint(archive, dir, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		current := map[string]recovery.Digest{}
+		result, err := auditRetention(archive, dir, now, current, free)
+		want := time.Duration(0)
+		if skip {
+			want = time.Nanosecond
+		}
+		c := result[recovery.OwnerRetentionDays]
+		if err != nil || c.BeforeFirst != 0 || c.Unverified != want || c.continuous() == skip || result[30].continuous() {
+			t.Fatal(skip, result, err)
+		}
+		if err := os.WriteFile(older, []byte("broken"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := auditRetention(archive, dir, now, current, free); !errors.Is(err, recovery.ErrDump) {
+			t.Fatal(err)
+		}
+	}
+}
