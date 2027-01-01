@@ -16,7 +16,7 @@ type candidatePlan interface {
 }
 
 // 候補の生成には台帳や外部登録の権限を渡さない。
-func mountCandidates(mux *http.ServeMux, plan ownerPlan) {
+func mountCandidates(mux *http.ServeMux, resolve func(context.Context) ownerPlan) {
 	local := func(handler http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if len(r.Header.Values("X-Kavalan-Plan")) != 0 {
@@ -28,12 +28,21 @@ func mountCandidates(mux *http.ServeMux, plan ownerPlan) {
 	}
 	mux.HandleFunc("POST /v1/day/lines", local(candidate.Day(nil)))
 	mux.HandleFunc("POST /v1/day/task-line", local(candidate.Task(nil)))
-	p, ok := plan.(candidatePlan)
-	if !ok {
+	if resolve == nil {
 		return
 	}
-	remote := func(build func(candidate.Extract) http.HandlerFunc, extract func(context.Context, uint64, []string) (string, error)) http.HandlerFunc {
+	remote := func(build func(candidate.Extract) http.HandlerFunc, extract func(candidatePlan, context.Context, uint64, []string) (string, error)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
+			plan := resolve(r.Context())
+			if plan == nil {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			p, ok := plan.(candidatePlan)
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
 			choice := r.Header.Values("X-Kavalan-Plan")
 			if len(choice) != 1 || choice[0] != "chatgpt" {
 				w.WriteHeader(http.StatusConflict)
@@ -48,7 +57,7 @@ func mountCandidates(mux *http.ServeMux, plan ownerPlan) {
 				if p.Grant() != grant {
 					return "", consult.ErrUnauthorized
 				}
-				raw, err := extract(ctx, grant, lines)
+				raw, err := extract(p, ctx, grant, lines)
 				if p.Grant() != grant {
 					return "", consult.ErrUnauthorized
 				}
@@ -56,6 +65,6 @@ func mountCandidates(mux *http.ServeMux, plan ownerPlan) {
 			})(w, r)
 		}
 	}
-	mux.HandleFunc("POST /v1/day/extract", remote(candidate.Day, p.ExtractDay))
-	mux.HandleFunc("POST /v1/day/task-extract", remote(candidate.Task, p.ExtractTask))
+	mux.HandleFunc("POST /v1/day/extract", remote(candidate.Day, candidatePlan.ExtractDay))
+	mux.HandleFunc("POST /v1/day/task-extract", remote(candidate.Task, candidatePlan.ExtractTask))
 }

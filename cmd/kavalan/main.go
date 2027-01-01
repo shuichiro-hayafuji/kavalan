@@ -71,8 +71,16 @@ type ownerPlan interface {
 }
 
 type connections struct {
-	plan  ownerPlan
+	plan  func(*identity.PlanSession) ownerPlan
 	graph *graphLink
+}
+
+func (s connections) planFor(ctx context.Context) ownerPlan {
+	session := identity.CurrentPlanSession(ctx)
+	if session == nil || s.plan == nil {
+		return nil
+	}
+	return s.plan(session)
 }
 
 type graphAccess struct {

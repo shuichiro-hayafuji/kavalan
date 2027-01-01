@@ -36,7 +36,10 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 	if q == nil && queueErr == nil {
 		queueErr = msgraph.ErrJournal
 	}
-	plan := services.plan
+	var resolvePlan func(context.Context) ownerPlan
+	if services.plan != nil {
+		resolvePlan = services.planFor
+	}
 	read := func() ([]dayplan.RecordedDay, error) {
 		if queueErr != nil {
 			return nil, queueErr
@@ -50,14 +53,15 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 		return q.ScheduleSummary(date)
 	}
 	mux := http.NewServeMux()
-	mountCandidates(mux, plan)
+	mountCandidates(mux, resolvePlan)
 	mux.HandleFunc("GET /v1/setup", func(w http.ResponseWriter, r *http.Request) {
 		onboarding.Reply(w, onboarding.Status{Ready: true, Persistent: true})
 	})
 	mux.HandleFunc("POST /v1/setup", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusConflict) })
 	mux.HandleFunc("GET /v1/plan", func(w http.ResponseWriter, r *http.Request) {
+		plan := services.planFor(r.Context())
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(struct{ Enabled, Connected bool }{plan != nil, plan != nil && plan.Grant() != 0})
+		_ = json.NewEncoder(w).Encode(struct{ Enabled, Connected bool }{services.plan != nil, plan != nil && plan.Grant() != 0})
 	})
 	mux.HandleFunc("POST /v1/facts/suggest", httpapi.Suggest(b))
 	mux.HandleFunc("POST /v1/facts/lines", httpapi.Lines(b, nil))
@@ -104,10 +108,15 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 		q = nil
 	}
 	mux.Handle("/v1/day/", graphRoutes(b, q, services.graph))
-	if plan != nil {
+	if resolvePlan != nil {
 		mux.HandleFunc("GET /v1/consult/sessions", func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.RawQuery != "" {
 				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			plan := resolvePlan(r.Context())
+			if plan == nil {
+				w.WriteHeader(http.StatusConflict)
 				return
 			}
 			grant := plan.Grant()
@@ -131,6 +140,11 @@ func records(b *consult.Book, q *msgraph.Queue, queueErr error, services connect
 			choice := r.Header.Values("X-Kavalan-Plan")
 			if len(choice) != 1 || choice[0] != "chatgpt" {
 				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			plan := resolvePlan(r.Context())
+			if plan == nil {
+				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
 			grant := plan.Grant()

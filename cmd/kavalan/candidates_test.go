@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -40,7 +41,9 @@ func TestOwnerCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := &candidateFixture{}
-	h := records(b, nil, nil, connections{plan: f})
+	mux := http.NewServeMux()
+	mountCandidates(mux, func(context.Context) ownerPlan { return f })
+	var h http.Handler = mux
 	send := func(path, body string, code int, headers ...string) string {
 		t.Helper()
 		r := httptest.NewRequest("POST", "/v1/day/"+path, strings.NewReader(body))
