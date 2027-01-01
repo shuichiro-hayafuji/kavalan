@@ -26,6 +26,10 @@ const html = `<!doctype html><html lang="ja"><meta charset="utf-8"><title>KAVALA
 <button>Googleアカウントを選ぶ</button><section></section></main><script src="/candidate.js"></script></html>`
 
 func save(dir, sub string) error {
+	return savePrivate(dir, "google-subject.candidate", sub)
+}
+
+func savePrivate(dir, filename, value string) error {
 	if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
 		return err
 	}
@@ -33,12 +37,12 @@ func save(dir, sub string) error {
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
 		return identity.ErrDenied
 	}
-	name := filepath.Join(dir, "google-subject.candidate")
+	name := filepath.Join(dir, filename)
 	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(f, sub+"\n")
+	_, err = io.WriteString(f, value+"\n")
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		os.Remove(name)
 	}
@@ -155,6 +159,15 @@ func run() error {
 	return srv.Shutdown(ctx)
 }
 func main() {
+	if len(os.Args) > 1 {
+		base, err := os.UserConfigDir()
+		if err != nil || len(os.Args) != 2 || os.Args[1] != "draft" || draft(filepath.Join(base, "Kavalan"), os.Stdin) != nil {
+			fmt.Fprintln(os.Stderr, "本人設定の下書きを作成できません。候補、公開設定、既存の下書きを確認してください。")
+			os.Exit(1)
+		}
+		fmt.Println("このMacに下書きを保存しました。本人登録は行っていません。")
+		return
+	}
 	if run() != nil {
 		fmt.Fprintln(os.Stderr, "候補の保存を確認できません。設定と既存の候補を確認してください。")
 		os.Exit(1)

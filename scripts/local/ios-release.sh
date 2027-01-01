@@ -73,6 +73,14 @@ PY
 GOPROXY=off go build -o "$work/api" ./cmd/kavalan
 (umask 077; echo '{"Host":"owner.example.invalid","Subject":"fixture","WebClient":"123-web.apps.googleusercontent.com","IOSClient":"123-ios.apps.googleusercontent.com"}' > "$work/owner.json")
 "$work/check" "$app/Info.plist" | "$work/api" check-client "$work/owner.json"
+# 実際のMacの本人設定から隔離し、架空の候補で初回設定を通す。
+GOPROXY=off go build -o "$work/candidate" ./cmd/googlecandidate
+private="$work/home/Library/Application Support/Kavalan"
+mkdir -p -m 700 "$private"
+(umask 077; echo fixture > "$private/google-subject.candidate")
+"$work/check" "$app/Info.plist" | HOME="$work/home" "$work/candidate" draft
+"$work/check" "$app/Info.plist" | "$work/api" check-client "$private/owner.draft.json"
+test ! -e "$private/owner.json"
 for pair in CFBundleIdentifier:dev.kavalan.demo.Kavalan CFBundleSupportedPlatforms.0:iPhoneSimulator CFBundlePackageType:BNDL; do
   cp "$app/Info.plist" "$work/wrong-app.plist"
   plutil -replace "${pair%%:*}" -string "${pair#*:}" "$work/wrong-app.plist"

@@ -56,6 +56,8 @@ flowchart LR
 - 承認後、リポジトリのルートで `npm --prefix web run build:candidate` を実行する。WebクライアントIDを環境変数 `KAVALAN_WEB_CLIENT` に渡し、`go run ./cmd/googlecandidate` で起動する。待ち受けはIPv4のループバックに限定する。表示されたアドレスを同じMacで開き、5分以内に本人が公式ボタンでアカウントを選ぶ。
 - 通常のログインと同じ検証処理で署名、発行元、宛先、ログイン元、発行・失効時刻、使い切りのnonce、識別子の形式を確認する。Macの専用コマンドからGoogleの公開鍵を取得する。本人用APIと台帳には接続しない。候補の取得で本人用Cookieを発行しない。
 - Macでは `~/Library/Application Support/Kavalan/google-subject.candidate` に識別子だけを保存する。ディレクトリは本人専用、ファイルの権限は0600。既存ファイルは上書きしない。候補ファイルやトークンをチャット、PR、Projectに貼らない。通信断で結果が不明な場合は、手元でファイル作成の有無を確認する。本人設定への登録は本人の確認後に別途行う。
+- 本人が選択したアカウントを確認し、下書き作成の承認を得た後、[Releaseから抽出した公開設定](migration.md)を使って `go run ./cmd/googlecandidate draft < public.json` を実行する。配布先のWebクライアントを使い、候補取得専用のローカルIDを流用しない。候補と同じフォルダに `owner.draft.json` を0600で新規作成する。識別子を含むため共有しない。ネットワーク接続や本人登録は行わない。下書き作成時には候補の内容と権限を検査するが、Googleの署名は再検証できない。候補の由来に疑いがあれば使用しない。
+- 同じ公開設定で `kavalan check-client "$HOME/Library/Application Support/Kavalan/owner.draft.json" < public.json` を実行して一致を確認する。実環境への転送や適用には別途承認が必要。
 
 実Googleのテスト設定、本人のアカウント選択、実際のIDトークンの検証はローカルの模擬試験と区別する。
 
