@@ -41,7 +41,7 @@ func inspect(archive, dir string, now time.Time, space func(string) (uint64, err
 			h.low = true
 		}
 	}
-	id, err := readProof(filepath.Join(dir, "latest"))
+	p, err := latest(archive, dir)
 	if errors.Is(err, os.ErrNotExist) {
 		for _, path := range []string{archive, dir} {
 			files, e := os.ReadDir(path)
@@ -52,10 +52,6 @@ func inspect(archive, dir string, now time.Time, space func(string) (uint64, err
 		h.state = "未作成"
 		return h
 	}
-	if err != nil {
-		return h
-	}
-	p, err := selectedPoint(archive, dir, fmt.Sprintf("%x", id))
 	if err != nil {
 		return h
 	}
@@ -92,16 +88,13 @@ func (h health) ok() bool { return h.state == "正常" && !h.low && !h.unknown }
 
 func verifiedDump(archive string, p recovery.Point) (int64, bool) {
 	path := filepath.Join(archive, fmt.Sprintf("%x.dump", p.Dump))
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return 0, false
-	}
-	file, err := os.Open(path)
+	file, err := openPrivate(path)
 	if err != nil {
 		return 0, false
 	}
 	defer file.Close()
-	if actual, e := file.Stat(); e != nil || !os.SameFile(info, actual) || p.CheckArchive(p.Completed, file) != nil {
+	info, err := file.Stat()
+	if err != nil || p.CheckArchive(p.Completed, file) != nil {
 		return 0, false
 	}
 	return info.Size(), true

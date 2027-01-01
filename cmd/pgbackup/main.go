@@ -24,12 +24,12 @@ func publish(p recovery.Point) error {
 	return err
 }
 
-func latest() (recovery.Point, error) {
-	id, err := readProof(proof + "/latest")
+func latest(archive, dir string) (recovery.Point, error) {
+	id, err := readProof(dir + "/latest")
 	if err != nil {
 		return recovery.Point{}, err
 	}
-	return recovery.LoadManifest(store, id)
+	return selectedPoint(archive, dir, fmt.Sprintf("%x", id))
 }
 
 func report(s recovery.BackupStatus, err error) {
@@ -57,6 +57,9 @@ func restoreTime(mode string, args []string, now time.Time) (time.Time, error) {
 }
 
 func run(mode string, args ...string) error {
+	if mode == "migrate-latest" && len(args) == 1 {
+		return migrateLatest(store, proof, args[0], time.Now())
+	}
 	if mode == "retention-owner" && len(args) == 0 {
 		return compareRetention()
 	}
@@ -78,7 +81,7 @@ func run(mode string, args ...string) error {
 		if len(args) > 0 {
 			p, err = selectedPoint(store, proof, args[0])
 		} else {
-			p, err = latest()
+			p, err = latest(store, proof)
 		}
 		if err != nil {
 			return err
@@ -118,17 +121,11 @@ func run(mode string, args ...string) error {
 			return recovery.ErrManifest
 		}
 	}
-	p, err := latest()
+	p, err := latest(store, proof)
 	w := new(recovery.Watch)
 	if err == nil {
-		f, e := os.Open(dumpPath(p.Dump))
-		if e != nil {
-			return e
-		}
-		e = p.CheckArchive(p.Completed, f)
-		f.Close()
-		if e != nil {
-			return e
+		if _, ok := verifiedDump(store, p); !ok {
+			return recovery.ErrDump
 		}
 		w, err = recovery.ResumeWatch(time.Now(), p)
 		if err != nil {

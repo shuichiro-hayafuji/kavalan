@@ -74,6 +74,30 @@ func writeProof(dir string, id recovery.Digest, latest bool) error {
 	return d.Sync()
 }
 
+// 旧形式の切り替えに限り、別途確認した世代と一致する場合だけ控えを作る。
+func migrateLatest(archive, dir, key string, now time.Time) error {
+	expected, err := generationID(key)
+	if err != nil || !privateFolder(dir) {
+		return recovery.ErrManifest
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "latest" {
+		return recovery.ErrManifest
+	}
+	id, err := readProof(filepath.Join(dir, "latest"))
+	if err != nil || id != expected {
+		return recovery.ErrManifest
+	}
+	p, err := recovery.LoadManifest(archive, id)
+	if err != nil || p.Completed.After(now) {
+		return recovery.ErrManifest
+	}
+	if _, ok := verifiedDump(archive, p); !ok {
+		return recovery.ErrDump
+	}
+	return writeProof(dir, id, false)
+}
+
 // 新規取得では同時刻も拒否し、保存の再試行だけ同じ世代を許す。
 func priorGeneration(archive, dir string, at time.Time, retry *recovery.Point) (recovery.Digest, error) {
 	var zero recovery.Digest
@@ -83,7 +107,7 @@ func priorGeneration(archive, dir string, at time.Time, retry *recovery.Point) (
 	}
 	old, err := readProof(filepath.Join(dir, "latest"))
 	if err == nil {
-		prior, err := recovery.LoadManifest(archive, old)
+		prior, err := selectedPoint(archive, dir, fmt.Sprintf("%x", old))
 		if err != nil || at.Before(prior.Captured) || (at.Equal(prior.Captured) && (retry == nil || !retry.MatchesManifest(old))) {
 			return zero, recovery.ErrManifest
 		}
@@ -97,17 +121,12 @@ func priorGeneration(archive, dir string, at time.Time, retry *recovery.Point) (
 	return zero, nil
 }
 
-// 単一の監視処理から呼ぶ。旧形式の最新分も、切り替え前に照合して控える。
+// 単一の監視処理から呼ぶ。既存の控えが失われた場合は最新世代を更新しない。
 func savePoint(archive, dir string, p recovery.Point) (recovery.Digest, error) {
 	var zero recovery.Digest
-	old, err := priorGeneration(archive, dir, p.Captured, &p)
+	_, err := priorGeneration(archive, dir, p.Captured, &p)
 	if err != nil {
 		return zero, err
-	}
-	if old != zero {
-		if err = writeProof(dir, old, false); err != nil {
-			return zero, err
-		}
 	}
 	id, err := p.SaveManifest(archive)
 	if err != nil {

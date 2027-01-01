@@ -78,3 +78,63 @@ func TestOwnerHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLatestRequiresPrivateGeneration(t *testing.T) {
+	a, d := testPrivate(t), testPrivate(t)
+	p := fixturePoint(1)
+	data := []byte("private-fixture")
+	p.Dump = sha256.Sum256(data)
+	id, err := savePoint(a, d, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(a, fmt.Sprintf("%x.dump", p.Dump))
+	if err = os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctrl := proofPath(d, id)
+	if err = os.Remove(ctrl); err != nil {
+		t.Fatal(err)
+	}
+	reject := func() {
+		t.Helper()
+		if _, e := latest(a, d); e == nil {
+			t.Fatal("latest accepted")
+		}
+		if _, e := priorGeneration(a, d, p.Completed, nil); e == nil {
+			t.Fatal("watch accepted")
+		}
+	}
+	reject()
+	if err = migrateLatest(a, d, strings.Repeat("a", 64), p.Completed); err == nil {
+		t.Fatal("wrong generation")
+	}
+	if err = os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if e := migrateLatest(a, d, fmt.Sprintf("%x", id), p.Completed); e == nil {
+		t.Fatal("public dump")
+	}
+	if err = os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if e := migrateLatest(a, d, fmt.Sprintf("%x", id), p.Captured); e == nil {
+		t.Fatal("future completion")
+	}
+	if _, e := os.Lstat(ctrl); !os.IsNotExist(e) {
+		t.Fatal("proof recreated")
+	}
+	if e := migrateLatest(a, d, fmt.Sprintf("%x", id), p.Completed); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := latest(a, d); e != nil {
+		t.Fatal(e)
+	}
+	if err = os.WriteFile(ctrl, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if e := migrateLatest(a, d, fmt.Sprintf("%x", id), p.Completed); e == nil {
+		t.Fatal("bad proof replaced")
+	}
+}
