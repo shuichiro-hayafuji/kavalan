@@ -42,9 +42,10 @@ struct StatementScreen: View {
                   Text(last.summary).font(.footnote)
                 }
                 if acquisition.Outcome != "saved" {
-                  Text("未取得のため明細は反映していません。").foregroundStyle(.orange)
-                } else if saved != nil {
-                  Text("本人が確認した明細を反映しました。")
+                  Text("未取得のため明細は反映していません。この期間に支出があったかは確認できません。")
+                    .foregroundStyle(.orange)
+                } else if saved != nil, let statement {
+                  Text("全\(statement.Rows.count)件のうち、今回選んだのは\(selected.count)件です。")
                 } else if pending != nil {
                   Text("反映結果を確認中です。")
                 } else {
@@ -272,7 +273,7 @@ struct StatementScreen: View {
           : card
             ? "invoice,card,payment,amount,count,refunds,prior_payments\namex,demo-card,2032-08-10,127,4,1,1\n"
             : success
-              ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,\(basis.Start),83,見本入金,confirmed,false"
+              ? "kind,source,id,date,yen,category,confidence,included\nbank,weekly,trial,\(basis.Start),83,見本入金,confirmed,false\nbank,weekly,other,\(basis.Start),-37,見本出金,confirmed,false"
               : ""
         let hash = SHA256.hash(data: Data(csv.utf8)).map { String(format: "%02x", $0) }.joined()
         let report = WeeklyStatement.Acquisition(

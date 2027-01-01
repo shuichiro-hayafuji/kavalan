@@ -477,7 +477,8 @@ assert data["Balance"]==dict(AsOf="2032-02-13T12:00:00+09:00",Yen=49,Source="見
 days=data["Required"]["Days"]
 assert [(d["Closing"],d["Additional"]) for d in days[:4]]==[(-30,30),(-30,0),(-10,0),(-50,20)]
 assert days[2]["DebitFirstGap"]==130 and days[3]["Cumulative"]==50
-assert len(data["Entries"])==6
+assert len(data["Entries"])==7 and days[5]["Closing"]==25
+assert {e["Category"] for e in data["Entries"] if e["Date"]=="2032-02-18"}=={"選択分"}
 assert {e["Category"]:e["Reason"] for e in data["Entries"] if e["Reason"]}=={"過去":"基準残高に反映済み","反映済み":"基準残高に反映済み"}' <"$tmp/body"
 }
 ios_balance
