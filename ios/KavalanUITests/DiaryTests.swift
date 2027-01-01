@@ -53,6 +53,36 @@ final class DiaryTests: XCTestCase {
     return app
   }
 
+  #if DEBUG && targetEnvironment(simulator) && DEVICE_TRIAL
+    @MainActor func testDeviceResume() throws {
+      continueAfterFailure = false
+      let app = XCUIApplication()
+      app.launchArguments = ["-local-integration"]
+      app.launch()
+      reach(app.buttons["本人として試す"], in: app)
+      reach(app.buttons["予算を相談"], in: app)
+      reach(app.buttons["前の相談を続ける"], in: app)
+      let card = app.buttons["resumeConsultation"].firstMatch
+      waitForAction(card)
+      XCTAssertTrue(card.label.contains("食費の変更を試算"))
+      reach(card, in: app)
+      let field = app.descendants(matching: .any)["question"].firstMatch
+      reach(field, in: app)
+      if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { field.tap() }
+      field.typeText("try again")
+      reach(app.buttons["送信"], in: app)
+      let summary = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "今回の照会と試算の結果です。")).firstMatch
+      XCTAssertTrue(summary.waitForExistence(timeout: 15), app.staticTexts.allElementsBoundByIndex.map(\.label).description)
+      XCTAssertFalse(app.staticTexts["食費の試算を確認しました"].exists)
+      for label in ["食費　300円 → 400円", "600円 → 500円"] {
+        XCTAssertTrue(app.staticTexts[label].firstMatch.waitForExistence(timeout: 15), label)
+      }
+      reach(app.buttons["閉じる"], in: app)
+      reach(app.buttons["ログアウト"], in: app)
+      waitForAction(app.buttons["本人として試す"])
+    }
+  #endif
+
   @MainActor func testOwnerResume() throws {
     let app = ownerApp()
     reach(app.buttons["本人として試す"], in: app)

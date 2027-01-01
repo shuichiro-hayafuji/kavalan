@@ -89,7 +89,11 @@ struct ChatScreen: View {
             VStack(alignment: .leading, spacing: 18) {
               if API.ownerSession {
                 if ready {
-                  Text("質問・会話履歴と必要な記録をChatGPTに送ります。").font(.caption).foregroundStyle(.secondary)
+                  #if DEBUG && targetEnvironment(simulator) && DEVICE_TRIAL
+                    Text("端末での模擬相談です。外部AIには送信しません。").font(.caption)
+                  #else
+                    Text("質問・会話履歴と必要な記録をChatGPTに送ります。").font(.caption).foregroundStyle(.secondary)
+                  #endif
                   if lines.isEmpty && !restoredQuestion { previousConsultations }
                 }
               } else if usesPlan {
