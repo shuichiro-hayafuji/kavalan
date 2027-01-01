@@ -71,6 +71,29 @@ import Foundation
     guard API.origin == "https://127.0.0.1:19443" else { exit(1) }
     try await denied()
     try await OwnerLogin.login("owner")
+    if let mode = CommandLine.arguments.last, ["credit", "adopted"].contains(mode) {
+      if mode == "credit" {
+        let cash = try await Cash.load()
+        guard cash.Version == "trial", cash.Planned.Days.last?.Closing == 600 else { exit(1) }
+        let row: [String: Any] = [
+          "Select": true, "Evidence": ["Source": "fixture"],
+          "Fact": ["ID": "extra", "Category": "入金", "Date": "2031-03-20", "Confidence": "confirmed", "Yen": 80],
+        ]
+        let draft: Ticket = try await post("facts/review", ["Version": cash.Version, "Rows": [row]])
+        let _: Ack = try await post("facts/confirm", [
+          "ID": draft.ID, "Version": draft.Version, "OperationID": "phone-credit",
+        ])
+      }
+      let updated = try await Cash.load()
+      guard updated.Version != "trial", updated.Required.Days.last?.Closing == 980,
+        updated.Budgets?.first?.Limit == (mode == "credit" ? 300 : 400),
+        updated.Planned.Days.last?.Closing == (mode == "credit" ? 680 : 580)
+      else { throw API.Issue("入金後の予算と残高が一致しません。") }
+      try await OwnerLogin.logout()
+      try await denied()
+      print("Simulator", mode, "OK")
+      return
+    }
     if let mode = CommandLine.arguments.last, ["device", "after-ui"].contains(mode) {
       if mode == "device" { try await deviceChat() }
       let current = try await Cash.load()
