@@ -176,7 +176,7 @@ export function Intake({
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState<FactResult>();
+  const [done, setDone] = useState<FactResult & { selection?: string }>();
   const [start, setStart] = useState(initialStart);
   const [end, setEnd] = useState(initialEnd);
   const [pending, setPending] = useState<Pending>();
@@ -481,7 +481,10 @@ export function Intake({
       setPending(token);
       try {
         const saved = await post<FactResult>("facts/confirm", token);
-        setDone(saved);
+        const selection = report && batch
+          ? `全${batch.Rows.length}件のうち、今回選んだのは${selected.length}件です。`
+          : undefined;
+        setDone({ ...saved, selection });
         setReview(undefined);
         match.reset();
         setBatch(undefined);
@@ -602,9 +605,9 @@ export function Intake({
               {outcomes[report.Outcome]}
               <br />
               {report.Outcome !== "saved"
-                ? "未取得のため明細は反映していません。"
+                ? "未取得のため明細は反映していません。この期間に支出があったかは確認できません。"
                 : done
-                  ? "本人確認済み・反映完了"
+                  ? done.selection
                   : pending
                     ? "受け渡し済み・反映結果を確認中"
                     : batch

@@ -2933,6 +2933,7 @@ final class DiaryTests: XCTestCase {
     press("明細CSVを取り込む")
     press("追加認証で停止した例")
     XCTAssertTrue(app.staticTexts["追加認証が必要です。"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["未取得のため明細は反映していません。この期間に支出があったかは確認できません。"].exists)
     XCTAssertFalse(app.buttons["csvPreview"].exists)
     press("週次取得に成功した例")
     XCTAssertTrue(app.staticTexts["本人の確認待ち（未反映）"].waitForExistence(timeout: 8))
@@ -2946,8 +2947,9 @@ final class DiaryTests: XCTestCase {
     press("選び直す")
     press("csvPreview")
     press("選んだ明細を反映")
-    XCTAssertTrue(app.staticTexts["本人が確認した明細を反映しました。"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["全2件のうち、今回選んだのは1件です。"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.staticTexts["1件を反映しました"].exists)
+    XCTAssertFalse(app.staticTexts["本人の確認待ち（未反映）"].exists)
   }
 
   @MainActor func testStatementImport() throws {

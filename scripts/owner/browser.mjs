@@ -263,6 +263,129 @@ async function setup(page) {
   );
   console.log("Owner Web first balance OK");
 }
+async function clickWhenReady(page, label) {
+  await waitFor(
+    page,
+    `[...document.querySelectorAll('button')].some(b=>b.innerText.trim()===${JSON.stringify(label)}&&!b.disabled)`,
+    label,
+  );
+  await page(click(label));
+}
+
+async function chooseFile(page, name, content) {
+  await page(`(()=>{
+    const field=document.querySelector('input[type=file][accept*=".csv"]');
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([${JSON.stringify(content)}],${JSON.stringify(name)}));
+    field.files=transfer.files;
+    field.dispatchEvent(new Event("change",{bubbles:true}));
+  })()`);
+}
+
+async function checkWeeklyStatement(page) {
+  const base = {
+    ID: "a".repeat(32),
+    Service: "smbc",
+    Alias: "demo",
+    From: "2032-02-18",
+    Through: "2032-02-18",
+    Started: "2020-01-01T00:00:00Z",
+    Finished: "2020-01-01T00:01:00Z",
+  };
+  const csv =
+    "kind,source,id,date,yen,category,confidence,included\nbank,demo,a,2032-02-18,75,選択分,confirmed,false\nbank,demo,b,2032-02-18,-86,未選択分,confirmed,false\n";
+  const read = (Outcome, CSV = "") =>
+    chooseFile(
+      page,
+      "weekly.statement",
+      JSON.stringify({
+        Report: {
+          ...base,
+          Outcome,
+          ...(Outcome === "saved"
+            ? {
+                Saved: "2020-01-01T00:00:30Z",
+                Digest: createHash("sha256").update(CSV).digest("hex"),
+              }
+            : {}),
+        },
+        CSV,
+      }),
+    );
+  const cash = () =>
+    page(
+      "fetch('/v1/cashflow',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.json())",
+    );
+  async function enter() {
+    await clickWhenReady(page, "入出金を入力");
+    await waitFor(page, text("明細を選ぶ"), "weekly input");
+  }
+  const before = await cash();
+  await enter();
+  for (const [outcome, reason] of [
+    ["locked", "端末ロックのため認証前に停止"],
+    ["auth_required", "追加認証が必要です"],
+    ["auth_failed", "認証に失敗しました"],
+    ["save_failed", "認証後に保存できませんでした"],
+    ["invalid_file", "認証後に新しいファイルを確認できませんでした"],
+  ]) {
+    await read(outcome);
+    await waitFor(page, text(reason), outcome);
+    assert.equal(
+      await page(text("この期間に支出があったかは確認できません。")),
+      true,
+    );
+    assert.equal(await page(text("取り込む行を選択")), false);
+    assert.deepEqual(await cash(), before);
+  }
+  await read("auth_required", csv);
+  await waitFor(
+    page,
+    text("取得結果の期間、保存日時、内容を確認してください"),
+    "old file",
+  );
+  assert.equal(await page(text("取り込む行を選択")), false);
+  await read("saved", csv);
+  await waitFor(
+    page,
+    text("受け渡し済み・本人の確認待ち（未反映）"),
+    "weekly preview",
+  );
+  assert.equal(await page(text("未取得のため")), false);
+  await page(
+    "document.querySelector('article > label > input[type=checkbox]').click()",
+  );
+  await waitFor(page, text("1件の反映結果を確認"), "weekly selection");
+  await page(click("1件の反映結果を確認"));
+  await waitFor(page, text("反映前の確認"), "weekly review");
+  assert.deepEqual(await cash(), before);
+  await page(click("選択した明細を反映"));
+  await waitFor(
+    page,
+    text("全2件のうち、今回選んだのは1件です。"),
+    "partial import",
+  );
+  assert.equal(await page(text("1件を反映しました。")), true);
+  const after = await cash();
+  assert.equal(after.Entries.length, before.Entries.length + 1);
+  assert.equal(after.Required.Days[5].Closing, 25);
+  await page(click("ホームに戻る"));
+  await enter();
+  await read("saved", csv);
+  await waitFor(page, text("このファイルの前回の反映"), "last confirmation");
+  assert.equal(await page(text("選択 1件")), true);
+  assert.deepEqual(
+    await page(
+      "[...document.querySelectorAll('article > label > input[type=checkbox]')].map(b=>b.disabled)",
+    ),
+    [true, false],
+  );
+  assert.deepEqual(await cash(), after);
+  await page(click("ホームに戻る"));
+  await waitFor(page, text("日々の記録と家計"), "home after weekly");
+  console.log("Owner weekly stops, partial import and reopen OK");
+}
+
 // 26Aの初回取り込みと過去分の追加。ファイルの選択から確定まで本人用画面を通す。
 async function initialScope(page) {
   const header = "kind,source,id,date,yen,category,confidence,included\n";
@@ -278,20 +401,9 @@ async function initialScope(page) {
       "fetch('/v1/cashflow',{headers:{'X-Kavalan-Client':'web'}}).then(r=>r.json()).then(s=>s.Required)",
     );
   async function submit(csv, count, duplicateCount) {
-    await waitFor(
-      page,
-      "[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='入出金を入力'&&!b.disabled)",
-      "intake ready",
-    );
-    await page(click("入出金を入力"));
+    await clickWhenReady(page, "入出金を入力");
     await waitFor(page, text("明細を選ぶ"), "CSV intake");
-    await page(`(()=>{
-      const field=document.querySelector('input[type=file][accept*=".csv"]');
-      const transfer=new DataTransfer();
-      transfer.items.add(new File([${JSON.stringify(header + csv.join("\n") + "\n")}],"initial.csv",{type:"text/csv"}));
-      field.files=transfer.files;
-      field.dispatchEvent(new Event("change",{bubbles:true}));
-    })()`);
+    await chooseFile(page, "initial.csv", header + csv.join("\n") + "\n");
     await waitFor(page, text("取り込む行を選択"), "CSV rows");
     const boxes = "article > label > input[type=checkbox]";
     assert.equal(
@@ -349,7 +461,7 @@ async function initialScope(page) {
   );
   assert.deepEqual(updated.Days, initial.Days);
   assert.deepEqual(updated.Periods, initial.Periods);
-  await page(click("資金繰り"));
+  await clickWhenReady(page, "資金繰り");
   const excluded =
     "[...document.querySelectorAll('summary')].find(el=>el.innerText.includes('日別残高に含めていない項目'))";
   await waitFor(page, "!!" + excluded, "excluded receipts");
@@ -370,7 +482,7 @@ async function initialScope(page) {
   console.log("Owner initial statement and overlapping history OK");
 }
 async function checkFinance(page) {
-  await page(click("資金繰り"));
+  await clickWhenReady(page, "資金繰り");
   await waitFor(page, text("毎月15日始まり"), "cashflow");
   assert.equal(await page(text("本人用の記録")), true);
   assert.equal(await page(text("DEMO")), false);
@@ -708,7 +820,8 @@ try {
       await checkFinance(page);
       await checkWeek(page);
       await initialScope(page);
-      await page(click("ログアウト"));
+      await checkWeeklyStatement(page);
+      await clickWhenReady(page, "ログアウト");
     } else await checkDay(page);
     await waitFor(page, loginLink, "sign out");
     const again = await open();
