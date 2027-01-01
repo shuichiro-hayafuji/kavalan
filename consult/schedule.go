@@ -56,6 +56,7 @@ type BillRevision = domain.BillRevision
 type ScheduleData struct {
 	BillHistory      map[string]BillRevision `json:",omitempty"`
 	PostponementFees map[string]int64        `json:",omitempty"`
+	PendingPayments  map[string]int          `json:",omitempty"`
 	Origins          []BundleOrigin          `json:",omitempty"`
 	MonthlySources   map[string]string       `json:",omitempty"`
 	BundleLinks      []BundleLink            `json:",omitempty"`
@@ -69,6 +70,7 @@ type ScheduleData struct {
 func (v ScheduleData) clone() ScheduleData {
 	v.BillHistory = maps.Clone(v.BillHistory)
 	v.PostponementFees = maps.Clone(v.PostponementFees)
+	v.PendingPayments = maps.Clone(v.PendingPayments)
 	v.InvoiceCards = maps.Clone(v.InvoiceCards)
 	v.CardAliases = maps.Clone(v.CardAliases)
 	v.Monthly = maps.Clone(v.Monthly)
@@ -210,6 +212,9 @@ func (b *Book) ReviewSchedule(in ScheduleInput) (ScheduleReview, error) {
 	if in.InvoiceSource != nil {
 		if err := merged.linkInvoice(in); err != nil {
 			return ScheduleReview{}, err
+		}
+		if receipt != nil && in.InvoiceSource.Service == "myjcb" {
+			merged.setPendingPayment(in.Bills[0].Key(), b.statementDrafts[receipt.Key].pendingPayment)
 		}
 	}
 	if len(in.monthly) > 0 {

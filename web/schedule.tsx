@@ -1019,9 +1019,13 @@ export function ScheduleEditor({
         ? l.Key.startsWith(draft.ID + "/")
         : bills.some((b) => b.Card === l.Card)),
   );
+  const paymentNotice = invoice?.PendingPayment
+    ? `要確認　Ｃリ ${invoice.PendingPayment}件は今回の支払額が空欄です。今回の請求には加算していません。今後の支払日と金額を確認してください。`
+    : undefined;
   if (saved)
     return (
       <FactComplete
+        notice={paymentNotice}
         title="予定・請求を反映しました"
         returnLabel={serviceEnd ? "予算相談に戻る" : direct ? ("pay" in direct ? "入力に戻る" : "資金繰りに戻る") : undefined}
         saved={saved}
@@ -1074,12 +1078,7 @@ export function ScheduleEditor({
                   支払明細 {invoice.Count}件 ・ 利用日なし {invoice.MissingUse}
                   件 ・ 利用額なし {invoice.MissingAmount}件
                 </p>
-                {(invoice.PendingPayment ?? 0) > 0 && (
-                  <p>
-                    要確認　Ｃリ {invoice.PendingPayment}
-                    件は今回の支払額が空欄です。今回の請求には加算していません。今後の支払日と金額を確認してください。
-                  </p>
-                )}
+                {paymentNotice && <p>{paymentNotice}</p>}
                 {invoice.Changed > 0 && (
                   <p>
                     支払方法変更 {invoice.Changed}

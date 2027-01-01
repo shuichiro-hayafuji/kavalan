@@ -3039,7 +3039,11 @@ final class DiaryTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["支払方法変更 1件は今回の請求額に含めていません。変更先の支払月を確認してください。"].exists)
     XCTAssertTrue(app.staticTexts["支払明細 3件 ・ 利用日なし 1件 ・ 利用額なし 1件"].exists)
     press("請求の差額と残高を確認")
+    let pending = app.staticTexts["要確認　Ｃリ 1件は今回の支払額が空欄です。今回の請求には加算していません。今後の支払日と金額を確認してください。"]
+    XCTAssertTrue(pending.waitForExistence(timeout: 10))
     press("請求を反映")
+    waitForAction(app.buttons["完了"])
+    XCTAssertTrue(pending.exists)
     press("完了")
     press("カード請求を更新")
     XCTAssertTrue(app.buttons["demo-jcb ・ 2032-08-10　144円（確定）"].waitForExistence(timeout: 10))

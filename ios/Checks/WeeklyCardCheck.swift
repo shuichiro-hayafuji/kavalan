@@ -53,6 +53,7 @@
       precondition(
         entries.count == 1 && entries[0].Yen == -invoice.Amount
           && entries[0].Date == invoice.Payment)
+      precondition((entries[0].Invoice?.PendingPayment ?? 0) == (invoice.PendingPayment ?? 0))
       return after
     }
 
@@ -74,6 +75,8 @@
       precondition(linked.Required.Days.map(\.Closing) == cash.Required.Days.map(\.Closing))
       precondition(linked.Planned.Days.map(\.Closing) == cash.Planned.Days.map(\.Closing))
       let invoices = linked.Entries.compactMap { $0.Invoice }
+      precondition(invoices.first { $0.Total == 144 }?.PendingPayment == 1)
+      precondition(invoices.first { $0.Total == 127 }?.PendingPayment == nil)
       precondition(
         invoices.map(\.Total).sorted() == [127, 144] && Set(invoices.map(\.Card)).count == 2)
       let again = try await WeeklyStatement.open(url, version: linked.Version)
@@ -92,7 +95,7 @@
         jcb.Service == "myjcb" && jcb.ScreenVerified && jcb.SkipCount == 1 && jcb.SkipYen == 40)
       precondition(
         jcb.Amount == 144 && jcb.Count == 3 && jcb.Changed == 1 && jcb.MissingUse == 1
-          && jcb.MissingAmount == 1 && (jcb.PendingPayment ?? 0) == 0)
+          && jcb.MissingAmount == 1 && jcb.PendingPayment == 1)
       let first = try await apply(jcb, initial)
       let amex = try await open(urls[2], first.Version)
       precondition(

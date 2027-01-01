@@ -8,6 +8,7 @@ import (
 
 // InvoiceSummary は残高に反映される請求だけを返す。購入の自由記述や銀行情報は含めない。
 type InvoiceSummary struct {
+	PendingPayment                                  int   `json:",omitempty"`
 	PostponementFee                                 int64 `json:",omitempty"`
 	Payment, Confidence                             string
 	Total, Assigned, Unassigned, Purchases, Pending int64
@@ -34,6 +35,7 @@ func (s Snapshot) invoiceSummaries(q Query) ([]InvoiceSummary, error) {
 		}
 		v := InvoiceSummary{Payment: bill.Payment, Confidence: entry.Confidence, Total: bill.Total, Assigned: bill.Total - bill.Unassigned, Unassigned: bill.Unassigned}
 		v.PostponementFee = bill.PostponementFee
+		v.PendingPayment = bill.PendingPayment
 		for _, part := range bill.Items {
 			if part.Included == 0 {
 				continue
@@ -71,6 +73,9 @@ func (v InvoiceSummary) Description() string {
 	}
 	if v.Pending > 0 {
 		msg += fmt.Sprintf("同じ引落月の利用で請求に含まれるか未確認の分が%d円あります。別の支出としては加えていません。", v.Pending)
+	}
+	if v.PendingPayment > 0 {
+		msg += fmt.Sprintf("MyJCBのＣリ%d件は今回の支払額が空欄です。今後の支払日と金額は未確認です。", v.PendingPayment)
 	}
 	return msg
 }

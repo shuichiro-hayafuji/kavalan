@@ -4,6 +4,7 @@ package domain
 type CashInvoice struct {
 	Previous          *BillRevision `json:",omitempty"`
 	Confirmed         bool
+	PendingPayment    int   `json:",omitempty"`
 	PostponementFee   int64 `json:",omitempty"`
 	Card, Payment     string
 	Total, Unassigned int64
@@ -26,6 +27,7 @@ func (s PurchaseLedger) Invoices(lines []BillAllocation, history map[string]Bill
 			inv.Previous = &prev
 		}
 		inv.PostponementFee = s.Fees[b.Key()]
+		inv.PendingPayment = s.PendingPayments[b.Key()]
 		inv.Unassigned -= inv.PostponementFee
 		for _, l := range lines {
 			n := b.Included[l.Key]

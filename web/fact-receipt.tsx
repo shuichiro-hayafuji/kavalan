@@ -79,11 +79,13 @@ export function FactComplete({
   returnLabel = "予算を相談する",
   saved,
   title,
+  notice,
   close,
 }: {
   saved: FactResult;
   returnLabel?: string;
   title: string;
+  notice?: string;
   close: (changed: boolean) => void;
 }) {
   return (
@@ -94,6 +96,7 @@ export function FactComplete({
       </header>
       <section>
         <article>
+          {notice && <p>{notice}</p>}
           <BudgetGaps gaps={saved.BudgetGaps} />
           <SavedForecast current={saved.Current} />
           <button className="primary" onClick={() => close(true)}>

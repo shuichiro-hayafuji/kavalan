@@ -269,7 +269,7 @@ struct StatementScreen: View {
         let alias = service == "myjcb" ? "demo-jcb" : "demo-card"
         let csv =
           service == "myjcb"
-          ? "invoice,card,payment,amount,count,refunds,missing_use,missing_amount,verified,skip_count,skip_yen,changed\nmyjcb,demo-jcb,2032-08-10,144,3,0,1,1,true,1,40,1\n"
+          ? "invoice,card,payment,amount,count,refunds,missing_use,missing_amount,verified,skip_count,skip_yen,changed,pending_payment\nmyjcb,demo-jcb,2032-08-10,144,3,0,1,1,true,1,40,1,1\n"
           : card
             ? "invoice,card,payment,amount,count,refunds,prior_payments\namex,demo-card,2032-08-10,127,4,1,1\n"
             : success
