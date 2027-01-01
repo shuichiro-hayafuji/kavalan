@@ -1,10 +1,10 @@
-#if DEBUG && targetEnvironment(simulator)
+#if DEBUG && (targetEnvironment(simulator) || (DEVICE_CHAT && os(macOS)))
 import Foundation
 import Network
 
 // 架空の応答だけで、端末内のループバックに戻れるかを確認する。
 // 実際の認可コードやトークンを取得・転送しない。
-#if !APP_TRIAL
+#if !APP_TRIAL && !DEVICE_CHAT
 @main
 #endif
 struct DeviceCallbackCheck {

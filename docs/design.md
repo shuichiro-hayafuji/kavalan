@@ -343,6 +343,8 @@ CaddyだけがAPIと内部ネットワークを共有する。専用の入口で
 
 `go test ./internal/plan -run '^TestDeviceInference$'` はGo内で2台を模擬する。各端末の登録とトークン発行、モデル一覧、推論応答は架空。家計側の `Thread.Discuss` と端末側の `Connection.Next` は既存処理を使う。相談をJSONに変換して渡し、両端末の試算結果と未確定予算、失効後の再連携、429後の再送停止を照合する。実通信の経路、iOS・PCアプリへの組み込み、端末間での待機期限の共有は未検証。
 
+端末間の受け渡しはMacで `go test -count=1 -tags=devicechat -run '^TestSwiftDeviceChat$' ./internal/plan` を実行する。iOS 26.5の一時シミュレータとMacで試験専用のSwiftプログラムを起動する。各プロセスで初回と再連携のループバック応答を模擬し、古い値と再送を拒否した後、同じ相談に交互に試算を依頼する。4回とも食費の差額と試算の全項目が一致し、元の予算を保つことを検査する。モデルは固定応答、通信は標準入出力で代用する。実アプリやブラウザの認可、実トークン発行、実機の試験は含まない。
+
 [利用条件第1節](https://openai.com/policies/sign-in-with-chatgpt-terms/)は、トークンを永続保存できる場所を本人管理のローカル環境に限定する。本人専用VMの例だけではKAVALANへの適用可否を確定できない。実際の契約枠の利用可否、iPhoneだけでの初回連携と再連携は未確認。23Aは模擬試験までとし、実認可、申請、ライセンス変更は含まない。
 
 2026-12-16時点で確認した[契約枠の対象](https://developers.openai.com/siwc/token-sharing-open-source)は、公開ソースとローカル運用を想定している。リモート提供には別の案内がある。[自己管理VMの手順](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)は、ローカルで認可を完了した後に保護した認証情報を転送する方式。[契約枠用の初回登録と再認可](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)にはHTTPのループバックが必要で、[通常のモバイル認証](https://developers.openai.com/siwc/native-mobile)で利用できるHTTPSコールバックをそのまま使える根拠はない。
