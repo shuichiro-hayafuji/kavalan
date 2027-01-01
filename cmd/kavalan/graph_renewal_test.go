@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ type renewalTrial struct {
 	renewing     sync.Mutex
 	deleteFailed bool
 	remove       func(string) error
+	checkpoint   func(string)
 	mu           sync.Mutex
 	path         string
 	key          cipher.AEAD
@@ -45,16 +47,19 @@ func newTrial(t *testing.T, dir string, key []byte, subject string, tr http.Roun
 	}
 	_, _, targets := msgraph.NewDemo()
 	return &renewalTrial{
-		remove: os.Remove, path: filepath.Join(dir, "refresh"), key: box,
-		binding: []byte("v1\x00ledger\x00app\x00read\x00" + subject),
-		link:    &graphLink{binding: graphBinding{subject: subject, targets: targets, transport: tr}},
-		client:  &http.Client{Transport: tr, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		checkpoint: func(string) {},
+		remove:     os.Remove,
+		path:       filepath.Join(dir, "refresh"),
+		key:        box,
+		binding:    []byte("v1\x00ledger\x00app\x00read\x00" + subject),
+		link:       &graphLink{binding: graphBinding{subject: subject, targets: targets, transport: tr}},
+		client:     &http.Client{Transport: tr, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 
 func (v *renewalTrial) replace(refresh string) error {
 	sealed := v.key.Seal(nil, nil, []byte(refresh), v.binding)
-	f, err := os.CreateTemp(filepath.Dir(v.path), "pending-*")
+	f, err := os.OpenFile(v.path+".pending", os.O_EXCL|os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
@@ -63,10 +68,20 @@ func (v *renewalTrial) replace(refresh string) error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
+	v.checkpoint("staged")
 	if err := os.Rename(f.Name(), v.path); err != nil {
 		return err
 	}
+	v.checkpoint("renamed")
 	return v.syncDir()
+}
+
+// 書き込み途中のファイルは認可に使わない。単一プロセスで更新を直列化する。
+func (v *renewalTrial) discardPending() error {
+	if err := os.Remove(v.path + ".pending"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (v *renewalTrial) syncDir() error {
@@ -94,6 +109,9 @@ func (v *renewalTrial) retireLocked() error {
 	if err := v.syncDir(); err != nil {
 		return err
 	}
+	if err := v.discardPending(); err != nil {
+		return err
+	}
 	if err := v.remove(retired); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -116,6 +134,10 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 		return false
 	}
 	gen := v.link.beginReconnect()
+	if v.discardPending() != nil {
+		v.mu.Unlock()
+		return false
+	}
 	data, err := os.ReadFile(v.path)
 	v.mu.Unlock()
 	if err != nil {
@@ -354,6 +376,88 @@ func TestMicrosoftRenewalTrialDeletionFailure(t *testing.T) {
 			files, err := os.ReadDir(dir)
 			if err != nil || len(files) != 0 || newTrial(t, dir, key, "person", tr).resume(t.Context()) || tr.calls != calls {
 				t.Fatal("credential retained")
+			}
+		})
+	}
+}
+
+// 子プロセスではdeferを実行せず、置換の直前または直後で終了する。
+func TestMicrosoftRenewalTrialInterrupted(t *testing.T) {
+	const stopped = 73
+	if point := os.Getenv("KAVALAN_TEST_RENEWAL_STOP"); point != "" {
+		dir, err := os.Getwd()
+		if err != nil || !strings.HasPrefix(filepath.Base(dir), "kavalan-renewal-") || (point != "staged" && point != "renamed") {
+			t.Fatal("invalid test directory or checkpoint")
+		}
+		key := make([]byte, 32)
+		if _, err := io.ReadFull(os.Stdin, key); err != nil {
+			t.Fatal(err)
+		}
+		tr := &renewalTransport{t: t, want: "fixture-first"}
+		v := newTrial(t, ".", key, "person", tr)
+		v.checkpoint = func(step string) {
+			if point == step {
+				os.Exit(stopped)
+			}
+		}
+		v.resume(t.Context())
+		t.Fatal("checkpoint missed")
+	}
+	for _, mode := range []string{"staged", "renamed", "old-revoked", "disconnect"} {
+		t.Run(mode, func(t *testing.T) {
+			dir, err := os.MkdirTemp(t.TempDir(), "kavalan-renewal-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := make([]byte, 32)
+			rand.Read(key)
+			tr := &renewalTransport{t: t, want: "fixture-first"}
+			seed := newTrial(t, dir, key, "person", tr)
+			if err := seed.replace(tr.want); err != nil {
+				t.Fatal(err)
+			}
+			point := "staged"
+			if mode == "renamed" {
+				point = "renamed"
+				tr.want = "fixture-next"
+			}
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestMicrosoftRenewalTrialInterrupted$")
+			cmd.Dir = dir
+			cmd.Env = []string{"KAVALAN_TEST_RENEWAL_STOP=" + point}
+			cmd.Stdin = bytes.NewReader(key)
+			var exit *exec.ExitError
+			if err := cmd.Run(); !errors.As(err, &exit) || exit.ExitCode() != stopped {
+				t.Fatalf("interruption: %v", err)
+			}
+			pending := seed.path + ".pending"
+			if _, err := os.Stat(pending); (point == "staged" && err != nil) || (point == "renamed" && !os.IsNotExist(err)) {
+				t.Fatal("unexpected stage", err)
+			}
+			restarted := newTrial(t, dir, key, "person", tr)
+			switch mode {
+			case "disconnect":
+				if restarted.disconnect() != nil || tr.calls != 0 {
+					t.Fatal("disconnect")
+				}
+			case "old-revoked":
+				tr.reject = true
+				if restarted.resume(t.Context()) || tr.calls != 1 || tr.reads != 0 || restarted.link.initial.graph != nil {
+					t.Fatal("revoked")
+				}
+			default:
+				if !restarted.resume(t.Context()) || tr.calls != 1 || tr.reads != 1 {
+					t.Fatal("restart")
+				}
+				if err := restarted.disconnect(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+				t.Fatal("credential files retained", err)
 			}
 		})
 	}
