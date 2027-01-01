@@ -261,6 +261,27 @@ first=$(python3 -c 'import sys;print(sys.stdin.buffer.read().hex())' <"$tmp/late
 compose up --pull never -d --wait --wait-timeout 90 drill
 test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(compose ps -q drill)")" = none
 compose exec -T drill sh -ec 'cp -R /source/archive /source/witness /; chown -R postgres:postgres /archive /witness'
+# 隔離した作業用コピーで検証する。失敗時は復元先のDBを作らない。
+compose exec -T -u postgres drill sh -ec '
+  reject() {
+    if /pgbackup restore "$@"; then exit 1; fi
+    test "$(psql -XAt -v ON_ERROR_STOP=1 -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = \$\$restored\$\$")" = 0
+  }
+  cd /witness/private
+  mv "$1.proof" saved
+  reject
+  mv saved "$1.proof"
+  cd /archive/private
+  chmod 0644 ./*.dump
+  reject
+  reject "$1"
+  chmod 0600 ./*.dump
+  for f in ./*.dump; do mv "$f" "$f.original"; ln -s "$f.original" "$f"; done
+  reject
+  reject "$1"
+  for f in ./*.dump; do test -L "$f"; unlink "$f"; mv "$f.original" "$f"; done
+' check "$encrypted_id"
+echo "Owner invalid restore inputs rejected before database creation"
 compose exec -T -u postgres drill /pgbackup restore
 if compose exec -T -u postgres drill /pgbackup restore; then exit 1; fi
 test "$(compose exec -T -u postgres drill psql -d restored -Atc 'SELECT count(*) FROM record_photos')" = 2

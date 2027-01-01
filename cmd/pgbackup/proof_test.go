@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -27,11 +28,23 @@ func fixturePoint(n int) recovery.Point {
 func TestProofHistory(t *testing.T) {
 	archive, dir := testPrivate(t), testPrivate(t)
 	latest := filepath.Join(dir, "latest")
-	first, err := fixturePoint(1).SaveManifest(archive)
+	original := fixturePoint(1)
+	data := []byte("legacy")
+	original.Dump = sha256.Sum256(data)
+	if err := os.WriteFile(filepath.Join(archive, fmt.Sprintf("%x.dump", original.Dump)), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := original.SaveManifest(archive)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = os.WriteFile(latest, first[:], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := savePoint(archive, dir, fixturePoint(2)); err == nil {
+		t.Fatal("implicit migration")
+	}
+	if err := migrateLatest(archive, dir, fmt.Sprintf("%x", first), original.Completed); err != nil {
 		t.Fatal(err)
 	}
 	second, err := savePoint(archive, dir, fixturePoint(2))
