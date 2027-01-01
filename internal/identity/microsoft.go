@@ -54,9 +54,19 @@ func (m *Microsoft) beginAt(start time.Time) (string, func(context.Context, stri
 	var random [32]byte
 	rand.Read(random[:])
 	nonce := base64.RawURLEncoding.EncodeToString(random[:])
+	return nonce, m.verification(start, nonce, "")
+}
+
+// BeginRenewal は更新時の照合専用。初回のnonceの代わりに、登録済みの本人と
+// 同じ応答のアクセストークンに対応する署名済みのat_hashを必須とする。
+func (m *Microsoft) BeginRenewal(subject string) func(context.Context, string, string) (string, error) {
+	return m.verification(time.Now(), "", subject)
+}
+
+func (m *Microsoft) verification(start time.Time, nonce, subject string) func(context.Context, string, string) (string, error) {
 	deadline := start.Add(attemptLife)
 	var once sync.Once
-	return nonce, func(ctx context.Context, raw, access string) (string, error) {
+	return func(ctx context.Context, raw, access string) (string, error) {
 		var sub string
 		once.Do(func() {
 			if m == nil || m.verifier == nil || ctx.Err() != nil || !time.Now().Before(deadline) {
@@ -70,6 +80,9 @@ func (m *Microsoft) beginAt(start time.Time) (string, func(context.Context, stri
 				return
 			}
 			if token.Subject == "" || strings.TrimSpace(token.Subject) != token.Subject {
+				return
+			}
+			if nonce == "" && (token.Subject != subject || token.AccessTokenHash == "") {
 				return
 			}
 			var claims struct {

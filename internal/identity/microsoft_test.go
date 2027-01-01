@@ -71,3 +71,35 @@ func TestMicrosoftLink(t *testing.T) {
 		})
 	}
 }
+
+func TestMicrosoftRenewal(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewMicrosoft("app", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	hash := sha256.Sum256([]byte("fictional"))
+	raw := signed(t, key, map[string]any{"iss": consumerIssuer, "tid": consumerTenant, "aud": "app", "ver": "2.0", "sub": "person", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "at_hash": base64.RawURLEncoding.EncodeToString(hash[:16])})
+	for _, subject := range []string{"", "other", "person"} {
+		finish := m.BeginRenewal(subject)
+		sub, err := finish(t.Context(), raw, "fictional")
+		if subject == "person" {
+			if err != nil || sub != "person" {
+				t.Fatal("renewal")
+			}
+		} else if err != ErrDenied || sub != "" {
+			t.Fatal("wrong account")
+		}
+		if sub, err := finish(t.Context(), raw, "fictional"); err != ErrDenied || sub != "" {
+			t.Fatal("reused verification")
+		}
+	}
+	_, initial := m.Begin()
+	if sub, err := initial(t.Context(), raw, "fictional"); err != ErrDenied || sub != "" {
+		t.Fatal("renewal cannot replace initial login")
+	}
+}

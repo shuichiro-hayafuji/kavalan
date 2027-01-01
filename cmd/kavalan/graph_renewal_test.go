@@ -3,9 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -19,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/shuichiro-hayafuji/kavalan/consult"
 	"github.com/shuichiro-hayafuji/kavalan/internal/identity"
 	"github.com/shuichiro-hayafuji/kavalan/internal/msgraph"
@@ -27,6 +33,7 @@ import (
 
 // 10A・12Bの設計試験専用。実際の認可、鍵、保存先には接続しない。
 type renewalTrial struct {
+	provider     *identity.Microsoft
 	renewing     sync.Mutex
 	deleteFailed bool
 	remove       func(string) error
@@ -39,7 +46,7 @@ type renewalTrial struct {
 	client       *http.Client
 }
 
-func newTrial(t *testing.T, dir string, key []byte, subject string, tr http.RoundTripper) *renewalTrial {
+func newTrial(t *testing.T, dir string, key []byte, subject string, tr *renewalTransport) *renewalTrial {
 	t.Helper()
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -50,7 +57,18 @@ func newTrial(t *testing.T, dir string, key []byte, subject string, tr http.Roun
 		t.Fatal(err)
 	}
 	_, _, targets := msgraph.NewDemo()
+	if tr.key == nil {
+		tr.key, err = rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider, err := identity.NewMicrosoft("app", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&tr.key.PublicKey}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &renewalTrial{
+		provider:   provider,
 		checkpoint: func(string) {},
 		remove:     os.Remove,
 		path:       filepath.Join(dir, "refresh"),
@@ -154,6 +172,7 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 	// 送り先は固定し、テストのRoundTripperで応答する。更新は毎回読み取り専用。
 	config := oauth2.Config{ClientID: "app", ClientSecret: "fixture-secret", Endpoint: oauth2.Endpoint{
 		TokenURL: "https://login.microsoftonline.com/consumers/oauth2/v2.0/token", AuthStyle: oauth2.AuthStyleInParams}}
+	verify := v.provider.BeginRenewal(v.link.binding.subject)
 	tok, err := config.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, v.client), &oauth2.Token{RefreshToken: string(plain)}).Token()
 	var rejection *oauth2.RetrieveError
 	if errors.As(err, &rejection) && rejection.ErrorCode == "invalid_grant" {
@@ -167,6 +186,11 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 	if err != nil || tok == nil || tok.RefreshToken == "" || ctx.Err() != nil {
 		return false
 	}
+	raw, _ := tok.Extra("id_token").(string)
+	subject, err := verify(ctx, raw, tok.AccessToken)
+	if err != nil {
+		return false
+	}
 	scope, _ := tok.Extra("scope").(string)
 	limited := identity.LimitMicrosoftScopes(scope, false, false)
 	if !v.link.binding.taskOptions && limited != "Calendars.ReadBasic" {
@@ -175,7 +199,7 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 	access := (&oauth2.Token{TokenType: tok.TokenType, AccessToken: tok.AccessToken, Expiry: tok.Expiry}).WithExtra(map[string]any{"scope": limited})
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if !v.link.acceptGrant(ctx, gen, v.link.binding.subject, access) {
+	if !v.link.acceptGrant(ctx, gen, subject, access) {
 		return false
 	}
 	if err := v.replace(tok.RefreshToken); err != nil {
@@ -186,6 +210,8 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 }
 
 type renewalTransport struct {
+	key                         *rsa.PrivateKey
+	identityCase                string
 	scopes                      string
 	list                        string
 	taskReads                   int
@@ -218,14 +244,23 @@ func (tr *renewalTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		if tr.reject {
 			return response(400, `{"error":"invalid_grant"}`), nil
 		}
-		if tr.scopes != "" {
-			data, _ := json.Marshal(map[string]any{"access_token": "session-only", "refresh_token": "fixture-next", "expires_in": 3600, "token_type": "Bearer", "scope": tr.scopes})
-			return response(200, string(data)), nil
+		scope := tr.scopes
+		if scope == "" {
+			scope = "Calendars.ReadWrite"
 		}
-		if tr.omitRefresh {
-			return response(200, `{"access_token":"session-only","expires_in":3600,"token_type":"Bearer","scope":"Calendars.ReadBasic"}`), nil
+		body := map[string]any{"access_token": "session-only", "expires_in": 3600, "token_type": "Bearer", "scope": scope}
+		if !tr.omitRefresh {
+			body["refresh_token"] = "fixture-next"
 		}
-		return response(200, `{"access_token":"session-only","refresh_token":"fixture-next","expires_in":3600,"token_type":"Bearer","scope":"Calendars.ReadWrite"}`), nil
+		if tr.identityCase != "missing" {
+			id, err := tr.signedIdentity()
+			if err != nil {
+				return nil, err
+			}
+			body["id_token"] = id
+		}
+		data, err := json.Marshal(body)
+		return response(200, string(data)), err
 	case "https://graph.microsoft.com/v1.0/me/todo/lists?$select=id,displayName,isOwner,isShared":
 		tr.taskReads++
 		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer session-only" {
@@ -588,6 +623,84 @@ func TestMicrosoftRenewalTrialTasks(t *testing.T) {
 			}
 			if newTaskTrial(t, dir, key, tr).resume(t.Context()) || tr.calls != 1 {
 				t.Fatal("revived after disconnect")
+			}
+		})
+	}
+}
+
+func (tr *renewalTransport) signedIdentity() (string, error) {
+	const tenant = "9188040d-6c67-4c5b-b112-36a304b66dad"
+	now := time.Now()
+	digest := sha256.Sum256([]byte("session-only"))
+	claims := map[string]any{
+		"iss": "https://login.microsoftonline.com/" + tenant + "/v2.0", "tid": tenant,
+		"ver": "2.0", "aud": "app", "sub": "person", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+		"at_hash": base64.RawURLEncoding.EncodeToString(digest[:16]),
+	}
+	switch tr.identityCase {
+	case "different":
+		claims["sub"] = "another"
+	case "unpaired":
+		delete(claims, "at_hash")
+	case "mismatch":
+		claims["at_hash"] = "wrong"
+	case "other-app":
+		claims["aud"] = "another-app"
+	case "stale":
+		claims["iat"] = now.Add(-time.Hour).Unix()
+	case "initial":
+		claims["nonce"] = "another-flow"
+	}
+	key := tr.key
+	if tr.identityCase == "untrusted" {
+		var err error
+		key, err = rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			return "", err
+		}
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(claims)
+	if err != nil {
+		return "", err
+	}
+	signed, err := signer.Sign(data)
+	if err != nil {
+		return "", err
+	}
+	return signed.CompactSerialize()
+}
+
+func TestMicrosoftRenewalTrialIdentity(t *testing.T) {
+	for _, mode := range []string{"missing", "different", "unpaired", "mismatch", "other-app", "stale", "initial", "untrusted"} {
+		t.Run(mode, func(t *testing.T) {
+			key := make([]byte, 32)
+			rand.Read(key)
+			dir := t.TempDir()
+			tr := &renewalTransport{t: t, want: "fixture-first", scopes: "Calendars.ReadBasic Tasks.Read",
+				list: `{"value":[{"id":"tasks","displayName":"KAVALAN","isOwner":true,"isShared":false}]}`}
+			v := newTaskTrial(t, dir, key, tr)
+			if err := v.replace(tr.want); err != nil {
+				t.Fatal(err)
+			}
+			if !v.resume(t.Context()) || v.link.initial.graph == nil || tr.calls != 1 || tr.reads != 1 || tr.taskReads != 1 {
+				t.Fatal("initial connection missing")
+			}
+			tr.want = "fixture-next"
+			tr.identityCase = mode
+			before, err := os.ReadFile(v.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.resume(t.Context()) || tr.calls != 2 || tr.reads != 1 || tr.taskReads != 1 || v.link.initial.graph != nil {
+				t.Fatal("unverified identity accepted")
+			}
+			after, err := os.ReadFile(v.path)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("unexpected replacement")
 			}
 		})
 	}
