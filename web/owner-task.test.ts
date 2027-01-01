@@ -1,8 +1,10 @@
+import { checkDeviceChat } from "./device-chat.test";
 import { checkMicrosoft } from "./microsoft.test";
 import { inspectDestinations } from "./destinations";
 import { taskHistory, submitTask } from "./owner-task";
 
 async function run() {
+  await checkDeviceChat();
   await checkMicrosoft();
   const rowStatus = {
     Name: "test",

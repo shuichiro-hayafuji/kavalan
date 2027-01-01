@@ -18,3 +18,4 @@ const labels = app.replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCod
 assert.doesNotMatch(labels, /bank,sample,|サンプルで試す|照合を試す|見本定期券|架空の教材費を入力|架空の明細で試す|4月3日に交通費を2400円/);
 assert.match(labels, /Outlook に登録する/);
 assert.doesNotMatch(labels, /この内容で確定（デモ）|タスクだけ登録（デモ）|架空データ・予定とタスクは模擬登録|予定の履歴はデモサーバー/);
+assert.doesNotMatch(labels, /食費の試算を確認しました|食費の変更を試算|\/v1\/plan\/(turn|reply)/);

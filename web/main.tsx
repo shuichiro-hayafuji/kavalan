@@ -463,7 +463,10 @@ function pendingLabel(p: PendingSummary) {
   ].filter(Boolean).join(" ・ ");
 }
 
-export function App({ owner = false }: { owner?: boolean } = {}) {
+export function App({ owner = false, trialChat }: {
+  owner?: boolean;
+  trialChat?: (signal: AbortSignal, send: (signal: AbortSignal) => Promise<Reply>) => Promise<Reply>;
+} = {}) {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
   const [planning, setPlanning] = useState(false);
@@ -676,7 +679,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
       const RequestID = crypto.randomUUID();
       if (version) setLookup({ ThreadID: id, RequestID, Revision: thread.Revision + 1, Version: version, external: !!plan.enabled });
       attempted = true;
-      const reply = await post<Reply>(
+      const ask = (active?: AbortSignal) => post<Reply>(
         "consult/chat",
         {
           ThreadID: id,
@@ -686,7 +689,9 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
           RequestID,
         },
         plan.enabled,
+        active,
       );
+      const reply = owner && trialChat && signal ? await trialChat(signal, ask) : await ask();
       if (reply.Version !== version || latestVersion.current !== version || reply.Revision !== thread.Revision + 1)
         throw new Error("409");
       setLookup(undefined);
@@ -717,7 +722,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
         : status === "409" ? "家計または相談が更新されました。"
         : status === "504" ? "回答が制限時間に間に合いませんでした。"
         : "回答を取得できませんでした。";
-      const delivery = attempted && plan.enabled
+      const delivery = attempted && plan.enabled && !trialChat
         ? "外部AIが質問を受け取ったか確認できません。"
         : "この質問は外部AIに送信していません。";
       setError(reason + delivery + "今回の質問で家計は変更されていません。自動で再送しません。");
@@ -930,7 +935,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
             : "期間を取得中"}
         </strong>
         <span>
-          {owner ? (consultation ? "本人用・ChatGPT" : "本人用・外部AI未接続") : plan.enabled === undefined
+          {trialChat ? "端末での模擬相談" : owner ? (consultation ? "本人用・ChatGPT" : "本人用・外部AI未接続") : plan.enabled === undefined
             ? "接続を確認中"
             : plan.enabled
               ? "架空データ・ChatGPT"
@@ -1492,7 +1497,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
             <strong role="status">家計が更新されました</strong>
             <p>同じ支払日と期限で再試算する支出を選んでください。</p>
             {recoverQuestion && <p>質問は入力欄に残しました。自動では再送しません。
-              {plan.enabled && "外部AIが質問を受け取ったか確認できません。"}</p>}
+              {plan.enabled && !trialChat && "外部AIが質問を受け取ったか確認できません。"}</p>}
             {lastReply?.ExpensePlans?.slice(1).map((row, index) => (
               <button key={row.Amount} disabled={busy || !!retry}
                 onClick={() => recheckExpense(index + 1)}>{yen(row.Amount)}の支出を再試算</button>
@@ -1546,7 +1551,7 @@ export function App({ owner = false }: { owner?: boolean } = {}) {
           </button>
         </form>
         <small>
-          {owner ? "相談時に、質問・会話履歴と必要な記録をChatGPTに送ります。" : plan.enabled === false
+          {trialChat ? "架空データで試します。外部AIには送信しません。" : owner ? "相談時に、質問・会話履歴と必要な記録をChatGPTに送ります。" : plan.enabled === false
             ? "デモ用の数字を入力してください。外部AIには送信しません。"
             : "相談時に質問・会話と関連する家計情報をOpenAIに送ります。架空データ専用です。"}
         </small>
