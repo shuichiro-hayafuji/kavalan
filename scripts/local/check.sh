@@ -27,7 +27,7 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-if [[ "${1:-}" == journey || "${1:-}" == device || "${1:-}" == device-ui || "${1:-}" == device-refresh ]]; then
+if [[ "${1:-}" == journey || "${1:-}" == device || "${1:-}" == device-ui || "${1:-}" == device-refresh || "${1:-}" == device-conflict ]]; then
   source scripts/local/journey.sh
   exit
 fi

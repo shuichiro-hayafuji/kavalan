@@ -503,6 +503,7 @@ enum DeviceTrial {
   }
 
   static func respond(requestID: String, version: String, question: String) async throws {
+    let independent = question == "食費を350円にする案"
     var previousID = ""
     for step in 0...1 {
       var input: Data?
@@ -515,12 +516,13 @@ enum DeviceTrial {
       let task = try JSONDecoder().decode(DeviceTask.self, from: input)
       guard !task.ID.isEmpty, task.ID != previousID, !task.Instruction.isEmpty,
         task.Turn.Version == version, task.Turn.Question == question,
-        task.Turn.Previous?.isEmpty == false, (task.Turn.History ?? []).count == step
+        (task.Turn.Previous ?? []).isEmpty == independent, (task.Turn.History ?? []).count == step
       else { throw API.Issue("相談の引き継ぎを確認できません。") }
       previousID = task.ID
       let output: String
       if step == 0 {
-        output = #"{"Preview":{"Version":"trial","Changes":[{"ID":"food","Limit":400}]}}"#
+        let limit = independent ? 350 : 400
+        output = #"{"Preview":{"Version":"trial","Changes":[{"ID":"food","Limit":\#(limit)}]}}"#
       } else {
         guard task.Turn.History?.first?.Result.contains("Differences") == true else { throw API.Issue("試算結果がありません。") }
         output = #"{"Answer":"食費の試算を確認しました"}"#
