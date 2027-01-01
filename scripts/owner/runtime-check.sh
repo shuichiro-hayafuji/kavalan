@@ -160,7 +160,7 @@ runtime health
 if runtime health --week >"$work/week" 2>&1; then exit 1; fi
 grep -E '^保持方針 7日 最古の退避完了前=[1-9][0-9]*h.* 完了後の空白=0s$' "$work/week"
 grep -q '週次点検で7日間の復元条件を確認できませんでした。' "$work/week"
-grep -q '^復元点=正常 ' "$work/week"
+grep -q '^復元点=正常 .*同容量の退避後の予備領域=確保 ' "$work/week"
 grep -q '^DB空き容量正常' "$work/week"
 runtime health --invalid && exit 1 || test "$?" = 2
 runtime retention >"$work/retention"
