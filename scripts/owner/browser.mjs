@@ -562,7 +562,7 @@ try {
     assert.deepEqual(logins, [204]);
   } else if (journey) {
     const { run } = await import("../local/journey.mjs");
-    await run({ page, click, text, waitFor, setup, phase: process.argv[4] });
+    await run({ page, open, click, text, waitFor, setup, phase: process.argv[4] });
     assert.equal(external, false);
     assert.deepEqual(logins, [204]);
   } else {

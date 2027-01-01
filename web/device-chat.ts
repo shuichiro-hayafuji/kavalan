@@ -19,6 +19,7 @@ export type Infer = (
 // 相談の応答、画面の終了、通信失敗のいずれでも端末側の処理を止める。
 export async function deviceChat<T>(
   infer: Infer,
+  requestID: string,
   signal: AbortSignal,
   send: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
@@ -28,7 +29,7 @@ export async function deviceChat<T>(
     controller.signal,
     AbortSignal.timeout(45000),
   ]);
-  const post = (path: string, body: unknown) =>
+  const post = (path: string, body: Record<string, string>) =>
     apiFetch("/v1/plan/" + path, {
       method: "POST",
       signal: active,
@@ -36,7 +37,7 @@ export async function deviceChat<T>(
         "Content-Type": "application/json",
         "X-Kavalan-Plan": "chatgpt",
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ RequestID: requestID, ...body }),
     });
   async function exchange(chat: Promise<T>): Promise<T> {
     for (;;) {

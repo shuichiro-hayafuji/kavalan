@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -96,8 +97,11 @@ func TestDeviceExchange(t *testing.T) {
 	if json.Unmarshal([]byte(ios("threads", "{}").body), &thread) != nil || thread.ThreadID == "" {
 		t.Fatal("thread")
 	}
+	var requestID string
+	takeBody := func() string { return `{"RequestID":"` + requestID + `"}` }
 	ask := func(send func(string, string) response, rev int) <-chan response {
-		data, _ := json.Marshal(map[string]any{"ThreadID": thread.ThreadID, "Question": "試算", "Revision": rev})
+		requestID = rand.Text()
+		data, _ := json.Marshal(map[string]any{"RequestID": requestID, "ThreadID": thread.ThreadID, "Question": "試算", "Revision": rev})
 		done := make(chan response, 1)
 		go func() { done <- send("consult/chat", string(data)) }()
 		return done
@@ -106,10 +110,16 @@ func TestDeviceExchange(t *testing.T) {
 		t.Helper()
 		until := time.Now().Add(3 * time.Second)
 		for time.Now().Before(until) {
-			res := send("plan/turn", "{}")
+			if res := send("plan/turn", `{"RequestID":"another-unique-question"}`); res.code != 204 || res.body != "" {
+				t.Fatal("different question")
+			}
+			res := send("plan/turn", takeBody())
 			if res.code == 204 {
 				time.Sleep(10 * time.Millisecond)
 				continue
+			}
+			if strings.Contains(res.body, requestID) {
+				t.Fatal("request ID sent to model")
 			}
 			var task deviceTask
 			if res.code != 200 || json.Unmarshal([]byte(res.body), &task) != nil || task.ID == "" || task.Turn.Question != "試算" || task.Instruction == "" {
@@ -121,18 +131,24 @@ func TestDeviceExchange(t *testing.T) {
 		return deviceTask{}
 	}
 	reply := func(id, output, failure string) string {
-		data, _ := json.Marshal(map[string]string{"ID": id, "Output": output, "Failure": failure})
+		data, _ := json.Marshal(map[string]string{"RequestID": requestID, "ID": id, "Output": output, "Failure": failure})
 		return string(data)
 	}
 	done := ask(ios, 0)
+	if ios("plan/turn", "{}").code != 400 {
+		t.Fatal("missing request ID")
+	}
 	first := take(ios)
-	if web("plan/turn", "{}").code != 204 || ios("plan/turn", "{}").code != 204 {
+	if web("plan/turn", takeBody()).code != 204 || ios("plan/turn", takeBody()).code != 204 {
 		t.Fatal("duplicate delivery")
 	}
 	if ios("plan/reply", `{"ID":"","Output":"invalid"}`).code != 409 || ios("plan/reply", `{"Token":"unexpected"}`).code != 400 || ios("plan/reply", reply(first.ID, "invalid", "quota")).code != 409 {
 		t.Fatal("invalid input")
 	}
 	preview := reply(first.ID, `{"Preview":{"Version":"trial","Changes":[{"ID":"food","Limit":400}]}}`, "")
+	if ios("plan/reply", strings.Replace(preview, requestID, rand.Text(), 1)).code != 409 {
+		t.Fatal("other question reply")
+	}
 	if web("plan/reply", preview).code != 409 || ios("plan/reply", preview).code != 204 || ios("plan/reply", preview).code != 409 {
 		t.Fatal("reply isolation")
 	}

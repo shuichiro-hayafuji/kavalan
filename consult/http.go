@@ -146,6 +146,7 @@ func withAgent(load Load, base agent, resolve ResolveThread) http.Handler {
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 			defer cancel()
+			ctx = context.WithValue(ctx, chatRequestKey{}, message.RequestID)
 			var reply Reply
 			var disclosure ChatDisclosure
 			observed := base

@@ -22,10 +22,11 @@ type deviceTurn struct {
 }
 
 type pendingTurn struct {
-	task  deviceTurn
-	done  <-chan struct{}
-	taken bool
-	reply chan deviceResult
+	requestID string
+	task      deviceTurn
+	done      <-chan struct{}
+	taken     bool
+	reply     chan deviceResult
 }
 
 type deviceResult struct {
@@ -45,6 +46,10 @@ func (d *DeviceTrial) Grant() uint64 {
 }
 
 func (d *DeviceTrial) Next(ctx context.Context, grant uint64, turn consult.Turn) (string, error) {
+	requestID := consult.ChatRequestID(ctx)
+	if requestID == "" {
+		return "", consult.ErrStep
+	}
 	prompt, ok := skills.Chat(turn.InferenceScope())
 	if !ok {
 		return "", consult.ErrStep
@@ -62,7 +67,7 @@ func (d *DeviceTrial) Next(ctx context.Context, grant uint64, turn consult.Turn)
 		d.mu.Unlock()
 		return "", consult.ErrStale
 	}
-	p := &pendingTurn{task: deviceTurn{rand.Text(), prompt, turn}, done: ctx.Done(), reply: make(chan deviceResult, 1)}
+	p := &pendingTurn{requestID: requestID, task: deviceTurn{rand.Text(), prompt, turn}, done: ctx.Done(), reply: make(chan deviceResult, 1)}
 	d.pending = p
 	d.mu.Unlock()
 	defer func() {
@@ -82,11 +87,11 @@ func (d *DeviceTrial) Next(ctx context.Context, grant uint64, turn consult.Turn)
 	}
 }
 
-func (d *DeviceTrial) Take() (id, instruction string, turn consult.Turn) {
+func (d *DeviceTrial) Take(requestID string) (id, instruction string, turn consult.Turn) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	p := d.pending
-	if p == nil || p.taken {
+	if p == nil || p.requestID != requestID || p.taken {
 		return "", "", consult.Turn{}
 	}
 	select {
@@ -99,11 +104,11 @@ func (d *DeviceTrial) Take() (id, instruction string, turn consult.Turn) {
 }
 
 // Reply は端末が取得した1回分の結果だけを受け付ける。操作の検査は相談側で行う。
-func (d *DeviceTrial) Reply(id, raw, failure string) bool {
+func (d *DeviceTrial) Reply(requestID, id, raw, failure string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	p := d.pending
-	if p == nil || !p.taken || id == "" || id != p.task.ID || (raw == "") == (failure == "") {
+	if p == nil || p.requestID != requestID || !p.taken || id == "" || id != p.task.ID || (raw == "") == (failure == "") {
 		return false
 	}
 	select {

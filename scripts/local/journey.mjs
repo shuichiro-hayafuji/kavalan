@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 // ブラウザの本人セッションで、シミュレータと同じ台帳を読む。
-export async function run({ page, click, text, waitFor, setup, phase }) {
+export async function run({ page, open, click, text, waitFor, setup, phase }) {
   await waitFor(page, text("本人として試す"), "mock login");
   await page(click("本人として試す"));
   if (phase === "create") await setup(page);
@@ -29,6 +29,20 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
   const flow = await request("cashflow");
   if (phase === "device") {
     assert.equal(flow.Budgets[0].Limit, 300);
+    const other = await open();
+    await waitFor(other, text("端末での模擬相談"), "second tab");
+    // 最初のタブが相談を送ってから受け取るまでの間に、もう一方から受け取りを試す。
+    await page(`(()=>{
+      const original = window.fetch;
+      const ready = new Promise(resolve => { window.releaseTurn = resolve; });
+      window.fetch = async (path, options) => {
+        if (path === "/v1/plan/turn") {
+          window.waitingForTurn = true;
+          await ready;
+        }
+        return original(path, options);
+      };
+    })()`);
     await waitFor(page, "!!document.querySelector('input[aria-label=予算を相談]:enabled')", "chat ready");
     await page(`(()=>{
       const field=document.querySelector("input[aria-label=予算を相談]");
@@ -37,6 +51,21 @@ export async function run({ page, click, text, waitFor, setup, phase }) {
     })()`);
     await waitFor(page, "!!document.querySelector('button[aria-label=送信]:enabled')", "submit");
     await page("document.querySelector('button[aria-label=送信]').click()");
+    await waitFor(page, "window.waitingForTurn", "pending question");
+    const attempts = await other(`(async()=>{
+      const results = [];
+      for (let i=0;i<4;i++) {
+        const r = await fetch("/v1/plan/turn", {
+          method:"POST", headers:{"Content-Type":"application/json","X-Kavalan-Client":"web","X-Kavalan-Plan":"chatgpt"},
+          body:JSON.stringify({RequestID:crypto.randomUUID()})
+        });
+        results.push([r.status, (await r.text()).length]);
+        await new Promise(resolve=>setTimeout(resolve,60));
+      }
+      return results;
+    })()`);
+    await page("window.releaseTurn()");
+    assert.deepEqual(attempts, Array(4).fill([204,0]), "other tab must not receive a turn");
     await waitFor(page, text("予算案の比較"), "trial proposal");
     await page("document.querySelector('.consult-sources summary').click()");
     assert.ok(await page(text("ローカルの模擬応答です")));

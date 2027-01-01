@@ -163,12 +163,13 @@ extension Journey {
     guard cards.count == 1, cards[0].Revision == 1 else { exit(1) }
     let chat = try cards[0].resume(version: cash.Version)
     try await chat.verifyOwner(version: cash.Version)
-    async let answer = chat.ask("食費の案をもう一度試算", expectedVersion: cash.Version)
+    let requestID = UUID().uuidString
+    async let answer = chat.ask("食費の案をもう一度試算", requestID: requestID, expectedVersion: cash.Version)
     var previousID = ""
     for step in 0...1 {
       var input: Data?
       for _ in 0..<60 {
-        input = try await exchange("turn", [:])
+        input = try await exchange("turn", ["RequestID": requestID])
         if input != nil { break }
         try await Task.sleep(for: .milliseconds(100))
       }
@@ -186,7 +187,7 @@ extension Journey {
         guard task.Turn.History?.first?.Result.contains("Differences") == true else { exit(1) }
         output = #"{"Answer":"食費の試算を確認しました"}"#
       }
-      _ = try await exchange("reply", ["ID": task.ID, "Output": output])
+      _ = try await exchange("reply", ["RequestID": requestID, "ID": task.ID, "Output": output])
     }
     let next = try await answer
     guard let reply = next.last, reply.Revision == 2, reply.Disclosure?.Route == "demo",
