@@ -472,7 +472,13 @@ ready
 login_fixture ios owner 204
 ios_balance() {
   test "$(client_request ios -b "$tmp/ios.jar" "$base/v1/cashflow")" = 200
-  python3 -c 'import json,sys; assert json.load(sys.stdin)["Balance"]==dict(AsOf="2032-02-13T12:00:00+09:00",Yen=49,Source="見本の口座")' <"$tmp/body"
+  python3 -c 'import json,sys; data=json.load(sys.stdin)
+assert data["Balance"]==dict(AsOf="2032-02-13T12:00:00+09:00",Yen=49,Source="見本の口座")
+days=data["Required"]["Days"]
+assert [(d["Closing"],d["Additional"]) for d in days[:4]]==[(-30,30),(-30,0),(-10,0),(-50,20)]
+assert days[2]["DebitFirstGap"]==130 and days[3]["Cumulative"]==50
+assert len(data["Entries"])==6
+assert {e["Category"]:e["Reason"] for e in data["Entries"] if e["Reason"]}=={"過去":"基準残高に反映済み","反映済み":"基準残高に反映済み"}' <"$tmp/body"
 }
 ios_balance
 test "$(client_request ios -b "$tmp/ios.jar" -H 'Content-Type: application/json' -d '{"Balance":{"AsOf":"2032-02-13T12:00:00+09:00","Yen":1,"Source":"replacement"}}' "$base/v1/setup")" = 409
