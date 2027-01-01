@@ -58,7 +58,8 @@ createRoot(document.getElementById("root")!).render(
           owner
           trialChat={
             trial
-              ? (signal, send) => deviceChat(simulate, signal, send)
+              ? (requestID, signal, send) =>
+                  deviceChat(simulate, requestID, signal, send)
               : undefined
           }
         />

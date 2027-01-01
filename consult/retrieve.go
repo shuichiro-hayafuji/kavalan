@@ -1,6 +1,7 @@
 package consult
 
 import (
+	"context"
 	"encoding/json"
 	"regexp"
 	"time"
@@ -12,6 +13,14 @@ type replyLookup struct {
 }
 
 var validRequestID = regexp.MustCompile(`^[a-zA-Z0-9_-]{20,80}$`)
+
+type chatRequestKey struct{}
+
+// ChatRequestID は端末への受け渡しに使う。モデルに送るTurnには含めない。
+func ChatRequestID(ctx context.Context) string {
+	id, _ := ctx.Value(chatRequestKey{}).(string)
+	return id
+}
 
 type recentReply struct {
 	id      string

@@ -465,7 +465,7 @@ function pendingLabel(p: PendingSummary) {
 
 export function App({ owner = false, trialChat }: {
   owner?: boolean;
-  trialChat?: (signal: AbortSignal, send: (signal: AbortSignal) => Promise<Reply>) => Promise<Reply>;
+  trialChat?: (requestID: string, signal: AbortSignal, send: (signal: AbortSignal) => Promise<Reply>) => Promise<Reply>;
 } = {}) {
   const [handoff, transfer] = useState<Handoff>();
   const [weekly, setWeekly] = useState(false);
@@ -691,7 +691,7 @@ export function App({ owner = false, trialChat }: {
         plan.enabled,
         active,
       );
-      const reply = owner && trialChat && signal ? await trialChat(signal, ask) : await ask();
+      const reply = owner && trialChat && signal ? await trialChat(RequestID, signal, ask) : await ask();
       if (reply.Version !== version || latestVersion.current !== version || reply.Revision !== thread.Revision + 1)
         throw new Error("409");
       setLookup(undefined);

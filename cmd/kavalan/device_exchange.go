@@ -12,8 +12,8 @@ import (
 // 本人用APIは端末との受け渡しだけを扱い、推論先や認証情報を持たない。
 type deviceExchange interface {
 	ownerPlan
-	Take() (id, instruction string, turn consult.Turn)
-	Reply(id, output, failure string) bool
+	Take(requestID string) (id, instruction string, turn consult.Turn)
+	Reply(requestID, id, output, failure string) bool
 }
 type deviceTask struct {
 	ID, Instruction string
@@ -35,13 +35,13 @@ func mountDeviceExchange(mux *http.ServeMux, resolve func(context.Context) owner
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		dec.DisallowUnknownFields()
 		if r.URL.Path == "/v1/plan/turn" {
-			var empty *struct{}
-			if dec.Decode(&empty) != nil || empty == nil || dec.Decode(new(any)) != io.EOF {
+			var input struct{ RequestID string }
+			if dec.Decode(&input) != nil || input.RequestID == "" || dec.Decode(new(any)) != io.EOF {
 				w.WriteHeader(400)
 				return
 			}
 			var task deviceTask
-			task.ID, task.Instruction, task.Turn = device.Take()
+			task.ID, task.Instruction, task.Turn = device.Take(input.RequestID)
 			if task.ID == "" {
 				w.WriteHeader(204)
 				return
@@ -50,12 +50,12 @@ func mountDeviceExchange(mux *http.ServeMux, resolve func(context.Context) owner
 			_ = json.NewEncoder(w).Encode(task)
 			return
 		}
-		var result struct{ ID, Output, Failure string }
+		var result struct{ RequestID, ID, Output, Failure string }
 		if dec.Decode(&result) != nil || dec.Decode(new(any)) != io.EOF {
 			w.WriteHeader(400)
 			return
 		}
-		if !device.Reply(result.ID, result.Output, result.Failure) {
+		if !device.Reply(result.RequestID, result.ID, result.Output, result.Failure) {
 			w.WriteHeader(409)
 			return
 		}

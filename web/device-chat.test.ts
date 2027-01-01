@@ -22,7 +22,11 @@ export async function checkDeviceChat() {
           headers.get("X-Kavalan-Client") !== "web"
         )
           throw Error("unexpected request");
-        if (path === "/v1/plan/turn" && calls.length === 1)
+        if (
+          path === "/v1/plan/turn" &&
+          calls.length === 1 &&
+          options.body === JSON.stringify({ RequestID: "trial-request" })
+        )
           return Response.json({
             ID: "test",
             Instruction: "trial",
@@ -30,7 +34,12 @@ export async function checkDeviceChat() {
           });
         if (
           path !== "/v1/plan/reply" ||
-          options.body !== JSON.stringify({ ID: "test", Failure: "quota" })
+          options.body !==
+            JSON.stringify({
+              RequestID: "trial-request",
+              ID: "test",
+              Failure: "quota",
+            })
         )
           throw Error("unexpected reply");
         if (mode === "offline") throw Error("offline");
@@ -42,6 +51,7 @@ export async function checkDeviceChat() {
           if (mode === "cancel") screen.abort();
           return { Failure: "quota", privateValue: "must stay local" };
         },
+        "trial-request",
         screen.signal,
         async (signal) => {
           active = signal;
