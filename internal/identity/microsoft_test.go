@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -82,10 +83,17 @@ func TestMicrosoftRenewal(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	hash := sha256.Sum256([]byte("fictional"))
-	raw := signed(t, key, map[string]any{"iss": consumerIssuer, "tid": consumerTenant, "aud": "app", "ver": "2.0", "sub": "person", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "at_hash": base64.RawURLEncoding.EncodeToString(hash[:16])})
+	raw := signed(t, key, map[string]any{"iss": consumerIssuer, "tid": consumerTenant, "aud": "app", "ver": "2.0", "sub": "person", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
+	if _, err := m.BeginRenewal("person", nil)(t.Context(), raw, "fictional"); err != ErrDenied {
+		t.Fatal("missing userinfo")
+	}
 	for _, subject := range []string{"", "other", "person"} {
-		finish := m.BeginRenewal(subject)
+		finish := m.BeginRenewal(subject, func(_ context.Context, access string) (string, error) {
+			if access != "fictional" || subject != "person" {
+				t.Fatal("unexpected userinfo")
+			}
+			return "person", nil
+		})
 		sub, err := finish(t.Context(), raw, "fictional")
 		if subject == "person" {
 			if err != nil || sub != "person" {

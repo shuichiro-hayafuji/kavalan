@@ -54,16 +54,16 @@ func (m *Microsoft) beginAt(start time.Time) (string, func(context.Context, stri
 	var random [32]byte
 	rand.Read(random[:])
 	nonce := base64.RawURLEncoding.EncodeToString(random[:])
-	return nonce, m.verification(start, nonce, "")
+	return nonce, m.verification(start, nonce, "", nil)
 }
 
-// BeginRenewal は更新時の照合専用。初回のnonceの代わりに、登録済みの本人と
-// 同じ応答のアクセストークンに対応する署名済みのat_hashを必須とする。
-func (m *Microsoft) BeginRenewal(subject string) func(context.Context, string, string) (string, error) {
-	return m.verification(time.Now(), "", subject)
+// BeginRenewal は更新時に署名済みの本人と、同じ応答のアクセストークンで
+// 照会した本人の両方を登録済みの識別子と照合する。
+func (m *Microsoft) BeginRenewal(subject string, userInfo func(context.Context, string) (string, error)) func(context.Context, string, string) (string, error) {
+	return m.verification(time.Now(), "", subject, userInfo)
 }
 
-func (m *Microsoft) verification(start time.Time, nonce, subject string) func(context.Context, string, string) (string, error) {
+func (m *Microsoft) verification(start time.Time, nonce, subject string, userInfo func(context.Context, string) (string, error)) func(context.Context, string, string) (string, error) {
 	deadline := start.Add(attemptLife)
 	var once sync.Once
 	return func(ctx context.Context, raw, access string) (string, error) {
@@ -82,7 +82,7 @@ func (m *Microsoft) verification(start time.Time, nonce, subject string) func(co
 			if token.Subject == "" || strings.TrimSpace(token.Subject) != token.Subject {
 				return
 			}
-			if nonce == "" && (token.Subject != subject || token.AccessTokenHash == "") {
+			if nonce == "" && (token.Subject != subject || userInfo == nil) {
 				return
 			}
 			var claims struct {
@@ -102,6 +102,12 @@ func (m *Microsoft) verification(start time.Time, nonce, subject string) func(co
 			}
 			if !now.Before(token.Expiry) || !now.Before(deadline) || ctx.Err() != nil {
 				return
+			}
+			if nonce == "" {
+				id, err := userInfo(ctx, access)
+				if err != nil || id != subject || ctx.Err() != nil || !time.Now().Before(token.Expiry) || !time.Now().Before(deadline) {
+					return
+				}
 			}
 			sub = token.Subject
 		})

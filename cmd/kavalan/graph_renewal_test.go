@@ -8,8 +8,6 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -144,6 +142,31 @@ func (v *renewalTrial) retireLocked() error {
 	return nil
 }
 
+// 模擬のGraph UserInfoだけを照会し、応答のうち本人識別子だけを取り出す。
+func (v *renewalTrial) userInfo(ctx context.Context, access string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://graph.microsoft.com/oidc/userinfo", nil)
+	if err != nil {
+		return "", identity.ErrDenied
+	}
+	req.Header.Set("Authorization", "Bearer "+access)
+	res, err := v.client.Do(req)
+	if err != nil {
+		return "", identity.ErrDenied
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", identity.ErrDenied
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, 16385))
+	var info struct {
+		Subject string `json:"sub"`
+	}
+	if err != nil || len(data) > 16384 || json.Unmarshal(data, &info) != nil || info.Subject == "" {
+		return "", identity.ErrDenied
+	}
+	return info.Subject, nil
+}
+
 func (v *renewalTrial) resume(ctx context.Context) bool {
 	if !v.renewing.TryLock() {
 		return false
@@ -172,7 +195,15 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 	// 送り先は固定し、テストのRoundTripperで応答する。更新は毎回読み取り専用。
 	config := oauth2.Config{ClientID: "app", ClientSecret: "fixture-secret", Endpoint: oauth2.Endpoint{
 		TokenURL: "https://login.microsoftonline.com/consumers/oauth2/v2.0/token", AuthStyle: oauth2.AuthStyleInParams}}
-	verify := v.provider.BeginRenewal(v.link.binding.subject)
+	verify := v.provider.BeginRenewal(v.link.binding.subject, func(ctx context.Context, access string) (string, error) {
+		v.link.mu.RLock()
+		current := v.link.generation == gen
+		v.link.mu.RUnlock()
+		if !current {
+			return "", identity.ErrDenied
+		}
+		return v.userInfo(ctx, access)
+	})
 	tok, err := config.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, v.client), &oauth2.Token{RefreshToken: string(plain)}).Token()
 	var rejection *oauth2.RetrieveError
 	if errors.As(err, &rejection) && rejection.ErrorCode == "invalid_grant" {
@@ -186,14 +217,17 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 	if err != nil || tok == nil || tok.RefreshToken == "" || ctx.Err() != nil {
 		return false
 	}
-	raw, _ := tok.Extra("id_token").(string)
-	subject, err := verify(ctx, raw, tok.AccessToken)
-	if err != nil {
+	if !tok.Valid() || tok.Expiry.IsZero() || !strings.EqualFold(tok.TokenType, "Bearer") {
 		return false
 	}
 	scope, _ := tok.Extra("scope").(string)
 	limited := identity.LimitMicrosoftScopes(scope, false, false)
-	if !v.link.binding.taskOptions && limited != "Calendars.ReadBasic" {
+	if limited == "" || (!v.link.binding.taskOptions && limited != "Calendars.ReadBasic") {
+		return false
+	}
+	raw, _ := tok.Extra("id_token").(string)
+	subject, err := verify(ctx, raw, tok.AccessToken)
+	if err != nil {
 		return false
 	}
 	access := (&oauth2.Token{TokenType: tok.TokenType, AccessToken: tok.AccessToken, Expiry: tok.Expiry}).WithExtra(map[string]any{"scope": limited})
@@ -210,6 +244,7 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 }
 
 type renewalTransport struct {
+	infoReads                   int
 	key                         *rsa.PrivateKey
 	identityCase                string
 	scopes                      string
@@ -261,6 +296,25 @@ func (tr *renewalTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		data, err := json.Marshal(body)
 		return response(200, string(data)), err
+	case "https://graph.microsoft.com/oidc/userinfo":
+		tr.infoReads++
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer session-only" {
+			tr.t.Error("unexpected identity lookup")
+			return nil, io.ErrUnexpectedEOF
+		}
+		switch tr.identityCase {
+		case "info-other":
+			return response(200, `{"sub":"other"}`), nil
+		case "info-empty":
+			return response(200, `{}`), nil
+		case "info-error":
+			return response(401, `{}`), nil
+		case "info-redirect":
+			res := response(302, "")
+			res.Header.Set("Location", "https://example.invalid/")
+			return res, nil
+		}
+		return response(200, `{"sub":"person"}`), nil
 	case "https://graph.microsoft.com/v1.0/me/todo/lists?$select=id,displayName,isOwner,isShared":
 		tr.taskReads++
 		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer session-only" {
@@ -331,7 +385,7 @@ func TestMicrosoftRenewalTrial(t *testing.T) {
 					t.Fatal(err)
 				}
 				close(tr.release)
-				if <-done || tr.reads != 0 || v.link.initial.graph != nil {
+				if <-done || tr.infoReads != 0 || tr.reads != 0 || v.link.initial.graph != nil {
 					t.Fatal("stale grant")
 				}
 				if _, err := os.Stat(v.path); !os.IsNotExist(err) {
@@ -575,7 +629,7 @@ func TestMicrosoftRenewalTrialTasks(t *testing.T) {
 			if tc.scope == both {
 				wantCalendar = 1
 			}
-			if tr.taskReads != wantTasks || tr.reads != wantCalendar {
+			if tr.taskReads != wantTasks || tr.reads != wantCalendar || tr.infoReads != wantTasks {
 				t.Fatal("wrong destination", tr.taskReads, tr.reads)
 			}
 			a := v.link.initial
@@ -631,17 +685,13 @@ func TestMicrosoftRenewalTrialTasks(t *testing.T) {
 func (tr *renewalTransport) signedIdentity() (string, error) {
 	const tenant = "9188040d-6c67-4c5b-b112-36a304b66dad"
 	now := time.Now()
-	digest := sha256.Sum256([]byte("session-only"))
 	claims := map[string]any{
 		"iss": "https://login.microsoftonline.com/" + tenant + "/v2.0", "tid": tenant,
 		"ver": "2.0", "aud": "app", "sub": "person", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
-		"at_hash": base64.RawURLEncoding.EncodeToString(digest[:16]),
 	}
 	switch tr.identityCase {
 	case "different":
 		claims["sub"] = "another"
-	case "unpaired":
-		delete(claims, "at_hash")
 	case "mismatch":
 		claims["at_hash"] = "wrong"
 	case "other-app":
@@ -675,7 +725,7 @@ func (tr *renewalTransport) signedIdentity() (string, error) {
 }
 
 func TestMicrosoftRenewalTrialIdentity(t *testing.T) {
-	for _, mode := range []string{"missing", "different", "unpaired", "mismatch", "other-app", "stale", "initial", "untrusted"} {
+	for _, mode := range []string{"missing", "different", "info-other", "info-empty", "info-error", "info-redirect", "mismatch", "other-app", "stale", "initial", "untrusted"} {
 		t.Run(mode, func(t *testing.T) {
 			key := make([]byte, 32)
 			rand.Read(key)
@@ -697,6 +747,13 @@ func TestMicrosoftRenewalTrialIdentity(t *testing.T) {
 			}
 			if v.resume(t.Context()) || tr.calls != 2 || tr.reads != 1 || tr.taskReads != 1 || v.link.initial.graph != nil {
 				t.Fatal("unverified identity accepted")
+			}
+			wantInfo := 1
+			if strings.HasPrefix(mode, "info-") {
+				wantInfo++
+			}
+			if tr.infoReads != wantInfo {
+				t.Fatal("identity query order", tr.infoReads)
 			}
 			after, err := os.ReadFile(v.path)
 			if err != nil || !bytes.Equal(before, after) {
