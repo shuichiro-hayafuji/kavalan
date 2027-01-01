@@ -24,6 +24,7 @@ import (
 type renewalTrial struct {
 	renewing     sync.Mutex
 	deleteFailed bool
+	remove       func(string) error
 	mu           sync.Mutex
 	path         string
 	key          cipher.AEAD
@@ -44,7 +45,7 @@ func newTrial(t *testing.T, dir string, key []byte, subject string, tr http.Roun
 	}
 	_, _, targets := msgraph.NewDemo()
 	return &renewalTrial{
-		path: filepath.Join(dir, "refresh"), key: box,
+		remove: os.Remove, path: filepath.Join(dir, "refresh"), key: box,
 		binding: []byte("v1\x00ledger\x00app\x00read\x00" + subject),
 		link:    &graphLink{binding: graphBinding{subject: subject, targets: targets, transport: tr}},
 		client:  &http.Client{Transport: tr, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
@@ -62,18 +63,45 @@ func (v *renewalTrial) replace(refresh string) error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), v.path)
+	if err := os.Rename(f.Name(), v.path); err != nil {
+		return err
+	}
+	return v.syncDir()
+}
+
+func (v *renewalTrial) syncDir() error {
+	dir, err := os.Open(filepath.Dir(v.path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 func (v *renewalTrial) disconnect() error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	return v.retireLocked()
+}
+
+// 解除と失効で同じ手順を使う。削除を再試行する際も旧ファイルを有効に戻さない。
+func (v *renewalTrial) retireLocked() error {
 	v.link.disconnect()
-	err := os.Remove(v.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	v.deleteFailed = true
+	retired := v.path + ".retired"
+	if err := os.Rename(v.path, retired); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	return err
+	if err := v.syncDir(); err != nil {
+		return err
+	}
+	if err := v.remove(retired); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := v.syncDir(); err != nil {
+		return err
+	}
+	v.deleteFailed = false
+	return nil
 }
 
 func (v *renewalTrial) resume(ctx context.Context) bool {
@@ -82,6 +110,11 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 	}
 	defer v.renewing.Unlock()
 	v.mu.Lock()
+	if _, err := os.Lstat(v.path + ".retired"); !errors.Is(err, os.ErrNotExist) || v.deleteFailed {
+		v.deleteFailed = true
+		v.mu.Unlock()
+		return false
+	}
 	gen := v.link.beginReconnect()
 	data, err := os.ReadFile(v.path)
 	v.mu.Unlock()
@@ -101,10 +134,7 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 		if v.link.generation == gen {
-			v.link.disconnect()
-			if removeErr := os.Remove(v.path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-				v.deleteFailed = true
-			}
+			_ = v.retireLocked()
 		}
 		return false
 	}
@@ -130,11 +160,11 @@ func (v *renewalTrial) resume(ctx context.Context) bool {
 }
 
 type renewalTransport struct {
-	t                *testing.T
-	want             string
-	calls, reads     int
-	entered, release chan struct{}
-	reject, outage   bool
+	t                           *testing.T
+	want                        string
+	calls, reads                int
+	entered, release            chan struct{}
+	reject, outage, omitRefresh bool
 }
 
 func (tr *renewalTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -157,6 +187,9 @@ func (tr *renewalTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		if tr.reject {
 			return response(400, `{"error":"invalid_grant"}`), nil
+		}
+		if tr.omitRefresh {
+			return response(200, `{"access_token":"session-only","expires_in":3600,"token_type":"Bearer","scope":"Calendars.ReadBasic"}`), nil
 		}
 		return response(200, `{"access_token":"session-only","refresh_token":"fixture-next","expires_in":3600,"token_type":"Bearer","scope":"Calendars.ReadWrite"}`), nil
 	case "https://graph.microsoft.com/v1.0/me/calendar?$select=id,canEdit":
@@ -270,6 +303,57 @@ func TestMicrosoftRenewalTrial(t *testing.T) {
 			}
 			if restarted.disconnect() != nil || restarted.disconnect() != nil || newTrial(t, dir, key, "person", tr).resume(t.Context()) || tr.calls != 2 {
 				t.Fatal("disconnect")
+			}
+		})
+	}
+}
+
+func TestMicrosoftRenewalTrialDeletionFailure(t *testing.T) {
+	for _, mode := range []string{"disconnect", "revoked"} {
+		t.Run(mode, func(t *testing.T) {
+			key := make([]byte, 32)
+			rand.Read(key)
+			dir := t.TempDir()
+			tr := &renewalTransport{t: t, want: "fixture-first", omitRefresh: true}
+			v := newTrial(t, dir, key, "person", tr)
+			if err := v.replace(tr.want); err != nil {
+				t.Fatal(err)
+			}
+			// 更新応答で再発行がなければ、元の更新用トークンで再接続できる。
+			if !v.resume(t.Context()) {
+				t.Fatal("initial refresh")
+			}
+			v = newTrial(t, dir, key, "person", tr)
+			if !v.resume(t.Context()) || tr.calls != 2 || tr.reads != 2 {
+				t.Fatal("missing refresh token after restart")
+			}
+			v.remove = func(string) error { return os.ErrPermission }
+			if mode == "revoked" {
+				tr.reject = true
+				if v.resume(t.Context()) || tr.calls != 3 {
+					t.Fatal("revoked")
+				}
+				tr.reject = false
+			} else if !errors.Is(v.disconnect(), os.ErrPermission) {
+				t.Fatal("false success")
+			}
+			if !v.deleteFailed || v.link.initial.graph != nil {
+				t.Fatal("still active")
+			}
+			if _, err := os.Stat(v.path + ".retired"); err != nil {
+				t.Fatal(err)
+			}
+			calls := tr.calls
+			restarted := newTrial(t, dir, key, "person", tr)
+			if v.resume(t.Context()) || restarted.resume(t.Context()) || !restarted.deleteFailed || tr.calls != calls || tr.reads != 2 {
+				t.Fatal("resumed during deletion")
+			}
+			if err := restarted.disconnect(); err != nil || restarted.deleteFailed {
+				t.Fatal("retry", err)
+			}
+			files, err := os.ReadDir(dir)
+			if err != nil || len(files) != 0 || newTrial(t, dir, key, "person", tr).resume(t.Context()) || tr.calls != calls {
+				t.Fatal("credential retained")
 			}
 		})
 	}
