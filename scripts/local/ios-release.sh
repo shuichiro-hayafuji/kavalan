@@ -10,10 +10,11 @@ xcodebuild -quiet -project ios/Kavalan.xcodeproj -scheme Kavalan -configuration 
   -destination generic/platform=iOS -derivedDataPath "$work" -disableAutomaticPackageResolution \
   KAVALAN_HOST=finance.example.org KAVALAN_IOS_CLIENT=123-ios.apps.googleusercontent.com \
   KAVALAN_WEB_CLIENT=123-web.apps.googleusercontent.com KAVALAN_GOOGLE_SCHEME=com.googleusercontent.apps.123-ios \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-app="$work/Build/Products/Release-iphoneos/Kavalan.app"
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -archivePath "$work/Kavalan.xcarchive" archive
+archive="$work/Kavalan.xcarchive"
+app="$archive/Products/Applications/Kavalan.app"
 test -f "$app/Kavalan"
-python3 - "$app" "$work/Build/Intermediates.noindex" <<'PY'
+python3 - "$app" "$work/Build/Intermediates.noindex/ArchiveIntermediates/Kavalan/IntermediateBuildFilesPath" <<'PY'
 import pathlib,plistlib,subprocess,sys
 app=pathlib.Path(sys.argv[1])
 info=plistlib.loads((app/'Info.plist').read_bytes())
@@ -106,3 +107,23 @@ plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes.0 -string com.googleuserco
 if "$work/check" "$work/mismatch.plist" > "$work/public.json"; then exit 1; fi
 test ! -s "$work/public.json"
 echo "Owner app and server configuration comparison OK"
+
+# 署名なしの使い捨てアーカイブで、設定の更新漏れと別アプリの混入を検出する。
+archive_check() {
+  python3 -B scripts/owner/archive_check.py "$archive" "$private/owner.draft.json" "$1"
+}
+archive_check "$work/Caddyfile"
+reject_archive() {
+  if archive_check "$1" >"$work/archive-result" 2>&1; then exit 1; fi
+  grep -q '配布候補を照合できません' "$work/archive-result"
+  if grep -Eq 'fixture|finance.example.org|googleusercontent' "$work/archive-result"; then exit 1; fi
+}
+sed 's/finance.example.org/old.example.org/' "$work/Caddyfile" > "$work/old"
+reject_archive "$work/old"
+cp "$app/Info.plist" "$work/original"
+plutil -replace GIDServerClientID -string 123-other.apps.googleusercontent.com "$app/Info.plist"
+reject_archive "$work/Caddyfile"
+cp "$work/original" "$app/Info.plist"
+plutil -replace ApplicationProperties.CFBundleVersion -string wrong "$archive/Info.plist"
+reject_archive "$work/Caddyfile"
+echo "Archive mismatch checks OK"

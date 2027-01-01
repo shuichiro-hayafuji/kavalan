@@ -400,7 +400,7 @@ Google認証、推論、外部の予定・タスクは模擬する。照合す�
 
 配布用アプリの接続先、Web用クライアントID、iOS用クライアントID、戻り先のURLスキームを確認する。URLスキームはiOS用クライアントIDのドメインを逆順にした値に限る。iOSが接続を拒否する `.local` と `.localhost` はサーバーでも受け付けない。
 
-`bash scripts/local/ios-release.sh` は架空の設定で署名せずにビルドし、生成したInfo.plistをiOSと同じ処理で読み込む。正しい組み合わせだけが通り、Web用クライアントIDや戻り先が異なる場合は失敗することを確認する。
+`bash scripts/local/ios-release.sh` は架空の設定で実機向けの署名なしアーカイブを作り、内包アプリのInfo.plistをiOSと同じ処理で読み込む。正しい組み合わせだけが通り、Web用クライアントIDや戻り先が異なる場合は失敗することを確認する。
 
 クライアントIDの更新前後は `python3 -B scripts/postgres_check.py` の `TestOwnerDatabase` で検証する。隔離したDBで本人の識別子を保ち、Web・iOSのIDを両方更新してAPIを起動し直す。旧セッション、旧ID、別人は拒否し、新しい設定で再ログインした両端末の家計と週次記録が更新前と一致することを確認する。旧IDと新IDの判定には同じ架空の署名鍵を使う。Google側での変更や既存の配備先での設定変更手順は検証に含めない。
 
@@ -412,3 +412,15 @@ xcrun swiftc -enable-bare-slash-regex ios/Kavalan/LocalAPI.swift ios/Checks/Owne
 ```
 
 サーバー側で同じリビジョンの `kavalan check-client /run/secrets/owner.json < public.json` を実行し、終了コード0を確認する。実環境での実行は承認後に行う。このコマンドはAPIを起動せず、DBや認証先に接続しない。本人識別子は比較用ファイルに含めない。照合結果からは、Google側への登録、本人識別子の正しさ、証明書、署名鍵の取得可否は判断できない。ローカルComposeでは鍵取得用コンテナの外部通信を遮断している。実Googleでの両端末の再ログインと別人の拒否は別途確認する。
+
+### M20　配布候補と本人用サーバーの接続設定
+
+本人用の下書きとHTTPS設定候補を作成した後、配布に使うアーカイブを指定してMac上で照合する。アーカイブの選択を変えたときや設定を更新したときは、同じ手順で再確認する。
+
+```sh
+python3 -B scripts/owner/archive_check.py "$archive" "$HOME/Library/Application Support/Kavalan/owner.draft.json" "$caddyfile"
+```
+
+Xcodeのアーカイブと内包アプリで識別子、バージョン、ビルド番号が一致することを確認する。アプリ内の接続先とGoogleの設定をSwiftで検査し、Goの `check-client` で本人用の下書きと照合する。外部通信を遮断したローカルのCaddyでHTTPS設定候補を検査し、既存の候補ファイルとバイト単位で比較する。コメントや改行だけの差も検出する。元のファイルは書き換えず、公開設定を画面に出力しない。
+
+この照合にはMac上のXcode、Goの依存関係、ローカルのDockerと `caddy:2` が必要。Appleの署名、Googleの登録、DNS、実際に稼働するサーバーの状態、配布結果は別途確認する。実サービスへの適用やアップロードは本人の承認後に行う。
