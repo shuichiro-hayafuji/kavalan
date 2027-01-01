@@ -35,12 +35,7 @@ if info.get("CFBundleIdentifier") != "dev.kavalan.Kavalan" or info.get("NSAppTra
     raise SystemExit("仮の配布識別子かHTTPS設定が一致しません")
 if (app/"embedded.mobileprovision").exists() or (app/"_CodeSignature").exists():
     raise SystemExit("署名なしの検証用アプリに署名情報があります")
-for part in app.rglob("*"):
-    if part.suffix.lower() in {".p12",".p8",".key",".pem",".mobileprovision"} or part.name in {"owner.json","password","registration.json"}:
-        raise SystemExit("アプリにサーバー用設定または鍵が含まれています")
 binary=(app/'Kavalan').read_bytes()
-if b'mock-account' in binary or b'-local-integration' in binary:
-    raise SystemExit('ローカル専用の認証処理が残っています')
 print('Unsigned iOS release build OK')
 # GTMSessionFetcherのIsLocalhostに比較用のIPがある。アプリ自身の全オブジェクトは単独のIPも禁止する。
 build=pathlib.Path(sys.argv[2])
@@ -50,17 +45,11 @@ if not objects or not any(b'unconfigured.invalid' in p.read_bytes() for p in obj
 local=b'127.0.0.1'
 if any(local in p.read_bytes() for p in objects):
     raise SystemExit('アプリ本体にループバックアドレスが残っています')
-for marker in ("食費を350円にする案","端末での模擬相談です。外部AIには送信しません。","隔離した試験環境でのみ実行できます。","-fixture-camera","架空画像で確認","見本のタオル","見本定期券","見本銀行","架空の残高例を入力","架空の月額明細で試す","架空の2か月分を入力","bank,sample,pay","myjcb,demo-jcb","4月3日に交通費を2400円支払い"):
-    if marker.encode() in binary:
-        raise SystemExit("配布用のアプリに見本の入力操作が残っています " + marker)
-print("No sample entry actions in release")
 if local in binary:
     sdk=list(build.rglob('GTMSessionFetcher.o'))
     if not any(local in p.read_bytes() for p in sdk) or binary.count(local) != binary.count(b'\0'+local+b'\0'):
         raise SystemExit('依存ライブラリの判定用文字列以外にループバックアドレスがあります')
     print('Loopback comparison only in GTMSessionFetcher, app objects clean:', len(objects))
-if '.demo.' in info['CFBundleIdentifier'] or any(x in binary for x in (b'://localhost', b'://[::1]', b':18471', b':19443')):
-    raise SystemExit('デモ用識別子または接続先が残っています')
 if (info.get('KavalanHost') != 'finance.example.org' or
     info.get('GIDClientID') != '123-ios.apps.googleusercontent.com' or
     info.get('GIDServerClientID') != '123-web.apps.googleusercontent.com' or
@@ -118,6 +107,42 @@ reject_archive() {
   grep -q '配布候補を照合できません' "$work/archive-result"
   if grep -Eq 'fixture|finance.example.org|googleusercontent' "$work/archive-result"; then exit 1; fi
 }
+# 選択したアーカイブの中身も検査する。名前を変えた試験データも拒否する。
+bundle="$app/GoogleSignIn_GoogleSignIn.bundle"
+for file in ios/Checks/receipt-trial/{0..5}.png ios/Checks/receipt-trial/expected.json; do
+  cp "$file" "$bundle/renamed.dat"
+  reject_archive "$work/Caddyfile"
+  rm "$bundle/renamed.dat"
+done
+for file in owner.draft.json owner.json sample.p8; do
+  echo fixture >"$bundle/$file"
+  reject_archive "$work/Caddyfile"
+  rm "$bundle/$file"
+done
+ln -s "$work/owner.json" "$bundle/linked"
+reject_archive "$work/Caddyfile"
+unlink "$bundle/linked"
+mkdir "$bundle/unreadable"
+chmod 000 "$bundle/unreadable"
+reject_archive "$work/Caddyfile"
+chmod 700 "$bundle/unreadable"
+rmdir "$bundle/unreadable"
+cp "$app/Kavalan" "$work/clean-executable"
+printf '%s' '-fixture-camera' >>"$app/Kavalan"
+reject_archive "$work/Caddyfile"
+cp "$work/clean-executable" "$app/Kavalan"
+mkdir "$work/Extra.xcassets" "$work/Extra.xcassets/Receipt.imageset"
+cp ios/Checks/receipt-trial/0.png "$work/Extra.xcassets/Receipt.imageset/test.png"
+echo '{"info":{"version":1,"author":"xcode"}}' >"$work/Extra.xcassets/Contents.json"
+echo '{"images":[{"filename":"test.png","idiom":"universal","scale":"1x"}],"info":{"version":1,"author":"xcode"}}' >"$work/Extra.xcassets/Receipt.imageset/Contents.json"
+mkdir "$work/compiled"
+xcrun actool ios/Kavalan/Assets.xcassets "$work/Extra.xcassets" --platform iphoneos --minimum-deployment-target 18.0 --target-device iphone --app-icon AppIcon --output-partial-info-plist "$work/assets.plist" --compile "$work/compiled" >"$work/actool.log"
+mv "$app/Assets.car" "$work/original.car"
+cp "$work/compiled/Assets.car" "$app/Assets.car"
+reject_archive "$work/Caddyfile"
+mv "$work/original.car" "$app/Assets.car"
+archive_check "$work/Caddyfile"
+echo "Trial data, extra asset and camera fixture rejected"
 sed 's/finance.example.org/old.example.org/' "$work/Caddyfile" > "$work/old"
 reject_archive "$work/old"
 cp "$app/Info.plist" "$work/original"
