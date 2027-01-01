@@ -45,6 +45,33 @@ func request() *http.Request {
 	req.Host = "keys.local"
 	return req
 }
+func TestGoogleOnly(t *testing.T) {
+	f, ok := Handler(true).(*feed)
+	if !ok {
+		t.Fatal("Google専用の配信設定が必要です")
+	}
+	body := fixture(t)
+	f.client.Transport = upstream(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != URL {
+			t.Fatal("想定外の公開鍵取得先")
+		}
+		return reply(body), nil
+	})
+	for _, path := range []string{MicrosoftPath, "/keys", MicrosoftPath} {
+		req := request()
+		req.RequestURI, req.URL.Path = path, path
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, req)
+		want := http.StatusForbidden
+		if path == "/keys" {
+			want = http.StatusOK
+		}
+		if w.Code != want {
+			t.Fatalf("%s: %d", path, w.Code)
+		}
+	}
+}
+
 func TestPublicFeed(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	body := fixture(t)

@@ -35,8 +35,12 @@ type fetch struct {
 	data []byte
 }
 
-func Handler() http.Handler {
-	return providers(&http.Transport{DisableCompression: true, MaxResponseHeaderBytes: 8192}, time.Now)
+func Handler(googleOnly bool) http.Handler {
+	rt := &http.Transport{DisableCompression: true, MaxResponseHeaderBytes: 8192}
+	if googleOnly {
+		return newFeed(rt, time.Now)
+	}
+	return providers(rt, time.Now)
 }
 
 // 配信経路とキャッシュは発行元ごとに分ける。受信したURLを外部に転送しない。

@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 	"os/signal"
 	"syscall"
 
@@ -12,9 +13,13 @@ import (
 )
 
 func main() {
+	googleOnly := len(os.Args) == 2 && os.Args[1] == "--google-only"
+	if len(os.Args) != 1 && !googleOnly {
+		log.Fatal("公開鍵の配信設定が不正です")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := unixhttp.Serve(ctx, keyfeed.Socket, keyfeed.Handler()); err != nil {
+	if err := unixhttp.Serve(ctx, keyfeed.Socket, keyfeed.Handler(googleOnly)); err != nil {
 		log.Fatal("公開鍵の配信を開始または終了できませんでした")
 	}
 }

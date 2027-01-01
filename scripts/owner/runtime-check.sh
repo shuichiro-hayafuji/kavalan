@@ -45,6 +45,14 @@ echo existing > "$work/Caddyfile"
 if https_candidate finance.example.org "$work/trial.json" 2>"$work/exists-err"; then exit 1; fi
 grep -Fxq existing "$work/Caddyfile"
 echo "Owner HTTPS candidate and mismatch checks OK"
+compose config --format json > "$work/base.json"
+compose -f scripts/owner/google-keys.yaml config --format json | python3 -c '
+import json,sys
+with open(sys.argv[1]) as file:
+    expected=json.load(file)
+expected["services"]["keys"].update(network_mode="bridge",command=["--google-only"])
+assert json.load(sys.stdin)==expected, "Google公開鍵の取得以外に構成差分があります"
+' "$work/base.json"
 compose config --format json | python3 -c '
 import json,sys
 services=json.load(sys.stdin)["services"]

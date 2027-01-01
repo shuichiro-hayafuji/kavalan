@@ -1,0 +1,5 @@
+# Google公開鍵の取得を明示的に試す場合だけ runtime.yaml に重ねる。
+services:
+  keys:
+    network_mode: bridge
+    command: ["--google-only"]
