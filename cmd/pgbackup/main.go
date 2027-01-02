@@ -57,6 +57,9 @@ func restoreTime(mode string, args []string, now time.Time) (time.Time, error) {
 }
 
 func run(mode string, args ...string) error {
+	if mode == "inspect-copy" && len(args) == 2 {
+		return inspectCopy(args[0], args[1])
+	}
 	if mode == "migrate-latest" && len(args) == 1 {
 		return migrateLatest(store, proof, args[0], time.Now())
 	}
