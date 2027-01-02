@@ -58,6 +58,17 @@ func TestCloudReadback(t *testing.T) {
 			t.Fatal(got, e)
 		}
 	}
+	var out bytes.Buffer
+	for _, input := range [][]byte{body[:20], body} {
+		err := receipt(archive, witness, folder, key, bytes.NewReader(input), &out, func() time.Time { return now })
+		if len(input) != len(body) {
+			if err == nil || out.Len() != 0 {
+				t.Fatal("partial receipt")
+			}
+		} else if err != nil || out.String() != "2032-12-30T17:00:00Z 2032-12-30T17:15:00Z\n" {
+			t.Fatal(out.String(), err)
+		}
+	}
 	check(key, expired, bytes.NewReader(body), true, true)
 	check(key, expired, &failedRead{bytes.NewReader(body)}, false, false)
 	check(key, kept, bytes.NewReader(body), false, true)

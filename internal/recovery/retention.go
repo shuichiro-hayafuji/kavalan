@@ -57,11 +57,28 @@ func CoverageGaps(now time.Time, lookback time.Duration, points []Point) (Gaps, 
 	if now.IsZero() || lookback <= 0 {
 		return Gaps{}, ErrIncomplete
 	}
+	times := make([]Verification, 0, len(points))
+	for _, p := range points {
+		if !p.completeAt(now) {
+			return Gaps{}, ErrIncomplete
+		}
+		times = append(times, Verification{Captured: p.Captured, Completed: p.Completed})
+	}
+	return VerificationGaps(now, lookback, times)
+}
+
+// Verification は保存先で読み戻しを終えた時刻と元の取得時刻だけを残す。
+type Verification struct{ Captured, Completed time.Time }
+
+func VerificationGaps(now time.Time, lookback time.Duration, points []Verification) (Gaps, error) {
+	if now.IsZero() || lookback <= 0 {
+		return Gaps{}, ErrIncomplete
+	}
 	type interval struct{ start, end time.Time }
 	var windows []interval
 	first := now
 	for _, p := range points {
-		if !p.completeAt(now) {
+		if p.Captured.IsZero() || p.Completed.Before(p.Captured) || p.Completed.After(now) {
 			return Gaps{}, ErrIncomplete
 		}
 		if p.Completed.Before(first) {

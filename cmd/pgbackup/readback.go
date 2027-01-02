@@ -35,36 +35,44 @@ func compareCopy(source *os.File, retrieved io.Reader) error {
 }
 
 // 提案だけを返し、オブジェクトや照合記録を削除しない。
-func checkReadback(archive, witness, folder, key, candidate string, retrieved io.Reader, clock func() time.Time) (bool, error) {
+func verifyLatest(archive, witness, folder, key string, retrieved io.Reader, clock func() time.Time) (recovery.Point, time.Time, error) {
 	id, e := generationID(key)
 	if e != nil || !privateFolder(folder) {
-		return false, portable.ErrCopy
+		return recovery.Point{}, time.Time{}, portable.ErrCopy
 	}
 	latestID, e := readProof(filepath.Join(witness, "latest"))
 	if e != nil || latestID != id {
-		return false, portable.ErrCopy
+		return recovery.Point{}, time.Time{}, portable.ErrCopy
 	}
 	current, e := selectedPoint(archive, witness, key)
 	if e != nil {
-		return false, portable.ErrCopy
+		return recovery.Point{}, time.Time{}, portable.ErrCopy
 	}
+	src, e := openPrivate(filepath.Join(folder, key+".age"))
+	if e != nil {
+		return recovery.Point{}, time.Time{}, portable.ErrCopy
+	}
+	defer src.Close()
+	if compareCopy(src, retrieved) != nil {
+		return recovery.Point{}, time.Time{}, portable.ErrCopy
+	}
+	end, e := readProof(filepath.Join(witness, "latest"))
+	if e != nil || end != id {
+		return recovery.Point{}, time.Time{}, portable.ErrCopy
+	}
+	return current, clock(), nil
+}
+
+func checkReadback(archive, witness, folder, key, candidate string, retrieved io.Reader, clock func() time.Time) (bool, error) {
 	old, e := selectedPoint(archive, witness, candidate)
 	if e != nil {
 		return false, portable.ErrCopy
 	}
-	src, e := openPrivate(filepath.Join(folder, key+".age"))
+	current, checked, e := verifyLatest(archive, witness, folder, key, retrieved, clock)
 	if e != nil {
-		return false, portable.ErrCopy
+		return false, e
 	}
-	defer src.Close()
-	if compareCopy(src, retrieved) != nil {
-		return false, portable.ErrCopy
-	}
-	end, e := readProof(filepath.Join(witness, "latest"))
-	if e != nil || end != id {
-		return false, portable.ErrCopy
-	}
-	return recovery.ExpiryCandidate(clock(), current, old)
+	return recovery.ExpiryCandidate(checked, current, old)
 }
 
 func inspectCopy(key, candidate string) error {
