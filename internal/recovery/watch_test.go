@@ -251,3 +251,31 @@ func TestNightlySafetySlot(t *testing.T) {
 		t.Fatal("outage", err)
 	}
 }
+
+func TestDailyCompletionDelay(t *testing.T) {
+	p := sample()
+	p.Captured = time.Date(2032, 12, 31, 2, 0, 0, 0, japan)
+	p.Completed = p.Captured.Add(time.Minute)
+	now := p.Captured.Add(22*time.Hour + 30*time.Minute)
+	w, err := ResumeWatch(now, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := p.Captured.Add(24 * time.Hour)
+	if s := w.Status(now); !s.Next.Equal(due) || s.Warning {
+		t.Fatal(s)
+	}
+	now = due.Add(time.Second)
+	if s := w.Status(now); !s.Expired || !s.Warning {
+		t.Fatal(s)
+	}
+	ran, err := w.Tick(t.Context(), func() time.Time { return now }, func(context.Context) (Point, error) {
+		p.Captured = now
+		now = now.Add(time.Minute)
+		p.Completed = now
+		return p, nil
+	})
+	if s := w.Status(now); err != nil || !ran || !s.Gap || s.Expired || !s.Next.Equal(due.Add(24*time.Hour)) {
+		t.Fatal(s, err)
+	}
+}

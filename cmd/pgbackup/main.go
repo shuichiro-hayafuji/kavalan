@@ -149,9 +149,6 @@ func run(mode string, args ...string) error {
 		_, err = db.capture(ctx)
 		return err
 	}
-	if owner {
-		w.EnableSafetySlot()
-	}
 	report(w.Status(time.Now()), nil)
 	for {
 		_, err := w.Tick(ctx, time.Now, db.capture)

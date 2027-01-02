@@ -17,7 +17,7 @@ func TestRetentionAudit(t *testing.T) {
 	now := fixturePoint(1).Completed
 	const day = 24 * time.Hour
 	var oldest string
-	for i, age := range []time.Duration{31 * day, 7*day + time.Nanosecond, 7 * day, 2 * day, day} {
+	for i, age := range []time.Duration{31 * day, 3*day, 3*day - time.Nanosecond, 2 * day, day} {
 		p := fixturePoint(i + 1)
 		p.Captured = now.Add(-age)
 		p.Completed = p.Captured.Add(time.Second)
@@ -42,14 +42,14 @@ func TestRetentionAudit(t *testing.T) {
 	current := map[string]recovery.Digest{"new": {9}, "duplicate": sha256.Sum256([]byte{4, 5, 6})}
 	free := func(string) (uint64, error) { return reserveBytes, nil }
 	result, err := auditRetention(archive, dir, now, current, free)
-	if recovery.OwnerRetentionDays != 7 {
-		t.Fatal("owner retention must be seven days")
+	if recovery.OwnerRetentionDays != 3 {
+		t.Fatal("owner retention must be three days")
 	}
-	// 7日境界の2世代はほぼ重なる。直近2世代は退避中の各1秒を除く。
+	// 3日境界の2世代はほぼ重なる。直近2世代は退避中の各1秒を除く。
 	covered := 3*day - 3*time.Second + time.Nanosecond
-	week := coverage{Points: 3, Photos: 3, DumpBytes: 4, Unverified: 7*day - covered}
+	policy := coverage{Points: 3, Photos: 3, DumpBytes: 4, Unverified: 3*day - covered}
 	month := coverage{Points: 4, Photos: 4, DumpBytes: 5, Unverified: 30*day - covered}
-	if err != nil || result[recovery.OwnerRetentionDays] != week || result[30] != month {
+	if err != nil || result[recovery.OwnerRetentionDays] != policy || result[30] != month {
 		t.Fatal(result, err)
 	}
 	if _, err := os.Stat(oldest); err != nil {
@@ -148,7 +148,7 @@ func TestWeeklyCoverage(t *testing.T) {
 		if skip {
 			want = time.Nanosecond
 		}
-		c := result[recovery.OwnerRetentionDays]
+		c := result[7]
 		if err != nil || c.BeforeFirst != 0 || c.Unverified != want || c.continuous() == skip || result[30].continuous() {
 			t.Fatal(skip, result, err)
 		}

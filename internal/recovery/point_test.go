@@ -84,7 +84,7 @@ func TestPhotoRetention(t *testing.T) {
 	for _, days := range []int{7, 30} {
 		keep := time.Duration(days) * day
 		got, err := ProtectedPhotos(now, keep, current, []Point{week, month, recent, point(keep+time.Second, "old")})
-		if err != nil || !got[digest("current")] || !got[digest("recent")] || !got[digest("week")] || got[digest("month")] != (days == 30) || got[digest("old")] {
+		if err != nil || !got[digest("current")] || !got[digest("recent")] || got[digest("week")] != (days == 30) || got[digest("month")] || got[digest("old")] {
 			t.Fatal(days, err)
 		}
 	}
