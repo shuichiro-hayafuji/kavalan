@@ -94,3 +94,15 @@ func CoverageGaps(now time.Time, lookback time.Duration, points []Point) (Gaps, 
 	gap.AfterFirst += now.Sub(cursor)
 	return gap, nil
 }
+
+// ExpiryCandidate は最新世代の読戻しに成功した時点でのみ呼び出す。
+// 次の定時を過ぎても新しい世代がなければ、前回分が24時間以内でも整理を保留する。
+func ExpiryCandidate(now time.Time, latest, candidate Point) (bool, error) {
+	if now.IsZero() || !latest.completeAt(now) || !candidate.completeAt(now) || candidate.Captured.After(latest.Captured) {
+		return false, ErrIncomplete
+	}
+	if now.Sub(latest.Captured) > recoveryWindow || !now.Before(nextSlot(latest.Captured, false)) {
+		return false, ErrExpired
+	}
+	return now.Sub(candidate.Captured) >= OwnerRetentionDays*24*time.Hour, nil
+}
