@@ -17,7 +17,7 @@ func TestRetentionAudit(t *testing.T) {
 	now := fixturePoint(1).Completed
 	const day = 24 * time.Hour
 	var oldest string
-	for i, age := range []time.Duration{31 * day, 3*day, 3*day - time.Nanosecond, 2 * day, day} {
+	for i, age := range []time.Duration{31 * day, 3 * day, 3*day - time.Nanosecond, 2 * day, day} {
 		p := fixturePoint(i + 1)
 		p.Captured = now.Add(-age)
 		p.Completed = p.Captured.Add(time.Second)
