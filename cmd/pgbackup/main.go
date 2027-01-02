@@ -57,6 +57,12 @@ func restoreTime(mode string, args []string, now time.Time) (time.Time, error) {
 }
 
 func run(mode string, args ...string) error {
+	if mode == "copy-receipt" && len(args) == 1 {
+		return receipt(store, proof, "/copy", args[0], os.Stdin, os.Stdout, time.Now)
+	}
+	if mode == "inspect-receipts" && len(args) == 0 {
+		return inspectReceipts(os.Stdin, os.Stdout, time.Now())
+	}
 	if mode == "inspect-copy" && len(args) == 2 {
 		return inspectCopy(args[0], args[1])
 	}
