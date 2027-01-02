@@ -9,6 +9,8 @@ def estimate(bundle, days, photos, dump, writes, reads, fx=D(150)):
     return usd, yen
 
 if __name__ == "__main__":
+    usd, yen = estimate(7, 3, 0, D("5.1"), 130, 1000)
+    print(f"Current: 1 GB  3 days  photos in dump  USD {usd:.5f}  JPY {yen}")
     for memory, bundle in (("0.5", 5), ("1", 7), ("2", 12)):
         for days in (0, 7, 30):
             conditions = (D(5), D("0.1"), 130, 1000) if days else (0, 0, 0, 0)

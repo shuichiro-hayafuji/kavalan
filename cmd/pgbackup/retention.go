@@ -82,7 +82,7 @@ func auditRetention(archive, dir string, now time.Time, current map[string]recov
 		return nil, recovery.ErrManifest
 	}
 	out := map[int]coverage{}
-	for _, days := range []int{recovery.OwnerRetentionDays, 30} {
+	for _, days := range []int{recovery.OwnerRetentionDays, 7, 30} {
 		keep := time.Duration(days) * 24 * time.Hour
 		protected, e := recovery.ProtectedPhotos(now, keep, current, points)
 		if e != nil {
@@ -95,7 +95,7 @@ func auditRetention(archive, dir string, now time.Time, current map[string]recov
 		c := coverage{Photos: len(protected), Unverified: gap.BeforeFirst + gap.AfterFirst, BeforeFirst: gap.BeforeFirst}
 		counted := map[recovery.Digest]bool{}
 		for _, p := range points {
-			if now.Sub(p.Captured) <= keep {
+			if now.Sub(p.Captured) < keep {
 				c.Points++
 				if !counted[p.Dump] {
 					c.DumpBytes += sizes[p.Dump]
@@ -132,14 +132,14 @@ func compareRetention(weekly bool) error {
 		return err
 	}
 	if weekly {
-		c := result[recovery.OwnerRetentionDays]
-		fmt.Printf("保持方針 %d日 最古の退避完了前=%s 完了後の空白=%s\n", recovery.OwnerRetentionDays, c.BeforeFirst, c.Unverified-c.BeforeFirst)
+		c := result[7]
+		fmt.Printf("週次点検 7日 最古の退避完了前=%s 完了後の空白=%s\n", c.BeforeFirst, c.Unverified-c.BeforeFirst)
 		if !c.continuous() {
 			return recovery.ErrIncomplete
 		}
 		return nil
 	}
-	for _, days := range []int{recovery.OwnerRetentionDays, 30} {
+	for _, days := range []int{recovery.OwnerRetentionDays, 7, 30} {
 		c := result[days]
 		label := "参考"
 		if days == recovery.OwnerRetentionDays {

@@ -78,7 +78,6 @@ func inspect(archive, dir string, now time.Time, space func(string) (uint64, err
 			h.headroom = "確保"
 		}
 	}
-	w.EnableSafetySlot()
 	state := w.Status(now)
 	h.captured, h.completed, h.deadline = p.Captured, p.Completed, state.Deadline
 	switch {
